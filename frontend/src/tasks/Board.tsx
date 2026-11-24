@@ -1,10 +1,52 @@
 import { useState, type FormEvent } from 'react'
-import { COLUMNS, useBoard, useCreateTask, type ColumnName, type Task } from './api'
+import {
+  DndContext,
+  PointerSensor,
+  closestCorners,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import {
+  COLUMNS,
+  useBoard,
+  useCreateTask,
+  useMoveTask,
+  type ColumnName,
+  type Task,
+} from './api'
 import { TaskPanel } from './TaskPanel'
 
 export function Board({ projectId }: { projectId: number }) {
   const board = useBoard(projectId)
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
+  const move = useMoveTask(projectId)
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+
+  function onDragEnd({ active, over }: DragEndEvent) {
+    if (!over || !board.data) return
+    const taskId = Number(active.id)
+    const overId = String(over.id)
+    let column: ColumnName
+    let position: number
+    if (overId.startsWith('column-')) {
+      column = overId.slice('column-'.length) as ColumnName
+      position = board.data[column].length
+    } else {
+      const overTask = COLUMNS.flatMap((c) => board.data[c.name]).find(
+        (t) => t.id === Number(overId),
+      )
+      if (!overTask) return
+      column = overTask.column
+      position = board.data[column].findIndex((t) => t.id === overTask.id)
+    }
+    const current = board.data[column].findIndex((t) => t.id === taskId)
+    if (current === position) return
+    move.mutate({ taskId, column, position })
+  }
 
   if (board.isPending) return <p>Loading…</p>
   if (board.isError) return <p role="alert">Could not load the board.</p>
@@ -12,6 +54,13 @@ export function Board({ projectId }: { projectId: number }) {
   const openTask = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
 
   return (
+    <>
+    {move.isError && (
+      <p role="alert" style={{ color: 'crimson' }}>
+        Could not move the task: {move.error.message}
+      </p>
+    )}
+    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}>
     <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
       {COLUMNS.map((column) => (
         <Column
@@ -32,6 +81,8 @@ export function Board({ projectId }: { projectId: number }) {
         />
       )}
     </div>
+    </DndContext>
+    </>
   )
 }
 
@@ -43,8 +94,10 @@ function Column(props: {
   onOpen: (id: number) => void
 }) {
   const [adding, setAdding] = useState(false)
+  const { setNodeRef } = useDroppable({ id: `column-${props.name}` })
   return (
     <section
+      ref={setNodeRef}
       aria-label={props.label}
       style={{ flex: 1, minWidth: 0, background: '#8881', borderRadius: 6, padding: '0.5rem' }}
     >
@@ -54,18 +107,22 @@ function Column(props: {
           +
         </button>
       </header>
-      <ul style={{ listStyle: 'none', padding: 0, margin: '0.5rem 0', display: 'grid', gap: 6 }}>
-        {props.tasks.map((task) => (
-          <li key={task.id}>
-            <button
-              onClick={() => props.onOpen(task.id)}
-              style={{ width: '100%', textAlign: 'left', padding: '0.5rem' }}
-            >
-              {task.title}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <SortableContext items={props.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+        <ul
+          style={{
+            listStyle: 'none',
+            padding: 0,
+            margin: '0.5rem 0',
+            display: 'grid',
+            gap: 6,
+            minHeight: 40,
+          }}
+        >
+          {props.tasks.map((task) => (
+            <SortableCard key={task.id} task={task} onOpen={props.onOpen} />
+          ))}
+        </ul>
+      </SortableContext>
       {adding && (
         <NewTask
           projectId={props.projectId}
@@ -74,6 +131,31 @@ function Column(props: {
         />
       )}
     </section>
+  )
+}
+
+function SortableCard({ task, onOpen }: { task: Task; onOpen: (id: number) => void }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: task.id,
+  })
+  return (
+    <li
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.5 : 1,
+      }}
+      {...attributes}
+      {...listeners}
+    >
+      <button
+        onClick={() => onOpen(task.id)}
+        style={{ width: '100%', textAlign: 'left', padding: '0.5rem' }}
+      >
+        {task.title}
+      </button>
+    </li>
   )
 }
 
