@@ -204,6 +204,20 @@ def test_unknown_swap_out_task_is_404(client: TestClient, tmp_path: Path) -> Non
     assert into_now(client, c["id"], swap_out_task_id=999).status_code == 404
 
 
+def test_swapping_a_task_out_to_done_records_its_finish_time(
+    client: TestClient, tmp_path: Path
+) -> None:
+    p1, _, a, _ = full_now(client, tmp_path)
+    c = make_task(client, p1, "c")
+
+    response = into_now(client, c["id"], swap_out_task_id=a["id"], swap_destination="done")
+
+    assert response.status_code == 200
+    done = board(client, p1)["done"]
+    assert titles(done) == ["a"]
+    assert done[0]["finished_at"] is not None
+
+
 def test_swap_destination_cannot_be_now(client: TestClient, tmp_path: Path) -> None:
     p1, _, a, _ = full_now(client, tmp_path)
     c = make_task(client, p1, "c")

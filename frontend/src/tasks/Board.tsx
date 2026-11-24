@@ -34,10 +34,11 @@ export function Board(props: {
   onOpenInProject: (projectId: number, taskId: number) => void
 }) {
   const { projectId } = props
-  const board = useBoard(projectId)
+  const [allDone, setAllDone] = useState(false)
+  const board = useBoard(projectId, allDone)
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
-  const move = useMoveTask(projectId)
+  const move = useMoveTask(projectId, allDone)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
   function onDragEnd({ active, over }: DragEndEvent) {
@@ -118,6 +119,8 @@ export function Board(props: {
             tasks={board.data[column.name]}
             onOpen={openTask}
             onWipRefused={setPendingSwap}
+            allDone={allDone}
+            onToggleAllDone={() => setAllDone((value) => !value)}
           />
         ))}
         {openedTask && (
@@ -141,6 +144,8 @@ function Column(props: {
   tasks: CardTask[]
   onOpen: (task: CardTask) => void
   onWipRefused: (swap: PendingSwap) => void
+  allDone?: boolean
+  onToggleAllDone?: () => void
   /** Only the Now strip carries the WIP status. */
   wip?: { count: number; target: number; cap: number; over_target: boolean }
 }) {
@@ -173,6 +178,12 @@ function Column(props: {
           +
         </button>
       </header>
+      {props.name === 'done' && (
+        <label style={{ fontSize: '0.85rem' }}>
+          <input type="checkbox" checked={props.allDone} onChange={props.onToggleAllDone} /> Show
+          all (default: last 14 days)
+        </label>
+      )}
       <SortableContext items={props.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
         <ul
           style={{

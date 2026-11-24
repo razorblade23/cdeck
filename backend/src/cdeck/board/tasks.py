@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Any
 
 from sqlmodel import Session, col, select
@@ -7,6 +8,7 @@ from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 
 COLUMNS = ("now", "next", "later", "done")
+DONE_WINDOW = timedelta(days=14)
 
 
 def _clean_title(title: str) -> str:
@@ -45,12 +47,16 @@ def _now_strip(session: Session) -> list[dict[str, Any]]:
     return [_strip_entry(t, names) for t in _now_tasks(session)]
 
 
-def read_board(session: Session, project_id: int) -> dict[str, Any]:
-    """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status."""
+def read_board(session: Session, project_id: int, all_done: bool = False) -> dict[str, Any]:
+    """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
+
+    Next and Later are in position order. Done is newest finish first, limited to the last 14
+    days unless `all_done` is set.
+    """
     get_project(session, project_id)
     query = (
         select(Task)
-        .where(Task.project_id == project_id, Task.column != "now")
+        .where(Task.project_id == project_id, col(Task.column).in_(("next", "later")))
         .order_by(col(Task.position), col(Task.id))
     )
     board: dict[str, Any] = {column: [] for column in COLUMNS}
@@ -64,6 +70,12 @@ def read_board(session: Session, project_id: int) -> dict[str, Any]:
         "cap": WIP_CAP,
         "over_target": len(strip) > WIP_TARGET,
     }
+    done = select(Task).where(Task.project_id == project_id, Task.column == "done")
+    if not all_done:
+        done = done.where(col(Task.finished_at) >= utcnow() - DONE_WINDOW)
+    board["done"] = list(
+        session.exec(done.order_by(col(Task.finished_at).desc(), col(Task.id).desc()))
+    )
     return board
 
 
@@ -118,6 +130,8 @@ def _make_room_in_now(
         t for t in _column_tasks(session, outgoing.project_id, destination) if t.id != outgoing.id
     ]
     outgoing.column = destination
+    if destination == "done":
+        outgoing.finished_at = utcnow()
     outgoing.updated_at = utcnow()
     session.add(outgoing)
     _renumber(session, [outgoing, *others])
@@ -139,7 +153,14 @@ def create_task(
     if column == "now":
         _make_room_in_now(session, None, swap_out_task_id, swap_destination)
     count = len(_column_tasks(session, project_id, column))
-    task = Task(project_id=project_id, title=title, body=body, column=column, position=count)
+    task = Task(
+        project_id=project_id,
+        title=title,
+        body=body,
+        column=column,
+        position=count,
+        finished_at=utcnow() if column == "done" else None,
+    )
     session.add(task)
     session.commit()
     session.refresh(task)
@@ -194,6 +215,10 @@ def move_task(
         )
     target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
     target.insert(min(position, len(target)), task)
+    if column == "done" and source != "done":
+        task.finished_at = utcnow()
+    elif column != "done":
+        task.finished_at = None
     task.column = column
     task.updated_at = utcnow()
     session.add(task)
