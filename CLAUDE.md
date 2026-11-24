@@ -13,3 +13,19 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Subagents
+
+Project subagents live in `.claude/agents/`. The main session orchestrates: it owns design decisions and talks to the user. Delegate the work below rather than doing it inline.
+
+| Agent | Model | Use it for |
+| --- | --- | --- |
+| `researcher` | Sonnet | One focused question answered from primary sources (docs for the locked version, changelogs, this codebase, GitHub issues) before a design decision. Read-only. |
+| `issue-writer` | Sonnet | Turning settled decisions or a `project_plan.md` section into GitHub issues: vertical slices, acceptance criteria, triage label, parent/blocking links. Say "draft" or "create" explicitly. |
+| `implementer` | Sonnet | Code and tests for one settled slice (an issue number or precise spec), plus running the affected checks. Leaves changes uncommitted unless told otherwise. |
+| `test-runner` | Haiku | Any test, lint or build run whose full output the orchestrator doesn't need. Give it test IDs, changed files or a suite name; it returns only failures. |
+
+Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` → `implementer` per issue → `test-runner` for re-runs → `/code-review`.
+
+- Design questions never go to `implementer` or `issue-writer`. If either reports one back, resolve it with the user, then re-delegate.
+- Give each subagent a self-contained prompt: issue number or spec, relevant files, and what "done" means. They don't see this conversation.
