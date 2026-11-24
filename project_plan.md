@@ -31,23 +31,28 @@ Non-goals:
 
 | Concept | What it is |
 | --- | --- |
-| Project | A repo I work on. Linked to a GitHub repo and a local working directory on the server. |
-| Card | One unit of work. Usually backed by a GitHub issue, but can be local-only. |
-| Columns | Now / Next / Later / Done instead of a full kanban. Now holds 1 card, 2 at most, enforced in code. |
-| Inbox | A holding area for ideas captured mid-task. Sorted later into a project and a column, or dropped. |
-| Session | A Claude Code instance tied to a card, running in its own tmux session (e.g. `task-42`). |
-| Card state | Derived from the session: idle, running, needs input, done. Updated by Claude Code hooks. |
-| Handoff note | A short "where I left off" summary per card, so picking work back up takes seconds. |
-| Focus view | A screen that shows only the current card, its session and the next step. |
+| Project | A repo I work on. Linked to a local working directory on the server and optionally to a GitHub repo. Each Project has its own board. |
+| Task | One unit of work in a Project. Usually backed by a GitHub issue, but can be local-only. Stays in the same Project for its whole life. |
+| Card | How a Task appears on the board: the box showing the Task, its linked issue, its labels and so on. |
+| Columns | Now / Next / Later / Done instead of a full kanban. Fixed, not configurable. |
+| WIP limit | Now aims for 1 Task and refuses a 3rd, counted across all Projects. Now is shown as a shared strip on every Project's board (ADR-0002). |
+| Inbox | One shared holding area for Ideas captured mid-work, each optionally tied to a Project. Not a Column. |
+| Idea | Raw text in the Inbox, not yet a Task. Promoted into one or more Tasks, or dropped (ADR-0001). |
+| Session | A Claude Code instance tied to a Task, running in its own tmux session. |
+| Task state | Derived from the session: idle, running, needs input, done. Updated by Claude Code hooks. Separate from the Column. |
+| Handoff note | A short "where I left off" summary per Task, so picking work back up takes seconds. |
+| Focus view | A screen that shows only the current Task, its session and the next step. |
+
+Vocabulary is defined in [`GLOSSARY.md`](GLOSSARY.md); decisions are in [`docs/adr/`](docs/adr/).
 
 ## Key features
 
 - **GitHub issue sync.** Pull open issues per project. Moving or closing a card can update labels or close the issue.
-- **WIP limit.** The Now column refuses a third card. Adding one means consciously swapping something out.
+- **WIP limit.** Now refuses a third Task, counted across all Projects. Adding one offers a Swap: pick which Task leaves Now, and it goes to the top of Next in its own Project.
 - **Start a session from a card.** One click creates a tmux session in the project directory and runs `claude` with the card's issue as the starting prompt.
 - **Live terminal per card.** The card opens the real Claude Code terminal in the browser, full fidelity. I can type into it or open it read-only.
-- **Status from hooks.** Cards move to "needs input" when Claude asks something and to "done" when a run finishes, with no polling.
-- **Quick capture.** One keypress or a single input field drops a thought into the Inbox. Works from the phone too.
+- **Status from hooks.** A Task's state changes to "needs input" when Claude asks something and to "done" when a run finishes, with no polling.
+- **Quick capture.** One keypress or a single input field drops an Idea into the Inbox, tied by default to the Project you're viewing. Works from the phone too.
 - **Auto handoff notes.** When a session stops, Claude writes a two-line summary onto the card.
 - **Focus view.** Hides the board and shows only the current card and its terminal.
 - **Same sessions everywhere.** A session started from the board can also be attached from the terminal (`tmux attach -t task-42`) over SSH or mosh.
@@ -105,8 +110,8 @@ The browser only ever talks to the server. The server attaches to each card's tm
 
 ## Suggested build order
 
-1. Board basics: projects, cards, Now/Next/Later/Done, Inbox, WIP limit. Local SQLite only.
-2. GitHub sync: import issues per project, link cards to issues.
+1. Board basics: Projects, Tasks, Now/Next/Later/Done, Inbox of Ideas, WIP limit with Swap. Local SQLite with Alembic migrations.
+2. GitHub sync: import issues per project, link Tasks to issues.
 3. Sessions: start a tmux + `claude` session from a card, list running sessions.
 4. Browser terminal: xterm.js over WebSocket attached to the card's tmux session.
 5. Hooks: status updates from Claude Code pushed live to the board.
@@ -115,9 +120,9 @@ The browser only ever talks to the server. The server attaches to each card's tm
 
 ## Open questions
 
-- Should a card allow more than one session (e.g. retries, or parallel attempts in git worktrees)?
+- Should a Task allow more than one session (e.g. retries, or parallel attempts in git worktrees)?
 - Is GitHub sync two-way from day one, or read-only first?
-- Do local-only cards ever get promoted to GitHub issues automatically?
+- Do local-only Tasks ever get promoted to GitHub issues automatically?
 - Should the Discord bridge stay as a notification channel alongside the board?
 - How are finished sessions archived: keep the tmux session, save a transcript, or both?
-- How much of Matt Pocock's skills workflow should map onto card templates or starting prompts?
+- How much of Matt Pocock's skills workflow should map onto Task templates or starting prompts?
