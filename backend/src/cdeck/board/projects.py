@@ -5,8 +5,8 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from cdeck.board.errors import InvalidInput, NotFound
-from cdeck.board.models import Project, utcnow
+from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
+from cdeck.board.models import Project, Task, utcnow
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -90,3 +90,41 @@ def update_project(session: Session, project_id: int, changes: dict[str, Any]) -
     project.updated_at = utcnow()
     session.add(project)
     return _commit(session, project)
+
+
+def ensure_not_archived(project: Project) -> None:
+    """Archived Projects are frozen: Tasks can't be created or moved in them."""
+    if project.archived:
+        raise RuleViolation(
+            "project_archived", f"Project {project.name!r} is archived.", project_id=project.id
+        )
+
+
+def archive_project(session: Session, project_id: int) -> Project:
+    project = get_project(session, project_id)
+    if project.archived:
+        return project
+    in_now = session.exec(
+        select(Task.id).where(Task.project_id == project_id, Task.column == "now")
+    ).first()
+    if in_now is not None:
+        raise RuleViolation(
+            "project_has_task_in_now",
+            "Move the Project's Tasks out of Now before archiving it.",
+            project_id=project_id,
+        )
+    project.archived = True
+    project.updated_at = utcnow()
+    session.add(project)
+    return _commit(session, project)
+
+
+def unarchive_project(session: Session, project_id: int) -> Project:
+    project = get_project(session, project_id)
+    if project.archived:
+        project.archived = False
+        project.updated_at = utcnow()
+        session.add(project)
+        session.commit()
+        session.refresh(project)
+    return project

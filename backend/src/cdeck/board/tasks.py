@@ -4,7 +4,7 @@ from sqlmodel import Session, col, func, select
 
 from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.models import Task, utcnow
-from cdeck.board.projects import get_project
+from cdeck.board.projects import ensure_not_archived, get_project
 
 COLUMNS = ("now", "next", "later", "done")
 
@@ -39,7 +39,7 @@ def create_task(
     session: Session, project_id: int, title: str, body: str | None, column: str
 ) -> Task:
     """Create a Task at the bottom of its Column."""
-    get_project(session, project_id)
+    ensure_not_archived(get_project(session, project_id))
     title = _clean_title(title)
     top = session.exec(
         select(func.max(Task.position)).where(Task.project_id == project_id, Task.column == column)
