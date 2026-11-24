@@ -6,7 +6,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.config import Settings, get_settings
-from cdeck.db import init_db
+from cdeck.db import make_engine, run_migrations
+from cdeck.errors import register_error_handlers
 
 api = APIRouter(prefix="/api")
 
@@ -37,11 +38,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        init_db()
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        run_migrations(app.state.engine)
         yield
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
+    app.state.engine = make_engine(settings.database_url)
+    register_error_handlers(app)
     app.include_router(api)
     mount_frontend(app, settings)
     return app

@@ -1,0 +1,31 @@
+from typing import Any
+
+
+class DomainError(Exception):
+    """Base for errors raised by board rules. `reason` is a stable, machine-readable code."""
+
+    status_code = 500
+
+    def __init__(self, reason: str, message: str | None = None, **data: Any) -> None:
+        super().__init__(message or reason)
+        self.reason = reason
+        self.message = message or reason
+        self.data = data
+
+
+class RuleViolation(DomainError):
+    """A board rule refused the operation (WIP limit reached, Project archived, ...)."""
+
+    status_code = 409
+
+
+class InvalidInput(DomainError):
+    """The input is not acceptable (bad path, bad repo format, duplicate name, ...)."""
+
+    status_code = 422
+
+
+class NotFound(DomainError):
+    """The referenced entity does not exist."""
+
+    status_code = 404
