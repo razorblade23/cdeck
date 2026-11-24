@@ -112,11 +112,7 @@ export default function App() {
       <main style={{ padding: '2rem' }}>
         {mode === 'inbox' ? (
           // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
-          <Inbox
-            key={current?.id ?? 'none'}
-            projects={list}
-            initialFilter={current?.id ?? 'all'}
-          />
+          <Inbox projects={list} />
         ) : mode === 'archived' ? (
           <ArchivedProjects onClose={() => setMode('board')} />
 

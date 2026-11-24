@@ -226,3 +226,36 @@ def test_swap_destination_cannot_be_now(client: TestClient, tmp_path: Path) -> N
 
     assert response.status_code == 422
     assert titles(board(client, p1)["now"]) == ["a", "b"]
+
+
+def test_swap_out_task_is_ignored_while_now_has_room(client: TestClient, tmp_path: Path) -> None:
+    p1, p2 = two_projects(client, tmp_path)
+    a = make_task(client, p1, "a", column="now")
+    b = make_task(client, p2, "b", column="later")
+    c = make_task(client, p2, "c", column="later")
+
+    moved = into_now(client, b["id"], swap_out_task_id=a["id"])
+    assert moved.status_code == 200
+    assert titles(board(client, p1)["now"]) == ["a", "b"]
+
+    # Now is full again: the same request now does swap.
+    swapped = into_now(client, c["id"], swap_out_task_id=a["id"])
+    assert swapped.status_code == 200
+    assert titles(board(client, p1)["now"]) == ["b", "c"]
+
+
+def test_create_with_swap_out_task_is_ignored_while_now_has_room(
+    client: TestClient, tmp_path: Path
+) -> None:
+    p1, _ = two_projects(client, tmp_path)
+    a = make_task(client, p1, "a", column="now")
+
+    response = client.post(
+        f"/api/projects/{p1}/tasks",
+        json={"title": "b", "column": "now", "swap_out_task_id": a["id"]},
+    )
+
+    assert response.status_code == 201
+    state = board(client, p1)
+    assert titles(state["now"]) == ["a", "b"]
+    assert state["next"] == []

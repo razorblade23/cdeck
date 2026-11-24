@@ -110,3 +110,47 @@ def test_archive_and_unarchive_are_idempotent(client: TestClient, tmp_path: Path
 def test_archiving_an_unknown_project_is_404(client: TestClient) -> None:
     assert archive(client, 999).status_code == 404
     assert unarchive(client, 999).status_code == 404
+
+
+def test_board_of_an_archived_project_is_refused_until_unarchived(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path)
+    make_task(client, project["id"], "a", column="next")
+    archive(client, project["id"])
+
+    response = client.get(f"/api/projects/{project['id']}/board")
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "project_archived"
+    unarchive(client, project["id"])
+    assert client.get(f"/api/projects/{project['id']}/board").status_code == 200
+
+
+def test_reading_a_task_of_an_archived_project_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path)
+    task = make_task(client, project["id"], "a", column="later")
+    archive(client, project["id"])
+
+    response = client.get(f"/api/tasks/{task['id']}")
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "project_archived"
+    unarchive(client, project["id"])
+    assert client.get(f"/api/tasks/{task['id']}").status_code == 200
+
+
+def test_archiving_leaves_other_projects_boards_and_the_now_strip_alone(
+    client: TestClient, tmp_path: Path
+) -> None:
+    old = make_project(client, tmp_path, "old")
+    live = make_project(client, tmp_path, "live")
+    make_task(client, old["id"], "hidden", column="later")
+    make_task(client, live["id"], "busy", column="now")
+    archive(client, old["id"])
+
+    state = board(client, live["id"])
+
+    assert [t["title"] for t in state["now"]] == ["busy"]

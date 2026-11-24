@@ -3,11 +3,11 @@ import type { Project } from '../projects/api'
 import { PromoteDialog } from './PromoteDialog'
 import { useDropIdea, useInbox, useUpdateIdea, type Idea, type InboxFilter } from './api'
 
-type Props = { projects: Project[]; initialFilter: InboxFilter }
+type Props = { projects: Project[] }
 
 /** The Inbox: open Ideas across all Projects, newest first, with a Project filter. */
-export function Inbox({ projects, initialFilter }: Props) {
-  const [filter, setFilter] = useState<InboxFilter>(initialFilter)
+export function Inbox({ projects }: Props) {
+  const [filter, setFilter] = useState<InboxFilter>('all')
   const inbox = useInbox(filter)
 
   return (

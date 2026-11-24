@@ -1,18 +1,16 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from cdeck.board import ideas
-from cdeck.board.models import Idea, Project
-from cdeck.db import get_session
-from cdeck.routers.tasks import ColumnName, TaskRead
+from cdeck.board.models import ColumnName, Idea, Project
+from cdeck.routers.deps import SessionDep
+from cdeck.routers.tasks import TaskRead
 
 router = APIRouter(prefix="/ideas", tags=["ideas"])
-
-SessionDep = Annotated[Session, Depends(get_session)]
 
 
 class IdeaRead(BaseModel):
@@ -47,8 +45,7 @@ def _read(idea: Idea, project: Project | None) -> IdeaRead:
 
 
 def _read_by_id(session: Session, idea: Idea) -> IdeaRead:
-    project = session.get(Project, idea.project_id) if idea.project_id is not None else None
-    return _read(idea, project)
+    return _read(idea, ideas.get_idea_project(session, idea))
 
 
 @router.get("", response_model=list[IdeaRead])

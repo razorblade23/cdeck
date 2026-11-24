@@ -15,6 +15,16 @@ def _clean_text(text: str) -> str:
     return text
 
 
+def _ensure_open(idea: Idea) -> None:
+    if idea.state != "open":
+        raise RuleViolation("idea_not_open", f"Idea {idea.id} is already {idea.state}.")
+
+
+def get_idea_project(session: Session, idea: Idea) -> Project | None:
+    """The Idea's Project (archived or not), or None when it has none."""
+    return session.get(Project, idea.project_id) if idea.project_id is not None else None
+
+
 def get_idea(session: Session, idea_id: int) -> Idea:
     idea = session.get(Idea, idea_id)
     if idea is None:
@@ -51,8 +61,7 @@ def update_idea(session: Session, idea_id: int, changes: dict[str, Any]) -> Idea
 
 def drop_idea(session: Session, idea_id: int) -> Idea:
     idea = get_idea(session, idea_id)
-    if idea.state != "open":
-        raise RuleViolation("idea_not_open", f"Idea {idea_id} is already {idea.state}.")
+    _ensure_open(idea)
     idea.state = "dropped"
     idea.updated_at = utcnow()
     session.add(idea)
@@ -74,8 +83,7 @@ def promote_idea(
     default). Any refusal (WIP limit, archived Project, ...) rolls everything back.
     """
     idea = get_idea(session, idea_id)
-    if idea.state != "open":
-        raise RuleViolation("idea_not_open", f"Idea {idea_id} is already {idea.state}.")
+    _ensure_open(idea)
     target = project_id if project_id is not None else idea.project_id
     if target is None:
         raise InvalidInput("project_required", "Pick a Project to promote this Idea into.")

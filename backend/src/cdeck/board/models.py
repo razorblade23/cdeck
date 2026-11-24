@@ -1,6 +1,10 @@
 from datetime import UTC, datetime
+from typing import Literal, get_args
 
 from sqlmodel import Field, SQLModel
+
+ColumnName = Literal["now", "next", "later", "done"]
+COLUMNS: tuple[ColumnName, ...] = get_args(ColumnName)
 
 
 def utcnow() -> datetime:

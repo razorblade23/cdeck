@@ -1,18 +1,13 @@
 from datetime import datetime
-from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
-from sqlmodel import Session
 
 from cdeck.board import ideas, tasks
-from cdeck.db import get_session
+from cdeck.board.models import ColumnName
+from cdeck.routers.deps import SessionDep
 
 router = APIRouter(tags=["tasks"])
-
-SessionDep = Annotated[Session, Depends(get_session)]
-
-ColumnName = Literal["now", "next", "later", "done"]
 
 
 class TaskRead(BaseModel):
@@ -90,7 +85,7 @@ def create_task(project_id: int, body: TaskCreate, session: SessionDep):
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)
 def get_task(task_id: int, session: SessionDep):
-    return tasks.get_task(session, task_id)
+    return tasks.read_task(session, task_id)
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskRead)

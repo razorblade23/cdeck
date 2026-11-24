@@ -4,10 +4,9 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.models import COLUMNS, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 
-COLUMNS = ("now", "next", "later", "done")
 DONE_WINDOW = timedelta(days=14)
 
 
@@ -25,6 +24,13 @@ def get_task(session: Session, task_id: int) -> Task:
     return task
 
 
+def read_task(session: Session, task_id: int) -> Task:
+    """A Task for display; an archived Project's Tasks are hidden."""
+    task = get_task(session, task_id)
+    ensure_not_archived(get_project(session, task.project_id))
+    return task
+
+
 WIP_TARGET = 1
 WIP_CAP = 2
 
@@ -38,12 +44,16 @@ def _now_tasks(session: Session) -> list[Task]:
     )
 
 
+def _project_names(session: Session) -> dict[int, str]:
+    return {p.id: p.name for p in session.exec(select(Project))}
+
+
 def _strip_entry(task: Task, names: dict[int, str]) -> dict[str, Any]:
     return {**task.model_dump(mode="json"), "project_name": names[task.project_id]}
 
 
 def _now_strip(session: Session) -> list[dict[str, Any]]:
-    names = {p.id: p.name for p in session.exec(select(Project))}
+    names = _project_names(session)
     return [_strip_entry(t, names) for t in _now_tasks(session)]
 
 
@@ -53,7 +63,7 @@ def read_board(session: Session, project_id: int, all_done: bool = False) -> dic
     Next and Later are in position order. Done is newest finish first, limited to the last 14
     days unless `all_done` is set.
     """
-    get_project(session, project_id)
+    ensure_not_archived(get_project(session, project_id))
     query = (
         select(Task)
         .where(Task.project_id == project_id, col(Task.column).in_(("next", "later")))
@@ -110,17 +120,16 @@ def _make_room_in_now(
             "swap_destination_invalid", "A swapped-out Task goes to Next, Later or Done."
         )
     now = _now_tasks(session)
+    if len(now) < WIP_CAP:
+        return  # room in Now: any swap request is moot
     if swap_out_task_id is None:
-        if len(now) >= WIP_CAP:
-            names = {p.id: p.name for p in session.exec(select(Project))}
-            raise RuleViolation(
-                "wip_limit_reached",
-                f"Now already holds {len(now)} Tasks.",
-                target=WIP_TARGET,
-                cap=WIP_CAP,
-                now_tasks=[_strip_entry(t, names) for t in now],
-            )
-        return
+        raise RuleViolation(
+            "wip_limit_reached",
+            f"Now already holds {len(now)} Tasks.",
+            target=WIP_TARGET,
+            cap=WIP_CAP,
+            now_tasks=[_strip_entry(t, _project_names(session)) for t in now],
+        )
     outgoing = get_task(session, swap_out_task_id)
     if outgoing.column != "now" or (entering is not None and outgoing.id == entering.id):
         raise InvalidInput("swap_out_not_in_now", "The Task to swap out must be in Now.")

@@ -1,16 +1,12 @@
 from datetime import datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel
-from sqlmodel import Session
 
 from cdeck.board import projects
-from cdeck.db import get_session
+from cdeck.routers.deps import SessionDep
 
 router = APIRouter(prefix="/projects", tags=["projects"])
-
-SessionDep = Annotated[Session, Depends(get_session)]
 
 
 class ProjectRead(BaseModel):
