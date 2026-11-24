@@ -1,4 +1,25 @@
 import os
 
-# Keep tests off the real database file. Must run before cdeck.db is imported.
+# Keep tests off the real database file. Must run before cdeck.main is imported.
 os.environ.setdefault("CDECK_DATABASE_URL", "sqlite://")
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from cdeck.config import Settings
+from cdeck.main import create_app
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    """The real app over HTTP, on a fresh in-memory database built by the startup migrations.
+
+    The frontend is pointed at an empty directory so a local `frontend/dist` build never adds
+    a catch-all route that shadows routes the tests register.
+    """
+    settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
+    with TestClient(create_app(settings)) as client:
+        yield client
