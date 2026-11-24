@@ -1,0 +1,53 @@
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+from sqlmodel import Session
+
+from cdeck.board import projects
+from cdeck.db import get_session
+
+router = APIRouter(prefix="/projects", tags=["projects"])
+
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+class ProjectRead(BaseModel):
+    id: int
+    name: str
+    working_dir: str
+    github_repo: str | None
+    archived: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectCreate(BaseModel):
+    name: str
+    working_dir: str
+    github_repo: str | None = None
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = None
+    working_dir: str | None = None
+    github_repo: str | None = None
+
+
+@router.get("", response_model=list[ProjectRead])
+def list_projects(session: SessionDep, archived: bool = False):
+    return projects.list_projects(session, archived=archived)
+
+
+@router.post("", response_model=ProjectRead, status_code=201)
+def create_project(body: ProjectCreate, session: SessionDep):
+    return projects.create_project(session, body.name, body.working_dir, body.github_repo)
+
+
+@router.patch("/{project_id}", response_model=ProjectRead)
+def update_project(project_id: int, body: ProjectUpdate, session: SessionDep):
+    changes = body.model_dump(exclude_unset=True)
+    # name and working_dir are required; an explicit null only means something for github_repo.
+    changes = {k: v for k, v in changes.items() if v is not None or k == "github_repo"}
+    return projects.update_project(session, project_id, changes)

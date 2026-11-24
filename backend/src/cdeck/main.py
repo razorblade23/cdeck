@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
 from cdeck.errors import register_error_handlers
+from cdeck.routers import projects
 
 api = APIRouter(prefix="/api")
 
@@ -15,6 +16,9 @@ api = APIRouter(prefix="/api")
 @api.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+api.include_router(projects.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:

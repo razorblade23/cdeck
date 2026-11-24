@@ -1,22 +1,127 @@
-import { useQuery } from '@tanstack/react-query'
-import { apiGet } from './api/client'
-import type { paths } from './api/schema'
+import { useEffect, useState } from 'react'
+import { useCreateProject, useProjects, useUpdateProject, type Project } from './projects/api'
+import { ProjectForm } from './projects/ProjectForm'
 
-type Health = paths['/api/health']['get']['responses'][200]['content']['application/json']
+const LAST_PROJECT_KEY = 'cdeck.lastProjectId'
+
+function readLastProjectId(): number | null {
+  const raw = localStorage.getItem(LAST_PROJECT_KEY)
+  return raw === null ? null : Number(raw)
+}
+
+type Mode = 'board' | 'create' | 'edit'
 
 export default function App() {
-  const health = useQuery({
-    queryKey: ['health'],
-    queryFn: () => apiGet<Health>('/health'),
-  })
+  const projects = useProjects()
+  const [lastId, setLastId] = useState<number | null>(readLastProjectId)
+  const [mode, setMode] = useState<Mode>('board')
+
+  const list = projects.data ?? []
+  // Fall back to the first Project when the remembered one is gone (or never set).
+  const current = list.find((p) => p.id === lastId) ?? list[0] ?? null
+
+  useEffect(() => {
+    if (current) localStorage.setItem(LAST_PROJECT_KEY, String(current.id))
+  }, [current])
+
+  function select(id: number) {
+    setLastId(id)
+    setMode('board')
+  }
+
+  if (projects.isPending) return <main style={{ padding: '2rem' }}>Loading…</main>
+  if (projects.isError) return <main style={{ padding: '2rem' }}>Backend unreachable.</main>
+
+  const firstRun = list.length === 0
 
   return (
-    <main style={{ padding: '2rem' }}>
-      <h1>cdeck</h1>
-      <p>
-        Backend:{' '}
-        {health.isPending ? 'checking…' : health.isError ? 'unreachable' : health.data.status}
-      </p>
-    </main>
+    <>
+      <header
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '1rem',
+          padding: '0.75rem 2rem',
+          borderBottom: '1px solid #8884',
+        }}
+      >
+        <strong>cdeck</strong>
+        {!firstRun && current && (
+          <select
+            aria-label="Project"
+            value={current.id}
+            onChange={(e) => select(Number(e.target.value))}
+          >
+            {list.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {!firstRun && <button onClick={() => setMode('create')}>New project</button>}
+        {current && <button onClick={() => setMode('edit')}>Edit project</button>}
+      </header>
+      <main style={{ padding: '2rem' }}>
+        {firstRun ? (
+          <CreateProject
+            heading="Create your first Project"
+            onDone={(p) => select(p.id)}
+            onCancel={undefined}
+          />
+        ) : mode === 'create' ? (
+          <CreateProject
+            heading="New Project"
+            onDone={(p) => select(p.id)}
+            onCancel={() => setMode('board')}
+          />
+        ) : mode === 'edit' && current ? (
+          <EditProject
+            key={current.id}
+            project={current}
+            onDone={() => setMode('board')}
+          />
+        ) : (
+          <h1>{current?.name}</h1>
+        )}
+      </main>
+    </>
+  )
+}
+
+function CreateProject(props: {
+  heading: string
+  onDone: (project: Project) => void
+  onCancel: (() => void) | undefined
+}) {
+  const create = useCreateProject()
+  return (
+    <>
+      <h1>{props.heading}</h1>
+      <ProjectForm
+        submitLabel="Create"
+        pending={create.isPending}
+        error={create.error?.message ?? null}
+        onSubmit={(values) => create.mutate(values, { onSuccess: props.onDone })}
+        onCancel={props.onCancel}
+      />
+    </>
+  )
+}
+
+function EditProject({ project, onDone }: { project: Project; onDone: () => void }) {
+  const update = useUpdateProject(project.id)
+  return (
+    <>
+      <h1>Edit {project.name}</h1>
+      <ProjectForm
+        project={project}
+        submitLabel="Save"
+        pending={update.isPending}
+        error={update.error?.message ?? null}
+        onSubmit={(values) => update.mutate(values, { onSuccess: onDone })}
+        onCancel={onDone}
+      />
+    </>
   )
 }
