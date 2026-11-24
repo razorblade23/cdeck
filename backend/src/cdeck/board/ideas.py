@@ -1,10 +1,12 @@
+from collections.abc import Sequence
 from typing import Any
 
 from sqlmodel import Session, col, func, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import Idea, Project, utcnow
+from cdeck.board.models import Idea, Project, Task, utcnow
 from cdeck.board.projects import get_project
+from cdeck.board.tasks import add_task
 
 
 def _clean_text(text: str) -> str:
@@ -57,6 +59,52 @@ def drop_idea(session: Session, idea_id: int) -> Idea:
     session.commit()
     session.refresh(idea)
     return idea
+
+
+def promote_idea(
+    session: Session,
+    idea_id: int,
+    project_id: int | None,
+    new_tasks: Sequence[dict[str, Any]],
+) -> tuple[Idea, list[Task]]:
+    """Turn an open Idea into Tasks, all or none, in one transaction.
+
+    The target Project defaults to the Idea's own and is required if it has none. Each new Task
+    has a `title` and optionally `body`, `column` (Later by default) and `position` (bottom by
+    default). Any refusal (WIP limit, archived Project, ...) rolls everything back.
+    """
+    idea = get_idea(session, idea_id)
+    if idea.state != "open":
+        raise RuleViolation("idea_not_open", f"Idea {idea_id} is already {idea.state}.")
+    target = project_id if project_id is not None else idea.project_id
+    if target is None:
+        raise InvalidInput("project_required", "Pick a Project to promote this Idea into.")
+    if not new_tasks:
+        raise InvalidInput("tasks_empty", "Promoting needs at least one Task.")
+    try:
+        created = [
+            add_task(
+                session,
+                target,
+                spec["title"],
+                spec.get("body"),
+                spec.get("column", "later"),
+                position=spec.get("position"),
+                source_idea_id=idea.id,
+            )
+            for spec in new_tasks
+        ]
+        idea.state = "promoted"
+        idea.updated_at = utcnow()
+        session.add(idea)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    session.refresh(idea)
+    for task in created:
+        session.refresh(task)
+    return idea, created
 
 
 def list_inbox(

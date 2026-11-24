@@ -2,12 +2,13 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from cdeck.board import ideas
 from cdeck.board.models import Idea, Project
 from cdeck.db import get_session
+from cdeck.routers.tasks import ColumnName, TaskRead
 
 router = APIRouter(prefix="/ideas", tags=["ideas"])
 
@@ -71,3 +72,28 @@ def update_idea(idea_id: int, body: IdeaUpdate, session: SessionDep):
 @router.post("/{idea_id}/drop", response_model=IdeaRead)
 def drop_idea(idea_id: int, session: SessionDep):
     return _read_by_id(session, ideas.drop_idea(session, idea_id))
+
+
+class PromoteTask(BaseModel):
+    title: str
+    body: str | None = None
+    column: ColumnName = "later"
+    position: int | None = Field(default=None, ge=0)  # bottom when omitted
+
+
+class IdeaPromote(BaseModel):
+    project_id: int | None = None  # defaults to the Idea's Project
+    tasks: list[PromoteTask] = Field(min_length=1)
+
+
+class PromoteResult(BaseModel):
+    idea: IdeaRead
+    tasks: list[TaskRead]
+
+
+@router.post("/{idea_id}/promote", response_model=PromoteResult)
+def promote_idea(idea_id: int, body: IdeaPromote, session: SessionDep):
+    idea, created = ideas.promote_idea(
+        session, idea_id, body.project_id, [t.model_dump() for t in body.tasks]
+    )
+    return {"idea": _read_by_id(session, idea), "tasks": created}

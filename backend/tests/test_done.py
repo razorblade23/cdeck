@@ -95,6 +95,23 @@ def test_done_shows_last_14_days_by_default_and_everything_on_request(
     assert titles(board(client, pid)["done"]) == ["recent"]
 
 
+def test_reopening_a_done_task_into_a_full_now_is_refused(
+    client: TestClient, tmp_path: Path, clock
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    make_task(client, pid, "a", column="now")
+    make_task(client, pid, "b", column="now")
+    done = make_task(client, pid, "old", column="done")
+
+    response = move(client, done["id"], "now", 0)
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "wip_limit_reached"
+    state = board(client, pid)
+    assert titles(state["done"]) == ["old"]
+    assert state["done"][0]["finished_at"] is not None
+
+
 def test_reopening_moves_the_task_out_of_done(client: TestClient, tmp_path: Path, clock) -> None:
     pid = make_project(client, tmp_path)["id"]
     task = make_task(client, pid, "a", column="done")

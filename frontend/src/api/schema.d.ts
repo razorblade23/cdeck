@@ -212,6 +212,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ideas/{idea_id}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promote Idea */
+        post: operations["promote_idea_api_ideas__idea_id__promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -241,6 +258,13 @@ export interface components {
             text: string;
             /** Project Id */
             project_id?: number | null;
+        };
+        /** IdeaPromote */
+        IdeaPromote: {
+            /** Project Id */
+            project_id?: number | null;
+            /** Tasks */
+            tasks: components["schemas"]["PromoteTask"][];
         };
         /** IdeaRead */
         IdeaRead: {
@@ -351,6 +375,27 @@ export interface components {
             working_dir?: string | null;
             /** Github Repo */
             github_repo?: string | null;
+        };
+        /** PromoteResult */
+        PromoteResult: {
+            idea: components["schemas"]["IdeaRead"];
+            /** Tasks */
+            tasks: components["schemas"]["TaskRead"][];
+        };
+        /** PromoteTask */
+        PromoteTask: {
+            /** Title */
+            title: string;
+            /** Body */
+            body?: string | null;
+            /**
+             * Column
+             * @default later
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+            /** Position */
+            position?: number | null;
         };
         /** TaskCreate */
         TaskCreate: {
@@ -954,6 +999,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdeaRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    promote_idea_api_ideas__idea_id__promote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                idea_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdeaPromote"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromoteResult"];
                 };
             };
             /** @description Validation Error */

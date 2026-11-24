@@ -138,6 +138,46 @@ def _make_room_in_now(
     _renumber(session, [t for t in now if t.id != outgoing.id])
 
 
+def add_task(
+    session: Session,
+    project_id: int,
+    title: str,
+    body: str | None,
+    column: str,
+    swap_out_task_id: int | None = None,
+    swap_destination: str | None = None,
+    position: int | None = None,
+    source_idea_id: int | None = None,
+) -> Task:
+    """Add a Task to a Column (bottom unless `position` is given) without committing.
+
+    Now is counted across all Projects. Callers own the transaction, so several Tasks can be
+    added all-or-nothing.
+    """
+    ensure_not_archived(get_project(session, project_id))
+    title = _clean_title(title)
+    if column not in COLUMNS:
+        raise InvalidInput("column_unknown", f"Unknown Column {column!r}.")
+    if position is not None and position < 0:
+        raise InvalidInput("position_negative", "Position cannot be negative.")
+    if column == "now":
+        _make_room_in_now(session, None, swap_out_task_id, swap_destination)
+    task = Task(
+        project_id=project_id,
+        title=title,
+        body=body,
+        column=column,
+        finished_at=utcnow() if column == "done" else None,
+        source_idea_id=source_idea_id,
+    )
+    target = _column_tasks(session, project_id, column)
+    target.insert(len(target) if position is None else min(position, len(target)), task)
+    session.add(task)
+    _renumber(session, target)
+    session.flush()  # later Tasks in the same transaction must see this one (e.g. in the Now count)
+    return task
+
+
 def create_task(
     session: Session,
     project_id: int,
@@ -148,20 +188,7 @@ def create_task(
     swap_destination: str | None = None,
 ) -> Task:
     """Create a Task at the bottom of its Column (Now is counted across all Projects)."""
-    ensure_not_archived(get_project(session, project_id))
-    title = _clean_title(title)
-    if column == "now":
-        _make_room_in_now(session, None, swap_out_task_id, swap_destination)
-    count = len(_column_tasks(session, project_id, column))
-    task = Task(
-        project_id=project_id,
-        title=title,
-        body=body,
-        column=column,
-        position=count,
-        finished_at=utcnow() if column == "done" else None,
-    )
-    session.add(task)
+    task = add_task(session, project_id, title, body, column, swap_out_task_id, swap_destination)
     session.commit()
     session.refresh(task)
     return task

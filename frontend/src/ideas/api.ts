@@ -53,3 +53,15 @@ export function useDropIdea(id: number) {
     onSuccess: refresh,
   })
 }
+
+export type IdeaPromote = components['schemas']['IdeaPromote']
+export type PromoteResult = components['schemas']['PromoteResult']
+
+/** Promoting creates Tasks too, so every board is refreshed along with the Inbox. */
+export function usePromoteIdea(id: number) {
+  const refresh = useRefreshIdeas()
+  return useMutation({
+    mutationFn: (body: IdeaPromote) => apiPost<PromoteResult>(`/ideas/${id}/promote`, body),
+    onSuccess: refresh,
+  })
+}

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import type { Project } from '../projects/api'
+import { PromoteDialog } from './PromoteDialog'
 import { useDropIdea, useInbox, useUpdateIdea, type Idea, type InboxFilter } from './api'
 
 type Props = { projects: Project[]; initialFilter: InboxFilter }
@@ -47,6 +48,7 @@ export function Inbox({ projects, initialFilter }: Props) {
 
 function IdeaRow({ idea, projects }: { idea: Idea; projects: Project[] }) {
   const [editing, setEditing] = useState(false)
+  const [promoting, setPromoting] = useState(false)
   const drop = useDropIdea(idea.id)
 
   function confirmDrop() {
@@ -67,10 +69,14 @@ function IdeaRow({ idea, projects }: { idea: Idea; projects: Project[] }) {
           </small>
           <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
             <button onClick={() => setEditing(true)}>Edit</button>
+            <button onClick={() => setPromoting(true)}>Promote</button>
             <button onClick={confirmDrop} disabled={drop.isPending}>
               Drop
             </button>
           </div>
+          {promoting && (
+            <PromoteDialog idea={idea} projects={projects} onClose={() => setPromoting(false)} />
+          )}
           {drop.error && (
             <p role="alert" style={{ color: 'crimson', margin: 0 }}>
               {drop.error.message}
