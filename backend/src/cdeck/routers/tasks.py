@@ -53,8 +53,8 @@ class TaskUpdate(BaseModel):
 
 
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
-def read_board(project_id: int, session: SessionDep):
-    return tasks.read_board(session, project_id)
+def read_board(project_id: int, session: SessionDep, all_done: bool = False):
+    return tasks.read_board(session, project_id, all_done)
 
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)

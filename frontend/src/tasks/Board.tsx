@@ -21,9 +21,10 @@ import {
 import { TaskPanel } from './TaskPanel'
 
 export function Board({ projectId }: { projectId: number }) {
-  const board = useBoard(projectId)
+  const [allDone, setAllDone] = useState(false)
+  const board = useBoard(projectId, allDone)
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
-  const move = useMoveTask(projectId)
+  const move = useMoveTask(projectId, allDone)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
   function onDragEnd({ active, over }: DragEndEvent) {
@@ -70,6 +71,8 @@ export function Board({ projectId }: { projectId: number }) {
           label={column.label}
           tasks={board.data[column.name]}
           onOpen={setOpenTaskId}
+          allDone={allDone}
+          onToggleAllDone={() => setAllDone((value) => !value)}
         />
       ))}
       {openTask && (
@@ -92,6 +95,8 @@ function Column(props: {
   label: string
   tasks: Task[]
   onOpen: (id: number) => void
+  allDone: boolean
+  onToggleAllDone: () => void
 }) {
   const [adding, setAdding] = useState(false)
   const { setNodeRef } = useDroppable({ id: `column-${props.name}` })
@@ -107,6 +112,12 @@ function Column(props: {
           +
         </button>
       </header>
+      {props.name === 'done' && (
+        <label style={{ fontSize: '0.85rem' }}>
+          <input type="checkbox" checked={props.allDone} onChange={props.onToggleAllDone} /> Show
+          all (default: last 14 days)
+        </label>
+      )}
       <SortableContext items={props.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
         <ul
           style={{

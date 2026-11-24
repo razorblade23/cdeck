@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Any
 
 from sqlmodel import Session, col, func, select
@@ -7,6 +8,7 @@ from cdeck.board.models import Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 
 COLUMNS = ("now", "next", "later", "done")
+DONE_WINDOW = timedelta(days=14)
 
 
 def _clean_title(title: str) -> str:
@@ -23,15 +25,27 @@ def get_task(session: Session, task_id: int) -> Task:
     return task
 
 
-def read_board(session: Session, project_id: int) -> dict[str, list[Task]]:
-    """The Project's Tasks grouped by Column, each in position order."""
+def read_board(session: Session, project_id: int, all_done: bool = False) -> dict[str, list[Task]]:
+    """The Project's Tasks grouped by Column.
+
+    Now, Next and Later are in position order. Done is newest finish first, limited to the
+    last 14 days unless `all_done` is set.
+    """
     get_project(session, project_id)
     query = (
-        select(Task).where(Task.project_id == project_id).order_by(col(Task.position), col(Task.id))
+        select(Task)
+        .where(Task.project_id == project_id, Task.column != "done")
+        .order_by(col(Task.position), col(Task.id))
     )
     board: dict[str, list[Task]] = {column: [] for column in COLUMNS}
     for task in session.exec(query):
         board[task.column].append(task)
+    done = select(Task).where(Task.project_id == project_id, Task.column == "done")
+    if not all_done:
+        done = done.where(col(Task.finished_at) >= utcnow() - DONE_WINDOW)
+    board["done"] = list(
+        session.exec(done.order_by(col(Task.finished_at).desc(), col(Task.id).desc()))
+    )
     return board
 
 
@@ -50,6 +64,7 @@ def create_task(
         body=body,
         column=column,
         position=0 if top is None else top + 1,
+        finished_at=utcnow() if column == "done" else None,
     )
     session.add(task)
     session.commit()
@@ -108,6 +123,10 @@ def move_task(session: Session, task_id: int, column: str, position: int) -> Tas
         )
     target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
     target.insert(min(position, len(target)), task)
+    if column == "done" and source != "done":
+        task.finished_at = utcnow()
+    elif column != "done":
+        task.finished_at = None
     task.column = column
     task.updated_at = utcnow()
     session.add(task)

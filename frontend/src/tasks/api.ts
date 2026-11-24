@@ -16,12 +16,15 @@ export const COLUMNS: { name: ColumnName; label: string }[] = [
   { name: 'done', label: 'Done' },
 ]
 
+// Prefix of every cached board of a Project (the "all Done" and "last 14 days" views).
 const boardKey = (projectId: number) => ['board', projectId]
+const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(projectId), { allDone }]
 
-export function useBoard(projectId: number) {
+export function useBoard(projectId: number, allDone = false) {
   return useQuery({
-    queryKey: boardKey(projectId),
-    queryFn: () => apiGet<Board>(`/projects/${projectId}/board`),
+    queryKey: boardViewKey(projectId, allDone),
+    queryFn: () =>
+      apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
   })
 }
 
@@ -56,14 +59,18 @@ export function applyMove(board: Board, taskId: number, column: ColumnName, posi
   const next = { ...board }
   for (const c of COLUMNS) next[c.name] = board[c.name].filter((t) => t.id !== taskId)
   const target = [...next[column]]
-  target.splice(Math.min(position, target.length), 0, { ...task, column })
+  // Done is ordered by finish time, not by position: a newly finished Task goes on top, and a
+  // reorder within Done changes nothing.
+  const insertAt = column === 'done' ? 0 : Math.min(position, target.length)
+  if (column === 'done' && task.column === 'done') return board
+  target.splice(insertAt, 0, { ...task, column })
   next[column] = target
   return next
 }
 
-export function useMoveTask(projectId: number) {
+export function useMoveTask(projectId: number, allDone = false) {
   const queryClient = useQueryClient()
-  const key = boardKey(projectId)
+  const key = boardViewKey(projectId, allDone)
   return useMutation({
     mutationFn: ({ taskId, ...body }: TaskMove & { taskId: number }) =>
       apiPost<Task>(`/tasks/${taskId}/move`, body),
@@ -76,6 +83,6 @@ export function useMoveTask(projectId: number) {
     onError: (_error, _vars, context) => {
       if (context?.previous) queryClient.setQueryData(key, context.previous)
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: boardKey(projectId) }),
   })
 }

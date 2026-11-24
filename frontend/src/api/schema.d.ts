@@ -490,7 +490,9 @@ export interface operations {
     };
     read_board_api_projects__project_id__board_get: {
         parameters: {
-            query?: never;
+            query?: {
+                all_done?: boolean;
+            };
             header?: never;
             path: {
                 project_id: number;
