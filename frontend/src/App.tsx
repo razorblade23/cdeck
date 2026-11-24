@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react'
 import { useCreateProject, useProjects, useUpdateProject, type Project } from './projects/api'
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
+import { IdeaBadge } from './ideas/IdeaBadge'
+import { Inbox } from './ideas/Inbox'
+import { QuickCapture } from './ideas/QuickCapture'
+
+/** True while the user is typing somewhere, so single-key shortcuts must not fire. */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}
 
 const LAST_PROJECT_KEY = 'cdeck.lastProjectId'
 
@@ -10,7 +19,7 @@ function readLastProjectId(): number | null {
   return raw === null ? null : Number(raw)
 }
 
-type Mode = 'board' | 'create' | 'edit'
+type Mode = 'board' | 'create' | 'edit' | 'inbox'
 
 export default function App() {
   const projects = useProjects()
@@ -24,6 +33,19 @@ export default function App() {
   useEffect(() => {
     if (current) localStorage.setItem(LAST_PROJECT_KEY, String(current.id))
   }, [current])
+
+  const [capturing, setCapturing] = useState(false)
+
+  // `i` opens quick capture from anywhere, except while typing in an input.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'i' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
+      e.preventDefault()
+      setCapturing(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   function select(id: number) {
     setLastId(id)
@@ -62,9 +84,24 @@ export default function App() {
         )}
         {!firstRun && <button onClick={() => setMode('create')}>New project</button>}
         {current && <button onClick={() => setMode('edit')}>Edit project</button>}
+        <button onClick={() => setMode('inbox')}>Inbox</button>
       </header>
+      {capturing && (
+        <QuickCapture
+          projects={list}
+          defaultProjectId={current?.id ?? null}
+          onClose={() => setCapturing(false)}
+        />
+      )}
       <main style={{ padding: '2rem' }}>
-        {firstRun ? (
+        {mode === 'inbox' ? (
+          // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
+          <Inbox
+            key={current?.id ?? 'none'}
+            projects={list}
+            initialFilter={current?.id ?? 'all'}
+          />
+        ) : firstRun ? (
           <CreateProject
             heading="Create your first Project"
             onDone={(p) => select(p.id)}
@@ -85,7 +122,10 @@ export default function App() {
         ) : (
           current && (
             <>
-              <h1>{current.name}</h1>
+              <h1>
+                {current.name}{' '}
+                <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
+              </h1>
               <Board key={current.id} projectId={current.id} />
             </>
           )

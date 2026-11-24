@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from cdeck.board import tasks
+from cdeck.board import ideas, tasks
 from cdeck.db import get_session
 
 router = APIRouter(tags=["tasks"])
@@ -33,6 +33,7 @@ class BoardRead(BaseModel):
     next: list[TaskRead]
     later: list[TaskRead]
     done: list[TaskRead]
+    open_idea_count: int
 
 
 class TaskCreate(BaseModel):
@@ -49,7 +50,8 @@ class TaskUpdate(BaseModel):
 
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
 def read_board(project_id: int, session: SessionDep):
-    return tasks.read_board(session, project_id)
+    columns = tasks.read_board(session, project_id)
+    return {**columns, "open_idea_count": ideas.count_open(session, project_id)}
 
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
