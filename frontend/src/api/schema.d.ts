@@ -167,7 +167,8 @@ export interface components {
         /** BoardRead */
         BoardRead: {
             /** Now */
-            now: components["schemas"]["TaskRead"][];
+            now: components["schemas"]["NowTaskRead"][];
+            wip: components["schemas"]["WipStatus"];
             /** Next */
             next: components["schemas"]["TaskRead"][];
             /** Later */
@@ -179,6 +180,40 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** NowTaskRead */
+        NowTaskRead: {
+            /** Id */
+            id: number;
+            /** Project Id */
+            project_id: number;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string | null;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+            /** Position */
+            position: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Source Idea Id */
+            source_idea_id: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Project Name */
+            project_name: string;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -233,6 +268,10 @@ export interface components {
              * @enum {string}
              */
             column: "now" | "next" | "later" | "done";
+            /** Swap Out Task Id */
+            swap_out_task_id?: number | null;
+            /** Swap Destination */
+            swap_destination?: ("now" | "next" | "later" | "done") | null;
         };
         /** TaskMove */
         TaskMove: {
@@ -243,6 +282,10 @@ export interface components {
             column: "now" | "next" | "later" | "done";
             /** Position */
             position: number;
+            /** Swap Out Task Id */
+            swap_out_task_id?: number | null;
+            /** Swap Destination */
+            swap_destination?: ("now" | "next" | "later" | "done") | null;
         };
         /** TaskRead */
         TaskRead: {
@@ -295,6 +338,17 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WipStatus */
+        WipStatus: {
+            /** Count */
+            count: number;
+            /** Target */
+            target: number;
+            /** Cap */
+            cap: number;
+            /** Over Target */
+            over_target: boolean;
         };
     };
     responses: never;

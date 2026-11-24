@@ -28,8 +28,20 @@ class TaskRead(BaseModel):
     updated_at: datetime
 
 
+class NowTaskRead(TaskRead):
+    project_name: str
+
+
+class WipStatus(BaseModel):
+    count: int
+    target: int
+    cap: int
+    over_target: bool
+
+
 class BoardRead(BaseModel):
-    now: list[TaskRead]
+    now: list[NowTaskRead]
+    wip: WipStatus
     next: list[TaskRead]
     later: list[TaskRead]
     done: list[TaskRead]
@@ -39,11 +51,15 @@ class TaskCreate(BaseModel):
     title: str
     body: str | None = None
     column: ColumnName = "later"
+    swap_out_task_id: int | None = None
+    swap_destination: ColumnName | None = None
 
 
 class TaskMove(BaseModel):
     column: ColumnName
     position: int = Field(ge=0)
+    swap_out_task_id: int | None = None
+    swap_destination: ColumnName | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -59,7 +75,15 @@ def read_board(project_id: int, session: SessionDep):
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
 def create_task(project_id: int, body: TaskCreate, session: SessionDep):
-    return tasks.create_task(session, project_id, body.title, body.body, body.column)
+    return tasks.create_task(
+        session,
+        project_id,
+        body.title,
+        body.body,
+        body.column,
+        body.swap_out_task_id,
+        body.swap_destination,
+    )
 
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)
@@ -83,4 +107,11 @@ def delete_task(task_id: int, session: SessionDep):
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)
 def move_task(task_id: int, body: TaskMove, session: SessionDep):
-    return tasks.move_task(session, task_id, body.column, body.position)
+    return tasks.move_task(
+        session,
+        task_id,
+        body.column,
+        body.position,
+        body.swap_out_task_id,
+        body.swap_destination,
+    )

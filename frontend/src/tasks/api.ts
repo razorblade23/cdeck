@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiDelete, apiGet, apiPatch, apiPost } from '../api/client'
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '../api/client'
 import type { components } from '../api/schema'
 
 export type Task = components['schemas']['TaskRead']
@@ -7,7 +7,20 @@ export type Board = components['schemas']['BoardRead']
 export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
+export type NowTask = components['schemas']['NowTaskRead']
 export type ColumnName = Task['column']
+export type SwapDestination = Exclude<ColumnName, 'now'>
+
+/** A card on the board; Now strip cards also carry their Project's name. */
+export type CardTask = Task & { project_name?: string }
+
+/** The Now Tasks carried by a WIP refusal (409 `wip_limit_reached`), or null for any other error. */
+export function wipRefusal(error: unknown): NowTask[] | null {
+  if (error instanceof ApiError && error.status === 409 && error.reason === 'wip_limit_reached') {
+    return (error.data?.now_tasks as NowTask[] | undefined) ?? []
+  }
+  return null
+}
 
 export const COLUMNS: { name: ColumnName; label: string }[] = [
   { name: 'now', label: 'Now' },
@@ -16,7 +29,10 @@ export const COLUMNS: { name: ColumnName; label: string }[] = [
   { name: 'done', label: 'Done' },
 ]
 
+// Now is shared by all Projects, so any change can affect every board: key by Project but
+// invalidate by the common prefix.
 const boardKey = (projectId: number) => ['board', projectId]
+const allBoards = ['board']
 
 export function useBoard(projectId: number) {
   return useQuery({
@@ -29,36 +45,37 @@ export function useCreateTask(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: TaskCreate) => apiPost<Task>(`/projects/${projectId}/tasks`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: boardKey(projectId) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
 
-export function useUpdateTask(projectId: number, taskId: number) {
+export function useUpdateTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: TaskUpdate) => apiPatch<Task>(`/tasks/${taskId}`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: boardKey(projectId) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
 
-export function useDeleteTask(projectId: number, taskId: number) {
+export function useDeleteTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => apiDelete(`/tasks/${taskId}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: boardKey(projectId) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
 
 /** The board as it will look after a move; mirrors the server's rule (past the end means the bottom). */
 export function applyMove(board: Board, taskId: number, column: ColumnName, position: number): Board {
-  const task = COLUMNS.flatMap((c) => board[c.name]).find((t) => t.id === taskId)
+  const cards = board as unknown as Record<ColumnName, CardTask[]>
+  const task = COLUMNS.flatMap((c) => cards[c.name]).find((t) => t.id === taskId)
   if (!task) return board
-  const next = { ...board }
-  for (const c of COLUMNS) next[c.name] = board[c.name].filter((t) => t.id !== taskId)
+  const next = { ...cards }
+  for (const c of COLUMNS) next[c.name] = cards[c.name].filter((t) => t.id !== taskId)
   const target = [...next[column]]
   target.splice(Math.min(position, target.length), 0, { ...task, column })
   next[column] = target
-  return next
+  return { ...board, ...next } as unknown as Board
 }
 
 export function useMoveTask(projectId: number) {
@@ -76,6 +93,6 @@ export function useMoveTask(projectId: number) {
     onError: (_error, _vars, context) => {
       if (context?.previous) queryClient.setQueryData(key, context.previous)
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }

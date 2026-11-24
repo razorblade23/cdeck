@@ -4,11 +4,14 @@
 export class ApiError extends Error {
   status: number
   reason?: string
+  /** The full JSON error body, e.g. the Now Tasks of a WIP refusal. */
+  data?: Record<string, unknown>
 
-  constructor(status: number, message: string, reason?: string) {
+  constructor(status: number, message: string, reason?: string, data?: Record<string, unknown>) {
     super(message)
     this.status = status
     this.reason = reason
+    this.data = data
   }
 }
 
@@ -21,14 +24,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!response.ok) {
     let message = `${method} /api${path} failed: ${response.status}`
     let reason: string | undefined
+    let errorData: Record<string, unknown> | undefined
     try {
       const data = await response.json()
       if (typeof data.message === 'string') message = data.message
       if (typeof data.reason === 'string') reason = data.reason
+      errorData = data
     } catch {
       // non-JSON error body; keep the generic message
     }
-    throw new ApiError(response.status, message, reason)
+    throw new ApiError(response.status, message, reason, errorData)
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>

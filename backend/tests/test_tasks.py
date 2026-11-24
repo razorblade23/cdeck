@@ -23,7 +23,13 @@ def titles(tasks: list[dict]) -> list[str]:
 def test_fresh_board_has_four_empty_columns(client: TestClient, tmp_path: Path) -> None:
     project = make_project(client, tmp_path)
 
-    assert board(client, project["id"]) == {"now": [], "next": [], "later": [], "done": []}
+    state = board(client, project["id"])
+    assert {k: state[k] for k in ("now", "next", "later", "done")} == {
+        "now": [],
+        "next": [],
+        "later": [],
+        "done": [],
+    }
 
 
 def test_board_of_unknown_project_is_404(client: TestClient) -> None:

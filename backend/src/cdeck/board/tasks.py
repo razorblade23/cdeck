@@ -1,9 +1,9 @@
 from typing import Any
 
-from sqlmodel import Session, col, func, select
+from sqlmodel import Session, col, select
 
-from cdeck.board.errors import InvalidInput, NotFound
-from cdeck.board.models import Task, utcnow
+from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
+from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 
 COLUMNS = ("now", "next", "later", "done")
@@ -23,34 +23,123 @@ def get_task(session: Session, task_id: int) -> Task:
     return task
 
 
-def read_board(session: Session, project_id: int) -> dict[str, list[Task]]:
-    """The Project's Tasks grouped by Column, each in position order."""
+WIP_TARGET = 1
+WIP_CAP = 2
+
+
+def _now_tasks(session: Session) -> list[Task]:
+    """The global Now strip: every Project's Now Tasks in position order."""
+    return list(
+        session.exec(
+            select(Task).where(Task.column == "now").order_by(col(Task.position), col(Task.id))
+        )
+    )
+
+
+def _strip_entry(task: Task, names: dict[int, str]) -> dict[str, Any]:
+    return {**task.model_dump(mode="json"), "project_name": names[task.project_id]}
+
+
+def _now_strip(session: Session) -> list[dict[str, Any]]:
+    names = {p.id: p.name for p in session.exec(select(Project))}
+    return [_strip_entry(t, names) for t in _now_tasks(session)]
+
+
+def read_board(session: Session, project_id: int) -> dict[str, Any]:
+    """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status."""
     get_project(session, project_id)
     query = (
-        select(Task).where(Task.project_id == project_id).order_by(col(Task.position), col(Task.id))
+        select(Task)
+        .where(Task.project_id == project_id, Task.column != "now")
+        .order_by(col(Task.position), col(Task.id))
     )
-    board: dict[str, list[Task]] = {column: [] for column in COLUMNS}
+    board: dict[str, Any] = {column: [] for column in COLUMNS}
     for task in session.exec(query):
         board[task.column].append(task)
+    strip = _now_strip(session)
+    board["now"] = strip
+    board["wip"] = {
+        "count": len(strip),
+        "target": WIP_TARGET,
+        "cap": WIP_CAP,
+        "over_target": len(strip) > WIP_TARGET,
+    }
     return board
 
 
+def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
+    """A Column's Tasks in position order; Now spans all Projects, the others are per Project."""
+    query = select(Task).where(Task.column == column)
+    if column != "now":
+        query = query.where(Task.project_id == project_id)
+    return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
+
+
+def _renumber(session: Session, tasks: list[Task]) -> None:
+    for index, task in enumerate(tasks):
+        if task.position != index:
+            task.position = index
+            session.add(task)
+
+
+def _make_room_in_now(
+    session: Session,
+    entering: Task | None,
+    swap_out_task_id: int | None,
+    swap_destination: str | None,
+) -> None:
+    """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
+
+    `entering` is the Task being moved in (None when a new Task is being created). Nothing is
+    changed unless the entry is allowed; the caller commits.
+    """
+    if swap_destination is not None and swap_destination not in COLUMNS[1:]:
+        raise InvalidInput(
+            "swap_destination_invalid", "A swapped-out Task goes to Next, Later or Done."
+        )
+    now = _now_tasks(session)
+    if swap_out_task_id is None:
+        if len(now) >= WIP_CAP:
+            names = {p.id: p.name for p in session.exec(select(Project))}
+            raise RuleViolation(
+                "wip_limit_reached",
+                f"Now already holds {len(now)} Tasks.",
+                target=WIP_TARGET,
+                cap=WIP_CAP,
+                now_tasks=[_strip_entry(t, names) for t in now],
+            )
+        return
+    outgoing = get_task(session, swap_out_task_id)
+    if outgoing.column != "now" or (entering is not None and outgoing.id == entering.id):
+        raise InvalidInput("swap_out_not_in_now", "The Task to swap out must be in Now.")
+    destination = swap_destination or "next"
+    ensure_not_archived(get_project(session, outgoing.project_id))
+    others = [
+        t for t in _column_tasks(session, outgoing.project_id, destination) if t.id != outgoing.id
+    ]
+    outgoing.column = destination
+    outgoing.updated_at = utcnow()
+    session.add(outgoing)
+    _renumber(session, [outgoing, *others])
+    _renumber(session, [t for t in now if t.id != outgoing.id])
+
+
 def create_task(
-    session: Session, project_id: int, title: str, body: str | None, column: str
+    session: Session,
+    project_id: int,
+    title: str,
+    body: str | None,
+    column: str,
+    swap_out_task_id: int | None = None,
+    swap_destination: str | None = None,
 ) -> Task:
-    """Create a Task at the bottom of its Column."""
+    """Create a Task at the bottom of its Column (Now is counted across all Projects)."""
     ensure_not_archived(get_project(session, project_id))
     title = _clean_title(title)
-    top = session.exec(
-        select(func.max(Task.position)).where(Task.project_id == project_id, Task.column == column)
-    ).one()
-    task = Task(
-        project_id=project_id,
-        title=title,
-        body=body,
-        column=column,
-        position=0 if top is None else top + 1,
-    )
+    if column == "now":
+        _make_room_in_now(session, None, swap_out_task_id, swap_destination)
+    count = len(_column_tasks(session, project_id, column))
+    task = Task(project_id=project_id, title=title, body=body, column=column, position=count)
     session.add(task)
     session.commit()
     session.refresh(task)
@@ -76,32 +165,29 @@ def delete_task(session: Session, task_id: int) -> None:
     session.commit()
 
 
-def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
-    """A Column's Tasks in position order; Now spans all Projects, the others are per Project."""
-    query = select(Task).where(Task.column == column)
-    if column != "now":
-        query = query.where(Task.project_id == project_id)
-    return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
-
-
-def _renumber(session: Session, tasks: list[Task]) -> None:
-    for index, task in enumerate(tasks):
-        if task.position != index:
-            task.position = index
-            session.add(task)
-
-
-def move_task(session: Session, task_id: int, column: str, position: int) -> Task:
+def move_task(
+    session: Session,
+    task_id: int,
+    column: str,
+    position: int,
+    swap_out_task_id: int | None = None,
+    swap_destination: str | None = None,
+) -> Task:
     """Move a Task to `column` at `position` (past the end means the bottom).
 
-    The source and target Columns are renumbered in the same transaction.
+    The source and target Columns are renumbered in the same transaction. Entering a full Now
+    is refused unless `swap_out_task_id` names a Now Task to push out (to `swap_destination`,
+    Next by default), in which case both moves happen together.
     """
     task = get_task(session, task_id)
+    ensure_not_archived(get_project(session, task.project_id))
     if column not in COLUMNS:
         raise InvalidInput("column_unknown", f"Unknown Column {column!r}.")
     if position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
     source = task.column
+    if column == "now" and source != "now":
+        _make_room_in_now(session, task, swap_out_task_id, swap_destination)
     if source != column:
         _renumber(
             session, [t for t in _column_tasks(session, task.project_id, source) if t.id != task.id]

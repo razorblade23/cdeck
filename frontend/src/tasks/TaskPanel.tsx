@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useDeleteTask, useUpdateTask, type Task } from './api'
 
-type Props = { projectId: number; task: Task; onClose: () => void }
+type Props = { task: Task; onClose: () => void }
 
 /** Detail panel: edit a Task's title and body, or delete it after confirming. */
-export function TaskPanel({ projectId, task, onClose }: Props) {
-  const update = useUpdateTask(projectId, task.id)
-  const remove = useDeleteTask(projectId, task.id)
+export function TaskPanel({ task, onClose }: Props) {
+  const update = useUpdateTask(task.id)
+  const remove = useDeleteTask(task.id)
   const [title, setTitle] = useState(task.title)
   const [body, setBody] = useState(task.body ?? '')
 

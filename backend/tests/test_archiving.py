@@ -65,6 +65,19 @@ def test_creating_a_task_in_an_archived_project_is_refused(
     assert response.json()["reason"] == "project_archived"
 
 
+def test_moving_a_task_in_an_archived_project_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path)
+    task = make_task(client, project["id"], "a", column="later")
+    archive(client, project["id"])
+
+    response = client.post(f"/api/tasks/{task['id']}/move", json={"column": "next", "position": 0})
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "project_archived"
+
+
 def test_unarchive_brings_back_the_project_and_its_tasks_unchanged(
     client: TestClient, tmp_path: Path
 ) -> None:

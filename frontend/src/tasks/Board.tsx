@@ -15,14 +15,28 @@ import {
   useBoard,
   useCreateTask,
   useMoveTask,
+  wipRefusal,
+  type CardTask,
   type ColumnName,
-  type Task,
+  type NowTask,
+  type SwapDestination,
 } from './api'
+import { SwapDialog } from './SwapDialog'
 import { TaskPanel } from './TaskPanel'
 
-export function Board({ projectId }: { projectId: number }) {
+type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
+/** A refused move or create, waiting for the user to pick a Task to swap out of Now. */
+type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
+
+export function Board(props: {
+  projectId: number
+  initialOpenTaskId: number | null
+  onOpenInProject: (projectId: number, taskId: number) => void
+}) {
+  const { projectId } = props
   const board = useBoard(projectId)
-  const [openTaskId, setOpenTaskId] = useState<number | null>(null)
+  const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
+  const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const move = useMoveTask(projectId)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
@@ -45,41 +59,75 @@ export function Board({ projectId }: { projectId: number }) {
     }
     const current = board.data[column].findIndex((t) => t.id === taskId)
     if (current === position) return
-    move.mutate({ taskId, column, position })
+    const vars = { taskId, column, position }
+    move.mutate(vars, {
+      onError: (error) => {
+        const nowTasks = wipRefusal(error)
+        if (nowTasks) {
+          setPendingSwap({ nowTasks, retry: (swap) => move.mutate({ ...vars, ...swap }) })
+        }
+      },
+    })
+  }
+
+  function openTask(task: CardTask) {
+    if (task.project_id === projectId) setOpenTaskId(task.id)
+    else props.onOpenInProject(task.project_id, task.id)
   }
 
   if (board.isPending) return <p>Loading…</p>
   if (board.isError) return <p role="alert">Could not load the board.</p>
 
-  const openTask = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
+  const openedTask = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
 
   return (
     <>
-    {move.isError && (
+    {move.isError && !wipRefusal(move.error) && (
       <p role="alert" style={{ color: 'crimson' }}>
         Could not move the task: {move.error.message}
       </p>
     )}
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}>
-    <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
-      {COLUMNS.map((column) => (
-        <Column
-          key={column.name}
-          projectId={projectId}
-          name={column.name}
-          label={column.label}
-          tasks={board.data[column.name]}
-          onOpen={setOpenTaskId}
-        />
-      ))}
-      {openTask && (
-        <TaskPanel
-          key={openTask.id}
-          projectId={projectId}
-          task={openTask}
-          onClose={() => setOpenTaskId(null)}
-        />
-      )}
+    {pendingSwap && (
+      <SwapDialog
+        nowTasks={pendingSwap.nowTasks}
+        onCancel={() => setPendingSwap(null)}
+        onConfirm={(swap) => {
+          pendingSwap.retry(swap)
+          setPendingSwap(null)
+        }}
+      />
+    )}
+    <div style={{ display: 'grid', gap: '1rem' }}>
+      <Column
+        projectId={projectId}
+        name="now"
+        label="Now"
+        tasks={board.data.now}
+        onOpen={openTask}
+        onWipRefused={setPendingSwap}
+        wip={board.data.wip}
+      />
+      <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
+        {COLUMNS.filter((c) => c.name !== 'now').map((column) => (
+          <Column
+            key={column.name}
+            projectId={projectId}
+            name={column.name}
+            label={column.label}
+            tasks={board.data[column.name]}
+            onOpen={openTask}
+            onWipRefused={setPendingSwap}
+          />
+        ))}
+        {openedTask && (
+          <TaskPanel
+            key={openedTask.id}
+            task={openedTask}
+            onClose={() => setOpenTaskId(null)}
+          />
+        )}
+      </div>
     </div>
     </DndContext>
     </>
@@ -90,8 +138,11 @@ function Column(props: {
   projectId: number
   name: ColumnName
   label: string
-  tasks: Task[]
-  onOpen: (id: number) => void
+  tasks: CardTask[]
+  onOpen: (task: CardTask) => void
+  onWipRefused: (swap: PendingSwap) => void
+  /** Only the Now strip carries the WIP status. */
+  wip?: { count: number; target: number; cap: number; over_target: boolean }
 }) {
   const [adding, setAdding] = useState(false)
   const { setNodeRef } = useDroppable({ id: `column-${props.name}` })
@@ -99,10 +150,25 @@ function Column(props: {
     <section
       ref={setNodeRef}
       aria-label={props.label}
-      style={{ flex: 1, minWidth: 0, background: '#8881', borderRadius: 6, padding: '0.5rem' }}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        background: props.wip?.over_target ? '#f59e0b33' : '#8881',
+        border: props.wip?.over_target ? '1px solid #f59e0b' : '1px solid transparent',
+        borderRadius: 6,
+        padding: '0.5rem',
+      }}
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ fontSize: '1rem', margin: 0 }}>{props.label}</h2>
+        <h2 style={{ fontSize: '1rem', margin: 0 }}>
+          {props.label}
+          {props.wip && (
+            <small style={{ marginLeft: 8, fontWeight: 'normal' }}>
+              {props.wip.count} of {props.wip.target}
+              {props.wip.over_target && ' (over target)'}
+            </small>
+          )}
+        </h2>
         <button aria-label={`Add task to ${props.label}`} onClick={() => setAdding(true)}>
           +
         </button>
@@ -128,13 +194,14 @@ function Column(props: {
           projectId={props.projectId}
           column={props.name}
           onDone={() => setAdding(false)}
+          onWipRefused={props.onWipRefused}
         />
       )}
     </section>
   )
 }
 
-function SortableCard({ task, onOpen }: { task: Task; onOpen: (id: number) => void }) {
+function SortableCard({ task, onOpen }: { task: CardTask; onOpen: (task: CardTask) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
   })
@@ -150,26 +217,43 @@ function SortableCard({ task, onOpen }: { task: Task; onOpen: (id: number) => vo
       {...listeners}
     >
       <button
-        onClick={() => onOpen(task.id)}
+        onClick={() => onOpen(task)}
         style={{ width: '100%', textAlign: 'left', padding: '0.5rem' }}
       >
+        {task.project_name && (
+          <small style={{ display: 'block', opacity: 0.7 }}>{task.project_name}</small>
+        )}
         {task.title}
       </button>
     </li>
   )
 }
 
-function NewTask(props: { projectId: number; column: ColumnName; onDone: () => void }) {
+function NewTask(props: {
+  projectId: number
+  column: ColumnName
+  onDone: () => void
+  onWipRefused: (swap: PendingSwap) => void
+}) {
   const create = useCreateTask(props.projectId)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    create.mutate(
-      { title, body: body.trim() === '' ? null : body, column: props.column },
-      { onSuccess: props.onDone },
-    )
+    const vars = { title, body: body.trim() === '' ? null : body, column: props.column }
+    create.mutate(vars, {
+      onSuccess: props.onDone,
+      onError: (error) => {
+        const nowTasks = wipRefusal(error)
+        if (nowTasks) {
+          props.onWipRefused({
+            nowTasks,
+            retry: (swap) => create.mutate({ ...vars, ...swap }, { onSuccess: props.onDone }),
+          })
+        }
+      },
+    })
   }
 
   return (
@@ -189,7 +273,7 @@ function NewTask(props: { projectId: number; column: ColumnName; onDone: () => v
         onChange={(e) => setBody(e.target.value)}
         rows={3}
       />
-      {create.error && (
+      {create.error && !wipRefusal(create.error) && (
         <p role="alert" style={{ color: 'crimson', margin: 0 }}>
           {create.error.message}
         </p>

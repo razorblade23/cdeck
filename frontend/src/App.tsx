@@ -23,6 +23,7 @@ export default function App() {
   const projects = useProjects()
   const [lastId, setLastId] = useState<number | null>(readLastProjectId)
   const [mode, setMode] = useState<Mode>('board')
+  const [openTaskId, setOpenTaskId] = useState<number | null>(null)
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
@@ -35,6 +36,13 @@ export default function App() {
   function select(id: number) {
     setLastId(id)
     setMode('board')
+    setOpenTaskId(null)
+  }
+
+  /** Jump to another Project's board with a Task's detail panel open (from the Now strip). */
+  function openTaskIn(projectId: number, taskId: number) {
+    select(projectId)
+    setOpenTaskId(taskId)
   }
 
   if (projects.isPending) return <main style={{ padding: '2rem' }}>Loading…</main>
@@ -97,7 +105,12 @@ export default function App() {
             <>
               <h1>{current.name}</h1>
               <ArchiveButton key={current.id} project={current} />
-              <Board key={current.id} projectId={current.id} />
+              <Board
+                key={current.id}
+                projectId={current.id}
+                initialOpenTaskId={openTaskId}
+                onOpenInProject={openTaskIn}
+              />
             </>
           )
         )}
