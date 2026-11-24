@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useCreateProject, useProjects, useUpdateProject, type Project } from './projects/api'
+import {
+  useArchivedProjects,
+  useCreateProject,
+  useProjects,
+  useSetArchived,
+  useUpdateProject,
+  type Project,
+} from './projects/api'
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
 import { IdeaBadge } from './ideas/IdeaBadge'
@@ -19,7 +26,7 @@ function readLastProjectId(): number | null {
   return raw === null ? null : Number(raw)
 }
 
-type Mode = 'board' | 'create' | 'edit' | 'inbox'
+type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox'
 
 export default function App() {
   const projects = useProjects()
@@ -84,6 +91,7 @@ export default function App() {
         )}
         {!firstRun && <button onClick={() => setMode('create')}>New project</button>}
         {current && <button onClick={() => setMode('edit')}>Edit project</button>}
+        <button onClick={() => setMode('archived')}>Archived projects</button>
         <button onClick={() => setMode('inbox')}>Inbox</button>
       </header>
       {capturing && (
@@ -101,6 +109,9 @@ export default function App() {
             projects={list}
             initialFilter={current?.id ?? 'all'}
           />
+        ) : mode === 'archived' ? (
+          <ArchivedProjects onClose={() => setMode('board')} />
+
         ) : firstRun ? (
           <CreateProject
             heading="Create your first Project"
@@ -126,12 +137,58 @@ export default function App() {
                 {current.name}{' '}
                 <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
               </h1>
+              <ArchiveButton key={current.id} project={current} />
               <Board key={current.id} projectId={current.id} />
             </>
           )
         )}
       </main>
     </>
+  )
+}
+
+function ArchiveButton({ project }: { project: Project }) {
+  const archive = useSetArchived(project.id)
+  return (
+    <>
+      <button disabled={archive.isPending} onClick={() => archive.mutate(true)}>
+        Archive project
+      </button>
+      {archive.error && <p role="alert">{archive.error.message}</p>}
+    </>
+  )
+}
+
+function ArchivedProjects({ onClose }: { onClose: () => void }) {
+  const archived = useArchivedProjects()
+  return (
+    <>
+      <h1>Archived projects</h1>
+      <button onClick={onClose}>Back to board</button>
+      {archived.isPending ? (
+        <p>Loading…</p>
+      ) : archived.data?.length === 0 ? (
+        <p>No archived Projects.</p>
+      ) : (
+        <ul>
+          {archived.data?.map((p) => (
+            <ArchivedRow key={p.id} project={p} />
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
+function ArchivedRow({ project }: { project: Project }) {
+  const unarchive = useSetArchived(project.id)
+  return (
+    <li>
+      {project.name}{' '}
+      <button disabled={unarchive.isPending} onClick={() => unarchive.mutate(false)}>
+        Unarchive
+      </button>
+    </li>
   )
 }
 

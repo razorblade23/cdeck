@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from cdeck.board import ideas, tasks
@@ -42,6 +42,11 @@ class TaskCreate(BaseModel):
     column: ColumnName = "later"
 
 
+class TaskMove(BaseModel):
+    column: ColumnName
+    position: int = Field(ge=0)
+
+
 class TaskUpdate(BaseModel):
     # The Project is deliberately absent: a Task stays in its Project for life.
     title: str | None = None
@@ -76,3 +81,8 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep):
 def delete_task(task_id: int, session: SessionDep):
     tasks.delete_task(session, task_id)
     return Response(status_code=204)
+
+
+@router.post("/tasks/{task_id}/move", response_model=TaskRead)
+def move_task(task_id: int, body: TaskMove, session: SessionDep):
+    return tasks.move_task(session, task_id, body.column, body.position)

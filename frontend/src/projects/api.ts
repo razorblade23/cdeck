@@ -12,6 +12,23 @@ export function useProjects() {
   return useQuery({ queryKey: PROJECTS_KEY, queryFn: () => apiGet<Project[]>('/projects') })
 }
 
+export function useArchivedProjects() {
+  return useQuery({
+    queryKey: [...PROJECTS_KEY, 'archived'],
+    queryFn: () => apiGet<Project[]>('/projects?archived=true'),
+  })
+}
+
+/** Archive or unarchive; both lists change either way (the key prefix covers both). */
+export function useSetArchived(id: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (archived: boolean) =>
+      apiPost<Project>(`/projects/${id}/${archived ? 'archive' : 'unarchive'}`, undefined),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: PROJECTS_KEY }),
+  })
+}
+
 export function useCreateProject() {
   const queryClient = useQueryClient()
   return useMutation({

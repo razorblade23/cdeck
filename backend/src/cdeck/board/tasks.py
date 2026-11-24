@@ -4,7 +4,7 @@ from sqlmodel import Session, col, func, select
 
 from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.models import Task, utcnow
-from cdeck.board.projects import get_project
+from cdeck.board.projects import ensure_not_archived, get_project
 
 COLUMNS = ("now", "next", "later", "done")
 
@@ -39,7 +39,7 @@ def create_task(
     session: Session, project_id: int, title: str, body: str | None, column: str
 ) -> Task:
     """Create a Task at the bottom of its Column."""
-    get_project(session, project_id)
+    ensure_not_archived(get_project(session, project_id))
     title = _clean_title(title)
     top = session.exec(
         select(func.max(Task.position)).where(Task.project_id == project_id, Task.column == column)
@@ -74,3 +74,44 @@ def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task
 def delete_task(session: Session, task_id: int) -> None:
     session.delete(get_task(session, task_id))
     session.commit()
+
+
+def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
+    """A Column's Tasks in position order; Now spans all Projects, the others are per Project."""
+    query = select(Task).where(Task.column == column)
+    if column != "now":
+        query = query.where(Task.project_id == project_id)
+    return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
+
+
+def _renumber(session: Session, tasks: list[Task]) -> None:
+    for index, task in enumerate(tasks):
+        if task.position != index:
+            task.position = index
+            session.add(task)
+
+
+def move_task(session: Session, task_id: int, column: str, position: int) -> Task:
+    """Move a Task to `column` at `position` (past the end means the bottom).
+
+    The source and target Columns are renumbered in the same transaction.
+    """
+    task = get_task(session, task_id)
+    if column not in COLUMNS:
+        raise InvalidInput("column_unknown", f"Unknown Column {column!r}.")
+    if position < 0:
+        raise InvalidInput("position_negative", "Position cannot be negative.")
+    source = task.column
+    if source != column:
+        _renumber(
+            session, [t for t in _column_tasks(session, task.project_id, source) if t.id != task.id]
+        )
+    target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
+    target.insert(min(position, len(target)), task)
+    task.column = column
+    task.updated_at = utcnow()
+    session.add(task)
+    _renumber(session, target)
+    session.commit()
+    session.refresh(task)
+    return task

@@ -51,3 +51,13 @@ def update_project(project_id: int, body: ProjectUpdate, session: SessionDep):
     # name and working_dir are required; an explicit null only means something for github_repo.
     changes = {k: v for k, v in changes.items() if v is not None or k == "github_repo"}
     return projects.update_project(session, project_id, changes)
+
+
+@router.post("/{project_id}/archive", response_model=ProjectRead)
+def archive_project(project_id: int, session: SessionDep):
+    return projects.archive_project(session, project_id)
+
+
+@router.post("/{project_id}/unarchive", response_model=ProjectRead)
+def unarchive_project(project_id: int, session: SessionDep):
+    return projects.unarchive_project(session, project_id)
