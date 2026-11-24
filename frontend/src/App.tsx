@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useCreateProject, useProjects, useUpdateProject, type Project } from './projects/api'
 import { ProjectForm } from './projects/ProjectForm'
+import { Board } from './tasks/Board'
 
 const LAST_PROJECT_KEY = 'cdeck.lastProjectId'
 
@@ -82,7 +83,12 @@ export default function App() {
             onDone={() => setMode('board')}
           />
         ) : (
-          <h1>{current?.name}</h1>
+          current && (
+            <>
+              <h1>{current.name}</h1>
+              <Board key={current.id} projectId={current.id} />
+            </>
+          )
         )}
       </main>
     </>

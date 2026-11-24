@@ -1,0 +1,76 @@
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel
+from sqlmodel import Session
+
+from cdeck.board import tasks
+from cdeck.db import get_session
+
+router = APIRouter(tags=["tasks"])
+
+SessionDep = Annotated[Session, Depends(get_session)]
+
+ColumnName = Literal["now", "next", "later", "done"]
+
+
+class TaskRead(BaseModel):
+    id: int
+    project_id: int
+    title: str
+    body: str | None
+    column: ColumnName
+    position: int
+    finished_at: datetime | None
+    source_idea_id: int | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BoardRead(BaseModel):
+    now: list[TaskRead]
+    next: list[TaskRead]
+    later: list[TaskRead]
+    done: list[TaskRead]
+
+
+class TaskCreate(BaseModel):
+    title: str
+    body: str | None = None
+    column: ColumnName = "later"
+
+
+class TaskUpdate(BaseModel):
+    # The Project is deliberately absent: a Task stays in its Project for life.
+    title: str | None = None
+    body: str | None = None
+
+
+@router.get("/projects/{project_id}/board", response_model=BoardRead)
+def read_board(project_id: int, session: SessionDep):
+    return tasks.read_board(session, project_id)
+
+
+@router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
+def create_task(project_id: int, body: TaskCreate, session: SessionDep):
+    return tasks.create_task(session, project_id, body.title, body.body, body.column)
+
+
+@router.get("/tasks/{task_id}", response_model=TaskRead)
+def get_task(task_id: int, session: SessionDep):
+    return tasks.get_task(session, task_id)
+
+
+@router.patch("/tasks/{task_id}", response_model=TaskRead)
+def update_task(task_id: int, body: TaskUpdate, session: SessionDep):
+    changes = body.model_dump(exclude_unset=True)
+    # title is required; an explicit null only means something for body.
+    changes = {k: v for k, v in changes.items() if v is not None or k == "body"}
+    return tasks.update_task(session, task_id, changes)
+
+
+@router.delete("/tasks/{task_id}", status_code=204)
+def delete_task(task_id: int, session: SessionDep):
+    tasks.delete_task(session, task_id)
+    return Response(status_code=204)
