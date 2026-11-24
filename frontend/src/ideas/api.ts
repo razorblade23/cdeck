@@ -1,0 +1,55 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiGet, apiPatch, apiPost } from '../api/client'
+import type { components } from '../api/schema'
+
+export type Idea = components['schemas']['IdeaRead']
+export type IdeaCreate = components['schemas']['IdeaCreate']
+export type IdeaUpdate = components['schemas']['IdeaUpdate']
+
+/** 'all' = every open Idea, 'none' = Ideas without a Project, a number = that Project. */
+export type InboxFilter = 'all' | 'none' | number
+
+const IDEAS_KEY = ['ideas']
+
+export function useInbox(filter: InboxFilter) {
+  const params =
+    filter === 'all' ? '' : filter === 'none' ? '?no_project=true' : `?project_id=${filter}`
+  return useQuery({
+    queryKey: [...IDEAS_KEY, filter],
+    queryFn: () => apiGet<Idea[]>(`/ideas${params}`),
+  })
+}
+
+/** Ideas change the Inbox and every board's open-Idea badge. */
+function useRefreshIdeas() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: IDEAS_KEY }),
+      queryClient.invalidateQueries({ queryKey: ['board'] }),
+    ])
+}
+
+export function useCaptureIdea() {
+  const refresh = useRefreshIdeas()
+  return useMutation({
+    mutationFn: (body: IdeaCreate) => apiPost<Idea>('/ideas', body),
+    onSuccess: refresh,
+  })
+}
+
+export function useUpdateIdea(id: number) {
+  const refresh = useRefreshIdeas()
+  return useMutation({
+    mutationFn: (body: IdeaUpdate) => apiPatch<Idea>(`/ideas/${id}`, body),
+    onSuccess: refresh,
+  })
+}
+
+export function useDropIdea(id: number) {
+  const refresh = useRefreshIdeas()
+  return useMutation({
+    mutationFn: () => apiPost<Idea>(`/ideas/${id}/drop`, {}),
+    onSuccess: refresh,
+  })
+}
