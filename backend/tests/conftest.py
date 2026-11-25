@@ -4,6 +4,8 @@ import os
 os.environ.setdefault("CDECK_DATABASE_URL", "sqlite://")
 # No test syncs on a timer unless it says so in its own settings.
 os.environ["CDECK_SYNC_TIMER_ENABLED"] = "false"
+# Nor watches the Session host, whose listings a test may be counting on for itself.
+os.environ["CDECK_SESSION_WATCH_ENABLED"] = "false"
 # TestClient names itself "testserver" as the Host of its requests.
 os.environ["CDECK_ALLOWED_HOSTS"] = "testserver"
 # Every test passes the app a fake Session host. Should one forget, it still can't reach a

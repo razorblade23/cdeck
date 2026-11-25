@@ -1,8 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '../api/client'
 import type { components } from '../api/schema'
-import { useProjects } from '../projects/api'
 
 export type Task = components['schemas']['TaskRead']
 export type Board = components['schemas']['BoardRead']
@@ -75,28 +73,11 @@ const boardKey = (projectId: number) => ['board', projectId]
 const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(projectId), { allDone }]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
-// How often an open board and the list of live Sessions refetch, so that a Session that ended soon
-// disappears and synced changes appear. There is no live push.
-const BOARD_REFETCH_MS = 5_000
-// How often, and for how long, it refetches while a repo's first Sync is awaited.
-const FIRST_SYNC_REFETCH_MS = 3_000
-const FIRST_SYNC_WAIT_MS = 60_000
-
 export function useBoard(projectId: number, allDone = false) {
-  const repo = useProjects().data?.find((p) => p.id === projectId)?.github_repo
-  // Since when the first Sync of a repo has been awaited here.
-  const awaited = useRef<{ repo: string; since: number } | null>(null)
   return useQuery({
     queryKey: boardViewKey(projectId, allDone),
     queryFn: () =>
       apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
-    refetchInterval: (query) => {
-      const status = query.state.data?.sync_status
-      if (!repo || !status || status.last_synced_at || status.last_error) return BOARD_REFETCH_MS
-      if (awaited.current?.repo !== repo) awaited.current = { repo, since: Date.now() }
-      const waited = Date.now() - awaited.current.since
-      return waited < FIRST_SYNC_WAIT_MS ? FIRST_SYNC_REFETCH_MS : BOARD_REFETCH_MS
-    },
   })
 }
 
@@ -106,8 +87,6 @@ export function useTask(taskId: number) {
     queryKey: [...allBoards, 'task', taskId],
     queryFn: () => apiGet<Task>(`/tasks/${taskId}`),
     retry: false, // a Task that doesn't exist will not turn up
-    // So that a Terminal learns of changes made elsewhere, such as a move to Done.
-    refetchInterval: BOARD_REFETCH_MS,
   })
 }
 
@@ -118,13 +97,12 @@ export function useLiveSessions() {
   return useQuery({
     // Under the boards' key, so that whatever refetches the boards refetches this list too.
     queryKey: [...allBoards, 'sessions'],
-    // A failure is an answer too: it shows at once, and stays shown while the next poll runs.
+    // A failure is an answer too: it shows at once, and stays shown while the next refetch runs.
     queryFn: () =>
       apiGet<LiveSession[]>('/sessions').then(
         (list): LiveSessions => ({ list, error: null }),
         (error: Error): LiveSessions => ({ list: null, error: error.message }),
       ),
-    refetchInterval: BOARD_REFETCH_MS,
   })
 }
 
