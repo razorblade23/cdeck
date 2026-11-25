@@ -42,18 +42,100 @@ make serve          # builds the frontend, then serves everything on :8420
 
 Settings come from `CDECK_*` environment variables or `backend/.env` (see `.env.example`).
 
+cdeck has no login and listens on `127.0.0.1` unless `CDECK_HOST` says otherwise.
+
+### Allowed hosts
+
+cdeck only answers for host names on its allow list, so that other websites open in your browser can't reach it, by DNS rebinding included. `localhost`, `127.0.0.1` and `::1` are always on it. `CDECK_ALLOWED_HOSTS` adds more, separated by commas, each without a scheme or port:
+
+```sh
+CDECK_ALLOWED_HOSTS=machine.tailnet-name.ts.net
+```
+
+This covers the whole app: API, pages and WebSockets. A request for any other host name is refused, and so is a request from a page whose origin differs from the host name and port the request is for. If you point `CDECK_HOST` at another address and browse to it, add that address (or the name you use for it) too.
+
+### Over Tailscale with HTTPS
+
+[`tailscale serve`](https://tailscale.com/kb/1312/serve) gives cdeck an HTTPS address on your tailnet while it keeps listening on localhost only. Browsers allow clipboard access over HTTPS, but not over plain HTTP to another machine.
+
+1. Enable [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) for your tailnet. This publishes the machine and tailnet names in public certificate logs.
+2. Set `CDECK_ALLOWED_HOSTS` to this machine's full Tailscale name, such as `machine.tailnet-name.ts.net`, and restart cdeck.
+3. Run `tailscale serve --bg 8420`, then open `https://machine.tailnet-name.ts.net`.
+
+Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale serve`, never `tailscale funnel`, which publishes it to the internet.
+
 ## Sessions
 
 **Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
 
-Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh. Switching conversations inside a Session, such as with `/clear`, is not tracked: Resume continues the conversation cdeck started.
+Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh. Switching conversations inside a Session, such as with `/clear`, is not tracked: Resume continues the conversation cdeck started.
 
-**Sessions** in the header counts the live Sessions of all Projects and opens a list of them with their attach commands. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+**Sessions** in the header counts the live Sessions of all Projects and opens a list of them, each with **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
 A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
 
 - Claude Code starts with your own settings. cdeck adds no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
+
+### Terminal
+
+The Terminal shows a Session in the browser: the real Claude Code interface, filling the window, which you type into as in your own terminal, answering prompts and using Escape and Ctrl combinations included.
+
+A successful **Start**, **Resume** or **Stop it and continue** opens the Task's Terminal by itself; one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project, always beside the attach command. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
+
+A bar shows the Project and Task title, with these controls:
+
+| Control | What it does |
+| --- | --- |
+| **Back to board** | Returns to the Task's Project board. |
+| **Read-only** | Looks without touching, as [described below](#keys-copy-and-paste-and-links). |
+| **Stop** | Ends the Session you are watching, after the same confirmation as on a Card. It is there until the Session is known to be over. |
+| **Capture idea** | Drops an Idea into the Inbox, with this Task's Project preselected. |
+| **Sessions** | Lists the live Sessions, to jump to another one's Terminal. |
+
+The board's single-key shortcuts, such as `i`, are off in the Terminal: what you type goes to Claude Code. Closing capture or the Sessions list, or answering Stop's confirmation, puts the cursor back in the Terminal.
+
+Each Task's Terminal has its own address, `/tasks/<task id>/terminal`, so a reload or bookmark opens it again, showing the Session's current screen. The browser's back button leaves the Terminal, as **Back to board** does. Leaving, or closing the tab, never ends the Session.
+
+When Claude Code exits or the Session is stopped, the Terminal keeps the last screen and says **Session ended**. It then offers **Resume** under the same rules as a Card, Swap and **Stop it and continue** included, and **Start fresh** after a Resume that fails to launch. There is no Resume for a Task that is in Done or has been deleted. The address of a Task with no live Session says so and offers Resume the same way. The last screen is kept only while the page stays open: cdeck saves no output of ended Sessions, and links on the kept screen may no longer open.
+
+If the connection drops while the Session is live, as when cdeck restarts or a laptop sleeps, the Terminal shows **Reconnecting…** over the last screen and retries by itself, until it is back or learns that the Session has ended. When it can't connect, such as while tmux doesn't answer, it also says why, and keeps trying. Detaching with tmux's keys (`Ctrl+b d`) reconnects too.
+
+A Session that ends never moves its viewers to another tmux session: cdeck turns tmux's `detach-on-destroy` option on for its own Sessions, whatever your tmux config says, and changes nothing for your other sessions. A Session launched by an earlier version of cdeck gets it when a Terminal first opens on it.
+
+#### Keys, copy and paste, and links
+
+What you type goes to Claude Code, with these differences from a plain terminal:
+
+| Key | What it does |
+| --- | --- |
+| Shift+Enter | Inserts a newline: it sends Escape followed by Enter. |
+| Ctrl+V | Pastes your browser's clipboard text. Multi-line text arrives as one paste, not submitted line by line. Pasting images is not supported. |
+| Ctrl+C | Copies the selected text, if any is selected in the browser, and otherwise interrupts. The selection stays until you click or type, so do that before a Ctrl+C that should interrupt. |
+
+Dragging with the mouse selects in tmux (or in Claude Code, if it takes the mouse), which copies by itself. To select in the browser instead, hold Shift while dragging, or Option (⌥) on macOS, then copy with Ctrl+C, or Cmd+C on macOS. On macOS, paste with Cmd+V: browsers there don't paste on Ctrl+V. Nor do they copy on Ctrl+C: while text is selected it does nothing, so click to clear the selection before a Ctrl+C that should interrupt.
+
+Keys your browser keeps for itself, such as Ctrl+W and Ctrl+T, don't reach Claude Code. Closing or reloading the tab while a Terminal is open asks you to confirm first, until its Session has ended; browsers only ask once you have clicked or typed in the page.
+
+Text that Claude Code or tmux copies reaches your browser's clipboard (tmux sends it as an OSC 52 sequence, which needs its `set-clipboard` option to be `external`, the default, or `on`; cdeck leaves it as it is). The browser may refuse such a copy while the tab is not focused. Nothing can read your clipboard through a Terminal: such requests are ignored.
+
+Clipboard features are not supported over plain HTTP on a non-localhost address, where browsers withhold clipboard access. Use `localhost` or [HTTPS through `tailscale serve`](#over-tailscale-with-https).
+
+Links open in a new tab, leaving the Terminal open. For a link whose text may differ from its address, the Terminal shows the address and asks first.
+
+A Terminal is interactive when it opens. Tick **Read-only** in its bar to look without touching, so that a stray keypress can't answer a permission prompt: the bar then says so, and cdeck passes nothing you type, paste or click to the Session. Dragging selects nothing in tmux there; Shift-drag (Option-drag on macOS) still selects in the browser, for copying. The mouse wheel still scrolls (leave tmux's copy mode by scrolling to the bottom), and the window still follows your screen's size. cdeck's server enforces this, one connection at a time, so changing the box reconnects, other viewers stay as they are, and a reload opens the Terminal interactive again. The box can't be changed while the Terminal isn't showing the Session live. It guards against slips, not against anyone who can reach cdeck.
+
+The mouse wheel scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
+
+The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.
+
+A Terminal is a `tmux attach` of its own, so tmux's key bindings work in it. It is not confined to its Task: those keys and Claude Code's shell mode reach the rest of this machine.
+
+### Several viewers and your own tmux
+
+The same Session can be open in several tabs, on several devices and in native terminals at once; opening one never disconnects another. They all show the same window, which takes the size of the most recently active viewer (tmux's default `window-size latest`), so a larger screen shows unused space around it and a smaller one only part of it until you type there.
+
+cdeck turns tmux's `mouse` option on for its own Sessions, and for no other tmux session. Your tmux config, status bar, key bindings and server-wide options are left as they are. This also shows when you join a Session with `tmux attach`: the wheel scrolls it, clicks and drags go to tmux (or to Claude Code, if it takes the mouse), and selecting text in your terminal's own way usually needs Shift-drag. A Session launched by an earlier version of cdeck gets the option when a Terminal first opens on it.
 
 ### Under systemd
 

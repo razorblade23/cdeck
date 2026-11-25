@@ -4,12 +4,15 @@ Every test uses a tmux server of its own, on a private socket, that loads no con
 user's. A stand-in script takes the place of `claude`, so Claude is never run.
 """
 
+import asyncio
+import contextlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -20,11 +23,17 @@ from threading import Thread
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from helpers import live_ids
+from starlette.testclient import WebSocketTestSession
+from test_projects import make_project
 from test_sync_timer import wait_until
+from test_tasks import make_task
 
 from cdeck.config import Settings
+from cdeck.main import create_app
 from cdeck.session_host import (
+    Attachment,
     NewConversation,
     ResumedConversation,
     SessionHostError,
@@ -895,3 +904,916 @@ def test_a_session_that_never_opened_is_not_said_to_be(tmux: Tmux, tmp_path: Pat
         host.launch(1, str(tmp_path), new("Task: u"), on_open=lambda: opened.append(True))
 
     assert opened == []
+
+
+# Shows colour, a link and non-ASCII text, then its screen's size, again whenever that changes.
+# Saves what is typed to a file, and exits once told to.
+INTERACTIVE = f"""#!{sys.executable}
+import os, signal, time, tty
+from pathlib import Path
+
+here = Path(__file__).parent
+
+def say(text):
+    os.write(1, text.encode() + b"\\r\\n")
+
+def show_size(*_):
+    size = os.get_terminal_size(0)
+    say(f"size {{size.columns}}x{{size.lines}}")
+
+tty.setraw(0)
+say("\\x1b[38;2;12;34;56mcolour\\x1b[0m")
+say("\\x1b]8;;https://example.com/page\\x1b\\\\link\\x1b]8;;\\x1b\\\\")
+say("caf\\u00e9 \\u2500\\u2713")
+signal.signal(signal.SIGWINCH, show_size)
+show_size()
+with open(here / "typed", "ab", buffering=0) as typed:
+    typed.write(b"")
+    while not (here / "exit").exists():
+        os.set_blocking(0, False)
+        try:
+            typed.write(os.read(0, 65536))
+        except BlockingIOError:
+            time.sleep(0.01)
+"""
+
+
+def interactive_session(tmux: Tmux, tmp_path: Path, **options: Any) -> TmuxSessionHost:
+    """A host with a live Session for Task 1, running the interactive stand-in."""
+    tmux.claude.write_text(INTERACTIVE)
+    tmux.config.write_text("set -g status off\n")  # so a window is as tall as its viewer
+    host = tmux.host(**options)
+    host.launch(1, str(project_dir(tmp_path)), new())
+    wait_until((tmux.claude.parent / "typed").exists)
+    return host
+
+
+async def read_until(viewer: Attachment, *wanted: bytes) -> bytes:
+    """Read the viewer's output until it holds all of these."""
+    output = b""
+    async with asyncio.timeout(10):
+        while not all(part in output for part in wanted):
+            read = await viewer.read()
+            assert read, f"the viewer ended after {output!r}"
+            output += read
+    return output
+
+
+async def read_to_the_end(viewer: Attachment) -> None:
+    async with asyncio.timeout(10):
+        while await viewer.read():
+            pass
+
+
+async def eventually(condition: Callable[[], object]) -> None:
+    async with asyncio.timeout(10):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+def window_size(tmux: Tmux) -> str:
+    form = "#{window_width}x#{window_height}"
+    return tmux.run("display-message", "-p", "-t", "=task-1:", form).stdout.strip()
+
+
+def viewers(tmux: Tmux) -> list[str]:
+    """The tmux clients attached to any session."""
+    return tmux.run("list-clients", "-F", "#{client_pid}").stdout.split()
+
+
+def child_processes() -> list[str]:
+    """The processes this one has started that are still there, exited ones included."""
+    children = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            text = stat.read_text()
+        except OSError:
+            continue  # gone meanwhile
+        if int(text.rsplit(")", 1)[1].split()[1]) == os.getpid():
+            children.append(text)
+    return children
+
+
+def open_files() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+def test_a_viewer_is_shown_the_sessions_current_screen(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+
+    async def view() -> None:
+        # Twice: what was printed before a viewer joined, however often it does.
+        for _ in range(2):
+            viewer = host.attach(1, 80, 24)
+            await read_until(viewer, b"colour", b"link")
+            await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_a_viewer_gets_utf8_24_bit_colour_and_links_whatever_cdecks_environment(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+    # As under systemd, or run from a terminal inside tmux.
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.delenv("COLORTERM", raising=False)
+    monkeypatch.setenv("TMUX", "/nowhere/tmux,1,0")
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        output = await read_until(
+            viewer, "caf\u00e9 \u2500\u2713".encode(), b"https://example.com/page", b"size "
+        )
+        assert b"38;2;12;34;56" in output
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_what_a_viewer_types_reaches_claude(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+    typed = tmux.claude.parent / "typed"
+    # Enter, Ctrl+C, Ctrl+D, a non-ASCII character and Escape.
+    keys = b"yes\r\x03\x04" + "\u00e9".encode() + b"\x1b"
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+        await viewer.write(keys)
+        await eventually(lambda: typed.read_bytes() == keys)
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_a_large_paste_reaches_claude_whole(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+    typed = tmux.claude.parent / "typed"
+    paste = b"a line of a long paste\r" * 20_000
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+        reading = asyncio.create_task(read_to_the_end(viewer))
+        async with asyncio.timeout(10):
+            await viewer.write(paste)
+        await eventually(lambda: typed.stat().st_size >= len(paste))
+        assert typed.read_bytes() == paste
+        await viewer.close()
+        await reading
+
+    asyncio.run(view())
+
+
+def test_the_session_takes_a_viewers_size_and_follows_its_resizes(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+
+    async def view() -> None:
+        viewer = host.attach(1, 101, 31)
+        await read_until(viewer, b"size 101x31")
+        assert window_size(tmux) == "101x31"
+
+        viewer.resize(63, 17)
+
+        await read_until(viewer, b"size 63x17")
+        assert window_size(tmux) == "63x17"
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_waiting_for_output_does_not_block_the_event_loop(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+        reading = asyncio.create_task(read_to_the_end(viewer))
+
+        async with asyncio.timeout(1):
+            for _ in range(10):
+                await asyncio.sleep(0.01)
+
+        assert not reading.done()
+        await viewer.close()
+        await reading  # closing releases the reader
+
+    asyncio.run(view())
+
+
+@pytest.mark.parametrize("how", ["claude-exits", "stopped"])
+def test_a_viewer_ends_with_its_session(tmux: Tmux, tmp_path: Path, how: str) -> None:
+    host = interactive_session(tmux, tmp_path)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+
+        if how == "stopped":
+            host.stop(1)
+        else:
+            tmux.let_claude_exit()
+
+        await read_to_the_end(viewer)
+        assert await viewer.read() == b""
+        await viewer.write(b"too late")
+        viewer.resize(90, 20)
+        await viewer.close()
+
+    asyncio.run(view())
+    assert child_processes() == []
+
+
+def test_a_viewer_joins_only_exactly_the_tasks_session(tmux: Tmux, tmp_path: Path) -> None:
+    interactive_session(tmux, tmp_path)
+    # Task 1 has none, but tmux would take this one for it, unless told to match exactly.
+    tmux.run("rename-session", "-t", "=task-1", "task-12")
+
+    async def view() -> None:
+        viewer = tmux.host().attach(1, 80, 24)
+        await read_to_the_end(viewer)
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_attaching_with_no_tmux_server_running_starts_none(tmux: Tmux) -> None:
+    async def view() -> None:
+        viewer = tmux.host().attach(1, 80, 24)
+        await read_to_the_end(viewer)
+        await viewer.close()
+
+    asyncio.run(view())
+
+    # A server would load the user's config, and might restore sessions from it.
+    assert not Path(os.environ["TMUX_TMPDIR"], f"tmux-{os.getuid()}", tmux.socket).exists()
+
+
+def test_a_viewer_cannot_be_attached_without_tmux(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = open_files()
+
+    # Only while attaching: the fixture's teardown needs tmux.
+    with monkeypatch.context() as patch:
+        patch.setenv("PATH", str(tmp_path))
+        with pytest.raises(SessionHostError, match="tmux is not installed"):
+            tmux.host().attach(1, 80, 24)
+
+    assert open_files() == before
+
+
+@pytest.mark.parametrize("read", [True, False], ids=["having-read", "never-read"])
+def test_closing_a_viewer_ends_only_its_client(tmux: Tmux, tmp_path: Path, read: bool) -> None:
+    host = interactive_session(tmux, tmp_path)
+    before = open_files()
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await eventually(lambda: viewers(tmux))
+        if read:
+            await read_until(viewer, b"size ")
+
+        await viewer.close()
+        await viewer.close()  # again is not an error
+
+        assert child_processes() == []
+        await eventually(lambda: not viewers(tmux))
+        assert await viewer.read() == b""
+
+    asyncio.run(view())
+
+    assert live_ids(host) == [1]
+    assert open_files() == before
+
+
+def test_a_viewer_closed_at_once_leaves_nothing_behind(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+    before = open_files()
+
+    async def view() -> None:
+        for _ in range(10):
+            await host.attach(1, 80, 24).close()
+
+    asyncio.run(view())
+
+    assert child_processes() == []
+    assert open_files() == before
+    wait_until(lambda: not viewers(tmux))
+    assert live_ids(host) == [1]
+
+
+def test_a_viewer_that_reads_nothing_holds_nobody_else_up(tmux: Tmux, tmp_path: Path) -> None:
+    tmux.claude.write_text(
+        f"#!{sys.executable}\nimport time\n"
+        "while True:\n    print('flood ' * 1000, flush=True)\n    time.sleep(0.001)\n"
+    )
+    host = tmux.host()
+    host.launch(1, str(project_dir(tmp_path)), new())
+
+    async def view() -> None:
+        stalled = host.attach(1, 200, 50)
+        reading = host.attach(1, 200, 50)
+        for _ in range(100):
+            await read_until(reading, b"flood")
+
+        async with asyncio.timeout(5):
+            await stalled.close()
+            await reading.close()
+
+    asyncio.run(view())
+
+    assert child_processes() == []
+    assert live_ids(host) == [1]
+
+
+def mouse(tmux: Tmux, session: str) -> str:
+    """Whether tmux has the mouse on in the session, its own setting or the server's."""
+    return tmux.run("show-options", "-Aqv", "-t", f"={session}:", "mouse").stdout.strip()
+
+
+def test_the_mouse_is_on_in_a_launched_session_only(tmux: Tmux, tmp_path: Path) -> None:
+    tmux.config.write_text("set -g mouse off\n")
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30").returncode == 0
+
+    tmux.host().launch(1, str(project_dir(tmp_path)), new())
+
+    assert mouse(tmux, "task-1") == "on"
+    assert mouse(tmux, "mine") == "off"
+
+
+def launched_before_the_options(tmux: Tmux, tmp_path: Path) -> TmuxSessionHost:
+    """A live Session for Task 1 as cdeck used to launch it, without any option of its own."""
+    host = interactive_session(tmux, tmp_path)
+    assert tmux.run("set-option", "-u", "-t", "=task-1:", "mouse").returncode == 0
+    assert mouse(tmux, "task-1") == "off"
+    return host
+
+
+def test_a_session_launched_without_the_mouse_gets_it_when_a_viewer_joins(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host = launched_before_the_options(tmux, tmp_path)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        assert mouse(tmux, "task-1") == "on"
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+@pytest.mark.parametrize("name", ["task-9", "task-1 notes", "mine"])
+def test_joining_a_viewer_sets_nothing_on_a_session_that_is_not_cdecks(
+    tmux: Tmux, tmp_path: Path, name: str
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+    # Named like a Session or not, Claude is not in it.
+    assert tmux.run("new-session", "-d", "-s", name, "sleep", "30").returncode == 0
+
+    async def view() -> None:
+        for task_id in (1, 9):
+            await host.attach(task_id, 80, 24).close()
+
+    asyncio.run(view())
+
+    assert mouse(tmux, name) == "off"
+
+
+def test_joining_a_viewer_with_a_tmux_that_cannot_be_queried_is_an_error(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    not_a_directory = tmp_path / "file"
+    not_a_directory.write_text("")
+    monkeypatch.setenv("TMUX_TMPDIR", str(not_a_directory))
+
+    with pytest.raises(SessionHostError, match="tmux failed"):
+        tmux.host().attach(1, 80, 24)
+
+
+@pytest.mark.parametrize(
+    "chosen",
+    [{}, {"CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"}],
+    ids=["no-choice", "the-users-renderer"],
+)
+def test_claude_is_told_to_use_24_bit_colour_and_nothing_about_its_renderer(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chosen: dict[str, str]
+) -> None:
+    # This process may itself run under Claude Code.
+    for name in [name for name in os.environ if name.startswith("CLAUDE_CODE_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.delenv("COLORTERM", raising=False)  # as under systemd
+    for name, value in chosen.items():
+        monkeypatch.setenv(name, value)
+    claude = exiting_claude(
+        tmp_path, "env | grep -E '^(CLAUDE_CODE_|COLORTERM=)' | LC_ALL=C sort; exit 1"
+    )
+
+    error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
+
+    expected = {**chosen, "CLAUDE_CODE_TMUX_TRUECOLOR": "1", "COLORTERM": "truecolor"}
+    assert (error.output or "").splitlines() == sorted(f"{k}={v}" for k, v in expected.items())
+
+
+WHEEL_UP = b"\x1b[<64;5;5M"  # as a terminal reports the wheel turned over column 5 of row 5
+WHEEL_DOWN = b"\x1b[<65;5;5M"
+
+
+def scrolling_session(tmux: Tmux, tmp_path: Path, setup: str) -> TmuxSessionHost:
+    """A host with a live Session for Task 1, whose stand-in prints `setup` and saves what it
+    is then typed.
+    """
+    tmux.claude.write_text(
+        f"#!{sys.executable}\n"
+        "import os, time, tty\n"
+        "from pathlib import Path\n"
+        "here = Path(__file__).parent\n"
+        "tty.setraw(0)\n"
+        f"{setup}\n"
+        "with open(here / 'typed', 'ab', buffering=0) as typed:\n"
+        "    while not (here / 'exit').exists():\n"
+        "        typed.write(os.read(0, 65536))\n"
+    )
+    tmux.config.write_text("set -g status off\n")
+    host = tmux.host()
+    host.launch(1, str(project_dir(tmp_path)), new())
+    wait_until((tmux.claude.parent / "typed").exists)
+    return host
+
+
+def copy_mode(tmux: Tmux) -> bool:
+    shown = tmux.run("display-message", "-p", "-t", "=task-1:", "#{pane_in_mode}")
+    return shown.stdout.strip() == "1"
+
+
+def test_the_wheel_scrolls_back_through_what_claude_printed(tmux: Tmux, tmp_path: Path) -> None:
+    # As Claude Code's classic renderer does: onto the main screen, taking no mouse.
+    printed = r"os.write(1, b''.join(b'line %d.\r\n' % n for n in range(1, 201)))"
+    host = scrolling_session(tmux, tmp_path, printed)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"line 200.")
+
+        for _ in range(4):
+            await viewer.write(WHEEL_UP)
+
+        await read_until(viewer, b"line 165.")  # long scrolled out of sight
+        assert copy_mode(tmux)
+        for _ in range(8):
+            await viewer.write(WHEEL_DOWN)
+        reading = asyncio.create_task(read_to_the_end(viewer))
+        await eventually(lambda: not copy_mode(tmux))  # back at the bottom
+        await viewer.close()
+        await reading
+
+    asyncio.run(view())
+
+    assert (tmux.claude.parent / "typed").read_bytes() == b""
+
+
+def test_the_wheel_reaches_a_claude_that_takes_the_mouse(tmux: Tmux, tmp_path: Path) -> None:
+    # As Claude Code's fullscreen renderer does: on the alternate screen, scrolling itself.
+    taken = r"os.write(1, b'\x1b[?1049h\x1b[?1000h\x1b[?1006hfullscreen')"
+    host = scrolling_session(tmux, tmp_path, taken)
+    typed = tmux.claude.parent / "typed"
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"fullscreen")
+
+        await viewer.write(WHEEL_UP + WHEEL_DOWN)
+
+        await eventually(lambda: typed.read_bytes() == WHEEL_UP + WHEEL_DOWN)
+        assert not copy_mode(tmux)
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+@contextlib.contextmanager
+def read_only_terminal(host: TmuxSessionHost, tmp_path: Path) -> Iterator[WebSocketTestSession]:
+    """The app's read-only Terminal on the host's Session for Task 1."""
+    settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
+    with TestClient(create_app(settings, session_host=host)) as client:
+        assert make_task(client, make_project(client, tmp_path)["id"])["id"] == 1
+        path = "/ws/tasks/1/terminal?columns=80&rows=24&read_only=true"
+        with client.websocket_connect(path, headers={"origin": "http://testserver"}) as socket:
+            yield socket
+
+
+def receive_until(socket: WebSocketTestSession, *wanted: bytes) -> None:
+    """Receive the Terminal's output until it holds all of these."""
+    output = b""
+    while not all(part in output for part in wanted):
+        output += socket.receive_bytes()
+
+
+def scrolled_back(tmux: Tmux) -> str:
+    """How many lines copy mode has scrolled back, empty outside it."""
+    shown = tmux.run("display-message", "-p", "-t", "=task-1:", "#{scroll_position}")
+    return shown.stdout.strip()
+
+
+# In the SGR form, in which tmux asks the viewer's terminal to report the mouse.
+SGR_MOUSE = b"\x1b[?1006h"
+
+
+def test_the_wheel_scrolls_back_through_a_read_only_terminal(tmux: Tmux, tmp_path: Path) -> None:
+    printed = r"os.write(1, b''.join(b'line %d.\r\n' % n for n in range(1, 201)))"
+    host = scrolling_session(tmux, tmp_path, printed)
+
+    with read_only_terminal(host, tmp_path) as socket:
+        receive_until(socket, b"line 200.", SGR_MOUSE)
+
+        for _ in range(4):
+            socket.send_bytes(WHEEL_UP)
+
+        receive_until(socket, b"line 165.")  # long scrolled out of sight
+        wait_until(lambda: scrolled_back(tmux) == "15")  # the first turn only enters copy mode
+
+        # `q` would leave copy mode, and the arrows would move in it.
+        for typed in (b"q", b"\x1b[A", b"1\r"):
+            socket.send_bytes(typed)
+        socket.send_bytes(WHEEL_UP)
+        wait_until(lambda: scrolled_back(tmux) == "20")
+
+        for _ in range(8):
+            socket.send_bytes(WHEEL_DOWN)
+        wait_until(lambda: not copy_mode(tmux))  # back at the bottom
+
+    assert (tmux.claude.parent / "typed").read_bytes() == b""
+
+
+def test_only_the_wheel_reaches_a_claude_that_takes_the_mouse_from_a_read_only_terminal(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    taken = r"os.write(1, b'\x1b[?1049h\x1b[?1000h\x1b[?1006hfullscreen')"
+    host = scrolling_session(tmux, tmp_path, taken)
+    typed = tmux.claude.parent / "typed"
+    click = b"\x1b[<0;5;5M\x1b[<0;5;5m"
+
+    with read_only_terminal(host, tmp_path) as socket:
+        receive_until(socket, b"fullscreen", SGR_MOUSE)
+
+        for sent in (b"y\r", click, WHEEL_UP, b"\x03", WHEEL_DOWN):
+            socket.send_bytes(sent)
+
+        wait_until(lambda: typed.read_bytes().endswith(WHEEL_DOWN))
+        assert typed.read_bytes() == WHEEL_UP + WHEEL_DOWN
+
+
+@contextlib.contextmanager
+def native_attach(command: str, columns: int, rows: int) -> Iterator[tuple[int, list[bytes]]]:
+    """The user attaching with `command` in a terminal of their own: its end to type into, and
+    what it has been shown so far.
+    """
+    ours, theirs = os.openpty()
+    termios.tcsetwinsize(ours, (rows, columns))
+    client = subprocess.Popen(
+        ["setsid", "--ctty", "sh", "-c", f"exec {command}"],
+        stdin=theirs,
+        stdout=theirs,
+        stderr=theirs,
+        env={**os.environ, "TERM": "xterm-256color"},
+    )
+    os.close(theirs)
+    shown: list[bytes] = []
+
+    def drain() -> None:
+        with contextlib.suppress(OSError):  # raised once the client has gone
+            while output := os.read(ours, 65536):
+                shown.append(output)
+
+    reader = Thread(target=drain, daemon=True)
+    reader.start()
+    try:
+        yield ours, shown
+    finally:
+        client.kill()
+        client.wait(10)
+        reader.join(10)
+        os.close(ours)
+
+
+def test_viewers_and_a_native_attach_share_a_session(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+    typed = tmux.claude.parent / "typed"
+
+    async def view() -> None:
+        first = host.attach(1, 101, 31)
+        await read_until(first, b"size 101x31")
+        second = host.attach(1, 63, 17)
+        await read_until(second, b"size 63x17")
+        reading = [asyncio.create_task(read_to_the_end(viewer)) for viewer in (first, second)]
+
+        with native_attach(host.attach_command(1), 90, 25) as (native, shown):
+            await eventually(lambda: window_size(tmux) == "90x25")
+            await eventually(lambda: b"size 90x25" in b"".join(shown))
+            assert len(viewers(tmux)) == 3  # nobody was kicked off
+
+            # The window takes the size of whoever was last active.
+            await first.write(b"1")
+            await eventually(lambda: window_size(tmux) == "101x31")
+            await second.write(b"2")
+            await eventually(lambda: window_size(tmux) == "63x17")
+            os.write(native, b"3")
+            await eventually(lambda: window_size(tmux) == "90x25")
+            second.resize(70, 20)
+            await second.write(b"4")
+            await eventually(lambda: window_size(tmux) == "70x20")
+
+            await eventually(lambda: typed.read_bytes() == b"1234")
+            assert not any(task.done() for task in reading)
+            await first.close()
+            await second.close()
+            await asyncio.gather(*reading)
+
+            # The native client outlives the viewers.
+            os.write(native, b"5")
+            await eventually(lambda: typed.read_bytes() == b"12345")
+            assert len(viewers(tmux)) == 1
+
+    asyncio.run(view())
+
+    assert live_ids(host) == [1]
+
+
+def users_tmux(tmux: Tmux) -> dict[str, str]:
+    """Everything of the user's that cdeck could change: the server's options, key bindings and
+    hooks, and what is set on their session `mine`.
+    """
+    commands = {
+        "server options": ("show-options", "-s"),
+        "global options": ("show-options", "-g"),
+        "global window options": ("show-window-options", "-g"),
+        "global hooks": ("show-hooks", "-g"),
+        "key bindings": ("list-keys",),
+        "session options": ("show-options", "-t", "=mine:"),
+        "window options": ("show-window-options", "-t", "=mine:"),
+        "session hooks": ("show-hooks", "-t", "=mine:"),
+    }
+    results = {what: tmux.run(*command) for what, command in commands.items()}
+    assert all(result.returncode == 0 for result in results.values())
+    return {what: result.stdout for what, result in results.items()}
+
+
+def test_the_users_tmux_settings_and_sessions_are_left_as_they_were(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    tmux.claude.write_text(INTERACTIVE)
+    tmux.config.write_text("set -g mouse off\nset -g status-right mine\n")
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30").returncode == 0
+    before = users_tmux(tmux)
+    host = tmux.host()
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"colour")
+        await viewer.close()
+
+    host.launch(1, str(project_dir(tmp_path)), new())
+    asyncio.run(view())
+
+    assert users_tmux(tmux) == before
+    # The status bar is the user's in a Session too.
+    shown = tmux.run("show-options", "-Aqv", "-t", "=task-1:", "status-right")
+    assert shown.stdout.strip() == "mine"
+
+
+def with_a_session_of_the_users(tmux: Tmux) -> None:
+    """A running server that moves clients on when their session ends, as a user's config may
+    have it, and another session for them to be moved to.
+    """
+    tmux.run("new-session", "-d", "-s", "mine")  # first, as it starts the server
+    tmux.run("set-option", "-g", "detach-on-destroy", "off")
+
+
+def end_session(tmux: Tmux, host: TmuxSessionHost, how: str) -> None:
+    if how == "stopped":
+        host.stop(1)
+    else:
+        tmux.let_claude_exit()
+
+
+@pytest.mark.parametrize("how", ["claude-exits", "stopped"])
+def test_a_viewer_is_not_moved_to_another_session_when_its_session_ends(
+    tmux: Tmux, tmp_path: Path, how: str
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+    with_a_session_of_the_users(tmux)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+
+        end_session(tmux, host, how)
+
+        await read_to_the_end(viewer)
+        await viewer.close()
+
+    asyncio.run(view())
+
+    assert tmux.session_names() == ["mine"]
+    assert viewers(tmux) == []
+
+
+def own_option(tmux: Tmux, session: str) -> str:
+    """The session's own `detach-on-destroy`, empty if it only has the server-wide one."""
+    shown = tmux.run("show-options", "-qv", "-t", f"={session}:", "detach-on-destroy")
+    assert shown.returncode == 0, shown.stderr
+    return shown.stdout.strip()
+
+
+def server_option(tmux: Tmux) -> str:
+    return tmux.run("show-options", "-gv", "detach-on-destroy").stdout.strip()
+
+
+def test_a_session_is_launched_with_detach_on_destroy_on_and_nothing_else_is_changed(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    with_a_session_of_the_users(tmux)
+
+    interactive_session(tmux, tmp_path)
+
+    assert own_option(tmux, "task-1") == "on"
+    assert (own_option(tmux, "mine"), server_option(tmux)) == ("", "off")
+
+
+def test_a_session_launched_without_detach_on_destroy_has_it_once_a_viewer_joins(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+    with_a_session_of_the_users(tmux)
+    # As a Session launched before cdeck set it is.
+    tmux.run("set-option", "-u", "-t", "=task-1:", "detach-on-destroy")
+
+    async def view() -> None:
+        viewer = tmux.host().attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+
+        assert own_option(tmux, "task-1") == "on"
+        assert (own_option(tmux, "mine"), server_option(tmux)) == ("", "off")
+
+        host.stop(1)
+        await read_to_the_end(viewer)
+        await viewer.close()
+
+    asyncio.run(view())
+
+    assert viewers(tmux) == []
+
+
+def test_a_session_of_the_users_that_only_has_a_tasks_name_is_not_changed(tmux: Tmux) -> None:
+    tmux.run("new-session", "-d", "-s", "task-1")
+
+    async def view() -> None:
+        viewer = tmux.host().attach(1, 80, 24)
+        await eventually(lambda: viewers(tmux))
+        await viewer.close()
+
+    asyncio.run(view())
+
+    assert own_option(tmux, "task-1") == ""
+
+
+def test_a_viewer_cannot_be_attached_when_tmux_does_not_answer(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = tmp_path / "broken" / "tmux"
+    broken.parent.mkdir()
+    broken.write_text("#!/bin/sh\necho 'lost server' >&2\nexit 1\n")
+    broken.chmod(0o755)
+
+    # Only while attaching: the fixture's teardown needs tmux.
+    with monkeypatch.context() as patch:
+        patch.setenv("PATH", str(broken.parent))
+        with pytest.raises(SessionHostError, match="lost server"):
+            tmux.host().attach(1, 80, 24)
+
+    assert child_processes() == []
+
+
+def claude_pane(tmux: Tmux) -> str:
+    """The id of the pane of Task 1's Claude Code, wherever it is; empty if it is gone."""
+    panes = tmux.run("list-panes", "-a", "-F", "#{pane_id} #{@cdeck_claude}").stdout
+    return "".join(line.split()[0] for line in panes.splitlines() if line.endswith(" 1"))
+
+
+def move_claude(tmux: Tmux, to: str) -> None:
+    """Rearrange the tmux session of Task 1 around Claude's pane, as the user might."""
+    claude = claude_pane(tmux)
+    split = ("split-window", "-d", "-t", claude, "sleep", "30")
+    join = ("join-pane", "-d", "-s", claude, "-t", "=mine:")
+    commands = {
+        "alone": [],
+        "beside a pane of the user's": [split],
+        "beside a window of the user's": [("new-window", "-d", "-t", "=task-1:", "sleep", "30")],
+        "in a window the user broke off": [
+            split,
+            ("break-pane", "-d", "-s", claude, "-t", "=task-1:"),
+        ],
+        "in a session of the user's": [split, join],
+        "all that was left, moved to a session of the user's": [join],
+    }
+    for command in commands[to]:
+        result = tmux.run(*command)
+        assert result.returncode == 0, result.stderr
+
+
+def launch_staying_session(tmux: Tmux, tmp_path: Path) -> None:
+    """A Session for Task 2, with a `claude` of its own that stays."""
+    claude = tmp_path / "staying-claude"
+    claude.write_text("#!/bin/sh\nexec sleep 30\n")
+    claude.chmod(0o755)
+    tmux.host(claude_command=str(claude)).launch(2, str(tmp_path), new("Task: u"))
+
+
+def assert_the_next_viewer_is_shown_no_error(tmux: Tmux) -> None:
+    """Attach to Task 2's Session. tmux shows an error it kept from a command that no client
+    ran to the next client to join, putting the pane into a mode that takes what is typed.
+    """
+
+    async def view() -> None:
+        viewer = tmux.host().attach(2, 80, 24)
+        await eventually(lambda: viewers(tmux))
+        mode = tmux.run("display-message", "-p", "-t", "=task-2:", "#{pane_in_mode}")
+        shown = tmux.run("capture-pane", "-p", "-M", "-t", "=task-2:").stdout.strip()
+        assert mode.stdout.strip() == "0", shown
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "alone",
+        "beside a pane of the user's",
+        "beside a window of the user's",
+        "in a window the user broke off",
+        "in a session of the user's",
+        "all that was left, moved to a session of the user's",
+    ],
+)
+@pytest.mark.parametrize("how", ["claude-exits", "stopped", "kill-pane", "kill-window"])
+def test_a_session_closing_leaves_no_error_for_the_next_viewer(
+    tmux: Tmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    where: str,
+) -> None:
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30").returncode == 0
+    # Launched first: tmux runs some hooks as if for the newest session, so this way those
+    # of the Session that ends are run.
+    launch_staying_session(tmux, tmp_path)
+    host = interactive_session(tmux, tmp_path)
+    move_claude(tmux, where)
+    claude = claude_pane(tmux)
+    moved_away = "session of the user's" in where
+
+    if how == "claude-exits":
+        tmux.let_claude_exit()
+    elif how == "stopped":
+        host.stop(1)
+    else:
+        # As typed in a pane of the user's in the Session, if there is one: tmux runs the
+        # hook for a `kill-pane` only when it is given from the Session itself.
+        panes = tmux.run("list-panes", "-a", "-F", "#{session_name} #{pane_id}").stdout
+        for session, pane in map(str.split, panes.splitlines()):
+            if session == "task-1" and pane != claude:
+                monkeypatch.setenv("TMUX_PANE", pane)
+        result = tmux.run(how, "-t", claude)
+        assert (result.returncode, result.stderr) == (0, "")
+
+    # Claude's pane goes, except when a Stop leaves it where the user moved it.
+    if not (how == "stopped" and moved_away):
+        wait_until(lambda: claude_pane(tmux) == "")
+    if how in ("claude-exits", "stopped"):
+        wait_until(lambda: "task-1" not in tmux.session_names())
+
+    assert_the_next_viewer_is_shown_no_error(tmux)
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["alone", "beside-a-pane-of-the-users"])
+def test_a_failed_launch_leaves_no_error_for_the_next_viewer(
+    tmux: Tmux, tmp_path: Path, split: bool
+) -> None:
+    launch_staying_session(tmux, tmp_path)
+    claude = exiting_claude(tmp_path, "sleep 0.5; exit 1")
+    host = tmux.host(claude_command=claude, watch_seconds=10)
+
+    def add_a_pane() -> None:
+        if split:
+            added = tmux.run("split-window", "-d", "-t", "=task-1:", "sleep", "30")
+            assert added.returncode == 0
+
+    with pytest.raises(SessionHostError, match="exited with status 1"):
+        host.launch(1, str(tmp_path), new(), on_open=add_a_pane)
+
+    assert_the_next_viewer_is_shown_no_error(tmux)

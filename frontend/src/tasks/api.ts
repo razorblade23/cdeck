@@ -21,6 +21,15 @@ export type SwapDestination = Exclude<ColumnName, 'now'>
 /** A card on the board; Now strip cards also carry their Project's name. */
 export type CardTask = Task & { project_name?: string }
 
+/**
+ * What the board offers to open for a Task without a live Session: a Resume of its last
+ * conversation, a first Start, or, for a Task in Done, nothing.
+ */
+export function sessionOffer(task: Task): 'resume' | 'start' | null {
+  if (task.column === 'done') return null
+  return task.has_conversation ? 'resume' : 'start'
+}
+
 /** The Now Tasks carried by a WIP refusal (409 `wip_limit_reached`), or null for any other error. */
 export function wipRefusal(error: unknown): NowTask[] | null {
   if (error instanceof ApiError && error.status === 409 && error.reason === 'wip_limit_reached') {
@@ -88,6 +97,17 @@ export function useBoard(projectId: number, allDone = false) {
       const waited = Date.now() - awaited.current.since
       return waited < FIRST_SYNC_WAIT_MS ? FIRST_SYNC_REFETCH_MS : BOARD_REFETCH_MS
     },
+  })
+}
+
+export function useTask(taskId: number) {
+  return useQuery({
+    // Under the boards' key, so that whatever refetches the boards refetches this Task too.
+    queryKey: [...allBoards, 'task', taskId],
+    queryFn: () => apiGet<Task>(`/tasks/${taskId}`),
+    retry: false, // a Task that doesn't exist will not turn up
+    // So that a Terminal learns of changes made elsewhere, such as a move to Done.
+    refetchInterval: BOARD_REFETCH_MS,
   })
 }
 

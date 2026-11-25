@@ -4,7 +4,9 @@ A Session here is a Session of the glossary, one live run of Claude Code, not a 
 Each one is the tmux session named `task-<task id>`, for as long as Claude Code's own pane is in it.
 """
 
+import asyncio
 import contextlib
+import errno
 import json
 import os
 import re
@@ -13,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -52,6 +55,32 @@ class LiveSession:
     started_at: datetime  # UTC
 
 
+class Attachment(Protocol):
+    """A viewer joined to a live Session, through a client of its own.
+
+    Used from one event loop, by at most one reader and one writer at a time.
+    """
+
+    async def read(self) -> bytes:
+        """What the viewer's client prints next, waiting for it; empty once the client has
+        ended or the attachment is closed. Nothing more is taken from the client until this is
+        asked for, so a viewer that reads slowly holds its client back.
+        """
+        ...
+
+    async def write(self, data: bytes) -> None:
+        """Type into the Session. Dropped if the client has ended or the attachment is closed."""
+        ...
+
+    def resize(self, columns: int, rows: int) -> None:
+        """Tell the client the new size of the viewer's screen."""
+        ...
+
+    async def close(self) -> None:
+        """End the viewer's client, never the Session. Closing again is not an error."""
+        ...
+
+
 class SessionHost(Protocol):
     def launch(
         self,
@@ -83,6 +112,14 @@ class SessionHost(Protocol):
         """
         ...
 
+    def attach(self, task_id: int, columns: int, rows: int) -> Attachment:
+        """Join a viewer, with a screen of this size, to the Task's live Session. The attachment
+        of a Session that isn't there ends at once.
+
+        Raises SessionHostError if no client can be run for the viewer.
+        """
+        ...
+
     def attach_command(self, task_id: int) -> str:
         """The shell command that joins the Task's Session from a terminal."""
         ...
@@ -98,10 +135,17 @@ STATUS_WAIT_SECONDS = 2.0  # for tmux to learn how a program that closed its pan
 MAX_OUTPUT_CHARACTERS = 4000  # of what an exited Claude Code printed, keeping the end
 # Linux refuses to run a program with a longer argument.
 MAX_ARGUMENT_BYTES = 131_071
+READ_BYTES = 65_536  # the most of a viewer's output taken at once
+CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is killed
 
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
 # A tmux pane option holding the Task's id, which tells Claude's pane from any the user adds.
 CLAUDE_PANE = "@cdeck_claude"
+# The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
+# With the mouse on, the wheel scrolls back through what Claude Code printed, or reaches it if it
+# takes the mouse itself. With `detach-on-destroy` on, a viewer of an ended Session is not moved to
+# another tmux session.
+SESSION_OPTIONS = (("mouse", "on"), ("detach-on-destroy", "on"))
 
 # What tmux runs in a new Session: it reads the command from a file, deletes the file and becomes
 # that command. The command can't be given to tmux itself, which limits a whole command to about
@@ -143,10 +187,26 @@ with open(sys.argv[1], encoding="ascii") as file:
 os.unlink(sys.argv[1])
 for name in ("SIGPIPE", "SIGXFSZ"):
     signal.signal(getattr(signal, name), signal.SIG_DFL)
+# For 24-bit colour, Claude Code has to be told that the terminal has it, which tmux does not
+# say, and that it is not to keep to 256 colours under tmux. Set here, these reach Claude Code
+# alone, not the other panes the user adds to the session.
+os.environ["COLORTERM"] = "truecolor"
+os.environ["CLAUDE_CODE_TMUX_TRUECOLOR"] = "1"
 encode = lambda text: text.encode("utf-8", "surrogateescape")
 os.chdir(encode(spec["cwd"]))
 argv = [encode(word) for word in spec["argv"]]
 os.execv(argv[0], argv)
+"""
+
+# What runs a viewer's client: it makes the pseudo-terminal it was given its controlling terminal,
+# without which the client would not hear of resizes, and becomes the command. `subprocess` can
+# only do that through `preexec_fn`, which is unsafe in a program with threads.
+ATTACHER = """
+import fcntl, os, signal, sys, termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+for name in ("SIGPIPE", "SIGXFSZ"):
+    signal.signal(getattr(signal, name), signal.SIG_DFL)
+os.execv(sys.argv[1], sys.argv[1:])
 """
 
 
@@ -239,6 +299,40 @@ class TmuxSessionHost:
         # `=`: without it tmux would also take a session whose name only begins like this.
         self._kill(f"={_session_name(task_id)}")
 
+    def attach(self, task_id: int, columns: int, rows: int) -> Attachment:
+        tmux = shutil.which("tmux")
+        if tmux is None:
+            raise SessionHostError("tmux is not installed or not on cdeck's PATH.")
+        self._ensure_session_options(task_id)
+        command = [
+            *(os.path.abspath(tmux), *self._socket, *self._config),
+            # Never a server of cdeck's making. UTF-8 whatever the locale, and what the
+            # viewer's terminal can show beyond what its TERM says: 24-bit colour and links.
+            *("-N", "-u", "-T", "RGB,hyperlinks"),
+            *("attach-session", "-t", f"={_session_name(task_id)}"),
+        ]
+        try:
+            ours, theirs = os.openpty()
+            try:
+                termios.tcsetwinsize(ours, (rows, columns))
+                os.set_blocking(ours, False)
+                client = subprocess.Popen(
+                    [sys.executable, "-I", "-c", ATTACHER, *command],
+                    stdin=theirs,
+                    stdout=theirs,
+                    stderr=theirs,
+                    env={**_tmux_environment(), "TERM": "xterm-256color"},
+                    start_new_session=True,  # so that it can have a controlling terminal
+                )
+            except BaseException:
+                os.close(ours)
+                raise
+            finally:
+                os.close(theirs)
+        except OSError as error:
+            raise SessionHostError(f"Could not run a tmux client: {error}") from error
+        return _TmuxAttachment(ours, client)
+
     def attach_command(self, task_id: int) -> str:
         # `=` makes tmux match the name exactly; unquoted, zsh would expand it.
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
@@ -261,6 +355,7 @@ class TmuxSessionHost:
                 *(";", "set-option", "-p", *target, "remain-on-exit", "on"),
                 *(";", "set-option", "-wq", *target, "remain-on-exit-format", ""),
                 *(";", "set-option", *target, "destroy-unattached", "off"),
+                *(word for command in _session_option_commands(name) for word in (";", *command)),
                 *(";", "set-hook", *target, "after-kill-pane", close),
                 *(";", "set-hook", *target, "window-unlinked", close),
                 cwd=working_dir,
@@ -274,6 +369,20 @@ class TmuxSessionHost:
             raise
         return result.stdout.strip()
 
+    def _ensure_session_options(self, task_id: int) -> None:
+        """Set cdeck's options on the Task's tmux session, which has none of them if it was
+        launched before they were set. A session without Claude in it is not cdeck's.
+
+        Raises SessionHostError if tmux can't be told.
+        """
+        name = _session_name(task_id)
+        has_claude = f"#{{W:#{{P:{_claude_mark(task_id)}}}}}"  # in any of its windows
+        # One string for tmux to parse, which quoting as for a shell suits.
+        commands = " ; ".join(map(shlex.join, _session_option_commands(name)))
+        result = self._tmux("if-shell", "-F", "-t", f"={name}:", has_claude, commands)
+        if result.returncode != 0 and not _gone(result.stderr):
+            raise _tmux_failure(result)
+
     def _watch(self, name: str, pane: str) -> None:
         """Wait out the early-exit watch, then have the tmux session close when `claude` exits.
 
@@ -285,8 +394,9 @@ class TmuxSessionHost:
                 self._ensure_running(pane)
                 time.sleep(WATCH_INTERVAL_SECONDS)
             # Only now that its output is no longer wanted. The pane goes first, in case the
-            # user moved it elsewhere.
-            close = f"kill-pane -t {pane} ; kill-session -t ={name}"
+            # user moved it elsewhere. That takes the session with it, unless it holds other
+            # panes.
+            close = f"kill-pane -t {pane} ; {_kill_if_there(name)}"
             result = self._tmux("set-hook", "-p", "-t", pane, "pane-died", close)
             # It may have exited before the hook was set, and then its pane is still there.
             self._ensure_running(pane)
@@ -375,8 +485,7 @@ class TmuxSessionHost:
 
     def _tmux(self, *args: str, cwd: str | None = None) -> subprocess.CompletedProcess[str]:
         command = ["tmux", *self._socket, *self._config, *args]
-        # With TMUX set, as when cdeck runs inside tmux, tmux would use that server.
-        env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+        env = _tmux_environment()
         for attempt in range(1, SERVER_EXIT_RETRIES + 1):
             try:
                 result = subprocess.run(
@@ -409,12 +518,129 @@ class TmuxSessionHost:
         return result
 
 
+class _TmuxAttachment:
+    """A `tmux attach` client in a pseudo-terminal of its own, spoken to through its other end.
+
+    Nothing is held here: output stays in the kernel's small buffer until it is read, and while
+    that is full, it is tmux that has to wait.
+    """
+
+    def __init__(self, pty_fd: int, client: subprocess.Popen[bytes]) -> None:
+        self._pty_fd: int | None = pty_fd  # of cdeck's end; None once closed
+        self._client = client
+        self._waiting: set[asyncio.Future[None]] = set()
+
+    async def read(self) -> bytes:
+        loop = asyncio.get_running_loop()
+        while self._pty_fd is not None:
+            # Waited for even when there is output already, so that a client printing without
+            # pause leaves the event loop its turns.
+            await self._ready(loop.add_reader, loop.remove_reader)
+            if self._pty_fd is None:
+                break
+            try:
+                return os.read(self._pty_fd, READ_BYTES)
+            except BlockingIOError:
+                continue
+            except OSError as error:
+                if error.errno != errno.EIO:  # what Linux says once the client has gone
+                    raise
+                break
+        return b""
+
+    async def write(self, data: bytes) -> None:
+        loop = asyncio.get_running_loop()
+        left = memoryview(data)
+        while left and self._pty_fd is not None:
+            try:
+                left = left[os.write(self._pty_fd, left) :]
+            except BlockingIOError:
+                await self._ready(loop.add_writer, loop.remove_writer)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+
+    def resize(self, columns: int, rows: int) -> None:
+        if self._pty_fd is not None:
+            termios.tcsetwinsize(self._pty_fd, (rows, columns))
+
+    async def close(self) -> None:
+        pty_fd, self._pty_fd = self._pty_fd, None
+        if pty_fd is None:
+            return
+        loop = asyncio.get_running_loop()
+        loop.remove_reader(pty_fd)
+        loop.remove_writer(pty_fd)
+        for waiting in self._waiting:
+            _wake(waiting)
+        os.close(pty_fd)
+        self._client.terminate()
+        # Carried through even if the caller is cancelled, as when cdeck shuts down.
+        await asyncio.shield(asyncio.to_thread(_reap, self._client))
+
+    async def _ready(self, watch: Callable[..., object], unwatch: Callable[[int], object]) -> None:
+        """Wait until the pty can be read from or written to, or is closed."""
+        pty_fd = self._pty_fd
+        assert pty_fd is not None
+        waiting: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        watch(pty_fd, _wake, waiting)
+        self._waiting.add(waiting)
+        try:
+            await waiting
+        finally:
+            self._waiting.discard(waiting)
+            if self._pty_fd is not None:  # closing has unwatched it already
+                unwatch(pty_fd)
+
+
+def _wake(waiting: asyncio.Future[None]) -> None:
+    if not waiting.done():
+        waiting.set_result(None)
+
+
+def _reap(client: subprocess.Popen[bytes]) -> None:
+    """Wait for a client that was told to end, killing one that doesn't."""
+    try:
+        client.wait(CLOSE_SECONDS)
+    except subprocess.TimeoutExpired:
+        client.kill()
+        client.wait()
+
+
+def _tmux_environment() -> dict[str, str]:
+    """cdeck's environment, as tmux is to get it."""
+    # With TMUX set, as when cdeck runs inside tmux, tmux would use that server.
+    return {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+
+
+def _session_option_commands(name: str) -> list[list[str]]:
+    """The tmux commands that set cdeck's options on the session."""
+    target = f"={name}:"
+    return [["set-option", "-t", target, option, value] for option, value in SESSION_OPTIONS]
+
+
+def _claude_mark(task_id: int) -> str:
+    """The tmux format that is non-empty for the pane of the Task's Claude Code."""
+    return f"#{{?#{{==:#{{{CLAUDE_PANE}}},{task_id}}},yes,}}"
+
+
 def _close_if_claude_is_gone(task_id: int) -> str:
     """The tmux command that closes the Task's session once Claude's pane is nowhere any more."""
     name = _session_name(task_id)
-    marked = f"#{{?#{{==:#{{{CLAUDE_PANE}}},{task_id}}},yes,}}"
+    marked = _claude_mark(task_id)
     anywhere = f"#{{S:#{{W:#{{P:{marked}}}}}}}"  # looked for in every session's windows
     return f"if-shell -F -t ={name}: '{anywhere}' '' 'kill-session -t ={name}'"
+
+
+def _kill_if_there(name: str) -> str:
+    """The tmux command that closes the session, for a hook, if it is still there.
+
+    No client runs a hook's commands, so tmux keeps what they fail with for the next client to
+    join, and shows it there in a mode that takes what is typed.
+    """
+    there = f"#{{S:#{{?#{{==:#{{session_name}},{name}}},yes,}}}}"
+    return f"if-shell -F '{there}' 'kill-session -t ={name}'"
 
 
 def _no_server(stderr: str) -> bool:

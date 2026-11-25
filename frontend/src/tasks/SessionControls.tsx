@@ -1,5 +1,12 @@
 import { useRef, useState } from 'react'
-import { launchOutput, useStopSession, type OpenSessionRequest, type Task } from './api'
+import { TerminalLink } from '../terminal/TerminalLink'
+import {
+  launchOutput,
+  sessionOffer,
+  useStopSession,
+  type OpenSessionRequest,
+  type Task,
+} from './api'
 
 /** What a Card or panel needs to offer Start and Resume. */
 export type Opening = {
@@ -9,22 +16,24 @@ export type Opening = {
 }
 
 /**
- * A Task's Session, on its Card and in its panel: the running marker with the command that joins
- * it and Stop, or else Start, or Resume and Start fresh for a Task with a previous conversation. A
- * Task in Done offers neither. When the Sessions can't be queried, they are still offered and the
- * refusal says why.
+ * A Task's Session, on its Card and in its panel: the running marker with the link to its
+ * Terminal, the command that joins it and Stop, or else Start, or Resume and Start fresh for a Task
+ * with a previous conversation. A Task in Done offers neither of those. When the Sessions can't be
+ * queried, they are still offered and the refusal says why.
  */
 export function SessionControls({ task, opening }: { task: Task; opening: Opening }) {
   if (task.has_session) {
     return (
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
         <strong style={{ color: 'seagreen' }}>● Running</strong>
+        <TerminalLink taskId={task.id} />
         {task.attach_command && <AttachCommand command={task.attach_command} />}
         <StopSession taskId={task.id} title={task.title} />
       </div>
     )
   }
-  if (task.column === 'done') return null
+  const offer = sessionOffer(task)
+  if (offer === null) return null
   const { pending, onOpenSession } = opening
   const underWay = pending?.taskId === task.id ? pending : null
 
@@ -43,7 +52,7 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-      {task.has_conversation ? (
+      {offer === 'resume' ? (
         <>
           {button(true, 'Resume', 'Resuming…')}
           {button(false, 'Start fresh', 'Starting…')}
@@ -93,14 +102,23 @@ export function SessionError({
   )
 }
 
-/** Stop, behind a confirmation. */
-export function StopSession({ taskId, title }: { taskId: number; title: string }) {
+/** Stop, behind a confirmation. `onAnswered` is called once that has been answered either way. */
+export function StopSession({
+  taskId,
+  title,
+  onAnswered,
+}: {
+  taskId: number
+  title: string
+  onAnswered?: () => void
+}) {
   const stop = useStopSession()
 
   function confirmStop() {
     if (window.confirm(`Stop the Session of "${title}"? This ends Claude Code.`)) {
       stop.mutate(taskId)
     }
+    onAnswered?.()
   }
 
   return (

@@ -20,6 +20,7 @@ from cdeck.board.session_guards import end_session, holder_data, session_holders
 from cdeck.board.tasks import get_task, move_into_now
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import (
+    Attachment,
     Conversation,
     NewConversation,
     ResumedConversation,
@@ -69,6 +70,13 @@ class ListedSession:
     attach_command: str
 
 
+def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
+    """The refusal of a request that needs the Sessions, which the host couldn't tell. `undone`
+    says what that kept from being done.
+    """
+    return UpstreamFailure("sessions_unreadable", f"Could not {undone}: {why}")
+
+
 def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     """The live Sessions of all Projects, oldest first.
 
@@ -77,9 +85,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     try:
         live = {s.task_id: s.started_at for s in host.live_sessions()}
     except SessionHostError as error:
-        raise UpstreamFailure(
-            "sessions_unreadable", f"Could not list the Sessions: {error}"
-        ) from error
+        raise _sessions_unreadable("list the Sessions", str(error)) from error
     query = select(Task, Project).join(Project).where(col(Task.id).in_(live))
     found = sorted(db.exec(query).all(), key=lambda row: (live[row[0].id], row[0].id))
     return [
@@ -100,6 +106,22 @@ def stop_session(db: Session, host: SessionHost, task_id: int) -> Task:
     task = get_task(db, task_id)
     end_session(host, task.id)
     return task
+
+
+def attach_viewer(
+    db: Session, host: SessionHost, task_id: int, columns: int, rows: int
+) -> Attachment:
+    """Join a viewer to a Task's live Session, refusing a Task that has none."""
+    get_task(db, task_id)
+    states = read_states(host)
+    if states.error is not None:
+        raise _sessions_unreadable("check for the Session", states.error)
+    if not states.has_session(task_id):
+        raise RuleViolation("no_session", "This Task has no live Session.", task_id=task_id)
+    try:
+        return host.attach(task_id, columns, rows)
+    except SessionHostError as error:
+        raise UpstreamFailure("attach_failed", f"Could not open the Terminal: {error}") from error
 
 
 def _launch_failed(why: str, output: str | None = None) -> RuleViolation:

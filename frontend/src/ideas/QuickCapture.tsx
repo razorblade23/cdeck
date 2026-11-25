@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { LAYERS } from '../layers'
 import type { Project } from '../projects/api'
 import { useCaptureIdea } from './api'
 
@@ -43,6 +44,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
       style={{
         position: 'fixed',
         inset: 0,
+        zIndex: LAYERS.quickCapture,
         background: '#0006',
         display: 'grid',
         placeItems: 'start center',
