@@ -56,7 +56,13 @@ def sync_timer(app: FastAPI, settings: Settings) -> Iterator[None]:
     stop = Event()
     timer = Thread(
         target=sync.run_timer,
-        args=(app.state.engine, app.state.github, settings.sync_interval_seconds, stop),
+        args=(
+            app.state.engine,
+            app.state.github,
+            app.state.session_host,
+            settings.sync_interval_seconds,
+            stop,
+        ),
         name="sync-timer",
         daemon=True,  # a Sync still reading GitHub must not keep the process alive
     )
