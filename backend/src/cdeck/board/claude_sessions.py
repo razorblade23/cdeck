@@ -4,10 +4,11 @@ Which Sessions are live is asked of the Session host every time; the database ho
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlmodel import Session, col, select
 
-from cdeck.board.errors import RuleViolation
+from cdeck.board.errors import RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.tasks import get_task, move_into_now
@@ -40,6 +41,54 @@ def read_states(host: SessionHost) -> SessionStates:
     except SessionHostError as error:
         return SessionStates(host, frozenset(), str(error))
     return SessionStates(host, frozenset(s.task_id for s in live))
+
+
+@dataclass(frozen=True)
+class ListedSession:
+    """A live Session with the Task it works on and that Task's Project."""
+
+    task_id: int
+    task_title: str
+    project_id: int
+    project_name: str
+    started_at: datetime
+    attach_command: str
+
+
+def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
+    """The live Sessions of all Projects, oldest first.
+
+    One the host reports for a Task that doesn't exist is not cdeck's, and is left out.
+    """
+    try:
+        live = {s.task_id: s.started_at for s in host.live_sessions()}
+    except SessionHostError as error:
+        raise UpstreamFailure(
+            "sessions_unreadable", f"Could not list the Sessions: {error}"
+        ) from error
+    query = select(Task, Project).join(Project).where(col(Task.id).in_(live))
+    found = sorted(db.exec(query).all(), key=lambda row: (live[row[0].id], row[0].id))
+    return [
+        ListedSession(
+            task_id=task.id,
+            task_title=task.title,
+            project_id=project.id,
+            project_name=project.name,
+            started_at=live[task.id],
+            attach_command=host.attach_command(task.id),
+        )
+        for task, project in found
+    ]
+
+
+def stop_session(db: Session, host: SessionHost, task_id: int) -> Task:
+    """End a Task's Session, if it still has one. The board is not changed."""
+    task = get_task(db, task_id)
+    try:
+        host.stop(task.id)
+    except SessionHostError as error:
+        raise UpstreamFailure("stop_failed", f"Could not stop the Session: {error}") from error
+    return task
 
 
 def _launch_failed(why: str) -> RuleViolation:

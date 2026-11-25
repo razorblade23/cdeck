@@ -12,6 +12,7 @@ export type TaskMove = components['schemas']['TaskMove']
 export type TaskStart = components['schemas']['TaskStart']
 export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
+export type LiveSession = components['schemas']['LiveSessionRead']
 export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
 
@@ -38,8 +39,9 @@ const boardKey = (projectId: number) => ['board', projectId]
 const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(projectId), { allDone }]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
-// How often an open board refetches, so that synced changes appear. There is no live push.
-const BOARD_REFETCH_MS = 60_000
+// How often an open board and the list of live Sessions refetch, so that a Session that ended soon
+// disappears and synced changes appear. There is no live push.
+const BOARD_REFETCH_MS = 5_000
 // How often, and for how long, it refetches while a repo's first Sync is awaited.
 const FIRST_SYNC_REFETCH_MS = 3_000
 const FIRST_SYNC_WAIT_MS = 60_000
@@ -59,6 +61,23 @@ export function useBoard(projectId: number, allDone = false) {
       const waited = Date.now() - awaited.current.since
       return waited < FIRST_SYNC_WAIT_MS ? FIRST_SYNC_REFETCH_MS : BOARD_REFETCH_MS
     },
+  })
+}
+
+type LiveSessions = { list: LiveSession[]; error: null } | { list: null; error: string }
+
+/** The live Sessions of all Projects, or why they can't be listed. */
+export function useLiveSessions() {
+  return useQuery({
+    // Under the boards' key, so that whatever refetches the boards refetches this list too.
+    queryKey: [...allBoards, 'sessions'],
+    // A failure is an answer too: it shows at once, and stays shown while the next poll runs.
+    queryFn: () =>
+      apiGet<LiveSession[]>('/sessions').then(
+        (list): LiveSessions => ({ list, error: null }),
+        (error: Error): LiveSessions => ({ list: null, error: error.message }),
+      ),
+    refetchInterval: BOARD_REFETCH_MS,
   })
 }
 
@@ -116,6 +135,15 @@ export function useStartSession() {
   return useMutation({
     mutationFn: ({ taskId, ...body }: TaskStart & { taskId: number }) =>
       apiPost<Task>(`/tasks/${taskId}/start`, body),
+    onSettled: refetchBoards,
+  })
+}
+
+/** Stop a Task's Session. One that has already ended is not an error. */
+export function useStopSession() {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: (taskId: number) => apiPost<Task>(`/tasks/${taskId}/stop`, undefined),
     onSettled: refetchBoards,
   })
 }

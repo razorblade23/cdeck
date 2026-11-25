@@ -249,6 +249,72 @@ def test_a_server_left_without_sessions_has_no_live_ones(tmux: Tmux) -> None:
     assert live_ids(tmux.host()) == []
 
 
+def test_stopping_closes_only_that_tasks_session(tmux: Tmux, tmp_path: Path) -> None:
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30").returncode == 0
+    host = tmux.host()
+    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(2, str(tmp_path), "Task: u")
+
+    host.stop(1)
+
+    assert live_ids(host) == [2]
+    assert sorted(tmux.session_names()) == ["mine", "task-2"]
+
+
+@pytest.mark.parametrize("other", ["task-12", "task-1 notes"])
+def test_stopping_an_ended_session_leaves_one_with_a_longer_name_alone(
+    tmux: Tmux, other: str
+) -> None:
+    # tmux would take `task-1` to mean a session whose name merely begins with it.
+    assert tmux.run("new-session", "-d", "-s", other, "sleep", "30").returncode == 0
+
+    tmux.host().stop(1)
+
+    assert tmux.session_names() == other.split()
+
+
+def test_stopping_with_no_tmux_server_running_is_not_an_error(tmux: Tmux) -> None:
+    tmux.host().stop(1)
+
+
+def test_stopping_a_session_twice_is_not_an_error(tmux: Tmux, tmp_path: Path) -> None:
+    host = tmux.host()
+    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+
+    host.stop(1)  # the last session, so the server goes with it
+    host.stop(1)
+
+    assert live_ids(host) == []
+
+
+def test_stopping_on_a_server_left_without_sessions_is_not_an_error(tmux: Tmux) -> None:
+    tmux.config.write_text("set -g exit-empty off\n")
+    assert tmux.run("start-server").returncode == 0
+
+    tmux.host().stop(1)
+
+
+def test_a_stopped_session_can_be_launched_again(tmux: Tmux, tmp_path: Path) -> None:
+    host = tmux.host()
+    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.stop(1)
+
+    host.launch(1, str(tmp_path), "Task: t")
+
+    assert live_ids(host) == [1]
+
+
+def test_a_stop_that_tmux_cannot_carry_out_is_an_error(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    not_a_directory = tmp_path / "file"
+    not_a_directory.write_text("")
+    monkeypatch.setenv("TMUX_TMPDIR", str(not_a_directory))
+
+    with pytest.raises(SessionHostError, match="tmux failed"):
+        tmux.host().stop(1)
+
+
 def test_the_attach_command_targets_exactly_the_tasks_session() -> None:
     assert TmuxSessionHost().attach_command(1) == "tmux attach -t '=task-1'"
     private = TmuxSessionHost(socket_name="my socket")

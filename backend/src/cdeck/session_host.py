@@ -45,6 +45,13 @@ class SessionHost(Protocol):
         """
         ...
 
+    def stop(self, task_id: int) -> None:
+        """End the Task's Session. One that has already ended is not an error.
+
+        Raises SessionHostError if it can't be stopped.
+        """
+        ...
+
     def attach_command(self, task_id: int) -> str:
         """The shell command that joins the Task's Session from a terminal."""
         ...
@@ -151,6 +158,12 @@ class TmuxSessionHost:
                 live[task_id] = LiveSession(task_id, datetime.fromtimestamp(int(created), UTC))
         return list(live.values())
 
+    def stop(self, task_id: int) -> None:
+        # `=`: without it tmux would also take a session whose name only begins like this.
+        result = self._tmux("kill-session", "-t", f"={_session_name(task_id)}")
+        if result.returncode != 0 and not _no_such_session(result.stderr):
+            raise _tmux_failure(result)
+
     def attach_command(self, task_id: int) -> str:
         # `=` makes tmux match the name exactly; unquoted, zsh would expand it.
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
@@ -201,6 +214,11 @@ def _no_server(stderr: str) -> bool:
         message.startswith("error connecting to ")
         and message.endswith("(No such file or directory)")
     )
+
+
+def _no_such_session(stderr: str) -> bool:
+    """Whether tmux failed only because the session it was to act on is gone."""
+    return stderr.startswith("can't find session: ") or _no_server(stderr)
 
 
 def _tmux_failure(result: subprocess.CompletedProcess[str]) -> SessionHostError:
