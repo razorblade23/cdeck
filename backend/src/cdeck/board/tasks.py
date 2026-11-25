@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 
@@ -6,6 +7,7 @@ from sqlmodel import Session, col, select
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import COLUMNS, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
+from cdeck.github import Issue
 
 DONE_WINDOW = timedelta(days=14)
 
@@ -185,6 +187,36 @@ def add_task(
     _renumber(session, target)
     session.flush()  # later Tasks in the same transaction must see this one (e.g. in the Now count)
     return task
+
+
+def linked_issue_numbers(session: Session, project_id: int) -> set[int]:
+    """The numbers of the Issues that already have a Task in this Project."""
+    query = select(Task.issue_number).where(
+        Task.project_id == project_id, col(Task.issue_number).is_not(None)
+    )
+    return set(session.exec(query))
+
+
+def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
+    """Add a Linked Task per open Issue to the bottom of Later, in the order given.
+
+    The caller owns the transaction.
+    """
+    later = _column_tasks(session, project_id, "later")
+    for issue in issues:
+        task = Task(
+            project_id=project_id,
+            title=issue.title,
+            body=issue.body or None,
+            column="later",
+            issue_number=issue.number,
+            issue_state="open",
+            issue_labels=list(issue.labels),
+            issue_url=issue.url,
+        )
+        later.append(task)
+        session.add(task)
+    _renumber(session, later)
 
 
 def create_task(

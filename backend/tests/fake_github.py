@@ -1,0 +1,39 @@
+from collections.abc import Callable
+
+from cdeck.github import GitHubError, Issue, Snapshot
+
+
+class FakeGitHub:
+    """An in-memory GitHub. A test changes it, then syncs over HTTP."""
+
+    def __init__(self) -> None:
+        self._open: dict[str, dict[int, Issue]] = {}
+        # Set to make every read fail with this message.
+        self.failure: str | None = None
+        # Runs once, after the next snapshot is taken and before it is returned.
+        self.during_fetch: Callable[[], object] | None = None
+
+    def open_issue(
+        self,
+        repo: str,
+        number: int,
+        title: str = "an issue",
+        body: str = "",
+        labels: tuple[str, ...] = (),
+    ) -> None:
+        url = f"https://github.com/{repo}/issues/{number}"
+        self._open.setdefault(repo, {})[number] = Issue(number, title, body, labels, url)
+
+    def close_issue(self, repo: str, number: int) -> None:
+        del self._open[repo][number]
+
+    def snapshot(self, repo: str) -> Snapshot:
+        if self.failure is not None:
+            raise GitHubError(self.failure)
+        if repo not in self._open:
+            raise GitHubError(f"Could not resolve to a Repository with the name '{repo}'.")
+        snapshot = Snapshot(open_issues=tuple(self._open[repo].values()))
+        hook, self.during_fetch = self.during_fetch, None
+        if hook is not None:
+            hook()
+        return snapshot

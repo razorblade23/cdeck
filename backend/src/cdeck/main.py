@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
 from cdeck.errors import register_error_handlers
+from cdeck.github import GhCli, GitHub
 from cdeck.routers import ideas, projects, tasks
 
 api = APIRouter(prefix="/api")
@@ -40,7 +41,7 @@ def mount_frontend(app: FastAPI, settings: Settings) -> None:
         return FileResponse(index)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, github: GitHub | None = None) -> FastAPI:
     settings = settings or get_settings()
 
     @asynccontextmanager
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.engine = make_engine(settings.database_url)
+    app.state.github = github or GhCli()
     register_error_handlers(app)
     app.include_router(api)
     mount_frontend(app, settings)

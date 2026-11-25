@@ -19,6 +19,8 @@ class TaskRead(BaseModel):
     position: int
     finished_at: datetime | None
     source_idea_id: int | None
+    issue_number: int | None  # None for a Local Task
+    issue_url: str | None
     created_at: datetime
     updated_at: datetime
 

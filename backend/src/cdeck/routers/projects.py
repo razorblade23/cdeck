@@ -3,8 +3,8 @@ from datetime import datetime
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from cdeck.board import projects
-from cdeck.routers.deps import SessionDep
+from cdeck.board import projects, sync
+from cdeck.routers.deps import GitHubDep, SessionDep
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -29,6 +29,11 @@ class ProjectUpdate(BaseModel):
     name: str | None = None
     working_dir: str | None = None
     github_repo: str | None = None
+
+
+class SyncStatusRead(BaseModel):
+    last_synced_at: datetime | None
+    last_error: str | None
 
 
 @router.get("", response_model=list[ProjectRead])
@@ -57,3 +62,9 @@ def archive_project(project_id: int, session: SessionDep):
 @router.post("/{project_id}/unarchive", response_model=ProjectRead)
 def unarchive_project(project_id: int, session: SessionDep):
     return projects.unarchive_project(session, project_id)
+
+
+@router.post("/{project_id}/sync", response_model=SyncStatusRead)
+def sync_project(project_id: int, session: SessionDep, github: GitHubDep):
+    """Sync now. A GitHub failure is reported in the returned status, not as an HTTP error."""
+    return sync.sync_project(session, github, project_id)
