@@ -46,6 +46,8 @@ Settings come from `CDECK_*` environment variables or `backend/.env` (see `.env.
 
 **Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits.
 
+**Sessions** in the header counts the live Sessions of all Projects and opens a list of them with their attach commands. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+
 - Claude Code starts with your own settings. cdeck adds no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
 

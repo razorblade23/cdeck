@@ -11,7 +11,7 @@ from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
 from cdeck.errors import register_error_handlers
 from cdeck.github import GhCli, GitHub
-from cdeck.routers import ideas, projects, tasks
+from cdeck.routers import claude_sessions, ideas, projects, tasks
 from cdeck.session_host import SessionHost, TmuxSessionHost
 
 api = APIRouter(prefix="/api")
@@ -27,6 +27,7 @@ def health() -> dict[str, str]:
 api.include_router(projects.router)
 api.include_router(tasks.router)
 api.include_router(ideas.router)
+api.include_router(claude_sessions.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
