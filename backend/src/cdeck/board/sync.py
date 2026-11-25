@@ -8,7 +8,7 @@ from sqlmodel import Session
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
-from cdeck.board.tasks import add_linked_tasks, linked_issue_numbers
+from cdeck.board.tasks import add_linked_tasks, linked_issue_numbers, update_linked_tasks
 from cdeck.github import GitHub, GitHubError, Snapshot
 
 
@@ -47,6 +47,7 @@ def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> 
     if project.archived or (project.github_repo or "").casefold() != repo.casefold():
         return SyncStatus()
     try:
+        update_linked_tasks(session, project_id, snapshot.open_issues)
         known = linked_issue_numbers(session, project_id)
         new = [issue for issue in snapshot.open_issues if issue.number not in known]
         add_linked_tasks(session, project_id, sorted(new, key=lambda issue: issue.number))
