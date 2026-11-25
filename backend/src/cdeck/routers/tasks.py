@@ -68,6 +68,7 @@ class TaskMove(BaseModel):
     position: int = Field(ge=0)
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
+    stop_session: bool = False  # with a move to Done, also stop the Task's Session
 
 
 class TaskStart(BaseModel):
@@ -153,8 +154,10 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int, session: SessionDep):
-    tasks.delete_task(session, task_id)
+def delete_task(
+    task_id: int, session: SessionDep, host: SessionHostDep, stop_session: bool = False
+):
+    tasks.delete_task(session, host, task_id, stop_session)
     return Response(status_code=204)
 
 
@@ -162,7 +165,8 @@ def delete_task(task_id: int, session: SessionDep):
 def link_task(
     task_id: int, body: TaskLink, session: SessionDep, github: GitHubDep, host: SessionHostDep
 ):
-    return _read_task(linking.link_task(session, github, task_id, body.issue_number), host)
+    task = linking.link_task(session, github, host, task_id, body.issue_number)
+    return _read_task(task, host)
 
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)
@@ -174,6 +178,7 @@ def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHo
         body.position,
         body.swap_out_task_id,
         body.swap_destination,
+        stop_host=host if body.stop_session else None,
     )
     return _read_task(task, host)
 

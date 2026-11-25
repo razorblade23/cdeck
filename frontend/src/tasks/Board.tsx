@@ -23,12 +23,15 @@ import {
   type SwapDestination,
 } from './api'
 import { SessionControls, StartError } from './SessionControls'
+import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { SwapDialog } from './SwapDialog'
 import { TaskPanel } from './TaskPanel'
 
 type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
 /** A refused move, create or Start, waiting for the user to pick a Task to swap out of Now. */
 type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
+/** A move to Done of a Task with a live Session, waiting to hear whether to Stop it. */
+type PendingDone = { title: string; confirm: (stopSession: boolean) => void }
 /** What a Card or panel needs to offer Start. */
 type Starting = { startingTaskId: number | null; onStart: (taskId: number) => void }
 
@@ -42,6 +45,7 @@ export function Board(props: {
   const board = useBoard(projectId, allDone)
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
+  const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
   const move = useMoveTask(projectId, allDone)
   const start = useStartSession()
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
@@ -65,7 +69,20 @@ export function Board(props: {
     }
     const current = board.data[column].findIndex((t) => t.id === taskId)
     if (current === position) return
-    const vars = { taskId, column, position }
+    const vars = { taskId, column, position, stop_session: false }
+    const task = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === taskId)
+    if (column === 'done' && task?.column !== 'done' && task?.has_session) {
+      // Asked before the move is made, so that cancelling leaves the board alone.
+      setPendingDone({
+        title: task.title,
+        confirm: (stopSession) => requestMove({ ...vars, stop_session: stopSession }),
+      })
+      return
+    }
+    requestMove(vars)
+  }
+
+  function requestMove(vars: Parameters<typeof move.mutate>[0]) {
     move.mutate(vars, {
       onError: (error) => {
         const nowTasks = wipRefusal(error)
@@ -127,6 +144,16 @@ export function Board(props: {
         onConfirm={(swap) => {
           pendingSwap.retry(swap)
           setPendingSwap(null)
+        }}
+      />
+    )}
+    {pendingDone && (
+      <StopOnDoneDialog
+        title={pendingDone.title}
+        onCancel={() => setPendingDone(null)}
+        onConfirm={(stopSession) => {
+          pendingDone.confirm(stopSession)
+          setPendingDone(null)
         }}
       />
     )}

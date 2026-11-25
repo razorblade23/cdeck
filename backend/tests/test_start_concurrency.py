@@ -12,7 +12,7 @@ import pytest
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from helpers import move, open_and_sync
+from helpers import link, move, open_and_sync
 from httpx2 import Response
 from test_projects import make_project
 from test_start import start, started
@@ -325,6 +325,17 @@ def test_stopping_during_the_watch_fails_the_start_and_leaves_the_board_unchange
     assert board(client, pid) == before
 
 
+def within_watch(session_host: FakeSessionHost, when: str, request: Meanwhile) -> None:
+    """Make the request while the Session is being opened or watched, and have the watch last
+    until it is answered.
+    """
+    if when == "during_open":
+        session_host.during_open = request
+        session_host.during_launch = request.response
+    else:
+        session_host.during_launch = request
+
+
 @pytest.mark.parametrize("when", ["during_open", "during_launch"])
 @pytest.mark.parametrize(
     ("reason", "column"), [("not_planned", "now"), ("completed", "done")], ids=str
@@ -342,7 +353,7 @@ def test_a_sync_during_a_start_neither_removes_the_task_nor_ends_its_session(
     [task] = open_and_sync(client, github, project, 1)
     github.close_issue(REPO, 1, reason)
     syncing = Meanwhile(lambda: client.post(f"/api/projects/{project['id']}/sync"))
-    setattr(session_host, when, syncing)
+    within_watch(session_host, when, syncing)
 
     started(client, task["id"])
 
@@ -351,3 +362,88 @@ def test_a_sync_during_a_start_neither_removes_the_task_nor_ends_its_session(
     assert syncing.response().json()["last_error"] is None
     [found] = board(client, project["id"])[column]
     assert (found["id"], found["has_session"]) == (task["id"], True)
+
+
+@pytest.mark.parametrize("when", ["during_open", "during_launch"])
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda client, pid, task, other: client.delete(f"/api/tasks/{task}"), "delete_needs_stop"),
+        (
+            lambda client, pid, task, other: client.post(f"/api/projects/{pid}/archive"),
+            "project_has_session",
+        ),
+        (lambda client, pid, task, other: link(client, other, 1), "link_would_remove_session"),
+    ],
+    ids=["delete", "archive", "link"],
+)
+def test_a_change_that_would_orphan_the_session_being_started_is_refused(
+    client: TestClient,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    when: str,
+    change: Callable[[TestClient, int, int, int], Response],
+    reason: str,
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    [task] = open_and_sync(client, github, project, 1)
+    other = make_task(client, project["id"], "other")
+    changing = Meanwhile(lambda: change(client, project["id"], task["id"], other["id"]))
+    within_watch(session_host, when, changing)
+
+    started(client, task["id"])
+
+    assert changing.response().json()["reason"] == reason
+    [found] = board(client, project["id"])["now"]
+    assert (found["id"], found["has_session"]) == (task["id"], True)
+
+
+def delete_stopping(client: TestClient, task_id: int) -> Response:
+    return client.delete(f"/api/tasks/{task_id}", params={"stop_session": True})
+
+
+def done_stopping(client: TestClient, task_id: int) -> Response:
+    body = {"column": "done", "position": 0, "stop_session": True}
+    return client.post(f"/api/tasks/{task_id}/move", json=body)
+
+
+@pytest.mark.parametrize(
+    ("change", "left_in"),
+    [(delete_stopping, []), (done_stopping, ["done"])],
+    ids=["deleted", "moved to Done"],
+)
+def test_a_confirmed_change_that_stops_the_session_during_the_watch_is_not_undone(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    change: Callable[[TestClient, int], Response],
+    left_in: list[str],
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task = make_task(client, pid)
+    changing = Meanwhile(lambda: change(client, task["id"]))
+    session_host.during_launch = changing
+
+    response = start(client, task["id"])
+
+    assert changing.response().is_success, changing.response().text
+    assert response.json()["reason"] == "launch_failed"
+    after = board(client, pid)
+    assert [column for column in ("now", "next", "later", "done") if after[column]] == left_in
+    assert session_host.live_sessions() == []
+
+
+def test_a_move_to_done_that_stops_the_session_once_the_watch_is_over_stands(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task = make_task(client, pid)
+    changing = Meanwhile(lambda: done_stopping(client, task["id"]))
+    session_host.after_launch = changing
+
+    result = started(client, task["id"])
+
+    assert changing.response().status_code == 200, changing.response().text
+    assert (result["column"], result["has_session"]) == ("done", False)
+    assert board(client, pid)["now"] == []

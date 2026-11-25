@@ -108,14 +108,6 @@ export function useUpdateTask(taskId: number) {
   })
 }
 
-export function useDeleteTask(taskId: number) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: () => apiDelete(`/tasks/${taskId}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
-  })
-}
-
 /**
  * Refetches the boards once a request has been answered. A success waits for the fresh boards. A
  * refusal doesn't, so its reason shows at once: a refetch can be slow to give up, as on an archived
@@ -127,6 +119,20 @@ function useRefetchBoardsWhenSettled() {
     const refetch = queryClient.invalidateQueries({ queryKey: allBoards })
     return error ? undefined : refetch
   }
+}
+
+/**
+ * Delete a Task. One with a live Session is only deleted if `stopSession` confirms stopping it.
+ * A refusal's message says why.
+ */
+export function useDeleteTask(taskId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: (stopSession: boolean) =>
+      apiDelete(`/tasks/${taskId}${stopSession ? '?stop_session=true' : ''}`),
+    // Also after a refusal, so the board shows a Session it didn't know of and the next try warns.
+    onSettled: refetchBoards,
+  })
 }
 
 /** Link a Local Task to an open Issue. A refusal's message says why. */

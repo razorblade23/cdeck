@@ -13,6 +13,7 @@ from sqlmodel import Session, col, select
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
+from cdeck.board.session_guards import end_session
 from cdeck.board.tasks import get_task, move_into_now
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import SessionHost, SessionHostError
@@ -88,10 +89,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
 def stop_session(db: Session, host: SessionHost, task_id: int) -> Task:
     """End a Task's Session, if it still has one. The board is not changed."""
     task = get_task(db, task_id)
-    try:
-        host.stop(task.id)
-    except SessionHostError as error:
-        raise UpstreamFailure("stop_failed", f"Could not stop the Session: {error}") from error
+    end_session(host, task.id)
     return task
 
 
