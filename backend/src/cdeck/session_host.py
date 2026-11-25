@@ -141,10 +141,11 @@ CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is kill
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
 # A tmux pane option holding the Task's id, which tells Claude's pane from any the user adds.
 CLAUDE_PANE = "@cdeck_claude"
-# The tmux session options cdeck sets on its own Sessions, whatever the user's config says.
-SESSION_OPTIONS = (
-    ("detach-on-destroy", "on"),  # a viewer of an ended Session is not moved to another one
-)
+# The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
+# With the mouse on, the wheel scrolls back through what Claude Code printed, or reaches it if it
+# takes the mouse itself. With `detach-on-destroy` on, a viewer of an ended Session is not moved to
+# another tmux session.
+SESSION_OPTIONS = (("mouse", "on"), ("detach-on-destroy", "on"))
 
 # What tmux runs in a new Session: it reads the command from a file, deletes the file and becomes
 # that command. The command can't be given to tmux itself, which limits a whole command to about
@@ -186,6 +187,11 @@ with open(sys.argv[1], encoding="ascii") as file:
 os.unlink(sys.argv[1])
 for name in ("SIGPIPE", "SIGXFSZ"):
     signal.signal(getattr(signal, name), signal.SIG_DFL)
+# For 24-bit colour, Claude Code has to be told that the terminal has it, which tmux does not
+# say, and that it is not to keep to 256 colours under tmux. Set here, these reach Claude Code
+# alone, not the other panes the user adds to the session.
+os.environ["COLORTERM"] = "truecolor"
+os.environ["CLAUDE_CODE_TMUX_TRUECOLOR"] = "1"
 encode = lambda text: text.encode("utf-8", "surrogateescape")
 os.chdir(encode(spec["cwd"]))
 argv = [encode(word) for word in spec["argv"]]
@@ -297,8 +303,7 @@ class TmuxSessionHost:
         tmux = shutil.which("tmux")
         if tmux is None:
             raise SessionHostError("tmux is not installed or not on cdeck's PATH.")
-        # Before any viewer joins, as a Session launched by an older cdeck lacks them.
-        self._set_session_options(task_id)
+        self._ensure_session_options(task_id)
         command = [
             *(os.path.abspath(tmux), *self._socket, *self._config),
             # Never a server of cdeck's making. UTF-8 whatever the locale, and what the
@@ -350,7 +355,7 @@ class TmuxSessionHost:
                 *(";", "set-option", "-p", *target, "remain-on-exit", "on"),
                 *(";", "set-option", "-wq", *target, "remain-on-exit-format", ""),
                 *(";", "set-option", *target, "destroy-unattached", "off"),
-                *_set_options(task_id),
+                *(word for command in _session_option_commands(name) for word in (";", *command)),
                 *(";", "set-hook", *target, "after-kill-pane", close),
                 *(";", "set-hook", *target, "window-unlinked", close),
                 cwd=working_dir,
@@ -364,14 +369,17 @@ class TmuxSessionHost:
             raise
         return result.stdout.strip()
 
-    def _set_session_options(self, task_id: int) -> None:
-        """Give the Task's tmux session cdeck's options, if it is there and is cdeck's own."""
-        target = f"={_session_name(task_id)}:"
-        result = self._tmux("list-panes", "-s", "-t", target, "-F", f"#{{{CLAUDE_PANE}}}")
-        if result.returncode == 0:
-            if str(task_id) not in result.stdout.split():
-                return  # a session of the user's that only has the name
-            result = self._tmux(*_set_options(task_id)[1:])
+    def _ensure_session_options(self, task_id: int) -> None:
+        """Set cdeck's options on the Task's tmux session, which has none of them if it was
+        launched before they were set. A session without Claude in it is not cdeck's.
+
+        Raises SessionHostError if tmux can't be told.
+        """
+        name = _session_name(task_id)
+        has_claude = f"#{{W:#{{P:{_claude_mark(task_id)}}}}}"  # in any of its windows
+        # One string for tmux to parse, which quoting as for a shell suits.
+        commands = " ; ".join(map(shlex.join, _session_option_commands(name)))
+        result = self._tmux("if-shell", "-F", "-t", f"={name}:", has_claude, commands)
         if result.returncode != 0 and not _gone(result.stderr):
             raise _tmux_failure(result)
 
@@ -605,20 +613,21 @@ def _tmux_environment() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
 
 
-def _set_options(task_id: int) -> list[str]:
-    """The tmux commands that set cdeck's options on the Task's session, each led by a `;`."""
-    target = f"={_session_name(task_id)}:"
-    return [
-        word
-        for option, value in SESSION_OPTIONS
-        for word in (";", "set-option", "-t", target, option, value)
-    ]
+def _session_option_commands(name: str) -> list[list[str]]:
+    """The tmux commands that set cdeck's options on the session."""
+    target = f"={name}:"
+    return [["set-option", "-t", target, option, value] for option, value in SESSION_OPTIONS]
+
+
+def _claude_mark(task_id: int) -> str:
+    """The tmux format that is non-empty for the pane of the Task's Claude Code."""
+    return f"#{{?#{{==:#{{{CLAUDE_PANE}}},{task_id}}},yes,}}"
 
 
 def _close_if_claude_is_gone(task_id: int) -> str:
     """The tmux command that closes the Task's session once Claude's pane is nowhere any more."""
     name = _session_name(task_id)
-    marked = f"#{{?#{{==:#{{{CLAUDE_PANE}}},{task_id}}},yes,}}"
+    marked = _claude_mark(task_id)
     anywhere = f"#{{S:#{{W:#{{P:{marked}}}}}}}"  # looked for in every session's windows
     return f"if-shell -F -t ={name}: '{anywhere}' '' 'kill-session -t ={name}'"
 
