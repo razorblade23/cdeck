@@ -3,9 +3,9 @@ from datetime import datetime
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 
-from cdeck.board import ideas, sync, tasks
+from cdeck.board import ideas, linking, sync, tasks
 from cdeck.board.models import ColumnName
-from cdeck.routers.deps import SessionDep
+from cdeck.routers.deps import GitHubDep, SessionDep
 from cdeck.routers.projects import SyncStatusRead
 
 router = APIRouter(tags=["tasks"])
@@ -63,6 +63,10 @@ class TaskMove(BaseModel):
     swap_destination: ColumnName | None = None
 
 
+class TaskLink(BaseModel):
+    issue_number: int
+
+
 class TaskUpdate(BaseModel):
     # The Project is deliberately absent: a Task stays in its Project for life.
     title: str | None = None
@@ -109,6 +113,11 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep):
 def delete_task(task_id: int, session: SessionDep):
     tasks.delete_task(session, task_id)
     return Response(status_code=204)
+
+
+@router.post("/tasks/{task_id}/link", response_model=TaskRead)
+def link_task(task_id: int, body: TaskLink, session: SessionDep, github: GitHubDep):
+    return linking.link_task(session, github, task_id, body.issue_number)
 
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)

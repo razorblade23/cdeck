@@ -126,6 +126,17 @@ def ensure_not_archived(project: Project) -> None:
         )
 
 
+def require_repo(project: Project) -> str:
+    """The Project's GitHub repo, refusing a Project without one."""
+    if project.github_repo is None:
+        raise RuleViolation(
+            "project_without_repo",
+            f"Project {project.name!r} has no GitHub repo.",
+            project_id=project.id,
+        )
+    return project.github_repo
+
+
 def archive_project(session: Session, project_id: int) -> Project:
     project = get_project(session, project_id)
     if project.archived:
