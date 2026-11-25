@@ -3,9 +3,10 @@ from datetime import datetime
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 
-from cdeck.board import ideas, tasks
+from cdeck.board import ideas, sync, tasks
 from cdeck.board.models import ColumnName
 from cdeck.routers.deps import SessionDep
+from cdeck.routers.projects import SyncStatusRead
 
 router = APIRouter(tags=["tasks"])
 
@@ -44,6 +45,7 @@ class BoardRead(BaseModel):
     later: list[TaskRead]
     done: list[TaskRead]
     open_idea_count: int
+    sync_status: SyncStatusRead
 
 
 class TaskCreate(BaseModel):
@@ -70,7 +72,11 @@ class TaskUpdate(BaseModel):
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
 def read_board(project_id: int, session: SessionDep, all_done: bool = False):
     columns = tasks.read_board(session, project_id, all_done)
-    return {**columns, "open_idea_count": ideas.count_open(session, project_id)}
+    return {
+        **columns,
+        "open_idea_count": ideas.count_open(session, project_id),
+        "sync_status": sync.read_status(session, project_id),
+    }
 
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)

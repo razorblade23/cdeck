@@ -12,7 +12,7 @@ class FakeGitHub:
         self._open: dict[str, dict[int, Issue]] = {}
         # Set to make every read fail with this message.
         self.failure: str | None = None
-        # Runs once, after the next snapshot is taken and before it is returned.
+        # Runs once, after the next read and before it returns or fails.
         self.during_fetch: Callable[[], object] | None = None
 
     def open_issue(
@@ -33,12 +33,13 @@ class FakeGitHub:
         del self._open[repo][number]
 
     def snapshot(self, repo: str) -> Snapshot:
-        if self.failure is not None:
-            raise GitHubError(self.failure)
-        if repo not in self._open:
-            raise GitHubError(f"Could not resolve to a Repository with the name '{repo}'.")
-        snapshot = Snapshot(open_issues=tuple(self._open[repo].values()))
+        failure = self.failure
+        if failure is None and repo not in self._open:
+            failure = f"Could not resolve to a Repository with the name '{repo}'."
+        issues = tuple(self._open.get(repo, {}).values())
         hook, self.during_fetch = self.during_fetch, None
         if hook is not None:
             hook()
-        return snapshot
+        if failure is not None:
+            raise GitHubError(failure)
+        return Snapshot(open_issues=issues)

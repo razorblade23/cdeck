@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,13 @@ def sync(client: TestClient, project_id: int) -> dict:
 
 def numbers(tasks: list[dict]) -> list[int | None]:
     return [t["issue_number"] for t in tasks]
+
+
+def sync_status(client: TestClient, project_id: int) -> dict:
+    return board(client, project_id)["sync_status"]
+
+
+NEVER_SYNCED = {"last_synced_at": None, "last_error": None}
 
 
 def test_sync_creates_a_linked_task_in_later_for_an_open_issue(
@@ -187,7 +195,7 @@ def test_a_failed_sync_reports_the_message_and_leaves_the_board_unchanged(
     project = make_synced_project(client, tmp_path)
     make_task(client, project["id"], "mine")
     github.open_issue(REPO, 1)
-    sync(client, project["id"])
+    succeeded = sync(client, project["id"])
     github.open_issue(REPO, 2)
     github.failure = "gh is not logged in. Run `gh auth login`."
     before = board(client, project["id"])
@@ -195,10 +203,24 @@ def test_a_failed_sync_reports_the_message_and_leaves_the_board_unchanged(
     status = sync(client, project["id"])
 
     assert status == {
-        "last_synced_at": None,
+        "last_synced_at": succeeded["last_synced_at"],
         "last_error": "gh is not logged in. Run `gh auth login`.",
     }
-    assert board(client, project["id"]) == before
+    assert board(client, project["id"]) == {**before, "sync_status": status}
+
+
+def test_a_first_sync_that_fails_saves_only_the_error(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.failure = "Could not resolve to a Repository with the name 'octo/alpha'."
+
+    sync(client, project["id"])
+
+    assert sync_status(client, project["id"]) == {
+        "last_synced_at": None,
+        "last_error": "Could not resolve to a Repository with the name 'octo/alpha'.",
+    }
 
 
 def test_a_sync_that_cannot_be_applied_in_full_changes_nothing(
@@ -258,3 +280,71 @@ def test_the_snapshot_is_discarded_if_the_project_was_archived_while_it_was_fetc
     assert status == {"last_synced_at": None, "last_error": None}
     unarchive(client, project["id"])
     assert board(client, project["id"])["later"] == []
+
+
+def test_a_project_never_synced_has_no_sync_status(client: TestClient, tmp_path: Path) -> None:
+    project = make_synced_project(client, tmp_path)
+
+    assert sync_status(client, project["id"]) == NEVER_SYNCED
+
+
+def test_a_later_board_read_shows_when_the_project_was_last_synced(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    other = make_synced_project(client, tmp_path, "beta", github_repo="octo/beta")
+    github.open_issue(REPO, 1)
+    started = datetime.now(UTC)
+
+    status = sync(client, project["id"])
+
+    assert started <= datetime.fromisoformat(status["last_synced_at"]) <= datetime.now(UTC)
+    assert status["last_error"] is None
+    assert sync_status(client, project["id"]) == status
+    assert sync_status(client, other["id"]) == NEVER_SYNCED
+
+
+def test_the_next_successful_sync_clears_the_error(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.open_issue(REPO, 1)
+    github.failure = "error connecting to api.github.com"
+    sync(client, project["id"])
+    github.failure = None
+
+    status = sync(client, project["id"])
+
+    assert status["last_error"] is None
+    assert status["last_synced_at"] is not None
+    assert sync_status(client, project["id"]) == status
+
+
+@pytest.mark.parametrize("new_repo", ["octo/elsewhere", None])
+def test_a_failure_is_discarded_if_the_repo_changed_while_github_was_read(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, new_repo: str | None
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.failure = "error connecting to api.github.com"
+    github.during_fetch = lambda: client.patch(
+        f"/api/projects/{project['id']}", json={"github_repo": new_repo}
+    )
+
+    status = sync(client, project["id"])
+
+    assert status == NEVER_SYNCED
+    assert sync_status(client, project["id"]) == NEVER_SYNCED
+
+
+def test_a_failure_is_discarded_if_the_project_was_archived_while_github_was_read(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.failure = "error connecting to api.github.com"
+    github.during_fetch = lambda: archive(client, project["id"])
+
+    status = sync(client, project["id"])
+
+    assert status == NEVER_SYNCED
+    unarchive(client, project["id"])
+    assert sync_status(client, project["id"]) == NEVER_SYNCED
