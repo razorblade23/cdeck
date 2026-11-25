@@ -1,9 +1,12 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
+import { copyToClipboard } from './clipboard'
+import { handleKeys } from './keys'
 
 /** Why a Terminal is not showing its Session live. */
 export type Status =
@@ -35,13 +38,16 @@ const ENTER_ALTERNATE_SCREEN = new TextEncoder().encode(`\x1b[?${ALTERNATE_SCREE
  * connection is retried until the server says there is nothing to connect to, and meanwhile, and
  * from then on, the screen last shown stays. Unmounting it disconnects, which leaves the Session
  * running. `onStatus` is told null while the Session is shown live, and must be stable, as a new
- * one would reconnect.
+ * one would start over. So does changing `readOnly`, which is a property of the connection: on a
+ * read-only one the server drops all typed but the mouse wheel.
  */
 export function TerminalScreen({
   taskId,
+  readOnly,
   onStatus,
 }: {
   taskId: number
+  readOnly: boolean
   onStatus: (status: Status | null) => void
 }) {
   const container = useRef<HTMLDivElement>(null)
@@ -61,6 +67,11 @@ export function TerminalScreen({
     // Without this, xterm.js gives emoji one column where tmux gives them two.
     terminal.loadAddon(new Unicode11Addon())
     terminal.unicode.activeVersion = '11'
+    // Plain URLs, opened in a new tab. Links a program marks as such (OSC 8) xterm.js opens in
+    // one by itself, asking first, as their text needn't show where they lead.
+    terminal.loadAddon(new WebLinksAddon())
+    copyToClipboard(terminal)
+    handleKeys(terminal)
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
     fit.fit()
@@ -87,6 +98,7 @@ export function TerminalScreen({
       // The size the screen is to have. It takes it only once there is output to draw.
       const size = clamp(fit.proposeDimensions() ?? terminal)
       for (const [name, value] of Object.entries(size)) url.searchParams.set(name, String(value))
+      url.searchParams.set('read_only', String(readOnly))
       socket = new WebSocket(url)
       socket.binaryType = 'arraybuffer'
 
@@ -156,7 +168,7 @@ export function TerminalScreen({
       socket.close()
       terminal.dispose()
     }
-  }, [taskId, onStatus])
+  }, [taskId, readOnly, onStatus])
 
   // The fit addon measures this element, so it must have no padding of its own.
   return <div ref={container} style={{ height: '100%', overflow: 'hidden' }} />

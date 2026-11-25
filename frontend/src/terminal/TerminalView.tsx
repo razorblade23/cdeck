@@ -7,10 +7,14 @@ import { useTask } from '../tasks/api'
 import { SessionError } from '../tasks/SessionControls'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { BACKGROUND, TerminalScreen, type Status } from './TerminalScreen'
+import { useCloseConfirmation } from './useCloseConfirmation'
+
+const READ_ONLY_COLOUR = '#ffbf00'
 
 /** A Task's Terminal, filling the window, under a bar that says whose Session it is. */
 export function TerminalView({ taskId }: { taskId: number }) {
   const [status, setStatus] = useState<Status | null>(null)
+  const [readOnly, setReadOnly] = useState(false) // not kept: a reload is interactive again
   // Counts the Sessions opened from here, each of which gets a screen of its own.
   const [opened, setOpened] = useState(0)
   const { data: task, error: taskError, refetch: refetchTask } = useTask(taskId)
@@ -20,6 +24,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
     setOpened((count) => count + 1)
   }, [])
   const { opening, dialogs, refusal } = useSessionOpening(showOpened)
+  useCloseConfirmation(!hasNoSession(status))
 
   const over = status?.kind === 'ended' || status?.kind === 'no_session'
   // What was last heard of the Task may be from before its Session ended.
@@ -57,7 +62,8 @@ export function TerminalView({ taskId }: { taskId: number }) {
           alignItems: 'center',
           gap: '1rem',
           padding: '0.5rem 1rem',
-          borderBottom: '1px solid #8884',
+          borderBottom: `1px solid ${readOnly ? READ_ONLY_COLOUR : '#8884'}`,
+          background: readOnly ? '#3a2a00' : undefined,
         }}
       >
         <button onClick={backToBoard} style={{ flexShrink: 0 }}>
@@ -79,9 +85,10 @@ export function TerminalView({ taskId }: { taskId: number }) {
             {task.title}
           </h1>
         )}
+        <ReadOnlyToggle readOnly={readOnly} disabled={status !== null} onChange={setReadOnly} />
       </header>
       <main style={{ position: 'relative', flex: 1, minHeight: 0, padding: 4 }}>
-        <TerminalScreen key={opened} taskId={taskId} onStatus={setStatus} />
+        <TerminalScreen key={opened} taskId={taskId} readOnly={readOnly} onStatus={setStatus} />
         {status && (
           <Notice status={status}>
             {refusal && (
@@ -108,6 +115,41 @@ export function TerminalView({ taskId }: { taskId: number }) {
       {dialogs}
     </div>
   )
+}
+
+/** Switches a Terminal between interactive and read-only, and says when it is the latter. */
+function ReadOnlyToggle({
+  readOnly,
+  disabled,
+  onChange,
+}: {
+  readOnly: boolean
+  disabled: boolean
+  onChange: (readOnly: boolean) => void
+}) {
+  return (
+    <div style={{ display: 'flex', gap: '1rem', marginLeft: 'auto', whiteSpace: 'nowrap' }}>
+      {readOnly && (
+        <strong role="status" style={{ color: READ_ONLY_COLOUR }}>
+          Read-only: typing does nothing
+        </strong>
+      )}
+      <label>
+        <input
+          type="checkbox"
+          checked={readOnly}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />{' '}
+        Read-only
+      </label>
+    </div>
+  )
+}
+
+/** Whether the Session is known to be over, or there never was one. */
+function hasNoSession(status: Status | null): boolean {
+  return status !== null && status.kind !== 'reconnecting'
 }
 
 /** Why the Terminal is not showing the Session live, with what can be done about it. */
