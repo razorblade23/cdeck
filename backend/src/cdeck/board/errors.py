@@ -29,3 +29,9 @@ class NotFound(DomainError):
     """The referenced entity does not exist."""
 
     status_code = 404
+
+
+class UpstreamFailure(DomainError):
+    """An outside service the operation depends on could not be read."""
+
+    status_code = 502

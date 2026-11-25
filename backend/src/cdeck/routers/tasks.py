@@ -3,9 +3,10 @@ from datetime import datetime
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 
-from cdeck.board import ideas, tasks
+from cdeck.board import ideas, linking, sync, tasks
 from cdeck.board.models import ColumnName
-from cdeck.routers.deps import SessionDep
+from cdeck.routers.deps import GitHubDep, SessionDep
+from cdeck.routers.projects import SyncStatusRead
 
 router = APIRouter(tags=["tasks"])
 
@@ -19,6 +20,9 @@ class TaskRead(BaseModel):
     position: int
     finished_at: datetime | None
     source_idea_id: int | None
+    issue_number: int | None  # None for a Local Task
+    issue_url: str | None
+    issue_labels: list[str] | None  # names only
     created_at: datetime
     updated_at: datetime
 
@@ -41,6 +45,7 @@ class BoardRead(BaseModel):
     later: list[TaskRead]
     done: list[TaskRead]
     open_idea_count: int
+    sync_status: SyncStatusRead
 
 
 class TaskCreate(BaseModel):
@@ -58,6 +63,10 @@ class TaskMove(BaseModel):
     swap_destination: ColumnName | None = None
 
 
+class TaskLink(BaseModel):
+    issue_number: int
+
+
 class TaskUpdate(BaseModel):
     # The Project is deliberately absent: a Task stays in its Project for life.
     title: str | None = None
@@ -67,7 +76,11 @@ class TaskUpdate(BaseModel):
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
 def read_board(project_id: int, session: SessionDep, all_done: bool = False):
     columns = tasks.read_board(session, project_id, all_done)
-    return {**columns, "open_idea_count": ideas.count_open(session, project_id)}
+    return {
+        **columns,
+        "open_idea_count": ideas.count_open(session, project_id),
+        "sync_status": sync.read_status(session, project_id),
+    }
 
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
@@ -100,6 +113,11 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep):
 def delete_task(task_id: int, session: SessionDep):
     tasks.delete_task(session, task_id)
     return Response(status_code=204)
+
+
+@router.post("/tasks/{task_id}/link", response_model=TaskRead)
+def link_task(task_id: int, body: TaskLink, session: SessionDep, github: GitHubDep):
+    return linking.link_task(session, github, task_id, body.issue_number)
 
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)

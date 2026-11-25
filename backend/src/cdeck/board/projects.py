@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +8,8 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.unlinking import unlink_all
+from cdeck.db import lock_out_other_changes
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -40,6 +43,17 @@ def _ensure_name_free(session: Session, name: str, own_id: int | None = None) ->
         raise InvalidInput("name_taken", f"A Project named {name!r} already exists.")
 
 
+def _ensure_repo_free(session: Session, repo: str | None) -> None:
+    """A repo belongs to at most one Project, archived or not, whatever its capitalisation."""
+    if repo is None:
+        return
+    owner = next((p for p in session.exec(select(Project)) if same_repo(p.github_repo, repo)), None)
+    if owner is not None:
+        raise InvalidInput(
+            "github_repo_taken", f"The Project {owner.name!r} already uses the repo {repo}."
+        )
+
+
 def list_projects(session: Session, archived: bool = False) -> list[Project]:
     query = select(Project).where(Project.archived == archived).order_by(col(Project.name))
     return list(session.exec(query))
@@ -63,33 +77,72 @@ def _commit(session: Session, project: Project) -> Project:
 
 
 def create_project(
-    session: Session, name: str, working_dir: str, github_repo: str | None = None
+    session: Session,
+    name: str,
+    working_dir: str,
+    github_repo: str | None = None,
+    on_new_repo: Callable[[int], object] | None = None,
 ) -> Project:
+    """Create a Project. `on_new_repo` is called with its id once saved, if it has a repo."""
+    lock_out_other_changes(session)  # the name and repo must still be free when saved
     name = _clean_name(name)
     _ensure_name_free(session, name)
-    project = Project(
-        name=name,
-        working_dir=_check_working_dir(working_dir),
-        github_repo=_check_github_repo(github_repo),
-    )
+    working_dir = _check_working_dir(working_dir)
+    github_repo = _check_github_repo(github_repo)
+    _ensure_repo_free(session, github_repo)
+    project = Project(name=name, working_dir=working_dir, github_repo=github_repo)
     session.add(project)
-    return _commit(session, project)
+    project = _commit(session, project)
+    if on_new_repo is not None and project.github_repo is not None:
+        on_new_repo(project.id)
+    return project
 
 
-def update_project(session: Session, project_id: int, changes: dict[str, Any]) -> Project:
-    """Apply only the fields present in `changes` (name, working_dir, github_repo)."""
+def same_repo(one: str | None, other: str | None) -> bool:
+    """Whether two repo values name the same repo; capitalisation alone is not a change."""
+    return (one or "").casefold() == (other or "").casefold()
+
+
+def update_project(
+    session: Session,
+    project_id: int,
+    changes: dict[str, Any],
+    on_new_repo: Callable[[int], object] | None = None,
+) -> Project:
+    """Apply only the fields present in `changes` (name, working_dir, github_repo).
+
+    `on_new_repo` is called with the Project's id once saved, if its repo was set or changed.
+    """
+    lock_out_other_changes(session)  # a Sync or link must not add to what is unlinked
     project = get_project(session, project_id)
+    old_repo = project.github_repo
+    if "github_repo" in changes:  # first: its queries must not flush an unchecked name
+        _set_repo(session, project, _check_github_repo(changes["github_repo"]))
     if "name" in changes:
         name = _clean_name(changes["name"])
         _ensure_name_free(session, name, own_id=project.id)
         project.name = name
     if "working_dir" in changes:
         project.working_dir = _check_working_dir(changes["working_dir"])
-    if "github_repo" in changes:
-        project.github_repo = _check_github_repo(changes["github_repo"])
     project.updated_at = utcnow()
     session.add(project)
-    return _commit(session, project)
+    project = _commit(session, project)
+    repo = project.github_repo
+    if on_new_repo is not None and repo is not None and not same_repo(old_repo, repo):
+        on_new_repo(project.id)
+    return project
+
+
+def _set_repo(session: Session, project: Project, repo: str | None) -> None:
+    """Store the Project's repo. A change unlinks the old one: Linked Tasks become Local Tasks,
+    and the dismissals and Sync status are forgotten. Capitalisation alone is not a change.
+    """
+    if not same_repo(project.github_repo, repo):
+        _ensure_repo_free(session, repo)
+        unlink_all(session, project.id)
+        project.last_synced_at = None
+        project.last_sync_error = None
+    project.github_repo = repo
 
 
 def ensure_not_archived(project: Project) -> None:
@@ -100,7 +153,19 @@ def ensure_not_archived(project: Project) -> None:
         )
 
 
+def require_repo(project: Project) -> str:
+    """The Project's GitHub repo, refusing a Project without one."""
+    if project.github_repo is None:
+        raise RuleViolation(
+            "project_without_repo",
+            f"Project {project.name!r} has no GitHub repo.",
+            project_id=project.id,
+        )
+    return project.github_repo
+
+
 def archive_project(session: Session, project_id: int) -> Project:
+    lock_out_other_changes(session)
     project = get_project(session, project_id)
     if project.archived:
         return project

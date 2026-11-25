@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '../api/client'
 import type { components } from '../api/schema'
+import { useProjects } from '../projects/api'
 
 export type Task = components['schemas']['TaskRead']
 export type Board = components['schemas']['BoardRead']
@@ -8,6 +10,7 @@ export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
 export type NowTask = components['schemas']['NowTaskRead']
+export type SyncStatus = components['schemas']['SyncStatusRead']
 export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
 
@@ -34,12 +37,27 @@ const boardKey = (projectId: number) => ['board', projectId]
 const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(projectId), { allDone }]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
+// How often an open board refetches, so that synced changes appear. There is no live push.
+const BOARD_REFETCH_MS = 60_000
+// How often, and for how long, it refetches while a repo's first Sync is awaited.
+const FIRST_SYNC_REFETCH_MS = 3_000
+const FIRST_SYNC_WAIT_MS = 60_000
 
 export function useBoard(projectId: number, allDone = false) {
+  const repo = useProjects().data?.find((p) => p.id === projectId)?.github_repo
+  // Since when the first Sync of a repo has been awaited here.
+  const awaited = useRef<{ repo: string; since: number } | null>(null)
   return useQuery({
     queryKey: boardViewKey(projectId, allDone),
     queryFn: () =>
       apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
+    refetchInterval: (query) => {
+      const status = query.state.data?.sync_status
+      if (!repo || !status || status.last_synced_at || status.last_error) return BOARD_REFETCH_MS
+      if (awaited.current?.repo !== repo) awaited.current = { repo, since: Date.now() }
+      const waited = Date.now() - awaited.current.since
+      return waited < FIRST_SYNC_WAIT_MS ? FIRST_SYNC_REFETCH_MS : BOARD_REFETCH_MS
+    },
   })
 }
 
@@ -64,6 +82,39 @@ export function useDeleteTask(taskId: number) {
   return useMutation({
     mutationFn: () => apiDelete(`/tasks/${taskId}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+/**
+ * Refetches the boards once a request has been answered. A success waits for the fresh boards. A
+ * refusal doesn't, so its reason shows at once: a refetch can be slow to give up, as on an archived
+ * Project's board.
+ */
+function useRefetchBoardsWhenSettled() {
+  const queryClient = useQueryClient()
+  return (_data: unknown, error: Error | null) => {
+    const refetch = queryClient.invalidateQueries({ queryKey: allBoards })
+    return error ? undefined : refetch
+  }
+}
+
+/** Link a Local Task to an open Issue. A refusal's message says why. */
+export function useLinkTask(taskId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: (issueNumber: number) =>
+      apiPost<Task>(`/tasks/${taskId}/link`, { issue_number: issueNumber }),
+    // Also after a refusal, which can mean the board shown here is out of date.
+    onSettled: refetchBoards,
+  })
+}
+
+/** "Sync now". A GitHub failure arrives as `last_error` in the result, not as a failed request. */
+export function useSyncProject(projectId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: () => apiPost<SyncStatus>(`/projects/${projectId}/sync`, undefined),
+    onSettled: refetchBoards,
   })
 }
 

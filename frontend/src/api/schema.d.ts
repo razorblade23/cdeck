@@ -90,6 +90,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Project
+         * @description Sync now. A GitHub failure is reported in the returned status, not as an HTTP error.
+         */
+        post: operations["sync_project_api_projects__project_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/board": {
         parameters: {
             query?: never;
@@ -141,6 +161,23 @@ export interface paths {
         head?: never;
         /** Update Task */
         patch: operations["update_task_api_tasks__task_id__patch"];
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link Task */
+        post: operations["link_task_api_tasks__task_id__link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/tasks/{task_id}/move": {
@@ -246,6 +283,7 @@ export interface components {
             done: components["schemas"]["TaskRead"][];
             /** Open Idea Count */
             open_idea_count: number;
+            sync_status: components["schemas"]["SyncStatusRead"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -322,6 +360,12 @@ export interface components {
             finished_at: string | null;
             /** Source Idea Id */
             source_idea_id: number | null;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Issue Url */
+            issue_url: string | null;
+            /** Issue Labels */
+            issue_labels: string[] | null;
             /**
              * Created At
              * Format: date-time
@@ -397,6 +441,13 @@ export interface components {
             /** Position */
             position?: number | null;
         };
+        /** SyncStatusRead */
+        SyncStatusRead: {
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+        };
         /** TaskCreate */
         TaskCreate: {
             /** Title */
@@ -413,6 +464,11 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+        };
+        /** TaskLink */
+        TaskLink: {
+            /** Issue Number */
+            issue_number: number;
         };
         /** TaskMove */
         TaskMove: {
@@ -449,6 +505,12 @@ export interface components {
             finished_at: string | null;
             /** Source Idea Id */
             source_idea_id: number | null;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Issue Url */
+            issue_url: string | null;
+            /** Issue Labels */
+            issue_labels: string[] | null;
             /**
              * Created At
              * Format: date-time
@@ -683,6 +745,37 @@ export interface operations {
             };
         };
     };
+    sync_project_api_projects__project_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncStatusRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_board_api_projects__project_id__board_get: {
         parameters: {
             query?: {
@@ -823,6 +916,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_task_api_tasks__task_id__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskLink"];
             };
         };
         responses: {

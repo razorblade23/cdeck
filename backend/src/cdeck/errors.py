@@ -5,7 +5,7 @@ from cdeck.board.errors import DomainError
 
 
 def register_error_handlers(app: FastAPI) -> None:
-    """The one place domain errors become HTTP responses: 409, 422 or 404 with a reason."""
+    """The one place domain errors become HTTP responses: 409, 422, 404 or 502 with a reason."""
 
     @app.exception_handler(DomainError)
     async def handle_domain_error(_: Request, exc: DomainError) -> JSONResponse:

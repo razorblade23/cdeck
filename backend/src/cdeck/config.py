@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +15,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./cdeck.db"
     # Built frontend served at "/" in production. Ignored if the directory does not exist.
     frontend_dist: Path = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+    # The timer that syncs every Project with a repo at startup and then on this interval.
+    sync_timer_enabled: bool = True
+    sync_interval_seconds: float = Field(default=300, gt=0)
 
 
 @lru_cache

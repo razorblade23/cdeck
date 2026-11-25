@@ -32,6 +32,16 @@ def run_migrations(engine: Engine) -> None:
         command.upgrade(config, "head")
 
 
+def lock_out_other_changes(session: Session) -> None:
+    """Take the database's write lock until the session commits, rolls back or closes.
+
+    Whoever calls this before reading what it is about to change can rely on it: others that
+    take the lock, or write, wait their turn. Call it before any read it protects, and never
+    hold it while reading GitHub. A write that matches no row is enough to take the lock.
+    """
+    session.connection().exec_driver_sql("UPDATE project SET id = id WHERE 0")
+
+
 def get_session(request: Request) -> Iterator[Session]:
     with Session(request.app.state.engine) as session:
         yield session

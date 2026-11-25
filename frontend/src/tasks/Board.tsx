@@ -77,7 +77,8 @@ export function Board(props: {
   }
 
   if (board.isPending) return <p>Loading…</p>
-  if (board.isError) return <p role="alert">Could not load the board.</p>
+  // A failed refetch keeps the board last loaded, so an open panel and its drafts survive.
+  if (!board.data) return <p role="alert">Could not load the board.</p>
 
   const openedTask = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
 
@@ -125,7 +126,8 @@ export function Board(props: {
         ))}
         {openedTask && (
           <TaskPanel
-            key={openedTask.id}
+            // Remounts if the Task gains or loses its Issue, so the fields start from its text.
+            key={`${openedTask.id}:${openedTask.issue_number}`}
             task={openedTask}
             onClose={() => setOpenTaskId(null)}
           />
@@ -223,6 +225,9 @@ function SortableCard({ task, onOpen }: { task: CardTask; onOpen: (task: CardTas
         transform: CSS.Transform.toString(transform),
         transition,
         opacity: isDragging ? 0.5 : 1,
+        // Long unbroken titles and label names wrap rather than widen the column's Cards.
+        minWidth: 0,
+        overflowWrap: 'anywhere',
       }}
       {...attributes}
       {...listeners}
@@ -236,6 +241,25 @@ function SortableCard({ task, onOpen }: { task: CardTask; onOpen: (task: CardTas
         )}
         {task.title}
       </button>
+      {task.issue_url && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}>
+          {/* Outside the button: a link can't nest in it. Pressing it must not start a drag. */}
+          <a
+            href={task.issue_url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Open issue #${task.issue_number} on GitHub`}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            #{task.issue_number}
+          </a>
+          {task.issue_labels?.map((label) => (
+            <span key={label} style={{ background: '#8883', borderRadius: 4, padding: '0 0.35rem' }}>
+              {label}
+            </span>
+          ))}
+        </div>
+      )}
     </li>
   )
 }

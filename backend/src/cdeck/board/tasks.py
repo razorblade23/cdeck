@@ -1,11 +1,15 @@
-from datetime import timedelta
+from collections.abc import Sequence
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import COLUMNS, Project, Task, utcnow
+from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
+from cdeck.board.unlinking import issue_fields, linked_tasks
+from cdeck.db import lock_out_other_changes
+from cdeck.github import Issue
 
 DONE_WINDOW = timedelta(days=14)
 
@@ -133,18 +137,8 @@ def _make_room_in_now(
     outgoing = get_task(session, swap_out_task_id)
     if outgoing.column != "now" or (entering is not None and outgoing.id == entering.id):
         raise InvalidInput("swap_out_not_in_now", "The Task to swap out must be in Now.")
-    destination = swap_destination or "next"
     ensure_not_archived(get_project(session, outgoing.project_id))
-    others = [
-        t for t in _column_tasks(session, outgoing.project_id, destination) if t.id != outgoing.id
-    ]
-    outgoing.column = destination
-    if destination == "done":
-        outgoing.finished_at = utcnow()
-    outgoing.updated_at = utcnow()
-    session.add(outgoing)
-    _renumber(session, [outgoing, *others])
-    _renumber(session, [t for t in now if t.id != outgoing.id])
+    place_task(session, outgoing, swap_destination or "next", position=0)
 
 
 def add_task(
@@ -187,6 +181,79 @@ def add_task(
     return task
 
 
+def linked_issue_numbers(session: Session, project_id: int) -> set[int]:
+    """The numbers of the Issues that already have a Task in this Project."""
+    query = select(Task.issue_number).where(
+        Task.project_id == project_id, col(Task.issue_number).is_not(None)
+    )
+    return set(session.exec(query))
+
+
+def dismissed_issue_numbers(session: Session, project_id: int) -> set[int]:
+    """The numbers of the Issues dismissed in this Project."""
+    query = select(Dismissal.issue_number).where(Dismissal.project_id == project_id)
+    return set(session.exec(query))
+
+
+def _issue_content(issue: Issue) -> dict[str, Any]:
+    """All the Task fields an open Issue supplies. Column and order are never among them."""
+    return {"title": issue.title, "body": issue.body or None, **issue_fields(issue)}
+
+
+def update_linked_task(session: Session, task: Task, issue: Issue) -> None:
+    """Bring a Linked Task's title, body, labels and URL up to date with its Issue.
+
+    The Issue state last seen is left to the caller, which decides what a change of it means.
+    The caller owns the transaction.
+    """
+    content = _issue_content(issue)
+    del content["issue_state"]
+    if any(getattr(task, field) != value for field, value in content.items()):
+        task.sqlmodel_update({**content, "updated_at": utcnow()})
+        session.add(task)
+
+
+def link_issue(session: Session, task: Task, issue: Issue) -> None:
+    """Make a Local Task the Linked Task of an open Issue, keeping its Column, its place among
+    the other Tasks there and its source Idea.
+
+    A Task already holding the Issue is removed, so the Issue has exactly one, and a dismissal
+    of the Issue is cancelled. The caller owns the transaction.
+    """
+    dismissal = session.get(Dismissal, (task.project_id, issue.number))
+    if dismissal is not None:
+        session.delete(dismissal)
+    for other in linked_tasks(session, task.project_id):
+        if other.issue_number == issue.number:
+            delete_without_dismissing(session, other)
+            session.flush()  # the number must be free before `task` takes it
+    task.sqlmodel_update({**_issue_content(issue), "updated_at": utcnow()})
+    session.add(task)
+
+
+def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
+    """Add a Linked Task per open Issue to the bottom of Later, in the order given.
+
+    The caller owns the transaction.
+    """
+    later = _column_tasks(session, project_id, "later")
+    for issue in issues:
+        task = Task(project_id=project_id, column="later", **_issue_content(issue))
+        later.append(task)
+        session.add(task)
+    _renumber(session, later)
+
+
+def delete_without_dismissing(session: Session, task: Task) -> None:
+    """Delete a Task, leaving its Issue free to come back, and renumber the Column it leaves.
+
+    For deletions the user didn't ask for. The caller owns the transaction.
+    """
+    others = [t for t in _column_tasks(session, task.project_id, task.column) if t.id != task.id]
+    session.delete(task)
+    _renumber(session, others)
+
+
 def create_task(
     session: Session,
     project_id: int,
@@ -197,6 +264,7 @@ def create_task(
     swap_destination: str | None = None,
 ) -> Task:
     """Create a Task at the bottom of its Column (Now is counted across all Projects)."""
+    lock_out_other_changes(session)  # the Columns must not change before the Task is saved
     task = add_task(session, project_id, title, body, column, swap_out_task_id, swap_destination)
     session.commit()
     session.refresh(task)
@@ -204,8 +272,18 @@ def create_task(
 
 
 def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task:
-    """Apply only the fields present in `changes` (title, body). The Project never changes."""
+    """Apply only the fields present in `changes` (title, body). The Project never changes.
+
+    A Linked Task's title and body come from its Issue, so changing either is refused.
+    """
+    lock_out_other_changes(session)  # the Task must not be linked before the change is saved
     task = get_task(session, task_id)
+    if changes and task.issue_number is not None:
+        raise RuleViolation(
+            "task_linked",
+            f"Issue #{task.issue_number} supplies this Task's title and body.",
+            issue_number=task.issue_number,
+        )
     if "title" in changes:
         task.title = _clean_title(changes["title"])
     if "body" in changes:
@@ -218,7 +296,15 @@ def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task
 
 
 def delete_task(session: Session, task_id: int) -> None:
-    session.delete(get_task(session, task_id))
+    """Delete a Task for the user. Deleting a Linked Task also dismisses its Issue.
+
+    Only for deletions the user asks for; for any other, use `delete_without_dismissing`.
+    """
+    lock_out_other_changes(session)  # the Task must not be linked before it is deleted
+    task = get_task(session, task_id)
+    if task.issue_number is not None:
+        session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
+    session.delete(task)
     session.commit()
 
 
@@ -236,6 +322,7 @@ def move_task(
     is refused unless `swap_out_task_id` names a Now Task to push out (to `swap_destination`,
     Next by default), in which case both moves happen together.
     """
+    lock_out_other_changes(session)  # the Columns must not change before the move is saved
     task = get_task(session, task_id)
     ensure_not_archived(get_project(session, task.project_id))
     if column not in COLUMNS:
@@ -245,20 +332,36 @@ def move_task(
     source = task.column
     if column == "now" and source != "now":
         _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+    place_task(session, task, column, position)
+    session.commit()
+    session.refresh(task)
+    return task
+
+
+def place_task(
+    session: Session,
+    task: Task,
+    column: str,
+    position: int | None = None,
+    finished_at: datetime | None = None,
+) -> None:
+    """Put a Task in `column` (bottom unless `position` is given), renumbering what changes.
+
+    A Task entering Done is finished at `finished_at` (now by default). The WIP limit isn't
+    checked here. The caller owns the transaction.
+    """
+    source = task.column
     if source != column:
         _renumber(
             session, [t for t in _column_tasks(session, task.project_id, source) if t.id != task.id]
         )
     target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
-    target.insert(min(position, len(target)), task)
+    target.insert(len(target) if position is None else min(position, len(target)), task)
     if column == "done" and source != "done":
-        task.finished_at = utcnow()
+        task.finished_at = finished_at or utcnow()
     elif column != "done":
         task.finished_at = None
     task.column = column
     task.updated_at = utcnow()
     session.add(task)
     _renumber(session, target)
-    session.commit()
-    session.refresh(task)
-    return task
