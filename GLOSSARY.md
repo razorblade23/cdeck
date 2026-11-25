@@ -26,6 +26,9 @@ A GitHub issue in a Project's repo. Every open Issue is backed onto the board as
 Bringing the board up to date with a Project's Issues. It only reads from GitHub, and acts on a Task's Column only when its Issue closes or reopens.
 _Avoid_: Import, pull, refresh
 
+**Sync status**:
+What a Project shows about its Syncs: when one last succeeded and, if the latest one failed, why.
+
 **Linked Task**:
 A Task tied to an Issue, which supplies its title and body.
 _Avoid_: Synced task, imported task
@@ -35,6 +38,9 @@ A Task with no Issue.
 
 **Link**:
 To tie a Local Task to an open Issue in its Project by hand.
+
+**Unlink**:
+To turn a Linked Task back into a Local Task, keeping its text and Column. It happens when the Issue is gone or the Project's repo is changed or removed, never by hand.
 
 **Dismiss**:
 To delete a Linked Task, so that Sync never brings its Issue back.
