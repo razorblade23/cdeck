@@ -29,6 +29,7 @@ class TaskRead(BaseModel):
     issue_labels: list[str] | None  # names only
     created_at: datetime
     updated_at: datetime
+    has_conversation: bool  # whether there is an earlier conversation to Resume
     has_session: bool | None  # None when the Sessions can't be queried
     attach_command: str | None  # joins the live Session from a terminal; None without one
 
@@ -72,6 +73,8 @@ class TaskMove(BaseModel):
 
 
 class TaskStart(BaseModel):
+    """What a Start and a Resume accept."""
+
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
     stop_other_session: bool = False  # stop the Session another Task of the Project has
@@ -100,6 +103,7 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
+            has_conversation=task.conversation_id is not None,
             **_session_fields(states, task.id),
         )
         for task in found
@@ -118,7 +122,14 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     states = claude_sessions.read_states(host)
     for column in ("next", "later", "done"):
         columns[column] = read_tasks(columns[column], states)
-    columns["now"] = [{**t, **_session_fields(states, t["id"])} for t in columns["now"]]
+    columns["now"] = [
+        {
+            **t,
+            "has_conversation": t["conversation_id"] is not None,
+            **_session_fields(states, t["id"]),
+        }
+        for t in columns["now"]
+    ]
     return {
         **columns,
         "open_idea_count": open_idea_count,
@@ -192,6 +203,19 @@ def stop_session(task_id: int, session: SessionDep, host: SessionHostDep):
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)
 def start_session(task_id: int, body: TaskStart, session: SessionDep, host: SessionHostDep):
     task = claude_sessions.start_session(
+        session,
+        host,
+        task_id,
+        body.swap_out_task_id,
+        body.swap_destination,
+        body.stop_other_session,
+    )
+    return _read_task(task, host)
+
+
+@router.post("/tasks/{task_id}/resume", response_model=TaskRead)
+def resume_session(task_id: int, body: TaskStart, session: SessionDep, host: SessionHostDep):
+    task = claude_sessions.resume_session(
         session,
         host,
         task_id,

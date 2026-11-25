@@ -10,6 +10,8 @@ export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
 export type TaskStart = components['schemas']['TaskStart']
+/** A request to open a Session for a Task: Resume its last conversation, or else Start. */
+export type SessionRequest = TaskStart & { taskId: number; resume: boolean }
 export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
@@ -36,6 +38,11 @@ export function busyRefusal(error: unknown): string | null {
     return (error.data?.holding_task_title as string | undefined) ?? null
   }
   return null
+}
+
+/** Whether a Start or Resume was refused because Claude Code could not be launched. */
+export function launchFailed(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.reason === 'launch_failed'
 }
 
 /**
@@ -157,12 +164,12 @@ export function useLinkTask(taskId: number) {
   })
 }
 
-/** Start a Session for a Task. A refusal's message says why. */
-export function useStartSession() {
+/** Start or Resume a Session for a Task. A refusal's message says why. */
+export function useOpenSession() {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
-    mutationFn: ({ taskId, ...body }: TaskStart & { taskId: number }) =>
-      apiPost<Task>(`/tasks/${taskId}/start`, body),
+    mutationFn: ({ taskId, resume, ...body }: SessionRequest) =>
+      apiPost<Task>(`/tasks/${taskId}/${resume ? 'resume' : 'start'}`, body),
     onSettled: refetchBoards,
   })
 }
