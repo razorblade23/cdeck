@@ -70,7 +70,7 @@ Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale 
 
 Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh. Switching conversations inside a Session, such as with `/clear`, is not tracked: Resume continues the conversation cdeck started.
 
-**Sessions** in the header counts the live Sessions of all Projects and opens a list of them with their attach commands. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+**Sessions** in the header counts the live Sessions of all Projects and opens a list of them, each with **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
 A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
 
@@ -79,9 +79,23 @@ A Project has at most one Session at a time. A Start or Resume in a busy Project
 
 ### Terminal
 
-**Open terminal** on a running Card, in the Now strip too, shows the Session in the browser: the real Claude Code interface, filling the window, which you type into as in your own terminal, answering prompts and using Escape and Ctrl combinations included. A bar shows the Project and Task title. A Task in Done that still has a Session offers it too.
+The Terminal shows a Session in the browser: the real Claude Code interface, filling the window, which you type into as in your own terminal, answering prompts and using Escape and Ctrl combinations included.
 
-Each Task's Terminal has its own address, `/tasks/<task id>/terminal`, so a reload or bookmark opens it again, showing the Session's current screen. **Back to board** returns to the Task's Project board, and the browser's back button leaves the Terminal as well. Leaving, or closing the tab, never ends the Session.
+A successful **Start**, **Resume** or **Stop it and continue** opens the Task's Terminal by itself; one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project, always beside the attach command. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
+
+A bar shows the Project and Task title, with these controls:
+
+| Control | What it does |
+| --- | --- |
+| **Back to board** | Returns to the Task's Project board. |
+| **Read-only** | Looks without touching, as [described below](#keys-copy-and-paste-and-links). |
+| **Stop** | Ends the Session you are watching, after the same confirmation as on a Card. It is there until the Session is known to be over. |
+| **Capture idea** | Drops an Idea into the Inbox, with this Task's Project preselected. |
+| **Sessions** | Lists the live Sessions, to jump to another one's Terminal. |
+
+The board's single-key shortcuts, such as `i`, are off in the Terminal: what you type goes to Claude Code. Closing capture or the Sessions list, or answering Stop's confirmation, puts the cursor back in the Terminal.
+
+Each Task's Terminal has its own address, `/tasks/<task id>/terminal`, so a reload or bookmark opens it again, showing the Session's current screen. The browser's back button leaves the Terminal, as **Back to board** does. Leaving, or closing the tab, never ends the Session.
 
 When Claude Code exits or the Session is stopped, the Terminal keeps the last screen and says **Session ended**. It then offers **Resume** under the same rules as a Card, Swap and **Stop it and continue** included, and **Start fresh** after a Resume that fails to launch. There is no Resume for a Task that is in Done or has been deleted. The address of a Task with no live Session says so and offers Resume the same way. The last screen is kept only while the page stays open: cdeck saves no output of ended Sessions, and links on the kept screen may no longer open.
 
