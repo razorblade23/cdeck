@@ -1,14 +1,25 @@
+import { useState } from 'react'
 import { useBoard, useSyncProject } from './api'
 
 /** The board header's Sync part: "Sync now", when the Project was last synced and any error. */
 export function SyncNow({ projectId }: { projectId: number }) {
   const status = useBoard(projectId).data?.sync_status
   const sync = useSyncProject(projectId)
-  // A request that failed outright saved nothing, so its message wins over the saved one.
-  const error = sync.error?.message ?? status?.last_error ?? null
+  const lastSyncedAt = status?.last_synced_at ?? null
+  const [syncedAtRequest, setSyncedAtRequest] = useState(lastSyncedAt)
+  // A request that failed outright saved nothing, so its message wins over the saved one, until
+  // a newer Sync has succeeded.
+  const requestError = lastSyncedAt === syncedAtRequest ? sync.error?.message : undefined
+  const error = requestError ?? status?.last_error ?? null
+
+  function syncNow() {
+    setSyncedAtRequest(lastSyncedAt)
+    sync.mutate()
+  }
+
   return (
     <>
-      <button disabled={sync.isPending} onClick={() => sync.mutate()}>
+      <button disabled={!status || sync.isPending} onClick={syncNow}>
         {sync.isPending ? 'Syncing…' : 'Sync now'}
       </button>
       {status && (
