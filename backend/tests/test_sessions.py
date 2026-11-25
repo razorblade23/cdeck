@@ -50,6 +50,8 @@ def test_the_live_sessions_of_all_projects_are_listed(
         "project_id": one,
         "project_name": "one",
         "attach_command": f"fake attach task-{a['id']}",
+        "session_state": None,
+        "session_state_since": None,
     }
     assert (second["task_title"], second["project_name"]) == ("b", "two")
     assert datetime.fromisoformat(first["started_at"]) == session_host.started_at(a["id"])

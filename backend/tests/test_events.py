@@ -179,11 +179,28 @@ def test_sessions_that_become_unqueryable_and_queryable_again_are_announced(
     events.expect_message()
 
 
+def test_a_change_of_session_state_is_announced(
+    session_host: FakeSessionHost, events: EventStream
+) -> None:
+    session_host.open(1)
+    events.expect_message()
+
+    session_host.report(1, "working")
+    events.expect_message()
+
+    session_host.report(1, "ready")
+    events.expect_message()
+
+
 def test_nothing_is_announced_while_nothing_changes(
     session_host: FakeSessionHost, events: EventStream
 ) -> None:
     session_host.open(1)
     events.expect_message()
+    session_host.report(1, "ready")
+    events.expect_message()
+
+    session_host.report(1, "ready")  # said again
 
     events.expect_quiet()
 

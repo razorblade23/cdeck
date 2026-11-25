@@ -10,7 +10,7 @@ from cdeck.board.claude_sessions import SessionStates
 from cdeck.board.models import ColumnName, Task
 from cdeck.routers.deps import GitHubDep, SessionDep, SessionHostDep
 from cdeck.routers.projects import SyncStatusRead
-from cdeck.session_host import SessionHost
+from cdeck.session_host import SessionHost, SessionState
 
 router = APIRouter(tags=["tasks"])
 
@@ -32,6 +32,9 @@ class TaskRead(BaseModel):
     has_conversation: bool  # whether there is an earlier conversation to Resume
     has_session: bool | None  # None when the Sessions can't be queried
     attach_command: str | None  # joins the live Session from a terminal; None without one
+    # What the live Session reports; None without one, or while it has reported nothing.
+    session_state: SessionState | None
+    session_state_since: datetime | None  # when that state began; None without one
 
 
 class NowTaskRead(TaskRead):
@@ -98,6 +101,7 @@ def _derived_fields(
         "has_conversation": conversation_id is not None,
         "has_session": states.has_session(task_id),
         "attach_command": states.attach_command(task_id),
+        **claude_sessions.state_fields(states.reported.get(task_id)),
     }
 
 

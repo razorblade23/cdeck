@@ -66,7 +66,7 @@ Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale 
 
 ## Live updates
 
-An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, and a Session that appears or ends, however it ends, show within about a second.
+An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](#session-state), and a Session that appears or ends, however it ends, show within about a second.
 
 cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
@@ -82,8 +82,22 @@ Once a Task has had a Session, its Card offers **Resume** and **Start fresh** in
 
 A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
 
-- Claude Code starts with your own settings. cdeck adds no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text, which on a public repo someone else may have written, so choose the permission mode with that in mind.
+- Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
+
+### Session state
+
+A running Card, in the Now strip too, and the Task panel show what the Session is doing and for how long, such as **Ready · 4 min**:
+
+| State | Meaning |
+| --- | --- |
+| **Working** | Claude Code has taken up a prompt and is busy with it. |
+| **Ready** | A turn has ended, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
+| **Running** | The Session has reported nothing, so cdeck doesn't guess. Such is a Session still at Claude Code's trust dialog, or one launched by an earlier version of cdeck, which keeps working as before. |
+
+The state is what Claude Code reports through its hooks. It says nothing about whether the Task is finished, never moves a Task between Columns, and goes when the Session ends.
+
+There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted.
 
 ### Terminal
 

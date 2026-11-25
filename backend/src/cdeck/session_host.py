@@ -1,4 +1,5 @@
-"""The Session host adapter: the only code that talks to tmux and `claude`.
+"""The Session host adapter: the only code that talks to tmux and `claude`, along with
+`cdeck.session_hook`, its part that runs inside a Session.
 
 A Session here is a Session of the glossary, one live run of Claude Code, not a database session.
 Each one is the tmux session named `task-<task id>`, for as long as Claude Code's own pane is in it.
@@ -20,7 +21,10 @@ import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Protocol, get_args
+
+from cdeck import session_hook
+from cdeck.session_hook import CLAUDE_PANE, RECORD, SessionState
 
 
 class SessionHostError(Exception):
@@ -50,9 +54,18 @@ Conversation = NewConversation | ResumedConversation
 
 
 @dataclass(frozen=True)
+class ReportedState:
+    """The Session state a Session has reported, and when it began."""
+
+    state: SessionState
+    since: datetime  # UTC
+
+
+@dataclass(frozen=True)
 class LiveSession:
     task_id: int
     started_at: datetime  # UTC
+    reported: ReportedState | None = None  # None while the Session has reported nothing
 
 
 class Attachment(Protocol):
@@ -139,8 +152,8 @@ READ_BYTES = 65_536  # the most of a viewer's output taken at once
 CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is killed
 
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
-# A tmux pane option holding the Task's id, which tells Claude's pane from any the user adds.
-CLAUDE_PANE = "@cdeck_claude"
+# How long Claude Code lets a hook run.
+HOOK_TIMEOUT_SECONDS = 5
 # The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
 # With the mouse on, the wheel scrolls back through what Claude Code printed, or reaches it if it
 # takes the mouse itself. With `detach-on-destroy` on, a viewer of an ended Session is not moved to
@@ -258,7 +271,12 @@ class TmuxSessionHost:
             raise SessionHostError(
                 f"{self._claude_command} is not installed or not on cdeck's PATH."
             )
-        argv = [os.path.abspath(claude), *_conversation_args(conversation), *self._claude_args]
+        argv = [
+            os.path.abspath(claude),
+            *("--settings", _hook_settings()),
+            *_conversation_args(conversation),
+            *self._claude_args,
+        ]
         _check_arguments(argv)
 
         spec = _write_spec({"cwd": working_dir, "argv": argv})
@@ -280,7 +298,10 @@ class TmuxSessionHost:
     def live_sessions(self) -> list[LiveSession]:
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
         # prints a tab as `_` in a non-UTF-8 locale.
-        fields = f"#{{pane_dead}} #{{session_created}} #{{{CLAUDE_PANE}}} #{{session_name}}"
+        fields = (
+            "#{pane_dead} #{session_created}"
+            f" #{{{CLAUDE_PANE}}} #{{{RECORD}}} #{{session_name}}"
+        )
         result = self._tmux("list-panes", "-a", "-F", fields)
         if result.returncode != 0:
             if _no_server(result.stderr):
@@ -288,11 +309,12 @@ class TmuxSessionHost:
             raise _tmux_failure(result)
         live: dict[int, LiveSession] = {}
         for line in result.stdout.splitlines():
-            dead, created, marked, name = line.split(" ", 3)
+            dead, created, marked, record, name = line.split(" ", 4)
             match = SESSION_NAME.fullmatch(name)
             if match and marked == match[1] and dead == "0":
                 task_id = int(match[1])
-                live[task_id] = LiveSession(task_id, datetime.fromtimestamp(int(created), UTC))
+                started_at = datetime.fromtimestamp(int(created), UTC)
+                live[task_id] = LiveSession(task_id, started_at, _reported_state(record))
         return list(live.values())
 
     def stop(self, task_id: int) -> None:
@@ -675,6 +697,28 @@ def _conversation_args(conversation: Conversation) -> list[str]:
         return ["--resume", conversation.id]
     # The prompt comes before the extra arguments, as some of their options take every word after.
     return ["--session-id", conversation.id, conversation.prompt]
+
+
+def _hook_settings() -> str:
+    """The settings, for `claude --settings`, that have Claude Code report to cdeck's hook. They
+    add to the user's own settings, hooks included, and replace none.
+    """
+    tmux = shutil.which("tmux") or "tmux"
+    # Run by path, without site packages: quick, and sure to be found. Whatever goes wrong, even
+    # with the interpreter, Claude Code sees success and is given no output, some of which it
+    # would pass to Claude.
+    run = [sys.executable, "-I", "-S", session_hook.__file__, os.path.abspath(tmux)]
+    command = f"{shlex.join(run)} >/dev/null 2>&1 || :"
+    hook = {"type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECONDS}
+    return json.dumps({"hooks": {event: [{"hooks": [hook]}] for event in session_hook.EVENTS}})
+
+
+def _reported_state(record: str) -> ReportedState | None:
+    """What a Session's record says of its state; None if there is no record."""
+    state, _, since = record.partition(":")
+    if state not in get_args(SessionState):
+        return None
+    return ReportedState(state, datetime.fromtimestamp(float(since), UTC))
 
 
 def _check_arguments(argv: list[str]) -> None:
