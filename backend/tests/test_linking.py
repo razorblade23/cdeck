@@ -5,21 +5,13 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from helpers import link
 from test_archiving import archive, unarchive
 from test_ideas import capture
 from test_projects import make_project
 from test_promote import promote
-from test_sync import REPO, make_synced_project, numbers, sync
+from test_sync import REPO, numbers, sync
 from test_tasks import board, make_task, titles
-
-
-@pytest.fixture
-def project(client: TestClient, tmp_path: Path) -> dict:
-    return make_synced_project(client, tmp_path)
-
-
-def link(client: TestClient, task_id: int, number: int):
-    return client.post(f"/api/tasks/{task_id}/link", json={"issue_number": number})
 
 
 def linked(client: TestClient, task_id: int, number: int) -> dict:
@@ -93,13 +85,13 @@ def test_a_linked_task_then_behaves_as_any_linked_task(
     assert [t["id"] for t in board(client, project["id"])["done"]] == [task["id"]]
 
 
-def test_a_task_already_imported_for_the_issue_is_replaced_by_the_one_linked(
+def test_a_task_sync_added_for_the_issue_is_replaced_by_the_one_linked(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
     github.open_issue(REPO, 7, "Fix the login")
     github.open_issue(REPO, 8, "other")
     sync(client, project["id"])
-    imported = board(client, project["id"])["later"][0]
+    added = board(client, project["id"])["later"][0]
     task = make_task(client, project["id"], "mine")
 
     linked(client, task["id"], 7)
@@ -108,17 +100,17 @@ def test_a_task_already_imported_for_the_issue_is_replaced_by_the_one_linked(
     assert titles(later) == ["other", "Fix the login"]
     assert [t["position"] for t in later] == [0, 1]
     assert later[1]["id"] == task["id"]
-    assert client.get(f"/api/tasks/{imported['id']}").status_code == 404
+    assert client.get(f"/api/tasks/{added['id']}").status_code == 404
 
 
-def test_replacing_an_imported_task_dismisses_nothing(
+def test_replacing_the_task_sync_added_dismisses_nothing(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
     github.open_issue(REPO, 7)
     sync(client, project["id"])
     task = make_task(client, project["id"], "mine")
     linked(client, task["id"], 7)
-    # The Issue goes, so the Task turns Local; when it is back, Sync imports it afresh.
+    # The Issue goes, so the Task turns Local; when it is back, Sync adds it afresh.
     github.remove_issue(REPO, 7)
     sync(client, project["id"])
     github.open_issue(REPO, 7, "back")
@@ -133,8 +125,8 @@ def test_linking_a_dismissed_issue_cancels_the_dismissal(
 ) -> None:
     github.open_issue(REPO, 7)
     sync(client, project["id"])
-    [imported] = board(client, project["id"])["later"]
-    client.delete(f"/api/tasks/{imported['id']}")
+    [added] = board(client, project["id"])["later"]
+    client.delete(f"/api/tasks/{added['id']}")
     task = make_task(client, project["id"], "mine")
     linked(client, task["id"], 7)
 
@@ -236,12 +228,12 @@ def tasks_on(client: TestClient, project_id: int) -> list[dict]:
     return [t for column in ("now", "next", "later", "done") for t in state[column]]
 
 
-@pytest.mark.parametrize("imported_before", [False, True])
+@pytest.mark.parametrize("synced_before", [False, True])
 def test_a_sync_that_applies_after_a_link_creates_no_second_task(
-    client: TestClient, github: FakeGitHub, project: dict, imported_before: bool
+    client: TestClient, github: FakeGitHub, project: dict, synced_before: bool
 ) -> None:
     github.open_issue(REPO, 7, "Fix the login")
-    if imported_before:
+    if synced_before:
         sync(client, project["id"])
     task = make_task(client, project["id"], "mine", column="next")
     github.during_fetch = lambda: linked(client, task["id"], 7)
@@ -325,3 +317,25 @@ def test_a_change_of_capitalisation_while_github_is_read_does_not_stop_a_link(
     )
 
     assert linked(client, task["id"], 7)["issue_number"] == 7
+
+
+@pytest.mark.parametrize("synced_before", [False, True])
+def test_a_sync_never_overwrites_a_task_linked_after_its_fetch_began(
+    client: TestClient, github: FakeGitHub, project: dict, synced_before: bool
+) -> None:
+    github.open_issue(REPO, 7, "old title", body="old body", labels=("old",))
+    if synced_before:
+        sync(client, project["id"])
+    task = make_task(client, project["id"], "mine")
+
+    def edit_and_link() -> None:
+        github.edit_issue(REPO, 7, title="new title", body="new body", labels=("new",))
+        linked(client, task["id"], 7)
+
+    github.during_fetch = edit_and_link
+
+    sync(client, project["id"])
+
+    [only] = tasks_on(client, project["id"])
+    text = (only["title"], only["body"], only["issue_labels"])
+    assert text == ("new title", "new body", ["new"])

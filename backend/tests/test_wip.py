@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from test_moves import move
+from helpers import move
 from test_projects import make_project
 from test_tasks import board, make_task, titles
 

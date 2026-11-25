@@ -11,7 +11,10 @@ from threading import Thread
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from helpers import link, move
 from httpx2 import Response
+from test_ideas import capture
+from test_promote import promote
 from test_sync import REPO, make_synced_project, numbers, sync
 from test_tasks import board, make_task, titles
 
@@ -52,25 +55,10 @@ def test_overlapping_syncs_of_a_project_run_one_after_the_other(
     assert titles(board(client, project["id"])["later"]) == ["new title"]
 
 
-class LabelsWatched(tuple):
-    """An Issue's labels that run `on_read` the first time they are read, which is while the
-    Issue's content is being written to a Task.
-    """
-
-    on_read: Callable[[], object] | None
-
-    def __iter__(self):
-        hook, self.on_read = self.on_read, None
-        if hook is not None:
-            hook()
-        return super().__iter__()
-
-
-def during_apply(
+def during_write(
     github: FakeGitHub, request: Callable[[], Response]
 ) -> tuple[Callable[[], Response], list[bool]]:
-    """Have `request` start the next time Issue #1's labels are read to be written to a Task, which
-    a Sync does while applying its snapshot, and a link while writing the Task.
+    """Have `request` start while the next Sync or link is writing an Issue to a Task.
 
     Returns a function giving the request's response once the writing is over, and a list that
     records whether the request got through before the writing had finished.
@@ -84,9 +72,7 @@ def during_apply(
         thread.join(timeout=0.5)  # time to get through, if nothing holds it back
         overtook.append(not thread.is_alive())
 
-    labels = LabelsWatched(("bug",))
-    labels.on_read = start
-    github.edit_issue(REPO, 1, labels=labels)
+    github.during_write = start
 
     def response() -> Response:
         thread.join(timeout=10)
@@ -94,10 +80,6 @@ def during_apply(
         return only
 
     return response, overtook
-
-
-def link(client: TestClient, task_id: int, number: int) -> Response:
-    return client.post(f"/api/tasks/{task_id}/link", json={"issue_number": number})
 
 
 @pytest.mark.parametrize(
@@ -118,7 +100,7 @@ def test_a_change_made_while_a_snapshot_is_applied_waits_for_the_sync_to_finish(
     github.open_issue(REPO, 1)
     sync(client, project["id"])
     [task] = board(client, project["id"])["later"]
-    response, overtook = during_apply(github, lambda: change(client, project["id"], task["id"]))
+    response, overtook = during_write(github, lambda: change(client, project["id"], task["id"]))
 
     status = sync(client, project["id"])
 
@@ -132,10 +114,10 @@ def test_a_repo_change_made_while_a_snapshot_is_applied_leaves_nothing_linked(
     client: TestClient, github: FakeGitHub, tmp_path: Path, new_repo: str | None
 ) -> None:
     project = make_synced_project(client, tmp_path)
-    github.open_issue(REPO, 1, "imported before")
+    github.open_issue(REPO, 1, "added before")
     sync(client, project["id"])
-    github.open_issue(REPO, 2, "imported by this Sync")
-    response, _ = during_apply(
+    github.open_issue(REPO, 2, "added by this Sync")
+    response, _ = during_write(
         github,
         lambda: client.patch(f"/api/projects/{project['id']}", json={"github_repo": new_repo}),
     )
@@ -144,7 +126,7 @@ def test_a_repo_change_made_while_a_snapshot_is_applied_leaves_nothing_linked(
 
     assert response().status_code == 200, response().text
     later = board(client, project["id"])["later"]
-    assert titles(later) == ["imported before", "imported by this Sync"]
+    assert titles(later) == ["added before", "added by this Sync"]
     assert numbers(later) == [None, None]
 
 
@@ -152,11 +134,11 @@ def test_a_link_made_while_a_snapshot_is_applied_leaves_the_issue_with_one_task(
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)
-    github.open_issue(REPO, 1, "imported before")
+    github.open_issue(REPO, 1, "added before")
     sync(client, project["id"])
     mine = make_task(client, project["id"], "mine", column="next")
     github.open_issue(REPO, 2, "new on GitHub")
-    response, _ = during_apply(github, lambda: link(client, mine["id"], 2))
+    response, _ = during_write(github, lambda: link(client, mine["id"], 2))
 
     status = sync(client, project["id"])
 
@@ -178,7 +160,7 @@ def test_two_links_to_one_issue_at_once_leave_it_with_one_task(
     second = first if same_task else make_task(client, project["id"], "second", column="next")
     github.open_issue(REPO, 1, "the Issue")
     # The first link starts the second one while it is writing its Task.
-    response, _ = during_apply(github, lambda: link(client, second["id"], 1))
+    response, _ = during_write(github, lambda: link(client, second["id"], 1))
 
     first_response = link(client, first["id"], 1)
 
@@ -208,3 +190,60 @@ def test_a_sync_that_waited_its_turn_reacts_to_the_tasks_the_one_before_it_added
     state = board(client, project["id"])
     assert state["later"] == []
     assert titles(state["done"]) == ["quick one"]
+
+
+def test_a_task_deleted_while_it_is_being_linked_dismisses_the_issue(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    mine = make_task(client, project["id"], "mine")
+    github.open_issue(REPO, 1)
+    response, _ = during_write(github, lambda: client.delete(f"/api/tasks/{mine['id']}"))
+
+    assert link(client, mine["id"], 1).status_code == 200
+
+    assert response().status_code == 204, response().text
+    sync(client, project["id"])
+    assert board(client, project["id"])["later"] == []
+
+
+def test_an_edit_made_while_a_task_is_being_linked_is_refused(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    mine = make_task(client, project["id"], "mine")
+    github.open_issue(REPO, 1, "the Issue")
+    response, _ = during_write(
+        github, lambda: client.patch(f"/api/tasks/{mine['id']}", json={"title": "edited"})
+    )
+
+    assert link(client, mine["id"], 1).status_code == 200
+
+    assert (response().status_code, response().json()["reason"]) == (409, "task_linked")
+    assert titles(board(client, project["id"])["later"]) == ["the Issue"]
+
+
+@pytest.mark.parametrize("change", ["move", "create", "promote"])
+def test_a_task_entering_a_column_while_a_sync_fills_it_gets_a_position_of_its_own(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, change: str
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    mine = make_task(client, project["id"], "mine", column="next")
+    idea = capture(client, "an idea", project_id=project["id"])
+    changes = {
+        "move": lambda: move(client, mine["id"], "later"),
+        "create": lambda: client.post(
+            f"/api/projects/{project['id']}/tasks", json={"title": "created"}
+        ),
+        "promote": lambda: promote(client, idea["id"], [{"title": "promoted"}]),
+    }
+    github.open_issue(REPO, 1, "from GitHub")
+    response, _ = during_write(github, changes[change])
+
+    status = sync(client, project["id"])
+
+    assert status["last_error"] is None
+    assert response().is_success, response().text
+    later = board(client, project["id"])["later"]
+    assert [t["position"] for t in later] == [0, 1]
+    assert later[0]["title"] == "from GitHub"

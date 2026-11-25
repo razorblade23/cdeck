@@ -2,10 +2,11 @@ from datetime import UTC, datetime
 from typing import Literal, get_args
 
 from sqlalchemy import JSON, Column, Index
-from sqlmodel import Field, SQLModel
+from sqlmodel import AutoString, Field, SQLModel
 
 ColumnName = Literal["now", "next", "later", "done"]
 COLUMNS: tuple[ColumnName, ...] = get_args(ColumnName)
+IssueState = Literal["open", "closed"]
 
 
 def utcnow() -> datetime:
@@ -54,7 +55,7 @@ class Task(SQLModel, table=True):
     source_idea_id: int | None = Field(default=None, foreign_key="idea.id")
     # The Issue of a Linked Task; all empty for a Local Task.
     issue_number: int | None = None
-    issue_state: str | None = None  # open | closed, as last seen by Sync
+    issue_state: IssueState | None = Field(default=None, sa_type=AutoString)  # as last seen by Sync
     issue_labels: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     issue_url: str | None = None
     created_at: datetime = Field(default_factory=utcnow)

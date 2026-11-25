@@ -70,7 +70,7 @@ def test_new_linked_tasks_go_below_existing_tasks_in_issue_number_order(
     assert later[0]["issue_url"] is None
 
 
-def test_every_open_issue_is_imported_into_later_only(
+def test_every_open_issue_appears_in_later_only(
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)
@@ -118,7 +118,7 @@ def test_two_projects_may_each_have_a_task_for_the_same_issue_number(
     assert titles(board(client, beta["id"])["later"]) == ["in beta"]
 
 
-def test_an_issue_closed_before_sync_first_saw_it_is_not_imported(
+def test_an_issue_closed_before_sync_first_saw_it_never_appears_on_the_board(
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)

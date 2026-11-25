@@ -18,14 +18,13 @@ from cdeck.board.projects import (
 )
 from cdeck.board.tasks import (
     add_linked_tasks,
+    delete_without_dismissing,
     dismissed_issue_numbers,
     linked_issue_numbers,
-    linked_tasks,
-    make_local,
     place_task,
-    remove_task,
-    update_linked_tasks,
+    update_linked_task,
 )
+from cdeck.board.unlinking import linked_tasks, make_local
 from cdeck.db import lock_out_other_changes
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
 
@@ -136,12 +135,23 @@ def _outdated(project: Project, repo: str) -> bool:
     return project.archived or not same_repo(project.github_repo, repo)
 
 
-def _record_failure(session: Session, project_id: int, repo: str, message: str) -> SyncStatus:
-    """Save why reading `repo` failed. The last successful Sync is kept."""
+def _lock_to_save(session: Session, project_id: int, repo: str) -> tuple[Project, bool]:
+    """Take the write lock to save what was read from `repo`, and read the Project afresh.
+
+    The flag says the read is outdated: nothing is to be saved, and the lock is already given up.
+    """
     lock_out_other_changes(session)
     project = get_project(session, project_id)
-    if _outdated(project, repo):
-        session.commit()  # nothing to save; gives up the write lock
+    outdated = _outdated(project, repo)
+    if outdated:
+        session.commit()  # gives up the write lock
+    return project, outdated
+
+
+def _record_failure(session: Session, project_id: int, repo: str, message: str) -> SyncStatus:
+    """Save why reading `repo` failed. The last successful Sync is kept."""
+    project, outdated = _lock_to_save(session, project_id, repo)
+    if outdated:
         return _status_of(project)
     project.last_sync_error = message
     session.add(project)
@@ -158,20 +168,18 @@ def _apply(
     snapshot was fetched are respected. `tracked` maps each Issue number asked about to the id
     of the Task that held it then.
     """
-    lock_out_other_changes(session)
-    project = get_project(session, project_id)
-    if _outdated(project, repo):
-        session.commit()  # nothing to save; gives up the write lock
+    project, outdated = _lock_to_save(session, project_id, repo)
+    if outdated:
         return _status_of(project)
     try:
-        update_linked_tasks(session, project_id, snapshot.open_issues)
-        open_numbers = {issue.number for issue in snapshot.open_issues}
+        still_open = {issue.number: issue for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
         for task in linked_tasks(session, project_id):
             # A Task linked after the fetch began is newer than the snapshot: leave it be.
             if tracked.get(task.issue_number) != task.id:
                 continue
-            if task.issue_number in open_numbers:
+            if task.issue_number in still_open:
+                update_linked_task(session, task, still_open[task.issue_number])
                 _see_open(session, task)
             elif task.issue_number in closed:
                 _close(session, task, closed[task.issue_number])
@@ -207,7 +215,7 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
     if task.issue_state == "closed":
         return
     if issue.reason in REMOVING_REASONS:
-        remove_task(session, task)  # not a dismissal: a reopened Issue comes back
+        delete_without_dismissing(session, task)  # a reopened Issue comes back
         return
     task.issue_state = "closed"
     session.add(task)
