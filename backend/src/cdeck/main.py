@@ -12,6 +12,7 @@ from cdeck.db import make_engine, run_migrations
 from cdeck.errors import register_error_handlers
 from cdeck.github import GhCli, GitHub
 from cdeck.routers import ideas, projects, tasks
+from cdeck.session_host import SessionHost, TmuxSessionHost
 
 api = APIRouter(prefix="/api")
 
@@ -66,7 +67,11 @@ def sync_timer(app: FastAPI, settings: Settings) -> Iterator[None]:
         timer.join(timeout=TIMER_STOP_TIMEOUT_SECONDS)
 
 
-def create_app(settings: Settings | None = None, github: GitHub | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    github: GitHub | None = None,
+    session_host: SessionHost | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
 
     @asynccontextmanager
@@ -78,6 +83,7 @@ def create_app(settings: Settings | None = None, github: GitHub | None = None) -
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
+    app.state.session_host = session_host or TmuxSessionHost(claude_args=settings.claude_args)
     register_error_handlers(app)
     app.include_router(api)
     mount_frontend(app, settings)

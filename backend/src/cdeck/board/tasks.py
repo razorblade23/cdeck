@@ -338,6 +338,19 @@ def move_task(
     return task
 
 
+def move_into_now(
+    session: Session, task: Task, swap_out_task_id: int | None, swap_destination: str | None
+) -> None:
+    """Move a Task to the bottom of Now, with a Swap if Now is full and one is given.
+
+    A Task already in Now keeps its place. The caller owns the transaction.
+    """
+    if task.column == "now":
+        return
+    _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+    place_task(session, task, "now")
+
+
 def place_task(
     session: Session,
     task: Task,

@@ -9,6 +9,7 @@ export type Board = components['schemas']['BoardRead']
 export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
+export type TaskStart = components['schemas']['TaskStart']
 export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type ColumnName = Task['column']
@@ -105,6 +106,16 @@ export function useLinkTask(taskId: number) {
     mutationFn: (issueNumber: number) =>
       apiPost<Task>(`/tasks/${taskId}/link`, { issue_number: issueNumber }),
     // Also after a refusal, which can mean the board shown here is out of date.
+    onSettled: refetchBoards,
+  })
+}
+
+/** Start a Session for a Task. A refusal's message says why. */
+export function useStartSession() {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: ({ taskId, ...body }: TaskStart & { taskId: number }) =>
+      apiPost<Task>(`/tasks/${taskId}/start`, body),
     onSettled: refetchBoards,
   })
 }

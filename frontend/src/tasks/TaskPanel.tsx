@@ -1,14 +1,21 @@
 import { useState, type FormEvent } from 'react'
 import { useProjects } from '../projects/api'
 import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
+import { SessionControls } from './SessionControls'
 
-type Props = { task: Task; onClose: () => void }
+type Props = {
+  task: Task
+  onClose: () => void
+  startingTaskId: number | null
+  onStart: (taskId: number) => void
+}
 
 /**
  * Detail panel: edit a Local Task's title and body, or delete a Task after confirming. A Linked
- * Task's title and body come from its Issue, so they are read-only.
+ * Task's title and body come from its Issue, so they are read-only. It also shows the Task's
+ * Session, or offers Start.
  */
-export function TaskPanel({ task, onClose }: Props) {
+export function TaskPanel({ task, onClose, startingTaskId, onStart }: Props) {
   const update = useUpdateTask(task.id)
   const remove = useDeleteTask(task.id)
   const [title, setTitle] = useState(task.title)
@@ -39,6 +46,9 @@ export function TaskPanel({ task, onClose }: Props) {
       aria-label="Task details"
       style={{ width: '22rem', flexShrink: 0, borderLeft: '1px solid #8884', paddingLeft: '1rem' }}
     >
+      <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
+        <SessionControls task={task} startingTaskId={startingTaskId} onStart={onStart} />
+      </div>
       <form onSubmit={save} style={{ display: 'grid', gap: '0.75rem' }}>
         {linked && (
           <p style={{ margin: 0, fontSize: '0.85rem' }}>

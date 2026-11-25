@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Event
 
 from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from test_archiving import archive, unarchive
 from test_projects import make_project
@@ -36,7 +37,7 @@ def test_the_timer_syncs_at_startup_and_then_on_each_interval(
         frontend_dist=tmp_path / "no-dist",
         sync_timer_enabled=False,
     )
-    with TestClient(create_app(settings, github=github)) as client:
+    with TestClient(create_app(settings, github=github, session_host=FakeSessionHost())) as client:
         broken, crashing, archived, plain, healthy = (
             make_project(client, tmp_path, name, github_repo=repo)["id"]
             for name, repo in [
@@ -58,7 +59,7 @@ def test_the_timer_syncs_at_startup_and_then_on_each_interval(
     settings = settings.model_copy(
         update={"sync_timer_enabled": True, "sync_interval_seconds": 0.05}
     )
-    with TestClient(create_app(settings, github=github)) as client:
+    with TestClient(create_app(settings, github=github, session_host=FakeSessionHost())) as client:
         # Startup and requests carry on while the first read of GitHub has not come back.
         assert fetching.wait(timeout=10)
         assert numbers(board(client, healthy)["later"]) == []
@@ -74,7 +75,11 @@ def test_the_timer_syncs_at_startup_and_then_on_each_interval(
         wait_until(lambda: numbers(board(client, healthy)["later"]) == [1, 2])
 
     with TestClient(
-        create_app(settings.model_copy(update={"sync_timer_enabled": False}), github=github)
+        create_app(
+            settings.model_copy(update={"sync_timer_enabled": False}),
+            github=github,
+            session_host=FakeSessionHost(),
+        )
     ) as client:
         unarchive(client, archived)
         assert board(client, archived)["later"] == []

@@ -1,12 +1,16 @@
+from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 
-from cdeck.board import ideas, linking, sync, tasks
-from cdeck.board.models import ColumnName
-from cdeck.routers.deps import GitHubDep, SessionDep
+from cdeck.board import claude_sessions, ideas, linking, sync, tasks
+from cdeck.board.claude_sessions import SessionStates
+from cdeck.board.models import ColumnName, Task
+from cdeck.routers.deps import GitHubDep, SessionDep, SessionHostDep
 from cdeck.routers.projects import SyncStatusRead
+from cdeck.session_host import SessionHost
 
 router = APIRouter(tags=["tasks"])
 
@@ -25,6 +29,8 @@ class TaskRead(BaseModel):
     issue_labels: list[str] | None  # names only
     created_at: datetime
     updated_at: datetime
+    has_session: bool | None  # None when the Sessions can't be queried
+    attach_command: str | None  # joins the live Session from a terminal; None without one
 
 
 class NowTaskRead(TaskRead):
@@ -46,6 +52,7 @@ class BoardRead(BaseModel):
     done: list[TaskRead]
     open_idea_count: int
     sync_status: SyncStatusRead
+    sessions_error: str | None  # why the Sessions can't be queried
 
 
 class TaskCreate(BaseModel):
@@ -63,6 +70,11 @@ class TaskMove(BaseModel):
     swap_destination: ColumnName | None = None
 
 
+class TaskStart(BaseModel):
+    swap_out_task_id: int | None = None
+    swap_destination: ColumnName | None = None
+
+
 class TaskLink(BaseModel):
     issue_number: int
 
@@ -73,19 +85,49 @@ class TaskUpdate(BaseModel):
     body: str | None = None
 
 
+def _session_fields(states: SessionStates, task_id: int) -> dict[str, Any]:
+    return {
+        "has_session": states.has_session(task_id),
+        "attach_command": states.attach_command(task_id),
+    }
+
+
+def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
+    """Tasks as responses show them: what is stored, plus each one's Session."""
+    return [
+        TaskRead(
+            # Read one by one, which reloads a Task expired by a commit.
+            **{name: getattr(task, name) for name in Task.model_fields},
+            **_session_fields(states, task.id),
+        )
+        for task in found
+    ]
+
+
+def _read_task(task: Task, host: SessionHost) -> TaskRead:
+    return read_tasks([task], claude_sessions.read_states(host))[0]
+
+
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
-def read_board(project_id: int, session: SessionDep, all_done: bool = False):
+def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_done: bool = False):
     columns = tasks.read_board(session, project_id, all_done)
+    open_idea_count = ideas.count_open(session, project_id)
+    sync_status = sync.read_status(session, project_id)
+    states = claude_sessions.read_states(host)
+    for column in ("next", "later", "done"):
+        columns[column] = read_tasks(columns[column], states)
+    columns["now"] = [{**t, **_session_fields(states, t["id"])} for t in columns["now"]]
     return {
         **columns,
-        "open_idea_count": ideas.count_open(session, project_id),
-        "sync_status": sync.read_status(session, project_id),
+        "open_idea_count": open_idea_count,
+        "sync_status": sync_status,
+        "sessions_error": states.error,
     }
 
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
-def create_task(project_id: int, body: TaskCreate, session: SessionDep):
-    return tasks.create_task(
+def create_task(project_id: int, body: TaskCreate, session: SessionDep, host: SessionHostDep):
+    task = tasks.create_task(
         session,
         project_id,
         body.title,
@@ -94,19 +136,20 @@ def create_task(project_id: int, body: TaskCreate, session: SessionDep):
         body.swap_out_task_id,
         body.swap_destination,
     )
+    return _read_task(task, host)
 
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)
-def get_task(task_id: int, session: SessionDep):
-    return tasks.read_task(session, task_id)
+def get_task(task_id: int, session: SessionDep, host: SessionHostDep):
+    return _read_task(tasks.read_task(session, task_id), host)
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskRead)
-def update_task(task_id: int, body: TaskUpdate, session: SessionDep):
+def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: SessionHostDep):
     changes = body.model_dump(exclude_unset=True)
     # title is required; an explicit null only means something for body.
     changes = {k: v for k, v in changes.items() if v is not None or k == "body"}
-    return tasks.update_task(session, task_id, changes)
+    return _read_task(tasks.update_task(session, task_id, changes), host)
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
@@ -116,13 +159,15 @@ def delete_task(task_id: int, session: SessionDep):
 
 
 @router.post("/tasks/{task_id}/link", response_model=TaskRead)
-def link_task(task_id: int, body: TaskLink, session: SessionDep, github: GitHubDep):
-    return linking.link_task(session, github, task_id, body.issue_number)
+def link_task(
+    task_id: int, body: TaskLink, session: SessionDep, github: GitHubDep, host: SessionHostDep
+):
+    return _read_task(linking.link_task(session, github, task_id, body.issue_number), host)
 
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)
-def move_task(task_id: int, body: TaskMove, session: SessionDep):
-    return tasks.move_task(
+def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHostDep):
+    task = tasks.move_task(
         session,
         task_id,
         body.column,
@@ -130,3 +175,12 @@ def move_task(task_id: int, body: TaskMove, session: SessionDep):
         body.swap_out_task_id,
         body.swap_destination,
     )
+    return _read_task(task, host)
+
+
+@router.post("/tasks/{task_id}/start", response_model=TaskRead)
+def start_session(task_id: int, body: TaskStart, session: SessionDep, host: SessionHostDep):
+    task = claude_sessions.start_session(
+        session, host, task_id, body.swap_out_task_id, body.swap_destination
+    )
+    return _read_task(task, host)

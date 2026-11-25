@@ -5,10 +5,10 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from cdeck.board import ideas
+from cdeck.board import claude_sessions, ideas
 from cdeck.board.models import ColumnName, Idea, Project
-from cdeck.routers.deps import SessionDep
-from cdeck.routers.tasks import TaskRead
+from cdeck.routers.deps import SessionDep, SessionHostDep
+from cdeck.routers.tasks import TaskRead, read_tasks
 
 router = APIRouter(prefix="/ideas", tags=["ideas"])
 
@@ -89,8 +89,9 @@ class PromoteResult(BaseModel):
 
 
 @router.post("/{idea_id}/promote", response_model=PromoteResult)
-def promote_idea(idea_id: int, body: IdeaPromote, session: SessionDep):
+def promote_idea(idea_id: int, body: IdeaPromote, session: SessionDep, host: SessionHostDep):
     idea, created = ideas.promote_idea(
         session, idea_id, body.project_id, [t.model_dump() for t in body.tasks]
     )
-    return {"idea": _read_by_id(session, idea), "tasks": created}
+    read = _read_by_id(session, idea)
+    return {"idea": read, "tasks": read_tasks(created, claude_sessions.read_states(host))}
