@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from typing import Protocol, get_args
 
 from cdeck import session_hook
-from cdeck.session_hook import CLAUDE_PANE, STATE, SessionState
+from cdeck.session_hook import CLAUDE_PANE, CONVERSATION, STATE, SessionState
 
 
 class SessionHostError(Exception):
@@ -66,6 +66,8 @@ class LiveSession:
     task_id: int
     started_at: datetime  # UTC
     reported: ReportedState | None = None  # None while the Session has reported nothing
+    # The id of the conversation Claude Code is in, once a prompt has been sent in it.
+    conversation_id: str | None = None
 
 
 class Attachment(Protocol):
@@ -298,9 +300,8 @@ class TmuxSessionHost:
     def live_sessions(self) -> list[LiveSession]:
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
         # prints a tab as `_` in a non-UTF-8 locale.
-        fields = (
-            f"#{{pane_dead}} #{{session_created}} #{{{CLAUDE_PANE}}} #{{{STATE}}} #{{session_name}}"
-        )
+        options = f"#{{{CLAUDE_PANE}}} #{{{STATE}}} #{{{CONVERSATION}}}"
+        fields = f"#{{pane_dead}} #{{session_created}} {options} #{{session_name}}"
         result = self._tmux("list-panes", "-a", "-F", fields)
         if result.returncode != 0:
             if _no_server(result.stderr):
@@ -308,12 +309,13 @@ class TmuxSessionHost:
             raise _tmux_failure(result)
         live: dict[int, LiveSession] = {}
         for line in result.stdout.splitlines():
-            dead, created, marked, state, name = line.split(" ", 4)
+            dead, created, marked, state, conversation, name = line.split(" ", 5)
             match = SESSION_NAME.fullmatch(name)
             if match and marked == match[1] and dead == "0":
                 task_id = int(match[1])
                 started_at = datetime.fromtimestamp(int(created), UTC)
-                live[task_id] = LiveSession(task_id, started_at, _reported_state(state))
+                reported = _reported_state(state)
+                live[task_id] = LiveSession(task_id, started_at, reported, conversation or None)
         return list(live.values())
 
     def stop(self, task_id: int) -> None:

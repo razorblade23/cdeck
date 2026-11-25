@@ -17,7 +17,13 @@ from cdeck.board import now_holds
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
-from cdeck.board.session_guards import end_session, holder_data, session_holders
+from cdeck.board.session_guards import (
+    end_session,
+    holder_data,
+    keep_conversations,
+    readable_sessions,
+    session_holders,
+)
 from cdeck.board.tasks import get_task, move_into_now
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import (
@@ -137,10 +143,13 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
 
 
 def stop_session(db: Session, host: SessionHost, task_id: int) -> Task:
-    """End a Task's Session, if it still has one. The board is not changed."""
-    task = get_task(db, task_id)
-    end_session(host, task.id)
-    return task
+    """Stop: end a Task's Session, if it still has one, having stored the conversation Resume is
+    to continue. The board is not changed.
+    """
+    get_task(db, task_id)  # refuses a Task that doesn't exist
+    keep_conversations(db, host, readable_sessions(host))  # while the Session can still tell
+    end_session(host, task_id)
+    return get_task(db, task_id)
 
 
 def attach_viewer(
@@ -283,22 +292,27 @@ def _open_session(
     `choose_conversation` says what the Session is to hold, or refuses the Task.
 
     With `options.stop_other_session`, a Session that another Task of the Project has is stopped
-    first, and stays stopped if the launch then fails.
+    first, and stays stopped if the launch then fails. The conversations the live Sessions report
+    are stored before that, whatever becomes of the request.
 
     Every check that can refuse comes before anything is stopped or launched, and neither the
-    board nor the stored id is changed unless the launch succeeds. The launch lasts a few
-    seconds, so the database's write lock is held only until the Session is listed as live. For
-    the rest of that time the Task's slot in Now, and the Swap, are held, so the WIP limit can't
-    refuse the request afterwards. A board change made meanwhile wins: a Task that has left its
-    Column stays where it was moved, with its Session, and the request moves and swaps nothing.
-    A Task that was deleted, or whose Project was archived, has its new Session stopped and the
-    request refused.
+    board nor the Task's stored id is changed by the request unless the launch succeeds. (The
+    watch stores the id of any live Session in which a prompt has been sent, this one included.)
+    The launch lasts a few seconds, so the database's write lock is held only until the Session is
+    listed as live. For the rest of that time the Task's slot in Now, and the Swap, are held, so
+    the WIP limit can't refuse the request afterwards. A board change made meanwhile wins: a Task
+    that has left its Column stays where it was moved, with its Session, and the request moves and
+    swaps nothing. A Task that was deleted, or whose Project was archived, has its new Session
+    stopped and the request refused.
     """
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
     identity = (project_id, asked_for.created_at)  # a deleted Task's id is given out again
     db.rollback()  # no transaction stays open while waiting for a turn
     with _turn_to_open(project_id):
+        if options.stop_other_session:
+            # Saved now, apart from the move into Now, which is rolled back.
+            keep_conversations(db, host, readable_sessions(host))
         states = read_states(host)  # before the write lock, as the host may be slow to answer
         lock_out_other_changes(db)
         # The same Task still, or the turn taken might be another Project's.

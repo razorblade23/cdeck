@@ -92,6 +92,7 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
         return nullcontext()
     run = partial(
         watch.run_watch,
+        app.state.engine,
         app.state.session_host,
         settings.session_watch_interval_seconds,
         app.state.changes.publish,
