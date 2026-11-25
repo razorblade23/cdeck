@@ -76,6 +76,10 @@ Moving a Task into a full Now by moving another Task out in the same step.
 One live run of Claude Code working on a Task, which ends when Claude Code exits. A Task has at most one at a time, and so does a Project.
 _Avoid_: Run, terminal, agent
 
+**Terminal**:
+The view of a live Session in the browser. Closing a Terminal never ends its Session.
+_Avoid_: Console, shell
+
 **Start**:
 To open a Session with a new conversation for a Task, moving the Task into Now.
 
