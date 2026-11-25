@@ -266,6 +266,7 @@ export interface components {
             done: components["schemas"]["TaskRead"][];
             /** Open Idea Count */
             open_idea_count: number;
+            sync_status: components["schemas"]["SyncStatusRead"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -346,6 +347,8 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Issue Labels */
+            issue_labels: string[] | null;
             /**
              * Created At
              * Format: date-time
@@ -484,6 +487,8 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Issue Labels */
+            issue_labels: string[] | null;
             /**
              * Created At
              * Format: date-time

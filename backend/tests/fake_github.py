@@ -1,5 +1,7 @@
 from collections.abc import Callable, Collection
+from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 
 from cdeck.github import ClosedIssue, GitHubError, Issue, Snapshot
 
@@ -12,7 +14,7 @@ class FakeGitHub:
         self._closed: dict[str, dict[int, tuple[Issue, ClosedIssue]]] = {}
         # Set to make every read fail with this message.
         self.failure: str | None = None
-        # Runs once, after the next snapshot is taken and before it is returned.
+        # Runs once, after the next read and before it returns or fails.
         self.during_fetch: Callable[[], object] | None = None
 
     def open_issue(
@@ -25,6 +27,9 @@ class FakeGitHub:
     ) -> None:
         url = f"https://github.com/{repo}/issues/{number}"
         self._open.setdefault(repo, {})[number] = Issue(number, title, body, labels, url)
+
+    def edit_issue(self, repo: str, number: int, **changes: Any) -> None:
+        self._open[repo][number] = replace(self._open[repo][number], **changes)
 
     def close_issue(
         self,
@@ -48,18 +53,20 @@ class FakeGitHub:
         del self._open[repo]
 
     def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
-        if self.failure is not None:
-            raise GitHubError(self.failure)
-        if repo not in self._open:
-            raise GitHubError(f"Could not resolve to a Repository with the name '{repo}'.")
+        failure = self.failure
+        if failure is None and repo not in self._open:
+            failure = f"Could not resolve to a Repository with the name '{repo}'."
+        open_issues = self._open.get(repo, {})
         closed = self._closed.get(repo, {})
-        missing = set(tracked) - self._open[repo].keys()
+        missing = set(tracked) - open_issues.keys()
         snapshot = Snapshot(
-            open_issues=tuple(self._open[repo].values()),
+            open_issues=tuple(open_issues.values()),
             closed=tuple(closed[number][1] for number in sorted(missing & closed.keys())),
             gone=frozenset(missing - closed.keys()),
         )
         hook, self.during_fetch = self.during_fetch, None
         if hook is not None:
             hook()
+        if failure is not None:
+            raise GitHubError(failure)
         return snapshot

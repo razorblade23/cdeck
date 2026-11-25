@@ -1,12 +1,12 @@
 """Sync: bringing a Project's board up to date with its Issues. It only reads from GitHub."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlmodel import Session
 
 from cdeck.board.errors import RuleViolation
-from cdeck.board.models import Task, utcnow
+from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.tasks import (
     add_linked_tasks,
@@ -15,6 +15,7 @@ from cdeck.board.tasks import (
     make_local,
     place_task,
     remove_task,
+    update_linked_tasks,
 )
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
 
@@ -28,8 +29,19 @@ class SyncStatus:
     last_error: str | None = None
 
 
+def _status_of(project: Project) -> SyncStatus:
+    synced = project.last_synced_at
+    # SQLite hands times back without a zone; they were saved as UTC.
+    return SyncStatus(synced and synced.replace(tzinfo=UTC), project.last_sync_error)
+
+
+def read_status(session: Session, project_id: int) -> SyncStatus:
+    """The Project's saved Sync status; neither part is set if it was never synced."""
+    return _status_of(get_project(session, project_id))
+
+
 def sync_project(session: Session, github: GitHub, project_id: int) -> SyncStatus:
-    """Sync one Project. A GitHub failure is reported in the status and changes nothing."""
+    """Sync one Project. A GitHub failure is saved in the status; the board stays unchanged."""
     project = get_project(session, project_id)
     ensure_not_archived(project)
     if project.github_repo is None:
@@ -44,20 +56,38 @@ def sync_project(session: Session, github: GitHub, project_id: int) -> SyncStatu
     try:
         snapshot = github.snapshot(repo, tracked)
     except GitHubError as error:
-        return SyncStatus(last_error=str(error))
+        return _record_failure(session, project_id, repo, str(error))
     return _apply(session, project_id, repo, snapshot)
+
+
+def _outdated(project: Project, repo: str) -> bool:
+    """Whether what was read from `repo` no longer applies: the Project was archived or its repo
+    changed since the read began (capitalisation alone is not a change).
+    """
+    return project.archived or (project.github_repo or "").casefold() != repo.casefold()
+
+
+def _record_failure(session: Session, project_id: int, repo: str, message: str) -> SyncStatus:
+    """Save why reading `repo` failed. The last successful Sync is kept."""
+    project = get_project(session, project_id)
+    if _outdated(project, repo):
+        return _status_of(project)
+    project.last_sync_error = message
+    session.add(project)
+    session.commit()
+    return _status_of(project)
 
 
 def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> SyncStatus:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
-    The snapshot is discarded if the Project was archived or its repo changed since the fetch
-    began (capitalisation alone is not a change).
+    An outdated snapshot is discarded.
     """
     project = get_project(session, project_id)
-    if project.archived or (project.github_repo or "").casefold() != repo.casefold():
-        return SyncStatus()
+    if _outdated(project, repo):
+        return _status_of(project)
     try:
+        update_linked_tasks(session, project_id, snapshot.open_issues)
         open_numbers = {issue.number for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
         # A Task in none of these was linked after the fetch began: nothing is known about it.
@@ -71,11 +101,14 @@ def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> 
         known = linked_issue_numbers(session, project_id)
         new = [issue for issue in snapshot.open_issues if issue.number not in known]
         add_linked_tasks(session, project_id, sorted(new, key=lambda issue: issue.number))
+        project.last_synced_at = utcnow()
+        project.last_sync_error = None
+        session.add(project)
         session.commit()
     except Exception:
         session.rollback()
         raise
-    return SyncStatus(last_synced_at=utcnow())
+    return _status_of(project)
 
 
 def _see_open(session: Session, task: Task) -> None:

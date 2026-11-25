@@ -23,8 +23,13 @@ def move(client: TestClient, task_id: int, column: str, position: int = 99) -> N
 
 
 def full_board(client: TestClient, project_id: int) -> dict:
-    """The board with the whole of Done, however long ago its Tasks finished."""
-    return client.get(f"/api/projects/{project_id}/board", params={"all_done": True}).json()
+    """The board's Tasks, with the whole of Done however long ago its Tasks finished.
+
+    The Sync status is left out: every Sync changes it.
+    """
+    state = client.get(f"/api/projects/{project_id}/board", params={"all_done": True}).json()
+    del state["sync_status"]
+    return state
 
 
 def positions(tasks: list[dict]) -> list[int]:
@@ -285,6 +290,7 @@ def test_a_task_whose_issue_is_gone_becomes_a_local_task_where_it_is(
         assert local[kept] == before[kept]
     assert local["issue_number"] is None
     assert local["issue_url"] is None
+    assert local["issue_labels"] is None
     edited = client.patch(f"/api/tasks/{task['id']}", json={"title": "Mine", "body": "now"})
     assert edited.status_code == 200
     assert (edited.json()["title"], edited.json()["body"]) == ("Mine", "now")
@@ -317,7 +323,8 @@ def test_a_failed_sync_never_takes_issues_to_be_gone(
     client: TestClient, github: FakeGitHub, project: dict, make_fail
 ) -> None:
     import_issues(client, github, project, 1, 2)
-    close_and_sync(client, github, project, 1)
+    github.close_issue(REPO, 1)
+    succeeded = sync(client, project["id"])
     github.close_issue(REPO, 2, "not_planned")
     before = full_board(client, project["id"])
     make_fail(github)
@@ -325,7 +332,7 @@ def test_a_failed_sync_never_takes_issues_to_be_gone(
     status = sync(client, project["id"])
 
     assert status["last_error"]
-    assert status["last_synced_at"] is None
+    assert status["last_synced_at"] == succeeded["last_synced_at"]
     assert full_board(client, project["id"]) == before
 
 

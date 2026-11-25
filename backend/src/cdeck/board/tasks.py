@@ -203,6 +203,30 @@ def linked_tasks(session: Session, project_id: int) -> list[Task]:
     return list(session.exec(query.order_by(col(Task.issue_number))))
 
 
+def _issue_content(issue: Issue) -> dict[str, Any]:
+    """The Task fields an Issue supplies. Column and order are never among them."""
+    return {
+        "title": issue.title,
+        "body": issue.body or None,
+        "issue_labels": list(issue.labels),
+        "issue_url": issue.url,
+    }
+
+
+def update_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
+    """Bring each of the Project's Linked Tasks up to date with its Issue, where it is given.
+
+    The caller owns the transaction.
+    """
+    by_number = {issue.number: issue for issue in issues}
+    query = select(Task).where(Task.project_id == project_id, col(Task.issue_number).in_(by_number))
+    for task in session.exec(query):
+        content = _issue_content(by_number[task.issue_number])
+        if any(getattr(task, field) != value for field, value in content.items()):
+            task.sqlmodel_update({**content, "updated_at": utcnow()})
+            session.add(task)
+
+
 def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
     """Add a Linked Task per open Issue to the bottom of Later, in the order given.
 
@@ -212,13 +236,10 @@ def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue])
     for issue in issues:
         task = Task(
             project_id=project_id,
-            title=issue.title,
-            body=issue.body or None,
             column="later",
             issue_number=issue.number,
             issue_state="open",
-            issue_labels=list(issue.labels),
-            issue_url=issue.url,
+            **_issue_content(issue),
         )
         later.append(task)
         session.add(task)
@@ -262,8 +283,17 @@ def create_task(
 
 
 def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task:
-    """Apply only the fields present in `changes` (title, body). The Project never changes."""
+    """Apply only the fields present in `changes` (title, body). The Project never changes.
+
+    A Linked Task's title and body come from its Issue, so changing either is refused.
+    """
     task = get_task(session, task_id)
+    if changes and task.issue_number is not None:
+        raise RuleViolation(
+            "task_linked",
+            f"Issue #{task.issue_number} supplies this Task's title and body.",
+            issue_number=task.issue_number,
+        )
     if "title" in changes:
         task.title = _clean_title(changes["title"])
     if "body" in changes:
