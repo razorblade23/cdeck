@@ -105,6 +105,8 @@ Clipboard features are not supported over plain HTTP on a non-localhost address,
 
 Links open in a new tab, leaving the Terminal open. For a link whose text may differ from its address, the Terminal shows the address and asks first.
 
+A Terminal is interactive when it opens. Tick **Read-only** in its bar to look without touching, so that a stray keypress can't answer a permission prompt: the bar then says so, and cdeck passes nothing you type, paste or click to the Session. Dragging selects nothing in tmux there; outside macOS, Shift-drag still selects in the browser, for Ctrl+C. The mouse wheel still scrolls (leave tmux's copy mode by scrolling to the bottom), and the window still follows your screen's size. cdeck's server enforces this, one connection at a time, so changing the box reconnects, other viewers stay as they are, and a reload opens the Terminal interactive again. It guards against slips, not against anyone who can reach cdeck.
+
 The mouse wheel scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
 
 The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.
