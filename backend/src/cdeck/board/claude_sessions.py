@@ -4,10 +4,11 @@ Which Sessions are live is asked of the Session host every time; the database ho
 """
 
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from threading import Lock
+from typing import Any
 from uuid import uuid4
 
 from sqlmodel import Session, col, select
@@ -23,21 +24,33 @@ from cdeck.session_host import (
     Attachment,
     Conversation,
     NewConversation,
+    ReportedState,
     ResumedConversation,
     SessionHost,
     SessionHostError,
+    SessionState,
 )
 
 logger = logging.getLogger(__name__)
 
 
+def state_fields(reported: ReportedState | None) -> dict[str, Any]:
+    """The fields in which a response shows a Session state; both None where there is none."""
+    return {
+        "session_state": None if reported is None else reported.state,
+        "session_state_since": None if reported is None else reported.since,
+    }
+
+
 @dataclass(frozen=True)
 class SessionStates:
-    """Which Tasks have a live Session, as the Session host last said."""
+    """Which Tasks have a live Session, and what each reports, as the Session host last said."""
 
     host: SessionHost
     live_task_ids: frozenset[int]  # empty when `error` is set
     error: str | None = None  # why the Sessions could not be queried
+    # The Session state of each live Session that has reported one, by Task id.
+    reported: Mapping[int, ReportedState] = field(default_factory=dict)
 
     def has_session(self, task_id: int) -> bool | None:
         """Whether the Task has a live Session; None if that could not be found out."""
@@ -55,7 +68,8 @@ def read_states(host: SessionHost) -> SessionStates:
         live = host.live_sessions()
     except SessionHostError as error:
         return SessionStates(host, frozenset(), str(error))
-    return SessionStates(host, frozenset(s.task_id for s in live))
+    reported = {s.task_id: s.reported for s in live if s.reported is not None}
+    return SessionStates(host, frozenset(s.task_id for s in live), reported=reported)
 
 
 @dataclass(frozen=True)
@@ -68,6 +82,8 @@ class ListedSession:
     project_name: str
     started_at: datetime
     attach_command: str
+    session_state: SessionState | None
+    session_state_since: datetime | None
 
 
 def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
@@ -83,19 +99,20 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     One the host reports for a Task that doesn't exist is not cdeck's, and is left out.
     """
     try:
-        live = {s.task_id: s.started_at for s in host.live_sessions()}
+        live = {s.task_id: s for s in host.live_sessions()}
     except SessionHostError as error:
         raise _sessions_unreadable("list the Sessions", str(error)) from error
     query = select(Task, Project).join(Project).where(col(Task.id).in_(live))
-    found = sorted(db.exec(query).all(), key=lambda row: (live[row[0].id], row[0].id))
+    found = sorted(db.exec(query).all(), key=lambda row: (live[row[0].id].started_at, row[0].id))
     return [
         ListedSession(
             task_id=task.id,
             task_title=task.title,
             project_id=project.id,
             project_name=project.name,
-            started_at=live[task.id],
+            started_at=live[task.id].started_at,
             attach_command=host.attach_command(task.id),
+            **state_fields(live[task.id].reported),
         )
         for task, project in found
     ]

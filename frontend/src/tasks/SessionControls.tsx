@@ -7,6 +7,7 @@ import {
   type OpenSessionRequest,
   type Task,
 } from './api'
+import { SessionStateMarker } from './SessionStateMarker'
 
 /** What a Card or panel needs to offer Start and Resume. */
 export type Opening = {
@@ -16,7 +17,7 @@ export type Opening = {
 }
 
 /**
- * A Task's Session, on its Card and in its panel: the running marker with the link to its
+ * A Task's Session, on its Card and in its panel: its Session state with the link to its
  * Terminal, the command that joins it and Stop, or else Start, or Resume and Start fresh for a Task
  * with a previous conversation. A Task in Done offers neither of those. When the Sessions can't be
  * queried, they are still offered and the refusal says why.
@@ -25,7 +26,7 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
   if (task.has_session) {
     return (
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
-        <strong style={{ color: 'seagreen' }}>● Running</strong>
+        <SessionStateMarker task={task} />
         <TerminalLink taskId={task.id} />
         {task.attach_command && <AttachCommand command={task.attach_command} />}
         <StopSession taskId={task.id} title={task.title} />

@@ -447,6 +447,10 @@ export interface components {
             started_at: string;
             /** Attach Command */
             attach_command: string;
+            /** Session State */
+            session_state: ("working" | "ready") | null;
+            /** Session State Since */
+            session_state_since: string | null;
         };
         /** NowTaskRead */
         NowTaskRead: {
@@ -491,6 +495,10 @@ export interface components {
             has_session: boolean | null;
             /** Attach Command */
             attach_command: string | null;
+            /** Session State */
+            session_state: ("working" | "ready") | null;
+            /** Session State Since */
+            session_state_since: string | null;
             /** Project Name */
             project_name: string;
         };
@@ -662,6 +670,10 @@ export interface components {
             has_session: boolean | null;
             /** Attach Command */
             attach_command: string | null;
+            /** Session State */
+            session_state: ("working" | "ready") | null;
+            /** Session State Since */
+            session_state_since: string | null;
         };
         /** TaskUpdate */
         TaskUpdate: {
