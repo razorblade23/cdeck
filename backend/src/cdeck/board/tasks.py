@@ -7,9 +7,11 @@ from sqlmodel import Session, col, select
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
+from cdeck.board.session_guards import end_session, live_task_ids
 from cdeck.board.unlinking import issue_fields, linked_tasks
 from cdeck.db import lock_out_other_changes
 from cdeck.github import Issue
+from cdeck.session_host import SessionHost
 
 DONE_WINDOW = timedelta(days=14)
 
@@ -295,16 +297,32 @@ def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task
     return task
 
 
-def delete_task(session: Session, task_id: int) -> None:
+def delete_task(
+    session: Session, host: SessionHost, task_id: int, stop_session: bool = False
+) -> None:
     """Delete a Task for the user. Deleting a Linked Task also dismisses its Issue.
+
+    A Task with a live Session is only deleted with `stop_session`, which stops the Session.
 
     Only for deletions the user asks for; for any other, use `delete_without_dismissing`.
     """
-    lock_out_other_changes(session)  # the Task must not be linked before it is deleted
+    lock_out_other_changes(session)  # the Task must not be linked or Started before it is deleted
     task = get_task(session, task_id)
+    live = task.id in live_task_ids(host)
+    if live and not stop_session:
+        raise RuleViolation(
+            "delete_needs_stop",
+            f"The Task {task.title!r} has a live Session, which deleting the Task would stop.",
+            task_id=task.id,
+            task_title=task.title,
+            attach_command=host.attach_command(task.id),
+        )
     if task.issue_number is not None:
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
     session.delete(task)
+    if live:
+        session.flush()  # nothing may be left to fail in the database once Claude is stopped
+        end_session(host, task_id)  # first: no Session may outlive its Task
     session.commit()
 
 
@@ -315,12 +333,16 @@ def move_task(
     position: int,
     swap_out_task_id: int | None = None,
     swap_destination: str | None = None,
+    stop_host: SessionHost | None = None,
 ) -> Task:
     """Move a Task to `column` at `position` (past the end means the bottom).
 
     The source and target Columns are renumbered in the same transaction. Entering a full Now
     is refused unless `swap_out_task_id` names a Now Task to push out (to `swap_destination`,
     Next by default), in which case both moves happen together.
+
+    A move leaves Sessions running. Only a move to Done given `stop_host` also stops the Task's
+    own Session, and if that fails nothing is moved.
     """
     lock_out_other_changes(session)  # the Columns must not change before the move is saved
     task = get_task(session, task_id)
@@ -333,6 +355,9 @@ def move_task(
     if column == "now" and source != "now":
         _make_room_in_now(session, task, swap_out_task_id, swap_destination)
     place_task(session, task, column, position)
+    if stop_host is not None and column == "done":
+        session.flush()  # nothing may be left to fail in the database once Claude is stopped
+        end_session(stop_host, task.id)
     session.commit()
     session.refresh(task)
     return task

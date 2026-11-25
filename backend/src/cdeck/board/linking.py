@@ -5,9 +5,12 @@ from sqlmodel import Session
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import ensure_not_archived, get_project, require_repo, same_repo
+from cdeck.board.session_guards import live_task_ids
 from cdeck.board.tasks import get_task, link_issue
+from cdeck.board.unlinking import linked_tasks
 from cdeck.db import lock_out_other_changes
 from cdeck.github import GitHub, GitHubError, Issue
+from cdeck.session_host import SessionHost
 
 
 def _linkable(session: Session, task_id: int) -> tuple[Task, str]:
@@ -41,9 +44,33 @@ def _open_issue(github: GitHub, repo: str, number: int) -> Issue:
     raise not_found
 
 
-def link_task(session: Session, github: GitHub, task_id: int, number: int) -> Task:
+def _ensure_removes_no_session(
+    session: Session, host: SessionHost, project_id: int, number: int
+) -> None:
+    """Refuse a link whose removal of the Task now holding the Issue would orphan a Session."""
+    holders = [t for t in linked_tasks(session, project_id) if t.issue_number == number]
+    if not holders:
+        return  # nothing would be removed, so the Sessions don't matter
+    live = live_task_ids(host)
+    for holder in holders:
+        if holder.id in live:
+            raise RuleViolation(
+                "link_would_remove_session",
+                f"Linking would remove the Task {holder.title!r}, which has a live Session. "
+                "Stop it first.",
+                task_id=holder.id,
+                task_title=holder.title,
+                issue_number=number,
+                attach_command=host.attach_command(holder.id),
+            )
+
+
+def link_task(
+    session: Session, github: GitHub, host: SessionHost, task_id: int, number: int
+) -> Task:
     """Link a Local Task to the open Issue `number` in its Project's repo.
 
+    A Task already holding the Issue is removed, so it must have no live Session.
     A refusal changes nothing.
     """
     _, repo = _linkable(session, task_id)
@@ -59,6 +86,7 @@ def link_task(session: Session, github: GitHub, task_id: int, number: int) -> Ta
             "The Project's GitHub repo changed while the Issue was read. Try again.",
             project_id=task.project_id,
         )
+    _ensure_removes_no_session(session, host, task.project_id, issue.number)
     link_issue(session, task, issue)
     session.commit()
     session.refresh(task)

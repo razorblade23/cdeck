@@ -73,8 +73,8 @@ def update_project(
 
 
 @router.post("/{project_id}/archive", response_model=ProjectRead)
-def archive_project(project_id: int, session: SessionDep):
-    return projects.archive_project(session, project_id)
+def archive_project(project_id: int, session: SessionDep, host: SessionHostDep):
+    return projects.archive_project(session, host, project_id)
 
 
 @router.post("/{project_id}/unarchive", response_model=ProjectRead)

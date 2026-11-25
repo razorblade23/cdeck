@@ -558,6 +558,11 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /**
+             * Stop Session
+             * @default false
+             */
+            stop_session: boolean;
         };
         /** TaskRead */
         TaskRead: {
@@ -963,7 +968,9 @@ export interface operations {
     };
     delete_task_api_tasks__task_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                stop_session?: boolean;
+            };
             header?: never;
             path: {
                 task_id: number;

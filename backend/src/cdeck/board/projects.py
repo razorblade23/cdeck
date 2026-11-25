@@ -8,8 +8,10 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.session_guards import live_task_ids
 from cdeck.board.unlinking import unlink_all
 from cdeck.db import lock_out_other_changes
+from cdeck.session_host import SessionHost
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -164,8 +166,24 @@ def require_repo(project: Project) -> str:
     return project.github_repo
 
 
-def archive_project(session: Session, project_id: int) -> Project:
-    lock_out_other_changes(session)
+def _ensure_no_live_session(session: Session, host: SessionHost, project_id: int) -> None:
+    live = live_task_ids(host)
+    query = select(Task).where(Task.project_id == project_id, col(Task.id).in_(live))
+    holder = session.exec(query.order_by(col(Task.id))).first()
+    if holder is not None:
+        raise RuleViolation(
+            "project_has_session",
+            f"The Task {holder.title!r} has a live Session. Stop it before archiving the Project.",
+            project_id=project_id,
+            holding_task_id=holder.id,
+            holding_task_title=holder.title,
+            attach_command=host.attach_command(holder.id),
+        )
+
+
+def archive_project(session: Session, host: SessionHost, project_id: int) -> Project:
+    """Archive a Project, which freezes it: nothing of it may be in Now or have a live Session."""
+    lock_out_other_changes(session)  # no Task may enter Now or be Started before it is saved
     project = get_project(session, project_id)
     if project.archived:
         return project
@@ -178,6 +196,7 @@ def archive_project(session: Session, project_id: int) -> Project:
             "Move the Project's Tasks out of Now before archiving it.",
             project_id=project_id,
         )
+    _ensure_no_live_session(session, host, project_id)
     project.archived = True
     project.updated_at = utcnow()
     session.add(project)
