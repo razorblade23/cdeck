@@ -9,9 +9,9 @@ export type Board = components['schemas']['BoardRead']
 export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
-export type TaskStart = components['schemas']['TaskStart']
+export type TaskOpenSession = components['schemas']['TaskOpenSession']
 /** A request to open a Session for a Task: Resume its last conversation, or else Start. */
-export type SessionRequest = TaskStart & { taskId: number; resume: boolean }
+export type OpenSessionRequest = TaskOpenSession & { taskId: number; resume: boolean }
 export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
@@ -50,10 +50,8 @@ export function launchFailed(error: unknown): boolean {
  * as it started (409 `launch_failed`), or null for any other error.
  */
 export function launchOutput(error: unknown): string | null {
-  if (error instanceof ApiError && error.reason === 'launch_failed') {
-    return (error.data?.output as string | null | undefined) ?? null
-  }
-  return null
+  if (!launchFailed(error)) return null
+  return ((error as ApiError).data?.output as string | null | undefined) ?? null
 }
 
 export const COLUMNS: { name: ColumnName; label: string }[] = [
@@ -168,7 +166,7 @@ export function useLinkTask(taskId: number) {
 export function useOpenSession() {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
-    mutationFn: ({ taskId, resume, ...body }: SessionRequest) =>
+    mutationFn: ({ taskId, resume, ...body }: OpenSessionRequest) =>
       apiPost<Task>(`/tasks/${taskId}/${resume ? 'resume' : 'start'}`, body),
     onSettled: refetchBoards,
   })

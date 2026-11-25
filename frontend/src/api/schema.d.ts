@@ -583,6 +583,21 @@ export interface components {
              */
             stop_session: boolean;
         };
+        /**
+         * TaskOpenSession
+         * @description What a Start and a Resume accept.
+         */
+        TaskOpenSession: {
+            /** Swap Out Task Id */
+            swap_out_task_id?: number | null;
+            /** Swap Destination */
+            swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /**
+             * Stop Other Session
+             * @default false
+             */
+            stop_other_session: boolean;
+        };
         /** TaskRead */
         TaskRead: {
             /** Id */
@@ -626,21 +641,6 @@ export interface components {
             has_session: boolean | null;
             /** Attach Command */
             attach_command: string | null;
-        };
-        /**
-         * TaskStart
-         * @description What a Start and a Resume accept.
-         */
-        TaskStart: {
-            /** Swap Out Task Id */
-            swap_out_task_id?: number | null;
-            /** Swap Destination */
-            swap_destination?: ("now" | "next" | "later" | "done") | null;
-            /**
-             * Stop Other Session
-             * @default false
-             */
-            stop_other_session: boolean;
         };
         /** TaskUpdate */
         TaskUpdate: {
@@ -1173,7 +1173,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaskStart"];
+                "application/json": components["schemas"]["TaskOpenSession"];
             };
         };
         responses: {
@@ -1208,7 +1208,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaskStart"];
+                "application/json": components["schemas"]["TaskOpenSession"];
             };
         };
         responses: {

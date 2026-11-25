@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
-import { launchOutput, useStopSession, type SessionRequest, type Task } from './api'
+import { launchOutput, useStopSession, type OpenSessionRequest, type Task } from './api'
 
 /** What a Card or panel needs to offer Start and Resume. */
 export type Opening = {
   /** The Start or Resume under way, if any; no other can be asked for meanwhile. */
-  pending: SessionRequest | null
+  pending: OpenSessionRequest | null
   onOpenSession: (taskId: number, resume: boolean) => void
 }
 

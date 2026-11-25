@@ -6,15 +6,11 @@ from pathlib import Path
 import pytest
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from helpers import moved
+from helpers import live_ids, moved
 from test_archiving import archive
 from test_projects import make_project
 from test_start import start, started
 from test_tasks import board, make_task, titles
-
-
-def live(session_host: FakeSessionHost) -> list[int]:
-    return sorted(s.task_id for s in session_host.live_sessions())
 
 
 def busy_project(client: TestClient, tmp_path: Path) -> tuple[int, dict, dict]:
@@ -31,12 +27,12 @@ def test_stop_it_and_continue_stops_the_other_session_before_launching(
 ) -> None:
     _, holder, wanted = busy_project(client, tmp_path)
     at_launch: list[list[int]] = []
-    session_host.during_open = lambda: at_launch.append(live(session_host))
+    session_host.during_open = lambda: at_launch.append(live_ids(session_host))
 
     result = started(client, wanted["id"], stop_other_session=True)
 
     assert at_launch == [[wanted["id"]]]
-    assert live(session_host) == [wanted["id"]]
+    assert live_ids(session_host) == [wanted["id"]]
     assert [launch.task_id for launch in session_host.launches] == [holder["id"], wanted["id"]]
     assert (result["column"], result["has_session"]) == ("now", True)
 
@@ -51,7 +47,7 @@ def test_a_busy_project_is_refused_without_the_flag_and_nothing_is_stopped(
     assert refusal.status_code == 409, refusal.text
     assert refusal.json()["reason"] == "project_busy"
     assert refusal.json()["holding_task_title"] == "holder"
-    assert live(session_host) == [holder["id"]]
+    assert live_ids(session_host) == [holder["id"]]
 
 
 @pytest.mark.parametrize("column", ["now", "next", "later", "done"])
@@ -83,7 +79,7 @@ def test_the_flag_changes_nothing_in_a_free_project(
     task = make_task(client, make_project(client, tmp_path)["id"])
 
     assert started(client, task["id"], stop_other_session=True)["has_session"] is True
-    assert live(session_host) == [task["id"]]
+    assert live_ids(session_host) == [task["id"]]
 
 
 def test_the_flag_never_stops_a_session_in_another_project(
@@ -96,7 +92,7 @@ def test_the_flag_never_stops_a_session_in_another_project(
 
     started(client, wanted["id"], stop_other_session=True)
 
-    assert live(session_host) == sorted([wanted["id"], elsewhere["id"]])
+    assert live_ids(session_host) == sorted([wanted["id"], elsewhere["id"]])
 
 
 def test_every_other_session_of_the_project_is_stopped(
@@ -107,7 +103,7 @@ def test_every_other_session_of_the_project_is_stopped(
 
     started(client, wanted["id"], stop_other_session=True)
 
-    assert live(session_host) == [wanted["id"]]
+    assert live_ids(session_host) == [wanted["id"]]
 
 
 Prepare = Callable[[TestClient, FakeSessionHost, int, dict], dict]
@@ -155,13 +151,13 @@ def test_a_refused_request_leaves_the_other_session_running(
     pid, holder, wanted = busy_project(client, tmp_path)
     swap = prepare(client, session_host, pid, wanted)
     before = board(client, pid)
-    running = live(session_host)
+    running = live_ids(session_host)
 
     response = start(client, wanted["id"], stop_other_session=True, **swap)
 
     assert (response.status_code, response.json()["reason"]) == (status, reason)
     assert holder["id"] in running
-    assert live(session_host) == running
+    assert live_ids(session_host) == running
     assert [launch.task_id for launch in session_host.launches] == [holder["id"]]
     assert board(client, pid) == before
 
@@ -176,7 +172,7 @@ def test_nothing_is_stopped_when_the_sessions_cannot_be_queried(
 
     assert (response.status_code, response.json()["reason"]) == (409, "launch_failed")
     session_host.listing_failure = None
-    assert live(session_host) == [holder["id"]]
+    assert live_ids(session_host) == [holder["id"]]
 
 
 def test_an_archived_project_is_refused_with_its_session_left_running(
@@ -190,7 +186,7 @@ def test_an_archived_project_is_refused_with_its_session_left_running(
     response = start(client, wanted["id"], stop_other_session=True)
 
     assert (response.status_code, response.json()["reason"]) == (409, "project_archived")
-    assert live(session_host) == [holder["id"]]
+    assert live_ids(session_host) == [holder["id"]]
     assert session_host.launches == []
 
 
@@ -215,7 +211,7 @@ def test_a_launch_failing_after_the_stop_leaves_it_stopped_and_the_board_unchang
 
     assert (response.status_code, response.json()["reason"]) == (409, "launch_failed")
     assert response.json()["output"] == output
-    assert live(session_host) == []
+    assert live_ids(session_host) == []
     after = board(client, pid)
     for column in ("now", "next", "later", "done"):
         assert [(t["id"], t["position"]) for t in after[column]] == [
@@ -238,7 +234,7 @@ def test_the_flag_and_a_swap_work_in_one_request(
     kept = {"holder": "bystander", "bystander": "holder"}[outgoing]
     assert titles(after["now"]) == [kept, "wanted"]
     assert titles(after["next"]) == [outgoing]
-    assert live(session_host) == [wanted["id"]]
+    assert live_ids(session_host) == [wanted["id"]]
 
 
 def test_a_session_that_cannot_be_stopped_means_nothing_is_launched_or_moved(
@@ -252,5 +248,5 @@ def test_a_session_that_cannot_be_stopped_means_nothing_is_launched_or_moved(
 
     assert (response.status_code, response.json()["reason"]) == (502, "stop_failed")
     assert [launch.task_id for launch in session_host.launches] == [holder["id"]]
-    assert live(session_host) == [holder["id"]]
+    assert live_ids(session_host) == [holder["id"]]
     assert board(client, pid) == before

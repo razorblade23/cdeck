@@ -6,7 +6,7 @@ import pytest
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost, Launch
 from fastapi.testclient import TestClient
-from helpers import move, moved
+from helpers import moved
 from httpx2 import Response
 from test_archiving import archive, unarchive
 from test_projects import make_project
@@ -375,13 +375,7 @@ def test_every_task_and_board_response_says_whether_the_task_has_a_session(
         assert shown[column][0]["has_session"] is True
         assert shown[column][0]["attach_command"] == f"fake attach task-{task_id}"
         assert client.get(f"/api/tasks/{task_id}").json()["has_session"] is True
-    assert moved_task(client, ids["next"], "later")["has_session"] is True
-
-
-def moved_task(client: TestClient, task_id: int, column: str) -> dict:
-    response = move(client, task_id, column)
-    assert response.status_code == 200, response.text
-    return response.json()
+    assert moved(client, ids["next"], "later")["has_session"] is True
 
 
 def test_a_live_session_shows_again_after_cdeck_restarts(
