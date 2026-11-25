@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import anyio
 import pytest
 from fake_session_host import FakeAttachment, FakeSessionHost
 from fastapi.testclient import TestClient
@@ -258,6 +259,29 @@ def test_closing_one_terminal_leaves_another_on_the_same_session_open(
 
         assert kept.receive_bytes() == b"still joined"
         assert not first.closed
+
+
+def test_a_terminal_cut_off_while_it_is_still_closing_is_cancelled_cleanly(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    live_task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def read_slow_to_stop(self: FakeAttachment) -> bytes:
+        try:
+            await anyio.sleep_forever()
+        finally:
+            with anyio.CancelScope(shield=True):
+                await anyio.sleep(0.05)
+
+    monkeypatch.setattr(FakeAttachment, "read", read_slow_to_stop)
+
+    # Leaving cancels the app right after the disconnect, while the read is still stopping. The
+    # app must pass that cancellation on as its own, or leaving raises CancelledError here.
+    with terminal(client, live_task_id):
+        attachment = viewer(session_host)
+
+    wait_until(lambda: attachment.closed)
 
 
 def last_messages(socket: WebSocketTestSession) -> tuple[list[dict], int]:
