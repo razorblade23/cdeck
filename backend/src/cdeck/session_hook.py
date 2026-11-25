@@ -37,6 +37,9 @@ CONVERSATION_BEGAN = "SessionStart"
 PROMPT_SUBMITTED = "UserPromptSubmit"
 TURN_ENDED = "Stop"  # Claude Code's name for it: nothing to do with Stop, which ends a Session
 TURN_FAILED = "StopFailure"  # an API error ended the turn
+SUBAGENT_ENDED = "SubagentStop"
+COMPACTION_BEGAN = "PreCompact"
+COMPACTION_ENDED = "PostCompact"
 PERMISSION_ASKED = "PermissionRequest"  # a permission prompt, a question or a plan to approve
 INPUT_ASKED = "Elicitation"  # an MCP server asks the user for input
 INPUT_GIVEN = "ElicitationResult"
@@ -48,6 +51,9 @@ EVENTS = (
     PROMPT_SUBMITTED,
     TURN_ENDED,
     TURN_FAILED,
+    SUBAGENT_ENDED,
+    COMPACTION_BEGAN,
+    COMPACTION_ENDED,
     PERMISSION_ASKED,
     INPUT_ASKED,
     INPUT_GIVEN,
@@ -97,11 +103,25 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         after["failed"] = False
         _clear_prompts(after, None)
     elif name == TURN_ENDED and agent is None:  # the main agent's turn
-        after["activity"] = "ready"
-        _clear_prompts(after, None)
+        running = [t for t in event.get("background_tasks", []) if t.get("status") == "running"]
+        # Subagents still running are still the Session's work. Shells and the like are not.
+        at_work = any(task.get("type") == "subagent" for task in running)
+        after["activity"] = "working" if at_work else "ready"
+        # The main agent's prompts go, and those of agents no longer running: nothing else may
+        # ever tell of one that was denied or interrupted.
+        listed = {task.get("id") for task in running}
+        after["prompts"] = [prompt for prompt in after["prompts"] if prompt["agent"] in listed]
     elif name == TURN_FAILED:
         after["failed"] = True
         _at_work(after)
+    elif name == SUBAGENT_ENDED:
+        # One without a type is an agent Claude Code runs for its own ends, as after every turn.
+        if event.get("agent_type"):
+            _clear_prompts(after, agent)
+    elif name in (COMPACTION_BEGAN, COMPACTION_ENDED):
+        # Automatic compaction happens in the middle of whatever Claude is doing.
+        if event.get("trigger") == "manual":
+            after["activity"] = "working" if name == COMPACTION_BEGAN else "ready"
     elif name == PERMISSION_ASKED:
         _ask(after, _tool_prompt(agent, event))
     elif name == INPUT_ASKED:
