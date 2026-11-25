@@ -1,3 +1,5 @@
+import asyncio
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,6 +14,49 @@ class Launch:
     conversation: Conversation
 
 
+class FakeAttachment:
+    """A viewer of a fake Session. A test says what it shows, then looks at what it was sent.
+
+    The app runs it in a thread of its own, so a test only ever adds to or reads these lists.
+    """
+
+    def __init__(self, task_id: int, columns: int, rows: int) -> None:
+        self.task_id = task_id
+        self.sizes = [(columns, rows)]  # the initial size, then each resize
+        self.written = bytearray()
+        self.closed = False
+        self.client_exited = False
+        self._output: deque[bytes] = deque()
+
+    def show(self, output: bytes) -> None:
+        """Have the viewer's client print this."""
+        self._output.append(output)
+
+    def exit(self) -> None:
+        """Have the viewer's client exit, once what it printed has been read."""
+        self.client_exited = True
+
+    async def read(self) -> bytes:
+        while not self.closed:
+            if self._output:
+                return self._output.popleft()
+            if self.client_exited:
+                break
+            await asyncio.sleep(0.005)
+        return b""
+
+    async def write(self, data: bytes) -> None:
+        if not self.closed:
+            self.written += data
+
+    def resize(self, columns: int, rows: int) -> None:
+        if not self.closed:
+            self.sizes.append((columns, rows))
+
+    async def close(self) -> None:
+        self.closed = True
+
+
 class FakeSessionHost:
     """An in-memory Session host. A test Starts or Resumes over HTTP, then looks at what was
     launched.
@@ -22,6 +67,9 @@ class FakeSessionHost:
         # The Tasks with a live Session as each launch opened its own.
         self.live_at_launches: list[list[int]] = []
         self._live: dict[int, datetime] = {}
+        self.attachments: list[FakeAttachment] = []
+        # Set to make every attach fail with this message.
+        self.attach_failure: str | None = None
         # Set to make every launch fail with this message, and `launch_output` to have it be
         # an early exit that printed that.
         self.launch_failure: str | None = None
@@ -78,6 +126,12 @@ class FakeSessionHost:
     def end(self, task_id: int) -> None:
         """End the Task's Session, as Claude Code exiting would."""
         del self._live[task_id]
+        self._end_viewers(task_id)
+
+    def _end_viewers(self, task_id: int) -> None:
+        for attachment in self.attachments:
+            if attachment.task_id == task_id:
+                attachment.exit()
 
     def live_sessions(self) -> list[LiveSession]:
         hook, self.during_listing = self.during_listing, None
@@ -94,6 +148,16 @@ class FakeSessionHost:
         if self.stop_failure is not None:
             raise SessionHostError(self.stop_failure)
         self._live.pop(task_id, None)
+        self._end_viewers(task_id)
+
+    def attach(self, task_id: int, columns: int, rows: int) -> FakeAttachment:
+        if self.attach_failure is not None:
+            raise SessionHostError(self.attach_failure)
+        attachment = FakeAttachment(task_id, columns, rows)
+        if task_id not in self._live:
+            attachment.exit()  # as `tmux attach` to a session that isn't there
+        self.attachments.append(attachment)
+        return attachment
 
     def attach_command(self, task_id: int) -> str:
         return f"fake attach task-{task_id}"
