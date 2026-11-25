@@ -34,8 +34,12 @@ export function TaskPanel({ task, onClose, startingTaskId, onStart }: Props) {
     const dismissal = linked
       ? ` Issue #${task.issue_number} will be dismissed: Sync will not bring it back.`
       : ''
-    if (window.confirm(`Delete "${task.title}"?${dismissal} This cannot be undone.`)) {
-      remove.mutate(undefined, { onSuccess: onClose })
+    const running = task.has_session === true
+    const stopping = running ? ' Its Session will be stopped, which ends Claude Code.' : ''
+    const question = `Delete "${task.title}"?${stopping}${dismissal} This cannot be undone.`
+    if (window.confirm(question)) {
+      // Confirmed only if warned: a Session not known of here makes the delete be refused.
+      remove.mutate(running, { onSuccess: onClose })
     }
   }
 
