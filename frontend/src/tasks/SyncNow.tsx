@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useBoard, useSyncProject } from './api'
 
 /** The board header's Sync part: "Sync now", when the Project was last synced and any error. */
@@ -6,14 +6,23 @@ export function SyncNow({ projectId }: { projectId: number }) {
   const status = useBoard(projectId).data?.sync_status
   const sync = useSyncProject(projectId)
   const lastSyncedAt = status?.last_synced_at ?? null
-  const [syncedAtRequest, setSyncedAtRequest] = useState(lastSyncedAt)
+  const lastError = status?.last_error ?? null
+  const [atRequest, setAtRequest] = useState({ lastSyncedAt, lastError })
   // A request that failed outright saved nothing, so its message wins over the saved one, until
-  // a newer Sync has succeeded.
-  const requestError = lastSyncedAt === syncedAtRequest ? sync.error?.message : undefined
-  const error = requestError ?? status?.last_error ?? null
+  // a newer Sync has saved its outcome: a success, or another error.
+  const superseded =
+    lastSyncedAt !== atRequest.lastSyncedAt ||
+    (lastError !== null && lastError !== atRequest.lastError)
+  const error = (superseded ? undefined : sync.error?.message) ?? lastError
+
+  // Forgotten for good, so it can't come back if the saved status later reads as it did before.
+  const { isError, reset } = sync
+  useEffect(() => {
+    if (superseded && isError) reset()
+  }, [superseded, isError, reset])
 
   function syncNow() {
-    setSyncedAtRequest(lastSyncedAt)
+    setAtRequest({ lastSyncedAt, lastError })
     sync.mutate()
   }
 
@@ -37,7 +46,7 @@ export function SyncNow({ projectId }: { projectId: number }) {
         </small>
       )}
       {error && (
-        <p role="alert" style={{ color: 'crimson' }}>
+        <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
           Sync failed: {error}
         </p>
       )}
