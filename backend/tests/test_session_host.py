@@ -20,6 +20,7 @@ from threading import Thread
 from typing import Any
 
 import pytest
+from helpers import live_ids
 from test_sync_timer import wait_until
 
 from cdeck.config import Settings
@@ -117,10 +118,6 @@ def project_dir(tmp_path: Path, name: str = "project") -> Path:
     path = tmp_path / name
     path.mkdir()
     return path
-
-
-def live_ids(host: TmuxSessionHost) -> list[int]:
-    return sorted(s.task_id for s in host.live_sessions())
 
 
 def test_there_are_no_sessions_before_any_tmux_server_runs(tmux: Tmux) -> None:

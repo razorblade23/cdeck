@@ -22,7 +22,7 @@ import {
   type CardTask,
   type ColumnName,
   type NowTask,
-  type SessionRequest,
+  type OpenSessionRequest,
   type SwapDestination,
 } from './api'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
@@ -102,7 +102,7 @@ export function Board(props: {
   }
 
   /** Each retry after a refusal keeps what the user chose for the ones before it. */
-  function openSession(request: SessionRequest) {
+  function openSession(request: OpenSessionRequest) {
     session.mutate(request, {
       onError: (error) => {
         const nowTasks = wipRefusal(error)

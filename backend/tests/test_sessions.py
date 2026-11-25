@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from helpers import moved
+from helpers import live_ids, moved
 from httpx2 import Response
 from test_projects import make_project
 from test_start import started
@@ -171,7 +171,7 @@ def test_stopping_an_unknown_task_is_refused(
 
     assert response.status_code == 404, response.text
     assert response.json()["reason"] == "task_not_found"
-    assert [s.task_id for s in session_host.live_sessions()] == [41]
+    assert live_ids(session_host) == [41]
 
 
 def test_a_session_that_cannot_be_stopped_is_reported(

@@ -8,7 +8,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
-from cdeck.board.session_guards import live_task_ids
+from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
 from cdeck.board.unlinking import unlink_all
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import SessionHost
@@ -167,16 +167,13 @@ def require_repo(project: Project) -> str:
 
 
 def _ensure_no_live_session(session: Session, host: SessionHost, project_id: int) -> None:
-    live = live_task_ids(host)
-    query = select(Task).where(Task.project_id == project_id, col(Task.id).in_(live))
-    holder = session.exec(query.order_by(col(Task.id))).first()
-    if holder is not None:
+    holders = session_holders(session, project_id, live_task_ids(host))
+    if holders:
+        holder = holders[0]
         raise RuleViolation(
             "project_has_session",
             f"The Task {holder.title!r} has a live Session. Stop it before archiving the Project.",
-            project_id=project_id,
-            holding_task_id=holder.id,
-            holding_task_title=holder.title,
+            **holder_data(holder),
             attach_command=host.attach_command(holder.id),
         )
 

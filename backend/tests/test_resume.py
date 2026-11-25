@@ -7,7 +7,7 @@ from uuid import UUID
 import pytest
 from fake_session_host import FakeSessionHost, Launch
 from fastapi.testclient import TestClient
-from helpers import move, moved
+from helpers import live_ids, move, moved
 from httpx2 import Response
 from test_archiving import archive
 from test_projects import make_project
@@ -270,7 +270,7 @@ def test_a_task_of_an_archived_project_cannot_be_resumed(
 
     assert response.status_code == 409, response.text
     assert response.json()["reason"] == "project_archived"
-    assert [s.task_id for s in session_host.live_sessions()] == [holder["id"]]
+    assert live_ids(session_host) == [holder["id"]]
     assert len(session_host.launches) == 1
 
 
@@ -302,7 +302,7 @@ def test_resume_in_a_busy_project_names_the_holder_and_can_stop_it(
 
     resumed(client, task["id"], stop_other_session=True)
 
-    assert [s.task_id for s in session_host.live_sessions()] == [task["id"]]
+    assert live_ids(session_host) == [task["id"]]
     assert session_host.live_at_launches[-1] == [task["id"]]  # stopped before the launch
     assert conversation_ids(session_host)[-1] == conversation_ids(session_host)[0]
 

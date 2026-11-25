@@ -12,7 +12,7 @@ import pytest
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from helpers import link, move, moved, open_and_sync
+from helpers import link, live_ids, move, moved, open_and_sync
 from httpx2 import Response
 from test_projects import make_project
 from test_resume import ended_task, resume, resumed
@@ -77,7 +77,7 @@ def test_two_starts_in_a_project_at_once_give_one_session(
     refusal = other.response()
     assert (refusal.status_code, refusal.json()["reason"]) == (409, reason)
     assert [launch.task_id for launch in session_host.launches] == [first["id"]]
-    assert [s.task_id for s in session_host.live_sessions()] == [first["id"]]
+    assert live_ids(session_host) == [first["id"]]
     assert titles(board(client, pid)["now"]) == ["first"]
 
 
@@ -474,7 +474,7 @@ def test_a_start_overlapping_stop_it_and_continue_never_gives_two_sessions(
         assert response.json()["reason"] == "project_busy"
     holds = [holder, first, second] if flag else [holder, first]
     assert session_host.live_at_launches == [[task["id"]] for task in holds]
-    assert [s.task_id for s in session_host.live_sessions()] == [holds[-1]["id"]]
+    assert live_ids(session_host) == [holds[-1]["id"]]
 
 
 def test_the_board_cannot_change_between_the_checks_and_the_new_session_opening(
@@ -524,7 +524,7 @@ def test_a_start_whose_task_id_passed_to_another_project_while_it_waited_stops_n
     assert replacements[0]["id"] == wanted["id"]
     response = waiting.response()
     assert (response.status_code, response.json()["reason"]) == (404, "task_not_found")
-    assert sorted(s.task_id for s in session_host.live_sessions()) == [first["id"], theirs["id"]]
+    assert live_ids(session_host) == [first["id"], theirs["id"]]
 
 
 def test_a_move_to_done_that_stops_the_session_once_the_watch_is_over_stands(
@@ -570,7 +570,7 @@ def test_a_resume_overlapping_a_start_or_a_resume_gives_one_session(
     refusal = other.response()
     assert (refusal.status_code, refusal.json()["reason"]) == (409, reason)
     assert [launch.task_id for launch in session_host.launches[launched:]] == [first["id"]]
-    assert [s.task_id for s in session_host.live_sessions()] == [first["id"]]
+    assert live_ids(session_host) == [first["id"]]
 
 
 def test_a_task_moved_to_done_during_the_watch_keeps_the_new_conversation(
@@ -703,7 +703,7 @@ def test_now_cannot_fill_up_during_the_watch_and_refuse_the_start(
     started(client, wanted["id"], stop_other_session=flag)
 
     assert [outcome(attempt) for attempt in attempts] == [HELD]
-    assert [s.task_id for s in session_host.live_sessions()] == [wanted["id"]]
+    assert live_ids(session_host) == [wanted["id"]]
 
 
 def test_a_held_swap_leaves_room_only_for_another_swap(

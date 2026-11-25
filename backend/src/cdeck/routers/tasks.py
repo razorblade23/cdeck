@@ -72,7 +72,7 @@ class TaskMove(BaseModel):
     stop_session: bool = False  # with a move to Done, also stop the Task's Session
 
 
-class TaskStart(BaseModel):
+class TaskOpenSession(BaseModel):
     """What a Start and a Resume accept."""
 
     swap_out_task_id: int | None = None
@@ -90,8 +90,12 @@ class TaskUpdate(BaseModel):
     body: str | None = None
 
 
-def _session_fields(states: SessionStates, task_id: int) -> dict[str, Any]:
+def _derived_fields(
+    task_id: int, conversation_id: str | None, states: SessionStates
+) -> dict[str, Any]:
+    """What a response shows of a Task beyond what is stored."""
     return {
+        "has_conversation": conversation_id is not None,
         "has_session": states.has_session(task_id),
         "attach_command": states.attach_command(task_id),
     }
@@ -103,8 +107,7 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
-            has_conversation=task.conversation_id is not None,
-            **_session_fields(states, task.id),
+            **_derived_fields(task.id, task.conversation_id, states),
         )
         for task in found
     ]
@@ -123,12 +126,7 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     for column in ("next", "later", "done"):
         columns[column] = read_tasks(columns[column], states)
     columns["now"] = [
-        {
-            **t,
-            "has_conversation": t["conversation_id"] is not None,
-            **_session_fields(states, t["id"]),
-        }
-        for t in columns["now"]
+        {**t, **_derived_fields(t["id"], t["conversation_id"], states)} for t in columns["now"]
     ]
     return {
         **columns,
@@ -185,12 +183,13 @@ def link_task(
 def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHostDep):
     task = tasks.move_task(
         session,
+        host,
         task_id,
         body.column,
         body.position,
         body.swap_out_task_id,
         body.swap_destination,
-        stop_host=host if body.stop_session else None,
+        body.stop_session,
     )
     return _read_task(task, host)
 
@@ -201,26 +200,14 @@ def stop_session(task_id: int, session: SessionDep, host: SessionHostDep):
 
 
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)
-def start_session(task_id: int, body: TaskStart, session: SessionDep, host: SessionHostDep):
-    task = claude_sessions.start_session(
-        session,
-        host,
-        task_id,
-        body.swap_out_task_id,
-        body.swap_destination,
-        body.stop_other_session,
-    )
+def start_session(task_id: int, body: TaskOpenSession, session: SessionDep, host: SessionHostDep):
+    options = claude_sessions.OpenOptions(**body.model_dump())
+    task = claude_sessions.start_session(session, host, task_id, options)
     return _read_task(task, host)
 
 
 @router.post("/tasks/{task_id}/resume", response_model=TaskRead)
-def resume_session(task_id: int, body: TaskStart, session: SessionDep, host: SessionHostDep):
-    task = claude_sessions.resume_session(
-        session,
-        host,
-        task_id,
-        body.swap_out_task_id,
-        body.swap_destination,
-        body.stop_other_session,
-    )
+def resume_session(task_id: int, body: TaskOpenSession, session: SessionDep, host: SessionHostDep):
+    options = claude_sessions.OpenOptions(**body.model_dump())
+    task = claude_sessions.resume_session(session, host, task_id, options)
     return _read_task(task, host)

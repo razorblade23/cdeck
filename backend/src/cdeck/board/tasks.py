@@ -356,12 +356,13 @@ def delete_task(
 
 def move_task(
     session: Session,
+    host: SessionHost,
     task_id: int,
     column: str,
     position: int,
     swap_out_task_id: int | None = None,
     swap_destination: str | None = None,
-    stop_host: SessionHost | None = None,
+    stop_session: bool = False,
 ) -> Task:
     """Move a Task to `column` at `position` (past the end means the bottom).
 
@@ -369,7 +370,7 @@ def move_task(
     is refused unless `swap_out_task_id` names a Now Task to push out (to `swap_destination`,
     Next by default), in which case both moves happen together.
 
-    A move leaves Sessions running. Only a move to Done given `stop_host` also stops the Task's
+    A move leaves Sessions running. Only a move to Done with `stop_session` also stops the Task's
     own Session, and if that fails nothing is moved.
     """
     lock_out_other_changes(session)  # the Columns must not change before the move is saved
@@ -383,9 +384,9 @@ def move_task(
     if column == "now" and source != "now":
         _make_room_in_now(session, task, swap_out_task_id, swap_destination)
     place_task(session, task, column, position)
-    if stop_host is not None and column == "done":
+    if stop_session and column == "done":
         session.flush()  # nothing may be left to fail in the database once Claude is stopped
-        end_session(stop_host, task.id)
+        end_session(host, task.id)
     session.commit()
     session.refresh(task)
     return task

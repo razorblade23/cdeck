@@ -16,7 +16,7 @@ from cdeck.board import now_holds
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
-from cdeck.board.session_guards import end_session
+from cdeck.board.session_guards import end_session, holder_data, session_holders
 from cdeck.board.tasks import get_task, move_into_now
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import (
@@ -137,34 +137,29 @@ def _sessions_to_stop(
             task_id=task.id,
             attach_command=states.attach_command(task.id),
         )
-    query = select(Task).where(
-        Task.project_id == project.id, col(Task.id).in_(states.live_task_ids)
-    )
-    holders = db.exec(query.order_by(col(Task.id))).all()
+    holders = session_holders(db, project.id, states.live_task_ids)
     if holders and not stop_other_session:
         holder = holders[0]
         raise RuleViolation(
             "project_busy",
             f"Project {project.name!r} already has a Session, on the Task {holder.title!r}.",
-            project_id=project.id,
-            holding_task_id=holder.id,
-            holding_task_title=holder.title,
+            **holder_data(holder),
         )
-    return [holder.id for holder in holders]  # more than one only if cdeck didn't open them all
+    return [holder.id for holder in holders]
 
 
 _turns: dict[int, Lock] = {}
 
 
-def _turn_to_start(project_id: int) -> Lock:
+def _turn_to_open(project_id: int) -> Lock:
     """The lock that makes Starts and Resumes in one Project take turns, from the checks to the move
     into Now, so that each sees the Session the one before it got.
     """
     return _turns.setdefault(project_id, Lock())
 
 
-def _startable_task(db: Session, task_id: int) -> tuple[Task, Project]:
-    """A Task and its Project, refusing one the board doesn't let be started."""
+def _openable_task(db: Session, task_id: int) -> tuple[Task, Project]:
+    """A Task and its Project, refusing one the board lets no Session be opened for."""
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
     ensure_not_archived(project)
@@ -181,48 +176,31 @@ def _ensure_same_task(task: Task, identity: tuple[int, datetime]) -> None:
         raise NotFound("task_not_found", f"Task {task.id} was deleted.")
 
 
+@dataclass(frozen=True)
+class OpenOptions:
+    """What the user chose for opening a Session, should the board or the Project be full."""
+
+    swap_out_task_id: int | None = None
+    swap_destination: str | None = None
+    stop_other_session: bool = False  # stop the Session another Task of the Project has
+
+
 def start_session(
-    db: Session,
-    host: SessionHost,
-    task_id: int,
-    swap_out_task_id: int | None = None,
-    swap_destination: str | None = None,
-    stop_other_session: bool = False,
+    db: Session, host: SessionHost, task_id: int, options: OpenOptions = OpenOptions()
 ) -> Task:
     """Start: open a Session with a new conversation for a Task. See `_open_session`."""
 
     def new_conversation(task: Task) -> Conversation:
         return NewConversation(str(uuid4()), starting_prompt(task))
 
-    return _open_session(
-        db,
-        host,
-        task_id,
-        new_conversation,
-        swap_out_task_id,
-        swap_destination,
-        stop_other_session,
-    )
+    return _open_session(db, host, task_id, new_conversation, options)
 
 
 def resume_session(
-    db: Session,
-    host: SessionHost,
-    task_id: int,
-    swap_out_task_id: int | None = None,
-    swap_destination: str | None = None,
-    stop_other_session: bool = False,
+    db: Session, host: SessionHost, task_id: int, options: OpenOptions = OpenOptions()
 ) -> Task:
     """Resume: open a Session that continues a Task's last conversation. See `_open_session`."""
-    return _open_session(
-        db,
-        host,
-        task_id,
-        _last_conversation,
-        swap_out_task_id,
-        swap_destination,
-        stop_other_session,
-    )
+    return _open_session(db, host, task_id, _last_conversation, options)
 
 
 def _last_conversation(task: Task) -> Conversation:
@@ -241,16 +219,14 @@ def _open_session(
     host: SessionHost,
     task_id: int,
     choose_conversation: Callable[[Task], Conversation],
-    swap_out_task_id: int | None,
-    swap_destination: str | None,
-    stop_other_session: bool,
+    options: OpenOptions,
 ) -> Task:
     """Open a Session for a Task, moving the Task into Now and storing its conversation's id.
 
     `choose_conversation` says what the Session is to hold, or refuses the Task.
 
-    With `stop_other_session`, a Session that another Task of the Project has is stopped first,
-    and stays stopped if the launch then fails.
+    With `options.stop_other_session`, a Session that another Task of the Project has is stopped
+    first, and stays stopped if the launch then fails.
 
     Every check that can refuse comes before anything is stopped or launched, and neither the
     board nor the stored id is changed unless the launch succeeds. The launch lasts a few
@@ -265,20 +241,20 @@ def _open_session(
     project_id = asked_for.project_id
     identity = (project_id, asked_for.created_at)  # a deleted Task's id is given out again
     db.rollback()  # no transaction stays open while waiting for a turn
-    with _turn_to_start(project_id):
+    with _turn_to_open(project_id):
         states = read_states(host)  # before the write lock, as the host may be slow to answer
         lock_out_other_changes(db)
         # The same Task still, or the turn taken might be another Project's.
         _ensure_same_task(get_task(db, task_id), identity)
-        task, project = _startable_task(db, task_id)
+        task, project = _openable_task(db, task_id)
         conversation = choose_conversation(task)
         if states.error is not None:
             raise _launch_failed(states.error)
-        to_stop = _sessions_to_stop(db, states, task, project, stop_other_session)
+        to_stop = _sessions_to_stop(db, states, task, project, options.stop_other_session)
         working_dir = project.working_dir
         enters_now = task.column != "now"
         # Moved only to find out whether it can be, and rolled back once the Session is open.
-        swapped_out = move_into_now(db, task, swap_out_task_id, swap_destination)
+        swapped_out = move_into_now(db, task, options.swap_out_task_id, options.swap_destination)
         db.flush()
         # Taken under the same write lock as the checks, so nothing comes between them.
         hold = now_holds.take(task_id, swapped_out) if enters_now else None
@@ -299,7 +275,7 @@ def _open_session(
                 ensure_not_archived(get_project(db, task.project_id))
                 # A hold that is gone means the Task was moved meanwhile, and that move wins.
                 if hold is not None and now_holds.release(hold):
-                    move_into_now(db, task, hold.swap_out_task_id, swap_destination)
+                    move_into_now(db, task, hold.swap_out_task_id, options.swap_destination)
                 task.conversation_id = conversation.id
                 db.add(task)
                 db.commit()
