@@ -6,46 +6,158 @@ the event as JSON on standard input and waits for it. So it imports only the sta
 and little of it.
 """
 
+import base64
+import copy
 import fcntl
 import json
 import os
 import subprocess
 import sys
 import time
-from typing import Literal
+from typing import Literal, TypedDict
 
-SessionState = Literal["working", "ready"]
+Activity = Literal["working", "ready"]  # what Claude Code does while no prompt or failure waits
+SessionState = Literal[Activity, "needs_input"]
 
 # A tmux pane option holding the Task's id, which tells Claude's pane from any the user adds.
 CLAUDE_PANE = "@cdeck_claude"
-# A tmux session option holding the Session's record, `<state>:<when it began, in Unix time>`.
-RECORD = "@cdeck_state"
+# A tmux session option holding the Session state, `<state>:<when it began, in Unix time>`.
+STATE = "@cdeck_state"
+# A tmux session option holding the Session's record, from which that state follows: a `Record` as
+# JSON, in base64.
+RECORD = "@cdeck_record"
 
 # Claude Code's events that say something of the Session state, by the names it gives them.
 CONVERSATION_BEGAN = "SessionStart"
 PROMPT_SUBMITTED = "UserPromptSubmit"
 TURN_ENDED = "Stop"  # Claude Code's name for it: nothing to do with Stop, which ends a Session
-EVENTS = (CONVERSATION_BEGAN, PROMPT_SUBMITTED, TURN_ENDED)
+TURN_FAILED = "StopFailure"  # an API error ended the turn
+PERMISSION_ASKED = "PermissionRequest"  # a permission prompt, a question or a plan to approve
+INPUT_ASKED = "Elicitation"  # an MCP server asks the user for input
+INPUT_GIVEN = "ElicitationResult"
+NOTIFIED = "Notification"
+TOOL_ENDED = ("PostToolUse", "PostToolUseFailure")
+BATCH_ENDED = "PostToolBatch"  # every tool call of a batch is over
+EVENTS = (
+    CONVERSATION_BEGAN,
+    PROMPT_SUBMITTED,
+    TURN_ENDED,
+    TURN_FAILED,
+    PERMISSION_ASKED,
+    INPUT_ASKED,
+    INPUT_GIVEN,
+    NOTIFIED,
+    *TOOL_ENDED,
+    BATCH_ENDED,
+)
+PROMPT_NOTIFICATIONS = ("permission_prompt", "elicitation_dialog")  # its types that tell of one
 
 TMUX_TIMEOUT_SECONDS = 2
 
 
-def state_after(event: dict) -> SessionState | None:
-    """The state the event puts the Session in; None if it says nothing about that."""
+class Prompt(TypedDict):
+    """An unanswered prompt."""
+
+    agent: str | None  # the id of the agent it belongs to; None for the main one
+    tool: str | None  # the tool whose run answers it, if one does
+    # For an MCP server's request for input: the server's name, and the request's id or None.
+    request: list[str | None] | None
+
+
+class Record(TypedDict):
+    """What a Session has reported."""
+
+    activity: Activity | None  # None until something is reported
+    prompts: list[Prompt]  # the unanswered ones
+    failed: bool  # whether the last turn did
+
+
+def record_after(before: Record | None, event: dict) -> Record | None:
+    """The Session's record once the event has happened; None while there is none."""
+    after = copy.deepcopy(before) if before else _empty_record()
     name = event.get("hook_event_name")
+    agent = event.get("agent_id")  # None for the main agent
     if name == CONVERSATION_BEGAN:
         # Compaction begins the conversation anew in the middle of whatever Claude is doing.
-        return None if event.get("source") == "compact" else "ready"
-    if name == PROMPT_SUBMITTED:
-        return "working"
-    if name == TURN_ENDED and event.get("agent_id") is None:  # the main agent's turn
-        return "ready"
-    return None
+        if event.get("source") != "compact":
+            after = _empty_record()
+            after["activity"] = "ready"
+    elif name == PROMPT_SUBMITTED:
+        after["activity"] = "working"
+        after["failed"] = False
+        _clear_prompts(after, None)
+    elif name == TURN_ENDED and agent is None:  # the main agent's turn
+        after["activity"] = "ready"
+        _clear_prompts(after, None)
+    elif name == TURN_FAILED:
+        after["failed"] = True
+        _at_work(after)
+    elif name == PERMISSION_ASKED:
+        _ask(after, _tool_prompt(agent, event))
+    elif name == INPUT_ASKED:
+        _ask(after, _input_prompt(agent, event))
+    elif name == NOTIFIED:
+        # It follows a prompt by some seconds, so it adds one only where nothing else told of it,
+        # as with a sandboxed command's network request.
+        if event.get("notification_type") in PROMPT_NOTIFICATIONS and not after["prompts"]:
+            _ask(after, Prompt(agent=None, tool=None, request=None))
+    elif name == INPUT_GIVEN:
+        _answer(after, _input_prompt(agent, event))
+    elif name in TOOL_ENDED:
+        _answer(after, _tool_prompt(agent, event))
+        if agent is None:
+            after["activity"] = "working"
+    elif name == BATCH_ENDED:
+        _clear_prompts(after, agent)
+        if agent is None:
+            after["activity"] = "working"
+    return None if after["activity"] is None else after
 
 
-def record(tmux: str, state: SessionState) -> None:
-    """Record the state on the tmux session this runs in, if it is one of cdeck's Sessions. The
-    time recorded stays unless the state changes.
+def state_of(record: Record) -> SessionState | None:
+    """The Session state the record amounts to."""
+    return "needs_input" if record["failed"] or record["prompts"] else record["activity"]
+
+
+def _empty_record() -> Record:
+    return Record(activity=None, prompts=[], failed=False)
+
+
+def _at_work(record: Record) -> None:
+    """Note that Claude Code is at work, if nothing has said what it does: only then can it ask
+    for something or have a turn fail.
+    """
+    record["activity"] = record["activity"] or "working"
+
+
+def _tool_prompt(agent: str | None, event: dict) -> Prompt:
+    return Prompt(agent=agent, tool=event.get("tool_name"), request=None)
+
+
+def _input_prompt(agent: str | None, event: dict) -> Prompt:
+    request = [event.get("mcp_server_name"), event.get("elicitation_id")]
+    return Prompt(agent=agent, tool=None, request=request)
+
+
+def _ask(record: Record, prompt: Prompt) -> None:
+    record["prompts"].append(prompt)
+    _at_work(record)
+
+
+def _answer(record: Record, prompt: Prompt) -> None:
+    if prompt in record["prompts"]:
+        record["prompts"].remove(prompt)  # only one, should several be alike
+
+
+def _clear_prompts(record: Record, agent: str | None) -> None:
+    """Drop every prompt of the agent."""
+    record["prompts"] = [prompt for prompt in record["prompts"] if prompt["agent"] != agent]
+
+
+def keep_record(tmux: str, event: dict) -> None:
+    """Bring the record on the tmux session this runs in up to date with the event, if it is one
+    of cdeck's Sessions, and the Session state with it. The state's time stays unless the state
+    changes.
     """
     server, pane = os.environ.get("TMUX"), os.environ.get("TMUX_PANE")
     if not server or not pane:  # not in tmux: whatever server tmux would find is not ours
@@ -57,14 +169,23 @@ def record(tmux: str, state: SessionState) -> None:
     try:
         fcntl.flock(turn, fcntl.LOCK_EX)
         # The name comes last, as it may hold spaces.
-        fields = f"#{{session_id}} #{{{CLAUDE_PANE}}} #{{{RECORD}}} #{{session_name}}"
+        fields = f"#{{session_id}} #{{{CLAUDE_PANE}}} #{{{STATE}}} #{{{RECORD}}} #{{session_name}}"
         found = _run(tmux, "display-message", "-p", "-t", pane, fields)
-        session, task_id, recorded, name = found.rstrip("\n").split(" ", 3)
+        session, task_id, state, recorded, name = found.rstrip("\n").split(" ", 4)
         # cdeck's own: Claude's pane, in the tmux session of its Task.
         if not task_id or name != f"task-{task_id}":
             return
-        if recorded.partition(":")[0] != state:
-            _run(tmux, "set-option", "-t", session, RECORD, f"{state}:{time.time():.6f}")
+        before = json.loads(base64.b64decode(recorded)) if recorded else None
+        after = record_after(before, event)
+        if after is None or after == before:
+            return
+        # In base64, as tmux would not give back every character of a name as it was.
+        encoded = base64.b64encode(json.dumps(after).encode()).decode()
+        changes = ["set-option", "-t", session, RECORD, encoded]
+        now = state_of(after)
+        if state.partition(":")[0] != now:
+            changes += [";", "set-option", "-t", session, STATE, f"{now}:{time.time():.6f}"]
+        _run(tmux, *changes)
     finally:
         os.close(turn)
 
@@ -82,9 +203,7 @@ def _run(tmux: str, *args: str) -> str:
 
 
 def main(tmux: str) -> None:
-    state = state_after(json.load(sys.stdin))
-    if state is not None:
-        record(tmux, state)
+    keep_record(tmux, json.load(sys.stdin))
 
 
 if __name__ == "__main__":

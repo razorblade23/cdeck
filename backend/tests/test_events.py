@@ -188,6 +188,12 @@ def test_a_change_of_session_state_is_announced(
     session_host.report(1, "working")
     events.expect_message()
 
+    session_host.report(1, "needs_input")
+    events.expect_message()
+
+    session_host.report(1, "working")
+    events.expect_message()
+
     session_host.report(1, "ready")
     events.expect_message()
 
