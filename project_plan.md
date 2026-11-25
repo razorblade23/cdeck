@@ -121,7 +121,7 @@ The browser only ever talks to the server. The server attaches to each card's tm
 ## Open questions
 
 - Should a Task allow more than one session (e.g. retries, or parallel attempts in git worktrees)?
-- Is GitHub sync two-way from day one, or read-only first?
+- ~~Is GitHub sync two-way from day one, or read-only first?~~ Read-only first (ADR-0003, #12).
 - Do local-only Tasks ever get promoted to GitHub issues automatically?
 - Should the Discord bridge stay as a notification channel alongside the board?
 - How are finished sessions archived: keep the tmux session, save a transcript, or both?

@@ -17,6 +17,28 @@ _Avoid_: Ticket, item, issue
 **Card**:
 How a Task appears on the board. "Moving a card" means moving its Task.
 
+### GitHub
+
+**Issue**:
+A GitHub issue in a Project's repo. Every open Issue is backed onto the board as one Task, and a Task is linked to at most one Issue. An Issue is not itself a Task.
+
+**Sync**:
+Bringing the board up to date with a Project's Issues. It only reads from GitHub, and acts on a Task's Column only when its Issue closes or reopens.
+_Avoid_: Import, pull, refresh
+
+**Linked Task**:
+A Task tied to an Issue, which supplies its title and body.
+_Avoid_: Synced task, imported task
+
+**Local Task**:
+A Task with no Issue.
+
+**Link**:
+To tie a Local Task to an open Issue in its Project by hand.
+
+**Dismiss**:
+To delete a Linked Task, so that Sync never brings its Issue back.
+
 ### Board
 
 **Column**:
