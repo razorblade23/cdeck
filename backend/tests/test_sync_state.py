@@ -1,0 +1,403 @@
+"""Sync's reaction to Issues that are closed, reopened or gone."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from fake_github import FakeGitHub
+from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
+from test_archiving import archive, unarchive
+from test_projects import make_project
+from test_sync import REPO, make_synced_project, numbers, sync
+from test_tasks import board, make_task, titles
+
+CLOSED_AT = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
+
+
+def move(client: TestClient, task_id: int, column: str, position: int = 99) -> None:
+    response = client.post(
+        f"/api/tasks/{task_id}/move", json={"column": column, "position": position}
+    )
+    assert response.status_code == 200, response.text
+
+
+def full_board(client: TestClient, project_id: int) -> dict:
+    """The board's Tasks, with the whole of Done however long ago its Tasks finished.
+
+    The Sync status is left out: every Sync changes it.
+    """
+    state = client.get(f"/api/projects/{project_id}/board", params={"all_done": True}).json()
+    del state["sync_status"]
+    return state
+
+
+def positions(tasks: list[dict]) -> list[int]:
+    return [t["position"] for t in tasks]
+
+
+@pytest.fixture
+def project(client: TestClient, tmp_path: Path) -> dict:
+    return make_synced_project(client, tmp_path)
+
+
+def import_issues(
+    client: TestClient, github: FakeGitHub, project: dict, *issues: int
+) -> list[dict]:
+    """Open the Issues, sync, and return their Linked Tasks in the order given."""
+    for number in issues:
+        github.open_issue(REPO, number, f"issue {number}")
+    sync(client, project["id"])
+    by_number = {t["issue_number"]: t for t in board(client, project["id"])["later"]}
+    return [by_number[number] for number in issues]
+
+
+@pytest.mark.parametrize("column", ["now", "next", "later"])
+def test_an_issue_closed_as_completed_moves_its_task_to_done_at_the_close_time(
+    client: TestClient, github: FakeGitHub, project: dict, column: str
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    move(client, task["id"], column)
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+
+    sync(client, project["id"])
+
+    state = full_board(client, project["id"])
+    [done] = state["done"]
+    assert done["id"] == task["id"]
+    assert done["finished_at"].startswith("2026-03-04T05:06:07")
+    assert state["now"] == state["next"] == state["later"] == []
+
+
+def test_a_task_already_in_done_keeps_its_finish_time_when_its_issue_closes(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    move(client, task["id"], "done")
+    [before] = full_board(client, project["id"])["done"]
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+
+    sync(client, project["id"])
+
+    [done] = full_board(client, project["id"])["done"]
+    assert done["finished_at"] == before["finished_at"]
+
+
+@pytest.mark.parametrize("reason", [None, "something_new"])
+def test_an_issue_closed_without_a_recognised_reason_counts_as_completed(
+    client: TestClient, github: FakeGitHub, project: dict, reason: str | None
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    github.close_issue(REPO, 1, reason, CLOSED_AT)
+
+    sync(client, project["id"])
+
+    assert [t["id"] for t in full_board(client, project["id"])["done"]] == [task["id"]]
+
+
+@pytest.mark.parametrize("column", ["now", "next", "later", "done"])
+@pytest.mark.parametrize("reason", ["not_planned", "duplicate"])
+def test_an_issue_closed_as_not_planned_or_duplicate_removes_its_task(
+    client: TestClient, github: FakeGitHub, project: dict, reason: str, column: str
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    move(client, task["id"], column)
+    github.close_issue(REPO, 1, reason)
+
+    sync(client, project["id"])
+
+    state = full_board(client, project["id"])
+    assert [state[c] for c in ("now", "next", "later", "done")] == [[], [], [], []]
+    assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+
+
+@pytest.mark.parametrize("column", ["now", "next", "later"])
+def test_a_task_dragged_out_of_done_stays_put_while_its_issue_stays_closed(
+    client: TestClient, github: FakeGitHub, project: dict, column: str
+) -> None:
+    [task, _] = import_issues(client, github, project, 1, 2)
+    github.close_issue(REPO, 1)
+    sync(client, project["id"])
+    move(client, task["id"], column, 0)
+    before = full_board(client, project["id"])
+
+    sync(client, project["id"])
+    sync(client, project["id"])
+
+    assert full_board(client, project["id"]) == before
+
+
+@pytest.mark.parametrize("reason", ["completed", "not_planned"])
+def test_an_issue_reclosed_between_two_syncs_leaves_its_task_where_it_is(
+    client: TestClient, github: FakeGitHub, project: dict, reason: str
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    github.close_issue(REPO, 1)
+    sync(client, project["id"])
+    move(client, task["id"], "next")
+    github.reopen_issue(REPO, 1)
+    github.close_issue(REPO, 1, reason)
+    before = full_board(client, project["id"])
+
+    sync(client, project["id"])
+
+    assert full_board(client, project["id"]) == before
+
+
+def test_the_columns_a_task_leaves_and_enters_are_renumbered(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    first, second, third = import_issues(client, github, project, 1, 2, 3)
+    mine = make_task(client, project["id"], "mine", column="done")
+    move(client, first["id"], "next")
+    move(client, second["id"], "next")
+    make_task(client, project["id"], "after", column="next")
+    make_task(client, project["id"], "last", column="later")
+    github.close_issue(REPO, 1)
+    github.close_issue(REPO, 3, "not_planned")
+
+    sync(client, project["id"])
+
+    state = full_board(client, project["id"])
+    assert titles(state["next"]) == ["issue 2", "after"]
+    assert positions(state["next"]) == [0, 1]
+    assert titles(state["later"]) == ["last"]
+    assert positions(state["later"]) == [0]
+    assert {t["id"]: t["position"] for t in state["done"]} == {mine["id"]: 0, first["id"]: 1}
+
+
+def test_closing_a_task_in_now_renumbers_the_strip_shared_by_all_projects(
+    client: TestClient, github: FakeGitHub, project: dict, tmp_path: Path
+) -> None:
+    other = make_project(client, tmp_path, "other")
+    [task] = import_issues(client, github, project, 1)
+    move(client, task["id"], "now")
+    make_task(client, other["id"], "theirs", column="now")
+    github.close_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    strip = full_board(client, project["id"])["now"]
+    assert titles(strip) == ["theirs"]
+    assert positions(strip) == [0]
+
+
+def close_and_sync(
+    client: TestClient, github: FakeGitHub, project: dict, number: int, reason: str = "completed"
+) -> None:
+    github.close_issue(REPO, number, reason)
+    sync(client, project["id"])
+
+
+def test_a_reopened_issue_returns_its_done_task_to_the_bottom_of_later(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task, _] = import_issues(client, github, project, 1, 2)
+    mine = make_task(client, project["id"], "mine", column="done")
+    close_and_sync(client, github, project, 1)
+    github.reopen_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    state = full_board(client, project["id"])
+    assert [t["id"] for t in state["done"]] == [mine["id"]]
+    assert positions(state["done"]) == [0]
+    assert titles(state["later"]) == ["issue 2", "issue 1"]
+    assert positions(state["later"]) == [0, 1]
+    assert state["later"][1]["id"] == task["id"]
+    assert state["later"][1]["finished_at"] is None
+
+
+@pytest.mark.parametrize("column", ["now", "next", "later"])
+def test_a_reopened_issue_leaves_a_task_outside_done_where_it_is(
+    client: TestClient, github: FakeGitHub, project: dict, column: str
+) -> None:
+    [task, _] = import_issues(client, github, project, 1, 2)
+    close_and_sync(client, github, project, 1)
+    move(client, task["id"], column, 0)
+    before = full_board(client, project["id"])
+    github.reopen_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    assert full_board(client, project["id"]) == before
+
+
+def test_a_task_dragged_to_done_after_its_issue_reopened_stays_there(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    close_and_sync(client, github, project, 1)
+    github.reopen_issue(REPO, 1)
+    sync(client, project["id"])
+    move(client, task["id"], "done")
+    before = full_board(client, project["id"])
+
+    sync(client, project["id"])
+
+    assert full_board(client, project["id"]) == before
+
+
+def test_a_task_dragged_to_done_while_its_issue_is_open_stays_there(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    move(client, task["id"], "done")
+    before = full_board(client, project["id"])
+
+    sync(client, project["id"])
+    sync(client, project["id"])
+
+    assert full_board(client, project["id"]) == before
+
+
+@pytest.mark.parametrize("reason", ["not_planned", "duplicate"])
+def test_a_removed_issue_that_is_reopened_appears_again_at_the_bottom_of_later(
+    client: TestClient, github: FakeGitHub, project: dict, reason: str
+) -> None:
+    [task, _] = import_issues(client, github, project, 1, 2)
+    move(client, task["id"], "next")
+    close_and_sync(client, github, project, 1, reason)
+    github.reopen_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    state = full_board(client, project["id"])
+    assert numbers(state["later"]) == [2, 1]
+    assert state["next"] == []
+
+
+@pytest.mark.parametrize("issue_closed", [False, True])
+@pytest.mark.parametrize("column", ["now", "next", "later", "done"])
+def test_a_task_whose_issue_is_gone_becomes_a_local_task_where_it_is(
+    client: TestClient, github: FakeGitHub, project: dict, column: str, issue_closed: bool
+) -> None:
+    github.open_issue(REPO, 1, "Fix the login", body="It breaks.", labels=("bug",))
+    github.open_issue(REPO, 2)
+    sync(client, project["id"])
+    task = board(client, project["id"])["later"][0]
+    if issue_closed:
+        close_and_sync(client, github, project, 1)
+    move(client, task["id"], column, 0)
+    before = client.get(f"/api/tasks/{task['id']}").json()
+    github.remove_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    local = client.get(f"/api/tasks/{task['id']}").json()
+    assert (local["title"], local["body"]) == ("Fix the login", "It breaks.")
+    for kept in ("column", "position", "finished_at"):
+        assert local[kept] == before[kept]
+    assert local["issue_number"] is None
+    assert local["issue_url"] is None
+    assert local["issue_labels"] is None
+    edited = client.patch(f"/api/tasks/{task['id']}", json={"title": "Mine", "body": "now"})
+    assert edited.status_code == 200
+    assert (edited.json()["title"], edited.json()["body"]) == ("Mine", "now")
+
+
+def test_sync_leaves_a_task_alone_once_it_has_become_local(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    github.remove_issue(REPO, 1)
+    sync(client, project["id"])
+    github.open_issue(REPO, 1, "back again")  # the number now belongs to a Task of its own
+
+    sync(client, project["id"])
+
+    later = board(client, project["id"])["later"]
+    assert titles(later) == ["issue 1", "back again"]
+    assert numbers(later) == [None, 1]
+
+
+@pytest.mark.parametrize(
+    "make_fail",
+    [
+        lambda github: setattr(github, "failure", "error connecting to api.github.com"),
+        lambda github: github.remove_repo(REPO),
+    ],
+    ids=["offline", "repo not found"],
+)
+def test_a_failed_sync_never_takes_issues_to_be_gone(
+    client: TestClient, github: FakeGitHub, project: dict, make_fail
+) -> None:
+    import_issues(client, github, project, 1, 2)
+    github.close_issue(REPO, 1)
+    succeeded = sync(client, project["id"])
+    github.close_issue(REPO, 2, "not_planned")
+    before = full_board(client, project["id"])
+    make_fail(github)
+
+    status = sync(client, project["id"])
+
+    assert status["last_error"]
+    assert status["last_synced_at"] == succeeded["last_synced_at"]
+    assert full_board(client, project["id"]) == before
+
+
+def test_closes_and_removals_are_undone_if_the_rest_of_the_sync_cannot_be_applied(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    import_issues(client, github, project, 1, 2, 3)
+    github.close_issue(REPO, 1)
+    github.close_issue(REPO, 2, "not_planned")
+    github.remove_issue(REPO, 3)
+    github.open_issue(REPO, 4, title=None)  # cannot be stored
+    before = full_board(client, project["id"])
+
+    with pytest.raises(IntegrityError):
+        client.post(f"/api/projects/{project['id']}/sync")
+
+    assert full_board(client, project["id"]) == before
+
+
+@pytest.mark.parametrize("change", ["close_issue", "remove_issue"])
+def test_a_task_deleted_while_the_snapshot_was_fetched_stays_deleted(
+    client: TestClient, github: FakeGitHub, project: dict, change: str
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    getattr(github, change)(REPO, 1)
+    github.during_fetch = lambda: client.delete(f"/api/tasks/{task['id']}")
+
+    status = sync(client, project["id"])
+
+    assert status["last_error"] is None
+    state = full_board(client, project["id"])
+    assert [state[c] for c in ("now", "next", "later", "done")] == [[], [], [], []]
+
+
+def test_an_unarchived_project_catches_up_on_its_next_sync(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    done, removed, revived = import_issues(client, github, project, 1, 2, 3)
+    close_and_sync(client, github, project, 3)
+    archive(client, project["id"])
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+    github.close_issue(REPO, 2, "not_planned")
+    github.reopen_issue(REPO, 3)
+    github.open_issue(REPO, 4, "issue 4")
+    assert client.post(f"/api/projects/{project['id']}/sync").status_code == 409
+    unarchive(client, project["id"])
+
+    sync(client, project["id"])
+
+    state = full_board(client, project["id"])
+    assert [t["id"] for t in state["done"]] == [done["id"]]
+    assert state["done"][0]["finished_at"].startswith("2026-03-04T05:06:07")
+    assert titles(state["later"]) == ["issue 3", "issue 4"]
+    assert state["later"][0]["id"] == revived["id"]
+    assert client.get(f"/api/tasks/{removed['id']}").status_code == 404
+
+
+def test_a_task_closes_again_after_a_reopening(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = import_issues(client, github, project, 1)
+    close_and_sync(client, github, project, 1)
+    github.reopen_issue(REPO, 1)
+    sync(client, project["id"])
+
+    close_and_sync(client, github, project, 1)
+
+    assert [t["id"] for t in full_board(client, project["id"])["done"]] == [task["id"]]
