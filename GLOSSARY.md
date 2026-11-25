@@ -70,6 +70,23 @@ _Avoid_: Capacity, quota
 **Swap**:
 Moving a Task into a full Now by moving another Task out in the same step.
 
+### Sessions
+
+**Session**:
+One live run of Claude Code working on a Task, which ends when Claude Code exits. A Task has at most one at a time, and so does a Project.
+_Avoid_: Run, terminal, agent
+
+**Start**:
+To open a Session with a new conversation for a Task, moving the Task into Now.
+
+**Resume**:
+To open a Session that continues the Task's last conversation, moving the Task into Now.
+_Avoid_: Restart, reopen
+
+**Stop**:
+To end a Session from the board.
+_Avoid_: Kill, close
+
 ### Inbox
 
 **Inbox**:
