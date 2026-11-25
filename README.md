@@ -85,7 +85,17 @@ Each Task's Terminal has its own address, `/tasks/<task id>/terminal`, so a relo
 
 A Terminal says when its Session has ended or its connection has dropped; reload the page to reconnect. Keys your browser keeps for itself, such as Ctrl+W, don't reach Claude Code.
 
+The mouse wheel scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
+
+The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.
+
 A Terminal is a `tmux attach` of its own, so tmux's key bindings work in it. It is not confined to its Task: those keys and Claude Code's shell mode reach the rest of this machine.
+
+### Several viewers and your own tmux
+
+The same Session can be open in several tabs, on several devices and in native terminals at once; opening one never disconnects another. They all show the same window, which takes the size of the most recently active viewer (tmux's default `window-size latest`), so a larger screen shows unused space around it and a smaller one only part of it until you type there.
+
+cdeck turns tmux's `mouse` option on for its own Sessions, and for no other tmux session. Your tmux config, status bar, key bindings and server-wide options are left as they are. This also shows when you join a Session with `tmux attach`: the wheel scrolls it, clicks and drags go to tmux (or to Claude Code, if it takes the mouse), and selecting text in your terminal's own way usually needs Shift-drag. A Session launched by an earlier version of cdeck gets the option when a Terminal first opens on it.
 
 ### Under systemd
 
