@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { useDeleteTask, useUpdateTask, type Task } from './api'
+import { useProjects } from '../projects/api'
+import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
 
 type Props = { task: Task; onClose: () => void }
 
@@ -13,6 +14,8 @@ export function TaskPanel({ task, onClose }: Props) {
   const [title, setTitle] = useState(task.title)
   const [body, setBody] = useState(task.body ?? '')
   const linked = task.issue_number !== null
+  const project = useProjects().data?.find((p) => p.id === task.project_id)
+  const canLink = !linked && Boolean(project?.github_repo)
 
   function save(event: FormEvent) {
     event.preventDefault()
@@ -84,6 +87,45 @@ export function TaskPanel({ task, onClose }: Props) {
           </button>
         </div>
       </form>
+      {canLink && <LinkToIssue taskId={task.id} />}
     </aside>
+  )
+}
+
+/** Ties a Local Task to an open Issue by its number. */
+function LinkToIssue({ taskId }: { taskId: number }) {
+  const link = useLinkTask(taskId)
+  const [number, setNumber] = useState('')
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    link.mutate(Number(number))
+  }
+
+  return (
+    <form onSubmit={submit} style={{ display: 'grid', gap: '0.5rem', marginTop: '1.5rem' }}>
+      <label>
+        Issue number
+        <input
+          type="number"
+          min={1}
+          step={1}
+          value={number}
+          onChange={(e) => setNumber(e.target.value)}
+          required
+        />
+      </label>
+      <p style={{ margin: 0, fontSize: '0.85rem' }}>
+        The Issue's title and body will replace this Task's text.
+      </p>
+      {link.error && (
+        <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+          Could not link: {link.error.message}
+        </p>
+      )}
+      <button type="submit" disabled={link.isPending} style={{ justifySelf: 'start' }}>
+        {link.isPending ? 'Linking…' : 'Link to issue'}
+      </button>
+    </form>
   )
 }

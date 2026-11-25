@@ -54,9 +54,17 @@ class FakeGitHub:
     def remove_repo(self, repo: str) -> None:
         del self._open[repo]
 
+    def rename_repo(self, repo: str, new_name: str) -> None:
+        """Move a repo's open Issues to its new name, under which they are then read."""
+        for number, issue in self._open.pop(repo).items():
+            self.open_issue(new_name, number, issue.title, issue.body, issue.labels)
+
     def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
         if repo in self.crashes:
             raise self.crashes[repo]
+        # GitHub ignores capitalisation in a repo's name.
+        names = {name.casefold(): name for name in self._open}
+        repo = names.get(repo.casefold(), repo)
         failure = self.failure
         if failure is None and repo not in self._open:
             failure = f"Could not resolve to a Repository with the name '{repo}'."

@@ -6,11 +6,16 @@ from datetime import UTC, datetime
 from threading import Event, Lock
 
 from sqlalchemy import Engine
-from sqlmodel import Session, col, update
+from sqlmodel import Session
 
-from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task, utcnow
-from cdeck.board.projects import ensure_not_archived, get_project, list_projects, same_repo
+from cdeck.board.projects import (
+    ensure_not_archived,
+    get_project,
+    list_projects,
+    require_repo,
+    same_repo,
+)
 from cdeck.board.tasks import (
     add_linked_tasks,
     dismissed_issue_numbers,
@@ -21,6 +26,7 @@ from cdeck.board.tasks import (
     remove_task,
     update_linked_tasks,
 )
+from cdeck.db import lock_out_other_changes
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
 
 # Close reasons meaning the work was abandoned. Any other reason, or none, counts as completed.
@@ -62,21 +68,16 @@ def sync_project(session: Session, github: GitHub, project_id: int) -> SyncStatu
     """Sync one Project. A GitHub failure is saved in the status; the board stays unchanged."""
     project = get_project(session, project_id)
     ensure_not_archived(project)
-    if project.github_repo is None:
-        raise RuleViolation(
-            "project_without_repo",
-            f"Project {project.name!r} has no GitHub repo.",
-            project_id=project_id,
-        )
-    repo = project.github_repo
+    repo = require_repo(project)
     with _turn_to_sync(project_id, repo):
-        tracked = linked_issue_numbers(session, project_id)
+        # Which Task holds each Issue now, before the fetch.
+        tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
         session.commit()  # no transaction stays open while GitHub is read
         try:
-            snapshot = github.snapshot(repo, tracked)
+            snapshot = github.snapshot(repo, tracked.keys())
         except GitHubError as error:
             return _record_failure(session, project_id, repo, str(error))
-        return _apply(session, project_id, repo, snapshot)
+        return _apply(session, project_id, repo, snapshot, tracked)
 
 
 def sync_in_background(engine: Engine, github: GitHub, project_id: int) -> None:
@@ -135,18 +136,9 @@ def _outdated(project: Project, repo: str) -> bool:
     return project.archived or not same_repo(project.github_repo, repo)
 
 
-def _lock_out_other_changes(session: Session, project_id: int) -> None:
-    """Start a transaction that holds the database's write lock until it ends.
-
-    What is read after this stays true until the commit: the user's changes wait their turn. A
-    write that changes nothing is enough to take the lock.
-    """
-    session.exec(update(Project).where(col(Project.id) == project_id).values(id=Project.id))
-
-
 def _record_failure(session: Session, project_id: int, repo: str, message: str) -> SyncStatus:
     """Save why reading `repo` failed. The last successful Sync is kept."""
-    _lock_out_other_changes(session, project_id)
+    lock_out_other_changes(session)
     project = get_project(session, project_id)
     if _outdated(project, repo):
         session.commit()  # nothing to save; gives up the write lock
@@ -157,13 +149,16 @@ def _record_failure(session: Session, project_id: int, repo: str, message: str) 
     return _status_of(project)
 
 
-def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> SyncStatus:
+def _apply(
+    session: Session, project_id: int, repo: str, snapshot: Snapshot, tracked: dict[int, int]
+) -> SyncStatus:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
     An outdated snapshot is discarded. The board is read afresh here, so changes made while the
-    snapshot was fetched are respected.
+    snapshot was fetched are respected. `tracked` maps each Issue number asked about to the id
+    of the Task that held it then.
     """
-    _lock_out_other_changes(session, project_id)
+    lock_out_other_changes(session)
     project = get_project(session, project_id)
     if _outdated(project, repo):
         session.commit()  # nothing to save; gives up the write lock
@@ -172,8 +167,10 @@ def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> 
         update_linked_tasks(session, project_id, snapshot.open_issues)
         open_numbers = {issue.number for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
-        # A Task in none of these was linked after the fetch began: nothing is known about it.
         for task in linked_tasks(session, project_id):
+            # A Task linked after the fetch began is newer than the snapshot: leave it be.
+            if tracked.get(task.issue_number) != task.id:
+                continue
             if task.issue_number in open_numbers:
                 _see_open(session, task)
             elif task.issue_number in closed:

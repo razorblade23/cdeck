@@ -11,8 +11,9 @@ from threading import Thread
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from test_sync import REPO, make_synced_project, sync
-from test_tasks import board, titles
+from httpx2 import Response
+from test_sync import REPO, make_synced_project, numbers, sync
+from test_tasks import board, make_task, titles
 
 from cdeck.config import Settings
 from cdeck.main import create_app
@@ -52,8 +53,8 @@ def test_overlapping_syncs_of_a_project_run_one_after_the_other(
 
 
 class LabelsWatched(tuple):
-    """An Issue's labels that run `on_read` the first time Sync reads them, which is while it is
-    applying the snapshot to the board.
+    """An Issue's labels that run `on_read` the first time they are read, which is while the
+    Issue's content is being written to a Task.
     """
 
     on_read: Callable[[], object] | None
@@ -63,6 +64,40 @@ class LabelsWatched(tuple):
         if hook is not None:
             hook()
         return super().__iter__()
+
+
+def during_apply(
+    github: FakeGitHub, request: Callable[[], Response]
+) -> tuple[Callable[[], Response], list[bool]]:
+    """Have `request` start the next time Issue #1's labels are read to be written to a Task, which
+    a Sync does while applying its snapshot, and a link while writing the Task.
+
+    Returns a function giving the request's response once the writing is over, and a list that
+    records whether the request got through before the writing had finished.
+    """
+    responses: list[Response] = []
+    thread = Thread(target=lambda: responses.append(request()))
+    overtook: list[bool] = []
+
+    def start() -> None:
+        thread.start()
+        thread.join(timeout=0.5)  # time to get through, if nothing holds it back
+        overtook.append(not thread.is_alive())
+
+    labels = LabelsWatched(("bug",))
+    labels.on_read = start
+    github.edit_issue(REPO, 1, labels=labels)
+
+    def response() -> Response:
+        thread.join(timeout=10)
+        [only] = responses
+        return only
+
+    return response, overtook
+
+
+def link(client: TestClient, task_id: int, number: int) -> Response:
+    return client.post(f"/api/tasks/{task_id}/link", json={"issue_number": number})
 
 
 @pytest.mark.parametrize(
@@ -83,25 +118,74 @@ def test_a_change_made_while_a_snapshot_is_applied_waits_for_the_sync_to_finish(
     github.open_issue(REPO, 1)
     sync(client, project["id"])
     [task] = board(client, project["id"])["later"]
-    responses = []
-    request = Thread(target=lambda: responses.append(change(client, project["id"], task["id"])))
-    overtook: list[bool] = []
-
-    def make_the_change() -> None:
-        request.start()
-        request.join(timeout=0.5)
-        overtook.append(not request.is_alive())
-
-    labels = LabelsWatched(("bug",))
-    labels.on_read = make_the_change
-    github.edit_issue(REPO, 1, labels=labels)
+    response, overtook = during_apply(github, lambda: change(client, project["id"], task["id"]))
 
     status = sync(client, project["id"])
-    request.join(timeout=10)
 
+    assert response().is_success, response().text
     assert overtook == [False]
     assert status["last_error"] is None
-    assert responses[0].is_success, responses[0].text
+
+
+@pytest.mark.parametrize("new_repo", ["octo/elsewhere", None])
+def test_a_repo_change_made_while_a_snapshot_is_applied_leaves_nothing_linked(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, new_repo: str | None
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.open_issue(REPO, 1, "imported before")
+    sync(client, project["id"])
+    github.open_issue(REPO, 2, "imported by this Sync")
+    response, _ = during_apply(
+        github,
+        lambda: client.patch(f"/api/projects/{project['id']}", json={"github_repo": new_repo}),
+    )
+
+    sync(client, project["id"])
+
+    assert response().status_code == 200, response().text
+    later = board(client, project["id"])["later"]
+    assert titles(later) == ["imported before", "imported by this Sync"]
+    assert numbers(later) == [None, None]
+
+
+def test_a_link_made_while_a_snapshot_is_applied_leaves_the_issue_with_one_task(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.open_issue(REPO, 1, "imported before")
+    sync(client, project["id"])
+    mine = make_task(client, project["id"], "mine", column="next")
+    github.open_issue(REPO, 2, "new on GitHub")
+    response, _ = during_apply(github, lambda: link(client, mine["id"], 2))
+
+    status = sync(client, project["id"])
+
+    assert status["last_error"] is None
+    assert response().status_code == 200, response().text
+    state = board(client, project["id"])
+    assert numbers(state["later"]) == [1]
+    assert [(t["id"], t["issue_number"]) for t in state["next"]] == [(mine["id"], 2)]
+
+
+@pytest.mark.parametrize(
+    ("same_task", "second_status"), [(False, 200), (True, 409)], ids=["two Tasks", "one Task"]
+)
+def test_two_links_to_one_issue_at_once_leave_it_with_one_task(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, same_task: bool, second_status: int
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    first = make_task(client, project["id"], "first", column="next")
+    second = first if same_task else make_task(client, project["id"], "second", column="next")
+    github.open_issue(REPO, 1, "the Issue")
+    # The first link starts the second one while it is writing its Task.
+    response, _ = during_apply(github, lambda: link(client, second["id"], 1))
+
+    first_response = link(client, first["id"], 1)
+
+    assert first_response.status_code == 200, first_response.text
+    assert response().status_code == second_status, response().text
+    [only] = board(client, project["id"])["next"]
+    assert (only["id"], only["issue_number"]) == (second["id"], 1)
 
 
 def test_a_sync_that_waited_its_turn_reacts_to_the_tasks_the_one_before_it_added(

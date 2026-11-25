@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, delete, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
@@ -233,6 +233,31 @@ def update_linked_tasks(session: Session, project_id: int, issues: Sequence[Issu
             session.add(task)
 
 
+def link_issue(session: Session, task: Task, issue: Issue) -> None:
+    """Make a Local Task the Linked Task of an open Issue, keeping its Column, its place among
+    the other Tasks there and its source Idea.
+
+    A Task already holding the Issue is removed, so the Issue has exactly one, and a dismissal
+    of the Issue is cancelled. The caller owns the transaction.
+    """
+    dismissal = session.get(Dismissal, (task.project_id, issue.number))
+    if dismissal is not None:
+        session.delete(dismissal)
+    for other in linked_tasks(session, task.project_id):
+        if other.issue_number == issue.number:
+            remove_task(session, other)  # not a dismissal
+            session.flush()  # the number must be free before `task` takes it
+    task.sqlmodel_update(
+        {
+            **_issue_content(issue),
+            "issue_number": issue.number,
+            "issue_state": "open",
+            "updated_at": utcnow(),
+        }
+    )
+    session.add(task)
+
+
 def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
     """Add a Linked Task per open Issue to the bottom of Later, in the order given.
 
@@ -270,6 +295,17 @@ def make_local(session: Session, task: Task) -> None:
     task.issue_url = None
     task.updated_at = utcnow()
     session.add(task)
+
+
+def unlink_all(session: Session, project_id: int) -> None:
+    """Forget the Project's tie to its Issues: its Linked Tasks become Local Tasks and its
+    dismissals are removed.
+
+    The caller owns the transaction.
+    """
+    for task in linked_tasks(session, project_id):
+        make_local(session, task)
+    session.exec(delete(Dismissal).where(col(Dismissal.project_id) == project_id))
 
 
 def create_task(

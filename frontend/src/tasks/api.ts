@@ -71,6 +71,17 @@ export function useDeleteTask(taskId: number) {
   })
 }
 
+/** Link a Local Task to an open Issue. A refusal's message says why. */
+export function useLinkTask(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (issueNumber: number) =>
+      apiPost<Task>(`/tasks/${taskId}/link`, { issue_number: issueNumber }),
+    // Also after a refusal, which can mean the board shown here is out of date.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
 /** "Sync now". A GitHub failure arrives as `last_error` in the result, not as a failed request. */
 export function useSyncProject(projectId: number) {
   const queryClient = useQueryClient()
