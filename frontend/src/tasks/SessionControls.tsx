@@ -10,25 +10,17 @@ export type Opening = {
 }
 
 /**
- * A Task's Session, on its Card and in its panel: the running marker with, if `offerTerminal`,
- * the link to its Terminal, the command that joins it and Stop, or else Start, or Resume and Start fresh for a Task with a previous conversation. A
- * Task in Done offers neither. When the Sessions can't be queried, they are still offered and the
- * refusal says why.
+ * A Task's Session, on its Card and in its panel: the running marker with the link to its
+ * Terminal, the command that joins it and Stop, or else Start, or Resume and Start fresh for a Task
+ * with a previous conversation. A Task in Done offers neither of those. When the Sessions can't be
+ * queried, they are still offered and the refusal says why.
  */
-export function SessionControls({
-  task,
-  opening,
-  offerTerminal = false,
-}: {
-  task: Task
-  opening: Opening
-  offerTerminal?: boolean
-}) {
+export function SessionControls({ task, opening }: { task: Task; opening: Opening }) {
   if (task.has_session) {
     return (
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
         <strong style={{ color: 'seagreen' }}>● Running</strong>
-        {offerTerminal && <TerminalLink taskId={task.id} />}
+        <TerminalLink taskId={task.id} />
         {task.attach_command && <AttachCommand command={task.attach_command} />}
         <StopSession taskId={task.id} title={task.title} />
       </div>
@@ -103,14 +95,23 @@ export function SessionError({
   )
 }
 
-/** Stop, behind a confirmation. */
-export function StopSession({ taskId, title }: { taskId: number; title: string }) {
+/** Stop, behind a confirmation. `onAnswered` is called once that has been answered either way. */
+export function StopSession({
+  taskId,
+  title,
+  onAnswered,
+}: {
+  taskId: number
+  title: string
+  onAnswered?: () => void
+}) {
   const stop = useStopSession()
 
   function confirmStop() {
     if (window.confirm(`Stop the Session of "${title}"? This ends Claude Code.`)) {
       stop.mutate(taskId)
     }
+    onAnswered?.()
   }
 
   return (

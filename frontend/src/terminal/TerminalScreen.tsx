@@ -4,7 +4,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { useEffect, useRef } from 'react'
+import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import { copyToClipboard } from './clipboard'
 import { handleKeys } from './keys'
 
@@ -17,6 +17,12 @@ export type Status =
 
 /** A text message from the server. Terminal bytes come as binary messages. */
 type ControlMessage = { type: 'ended' } | { type: 'error'; reason: string; message: string }
+
+/** What the owner of a Terminal's screen can ask of it. */
+export type ScreenHandle = {
+  /** Have what is typed go to the screen, and so to the Session. */
+  focus: () => void
+}
 
 export const BACKGROUND = '#111111'
 
@@ -42,15 +48,19 @@ const ENTER_ALTERNATE_SCREEN = new TextEncoder().encode(`\x1b[?${ALTERNATE_SCREE
  * read-only one the server drops all typed but the mouse wheel.
  */
 export function TerminalScreen({
+  ref,
   taskId,
   readOnly,
   onStatus,
 }: {
+  ref?: Ref<ScreenHandle>
   taskId: number
   readOnly: boolean
   onStatus: (status: Status | null) => void
 }) {
   const container = useRef<HTMLDivElement>(null)
+  const shownTerminal = useRef<Terminal>(null)
+  useImperativeHandle(ref, () => ({ focus: () => shownTerminal.current?.focus() }), [])
 
   useEffect(() => {
     const element = container.current!
@@ -74,6 +84,7 @@ export function TerminalScreen({
     handleKeys(terminal)
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
+    shownTerminal.current = terminal
     fit.fit()
 
     const clamp = ({ cols, rows }: { cols: number; rows: number }) => ({

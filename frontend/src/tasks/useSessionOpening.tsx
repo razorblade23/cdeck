@@ -27,9 +27,10 @@ type PendingStop = { holdingTitle: string; confirm: () => void }
  *
  * `dialogs` is to be rendered, and asks those questions; `askForSwap` has it ask for a Swap on
  * behalf of another request too. `refusal` is why the last Start or Resume was otherwise refused,
- * with `onStartFresh` if that is to be offered. `onOpened` is called once a Session is open.
+ * with `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
+ * Session is open, unless the caller has been unmounted meanwhile.
  */
-export function useSessionOpening(onOpened?: () => void): {
+export function useSessionOpening(onOpened: (taskId: number) => void): {
   opening: Opening
   askForSwap: (swap: PendingSwap) => void
   dialogs: ReactNode
@@ -42,7 +43,7 @@ export function useSessionOpening(onOpened?: () => void): {
   /** Each retry after a refusal keeps what the user chose for the ones before it. */
   function openSession(request: OpenSessionRequest) {
     session.mutate(request, {
-      onSuccess: () => onOpened?.(),
+      onSuccess: () => onOpened(request.taskId),
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {

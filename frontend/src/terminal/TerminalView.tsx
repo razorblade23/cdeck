@@ -1,24 +1,37 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
+import { QuickCapture } from '../ideas/QuickCapture'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
 import { useTask } from '../tasks/api'
-import { SessionError } from '../tasks/SessionControls'
+import { SessionError, StopSession } from '../tasks/SessionControls'
+import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
-import { BACKGROUND, TerminalScreen, type Status } from './TerminalScreen'
+import { BACKGROUND, TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
 import { useCloseConfirmation } from './useCloseConfirmation'
 
 const READ_ONLY_COLOUR = '#ffbf00'
 
-/** A Task's Terminal, filling the window, under a bar that says whose Session it is. */
+/**
+ * A Task's Terminal, filling the window, under a bar that says whose Session it is and offers what
+ * can be done meanwhile. There are no keyboard shortcuts here: every key is Claude Code's.
+ */
 export function TerminalView({ taskId }: { taskId: number }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [readOnly, setReadOnly] = useState(false) // not kept: a reload is interactive again
   // Counts the Sessions opened from here, each of which gets a screen of its own.
   const [opened, setOpened] = useState(0)
-  const { data: task, error: taskError, refetch: refetchTask } = useTask(taskId)
-  const project = useProjects().data?.find((p) => p.id === task?.project_id)
+  const [capturing, setCapturing] = useState(false)
+  const screen = useRef<ScreenHandle>(null)
+  const {
+    data: task,
+    error: taskError,
+    isPending: taskPending,
+    refetch: refetchTask,
+  } = useTask(taskId)
+  const projects = useProjects()
+  const project = projects.data?.find((p) => p.id === task?.project_id)
   const showOpened = useCallback(() => {
     setStatus(null)
     setOpened((count) => count + 1)
@@ -38,6 +51,15 @@ export function TerminalView({ taskId }: { taskId: number }) {
   const openable = over && !deleted && task !== undefined && task.column !== 'done' && !!project
   const resumable = openable && task.has_conversation && !task.has_session
   const resuming = opening.pending?.resume === true
+
+  // After a visit to the bar, so that the next key goes to Claude Code again, rather than pressing
+  // the bar's button once more.
+  const focusScreen = () => screen.current?.focus()
+
+  function closeCapture() {
+    setCapturing(false)
+    focusScreen()
+  }
 
   function backToBoard() {
     if (task) rememberProject(task.project_id)
@@ -75,7 +97,8 @@ export function TerminalView({ taskId }: { taskId: number }) {
             style={{
               fontSize: '1rem',
               margin: 0,
-              minWidth: 0,
+              minWidth: '8rem',
+              flexShrink: 1000, // the title gives way before the controls wrap
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -85,10 +108,42 @@ export function TerminalView({ taskId }: { taskId: number }) {
             {task.title}
           </h1>
         )}
-        <ReadOnlyToggle readOnly={readOnly} disabled={status !== null} onChange={setReadOnly} />
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            gap: '1rem',
+            marginLeft: 'auto',
+          }}
+        >
+          <ReadOnlyToggle readOnly={readOnly} disabled={status !== null} onChange={setReadOnly} />
+          {task && !hasNoSession(status) && (
+            <StopSession taskId={taskId} title={task.title} onAnswered={focusScreen} />
+          )}
+          {/* Only once the Task's Project is known, as that is what capture starts from. */}
+          <button disabled={taskPending || projects.isPending} onClick={() => setCapturing(true)}>
+            Capture idea
+          </button>
+          <SessionsMenu
+            onClose={focusScreen}
+            onOpenTerminal={(openedId) => {
+              // This Task's Session, resumed elsewhere since it ended here.
+              if (openedId === taskId && over) showOpened()
+              else focusScreen()
+            }}
+          />
+        </div>
       </header>
       <main style={{ position: 'relative', flex: 1, minHeight: 0, padding: 4 }}>
-        <TerminalScreen key={opened} taskId={taskId} readOnly={readOnly} onStatus={setStatus} />
+        <TerminalScreen
+          key={opened}
+          ref={screen}
+          taskId={taskId}
+          readOnly={readOnly}
+          onStatus={setStatus}
+        />
         {status && (
           <Notice status={status}>
             {refusal && (
@@ -113,6 +168,13 @@ export function TerminalView({ taskId }: { taskId: number }) {
         )}
       </main>
       {dialogs}
+      {capturing && (
+        <QuickCapture
+          projects={projects.data ?? []}
+          defaultProjectId={project?.id ?? null}
+          onClose={closeCapture}
+        />
+      )}
     </div>
   )
 }
@@ -128,7 +190,15 @@ function ReadOnlyToggle({
   onChange: (readOnly: boolean) => void
 }) {
   return (
-    <div style={{ display: 'flex', gap: '1rem', marginLeft: 'auto', whiteSpace: 'nowrap' }}>
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end',
+        gap: '0 1rem',
+        whiteSpace: 'nowrap',
+      }}
+    >
       {readOnly && (
         <strong role="status" style={{ color: READ_ONLY_COLOUR }}>
           Read-only: typing does nothing

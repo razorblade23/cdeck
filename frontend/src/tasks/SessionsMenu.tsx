@@ -1,17 +1,33 @@
 import { useState } from 'react'
+import { TerminalLink } from '../terminal/TerminalLink'
 import { useLiveSessions } from './api'
 import { AttachCommand, StopSession } from './SessionControls'
 
-/** The header's count of live Sessions, which opens a panel listing them all. */
-export function SessionsMenu() {
+/**
+ * The header's count of live Sessions, which opens a panel listing them all. `onClose` is called
+ * when the user closes the panel, and `onOpenTerminal` when a Terminal is opened from it, which
+ * closes it too.
+ */
+export function SessionsMenu({
+  onClose,
+  onOpenTerminal,
+}: {
+  onClose?: () => void
+  onOpenTerminal?: (taskId: number) => void
+}) {
   const [open, setOpen] = useState(false)
   const sessions = useLiveSessions().data
   // "?" rather than 0 when they can't be listed: that is not the same as nothing running.
   const count = sessions === undefined ? '…' : (sessions.list?.length ?? '?')
 
+  function close() {
+    setOpen(false)
+    onClose?.()
+  }
+
   return (
     <div style={{ position: 'relative', marginLeft: 'auto' }}>
-      <button aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
         Sessions: {count}
       </button>
       {open && (
@@ -21,7 +37,7 @@ export function SessionsMenu() {
             position: 'absolute',
             right: 0,
             top: 'calc(100% + 4px)',
-            zIndex: 10,
+            zIndex: 20, // above a Terminal and its notices
             width: '24rem',
             maxWidth: '90vw',
             maxHeight: '70vh',
@@ -36,7 +52,7 @@ export function SessionsMenu() {
         >
           <header style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
             <h2 style={{ fontSize: '1rem', margin: 0 }}>Live Sessions</h2>
-            <button onClick={() => setOpen(false)}>Close</button>
+            <button onClick={close}>Close</button>
           </header>
           {sessions === undefined && <p>Loading…</p>}
           {sessions && sessions.error !== null && (
@@ -55,6 +71,13 @@ export function SessionsMenu() {
                     {new Date(session.started_at).toLocaleString()}
                   </time>
                 </small>
+                <TerminalLink
+                  taskId={session.task_id}
+                  onOpen={() => {
+                    setOpen(false)
+                    onOpenTerminal?.(session.task_id)
+                  }}
+                />
                 <AttachCommand command={session.attach_command} />
                 <StopSession taskId={session.task_id} title={session.task_title} />
               </li>

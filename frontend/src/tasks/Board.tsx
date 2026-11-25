@@ -19,6 +19,7 @@ import {
   type CardTask,
   type ColumnName,
 } from './api'
+import { openTerminal } from '../navigation'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskPanel } from './TaskPanel'
@@ -38,7 +39,7 @@ export function Board(props: {
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
   const move = useMoveTask(projectId, allDone)
-  const { opening, askForSwap, dialogs, refusal } = useSessionOpening()
+  const { opening, askForSwap, dialogs, refusal } = useSessionOpening(openTerminal)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
   function onDragEnd({ active, over }: DragEndEvent) {
@@ -280,7 +281,7 @@ function SortableCard({
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid' }}>
-        <SessionControls task={task} opening={opening} offerTerminal />
+        <SessionControls task={task} opening={opening} />
       </div>
       {task.issue_url && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}>
