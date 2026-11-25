@@ -10,7 +10,7 @@ from cdeck.config import Settings
 from cdeck.db import MIGRATIONS_DIR, make_engine
 from cdeck.main import create_app
 
-TABLES = {"project", "task", "idea"}
+TABLES = {"project", "task", "idea", "dismissal"}
 
 
 def _step_1_database(url: str, working_dir: Path) -> None:
@@ -63,6 +63,11 @@ def test_a_step_1_database_keeps_its_tasks_as_local_tasks(tmp_path: Path) -> Non
         after = client.get("/api/projects/1/board").json()["later"]
         assert [t["title"] for t in after] == ["first", "second", "from GitHub"]
 
+        assert client.delete(f"/api/tasks/{after[2]['id']}").status_code == 204
+        client.post("/api/projects/1/sync")
+        remaining = client.get("/api/projects/1/board").json()["later"]
+        assert [t["title"] for t in remaining] == ["first", "second"]
+
 
 def _version(engine: Engine) -> list[str]:
     with engine.connect() as conn:
@@ -72,7 +77,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0003"]
+    assert _version(engine) == ["0004"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:

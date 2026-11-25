@@ -102,3 +102,25 @@ def test_a_change_made_while_a_snapshot_is_applied_waits_for_the_sync_to_finish(
     assert overtook == [False]
     assert status["last_error"] is None
     assert responses[0].is_success, responses[0].text
+
+
+def test_a_sync_that_waited_its_turn_reacts_to_the_tasks_the_one_before_it_added(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.open_issue(REPO, 1, "quick one")
+    second = Thread(target=lambda: sync(client, project["id"]))
+
+    def overlap() -> None:
+        github.close_issue(REPO, 1)
+        second.start()
+        second.join(timeout=0.5)
+
+    github.during_fetch = overlap
+
+    sync(client, project["id"])
+    second.join(timeout=10)
+
+    state = board(client, project["id"])
+    assert state["later"] == []
+    assert titles(state["done"]) == ["quick one"]

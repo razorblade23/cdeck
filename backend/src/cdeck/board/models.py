@@ -25,6 +25,13 @@ class Project(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class Dismissal(SQLModel, table=True):
+    """An Issue the user dismissed: Sync never brings it back to this Project's board."""
+
+    project_id: int = Field(foreign_key="project.id", primary_key=True)
+    issue_number: int = Field(primary_key=True)
+
+
 class Idea(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     text: str

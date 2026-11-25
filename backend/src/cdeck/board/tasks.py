@@ -1,11 +1,11 @@
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import COLUMNS, Project, Task, utcnow
+from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.github import Issue
 
@@ -197,6 +197,18 @@ def linked_issue_numbers(session: Session, project_id: int) -> set[int]:
     return set(session.exec(query))
 
 
+def linked_tasks(session: Session, project_id: int) -> list[Task]:
+    """The Project's Linked Tasks, in issue-number order."""
+    query = select(Task).where(Task.project_id == project_id, col(Task.issue_number).is_not(None))
+    return list(session.exec(query.order_by(col(Task.issue_number))))
+
+
+def dismissed_issue_numbers(session: Session, project_id: int) -> set[int]:
+    """The numbers of the Issues dismissed in this Project."""
+    query = select(Dismissal.issue_number).where(Dismissal.project_id == project_id)
+    return set(session.exec(query))
+
+
 def _issue_content(issue: Issue) -> dict[str, Any]:
     """The Task fields an Issue supplies. Column and order are never among them."""
     return {
@@ -240,6 +252,26 @@ def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue])
     _renumber(session, later)
 
 
+def remove_task(session: Session, task: Task) -> None:
+    """Delete a Task and renumber the Column it leaves. The caller owns the transaction."""
+    others = [t for t in _column_tasks(session, task.project_id, task.column) if t.id != task.id]
+    session.delete(task)
+    _renumber(session, others)
+
+
+def make_local(session: Session, task: Task) -> None:
+    """Turn a Linked Task into a Local Task, keeping its title, body and place.
+
+    The caller owns the transaction.
+    """
+    task.issue_number = None
+    task.issue_state = None
+    task.issue_labels = None
+    task.issue_url = None
+    task.updated_at = utcnow()
+    session.add(task)
+
+
 def create_task(
     session: Session,
     project_id: int,
@@ -280,7 +312,14 @@ def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task
 
 
 def delete_task(session: Session, task_id: int) -> None:
-    session.delete(get_task(session, task_id))
+    """Delete a Task for the user. Deleting a Linked Task also dismisses its Issue.
+
+    Only for deletions the user asks for: a Task that Sync removes is not a dismissal.
+    """
+    task = get_task(session, task_id)
+    if task.issue_number is not None:
+        session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
+    session.delete(task)
     session.commit()
 
 
@@ -307,20 +346,36 @@ def move_task(
     source = task.column
     if column == "now" and source != "now":
         _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+    place_task(session, task, column, position)
+    session.commit()
+    session.refresh(task)
+    return task
+
+
+def place_task(
+    session: Session,
+    task: Task,
+    column: str,
+    position: int | None = None,
+    finished_at: datetime | None = None,
+) -> None:
+    """Put a Task in `column` (bottom unless `position` is given), renumbering what changes.
+
+    A Task entering Done is finished at `finished_at` (now by default). The WIP limit isn't
+    checked here. The caller owns the transaction.
+    """
+    source = task.column
     if source != column:
         _renumber(
             session, [t for t in _column_tasks(session, task.project_id, source) if t.id != task.id]
         )
     target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
-    target.insert(min(position, len(target)), task)
+    target.insert(len(target) if position is None else min(position, len(target)), task)
     if column == "done" and source != "done":
-        task.finished_at = utcnow()
+        task.finished_at = finished_at or utcnow()
     elif column != "done":
         task.finished_at = None
     task.column = column
     task.updated_at = utcnow()
     session.add(task)
     _renumber(session, target)
-    session.commit()
-    session.refresh(task)
-    return task
