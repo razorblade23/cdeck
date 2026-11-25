@@ -155,9 +155,9 @@ class TmuxSessionHost:
         try:
             try:
                 pane = self._open(name, spec, working_dir)
-            except SessionHostError:
+            except SessionHostError as error:
                 # Looked for only now, to ask tmux no more than needed before `on_open`.
-                if not self._remove_leftover(name):
+                if not (_is_duplicate(error) and self._remove_leftover(name)):
                     raise
                 pane = self._open(name, spec, working_dir)
             on_open()
@@ -213,7 +213,7 @@ class TmuxSessionHost:
                 raise _tmux_failure(result)
         except SessionHostError as error:
             # tmux may have created the session before failing. A duplicate is another's.
-            if "duplicate session" not in str(error):
+            if not _is_duplicate(error):
                 self._discard(f"={name}")
             raise
         return result.stdout.strip()
@@ -349,6 +349,11 @@ def _no_server(stderr: str) -> bool:
 def _gone(stderr: str) -> bool:
     """Whether tmux failed only because what it was asked about is not there."""
     return _no_server(stderr) or stderr.startswith(("can't find ", "no such "))
+
+
+def _is_duplicate(error: SessionHostError) -> bool:
+    """Whether tmux refused a new session because the name is taken."""
+    return "duplicate session" in str(error)
 
 
 def _tmux_failure(result: subprocess.CompletedProcess[str]) -> SessionHostError:
