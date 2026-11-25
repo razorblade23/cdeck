@@ -311,3 +311,155 @@ def test_a_viewer_lost_without_the_session_known_to_have_ended_is_a_lost_connect
         # No message says the Session ended.
         assert last_messages(socket) == ([], 1011)
     wait_until(lambda: attachment.closed)
+
+
+READ_ONLY = "?columns=100&rows=30&read_only=true"
+
+# As a terminal reports the wheel turned over column 12 of row 7.
+WHEEL_UP = b"\x1b[<64;12;7M"
+WHEEL_DOWN = b"\x1b[<65;12;7M"
+
+
+def forwarded(socket: WebSocketTestSession, session_host: FakeSessionHost, sent: bytes) -> bytes:
+    """What reaches the Session of one message sent on a read-only Terminal."""
+    marker = b"\x1b[<65;999;999M"  # forwarded, so it shows that `sent` has been dealt with
+    attachment = viewer(session_host)
+    socket.send_bytes(sent)
+    socket.send_bytes(marker)
+    wait_until(lambda: attachment.written.endswith(marker))
+    return bytes(attachment.written.removesuffix(marker))
+
+
+def test_a_read_only_terminal_drops_typing_and_forwards_the_wheel(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int
+) -> None:
+    with terminal(client, live_task_id, READ_ONLY) as socket:
+        socket.send_bytes(b"1")
+        socket.send_bytes(b"\r")
+        socket.send_bytes(WHEEL_UP)
+        socket.send_bytes(b"\x1b")
+
+        assert forwarded(socket, session_host, WHEEL_DOWN) == WHEEL_UP + WHEEL_DOWN
+
+
+@pytest.mark.parametrize("button", [64, 65, 68, 72, 80, 93])
+def test_a_read_only_terminal_forwards_the_wheel_with_or_without_modifiers(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int, button: int
+) -> None:
+    turn = b"\x1b[<%d;1;1000M" % button
+
+    with terminal(client, live_task_id, READ_ONLY) as socket:
+        assert forwarded(socket, session_host, turn) == turn
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        b"rm -rf ~\r",
+        b"\x03",
+        b"\x1b[A\x1b[B",  # arrow keys, which is what some terminals make of the wheel
+        b"\x1b[200~pasted\ntext\x1b[201~",
+        b"\x1b[<0;5;5M",  # a click
+        b"\x1b[<0;5;5m",  # and its release
+        b"\x1b[<2;5;5M",  # a right click
+        b"\x1b[<32;5;5M",  # a drag
+        b"\x1b[<35;5;5M",  # the pointer moving
+        b"\x1b[<66;5;5M",  # a button beside the wheel's two
+        b"\x1b[<96;5;5M",  # motion
+        b"\x1b[<192;5;5M",
+        b"\x1b[<320;5;5M",  # 64, to whoever reads only its low byte
+        b"\x1b[<64;5;5m",
+        b"\x1b[<64;0;5M",
+        b"\x1b[<64;5;0M",
+        b"\x1b[<64;5M",
+        b"\x1b[<64;5;5;5M",
+        b"\x1b[<64;-5;5M",
+        b"\x1b[<64;5;99999999999M",
+        b"\x1b[<64;5\r;5M",
+        b"\x1b[<64;5;5\r",
+        b"\x1b[<64;5;5",
+        b"[<64;5;5M",
+        b"\x1b[M`%%",  # the older form of a wheel report, which tmux does not ask for
+        bytes(range(256)),
+    ],
+)
+def test_a_read_only_terminal_drops_everything_but_the_wheel(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int, sent: bytes
+) -> None:
+    with terminal(client, live_task_id, READ_ONLY) as socket:
+        assert forwarded(socket, session_host, sent) == b""
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        b"y" + WHEEL_UP,
+        WHEEL_UP + b"\r",
+        b"\x1b" + WHEEL_UP,
+        b"\x1b[<64;5;" + WHEEL_UP,
+        b"\x1b[200~" + WHEEL_UP + b"\x1b[201~",
+        b"\x1b[<0;5;5M" + WHEEL_UP + b"\x1b[<0;5;5m",
+    ],
+)
+def test_a_read_only_terminal_takes_the_wheel_out_of_whatever_surrounds_it(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int, sent: bytes
+) -> None:
+    with terminal(client, live_task_id, READ_ONLY) as socket:
+        assert forwarded(socket, session_host, sent) == WHEEL_UP
+
+
+@pytest.mark.parametrize("cut", range(1, len(WHEEL_UP)))
+def test_a_read_only_terminal_does_not_put_together_what_is_sent_in_pieces(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int, cut: int
+) -> None:
+    with terminal(client, live_task_id, READ_ONLY) as socket:
+        socket.send_bytes(WHEEL_UP[:cut])
+
+        assert forwarded(socket, session_host, WHEEL_UP[cut:]) == b""
+
+
+def test_resizes_apply_to_a_read_only_terminal(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int
+) -> None:
+    with terminal(client, live_task_id, READ_ONLY) as socket:
+        socket.send_json({"type": "resize", "columns": 90, "rows": 20})
+
+        attachment = viewer(session_host)
+        wait_until(lambda: len(attachment.sizes) == 2)
+        assert attachment.sizes == [(100, 30), (90, 20)]
+
+
+def test_a_text_message_types_nothing_on_a_read_only_terminal(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int
+) -> None:
+    with terminal(client, live_task_id, READ_ONLY) as socket:
+        socket.send_text("yes\r")
+        socket.send_text(WHEEL_UP.decode())
+
+        assert forwarded(socket, session_host, b"") == b""
+
+
+def test_a_terminal_that_says_it_is_not_read_only_types_into_the_session(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int
+) -> None:
+    # One that says nothing about it does too: see the tests of typing above.
+    with terminal(client, live_task_id, "?columns=100&rows=30&read_only=false") as socket:
+        socket.send_bytes(b"yes\r")
+
+        attachment = viewer(session_host)
+        wait_until(lambda: attachment.written)
+        assert attachment.written == b"yes\r"
+
+
+@pytest.mark.parametrize("value", ["", "maybe", "2"])
+def test_a_terminal_must_say_clearly_whether_it_is_read_only(
+    client: TestClient, session_host: FakeSessionHost, task_id: int, value: str
+) -> None:
+    session_host.open(task_id)
+    query = f"?columns=80&rows=24&read_only={value}"
+
+    with pytest.raises(WebSocketDisconnect) as closed, terminal(client, task_id, query):
+        pass
+
+    assert closed.value.code == 1008
+    assert session_host.attachments == []

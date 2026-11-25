@@ -20,13 +20,16 @@ const MAX_SIZE = 1000 // the most columns or rows the server accepts
 /**
  * The screen of a Task's Session, filling its parent, over a WebSocket of its own. Unmounting it
  * disconnects, which leaves the Session running. `onClosed` must be stable, as a new one would
- * reconnect.
+ * reconnect. So does changing `readOnly`, which is a property of the connection: on a read-only
+ * one the server drops all typed but the mouse wheel.
  */
 export function TerminalScreen({
   taskId,
+  readOnly,
   onClosed,
 }: {
   taskId: number
+  readOnly: boolean
   onClosed: (closed: Closed) => void
 }) {
   const container = useRef<HTMLDivElement>(null)
@@ -55,6 +58,7 @@ export function TerminalScreen({
     const url = new URL(`/ws/tasks/${taskId}/terminal`, window.location.href)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     for (const [name, value] of Object.entries(size())) url.searchParams.set(name, String(value))
+    url.searchParams.set('read_only', String(readOnly))
     const socket = new WebSocket(url)
     socket.binaryType = 'arraybuffer'
 
@@ -97,7 +101,7 @@ export function TerminalScreen({
       socket.close()
       terminal.dispose()
     }
-  }, [taskId, onClosed])
+  }, [taskId, readOnly, onClosed])
 
   // The fit addon measures this element, so it must have no padding of its own.
   return <div ref={container} style={{ height: '100%', overflow: 'hidden' }} />

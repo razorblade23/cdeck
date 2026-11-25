@@ -85,6 +85,8 @@ Each Task's Terminal has its own address, `/tasks/<task id>/terminal`, so a relo
 
 A Terminal says when its Session has ended or its connection has dropped; reload the page to reconnect. Keys your browser keeps for itself, such as Ctrl+W, don't reach Claude Code.
 
+A Terminal is interactive when it opens. Tick **Read-only** in its bar to look without touching, so that a stray keypress can't answer a permission prompt: the bar then says so, and cdeck passes nothing you type, paste or click to the Session. The mouse wheel still scrolls (leave tmux's copy mode by scrolling to the bottom), and the window still follows your screen's size. cdeck's server enforces this, one connection at a time, so changing the box reconnects, other viewers stay as they are, and a reload opens the Terminal interactive again. It guards against slips, not against anyone who can reach cdeck.
+
 The mouse wheel scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
 
 The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.

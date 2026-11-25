@@ -23,10 +23,15 @@ from threading import Thread
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from helpers import live_ids
+from starlette.testclient import WebSocketTestSession
+from test_projects import make_project
 from test_sync_timer import wait_until
+from test_tasks import make_task
 
 from cdeck.config import Settings
+from cdeck.main import create_app
 from cdeck.session_host import (
     Attachment,
     NewConversation,
@@ -1388,6 +1393,78 @@ def test_the_wheel_reaches_a_claude_that_takes_the_mouse(tmux: Tmux, tmp_path: P
         await viewer.close()
 
     asyncio.run(view())
+
+
+@contextlib.contextmanager
+def read_only_terminal(host: TmuxSessionHost, tmp_path: Path) -> Iterator[WebSocketTestSession]:
+    """The app's read-only Terminal on the host's Session for Task 1."""
+    settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
+    with TestClient(create_app(settings, session_host=host)) as client:
+        assert make_task(client, make_project(client, tmp_path)["id"])["id"] == 1
+        path = "/ws/tasks/1/terminal?columns=80&rows=24&read_only=true"
+        with client.websocket_connect(path, headers={"origin": "http://testserver"}) as socket:
+            yield socket
+
+
+def receive_until(socket: WebSocketTestSession, *wanted: bytes) -> None:
+    """Receive the Terminal's output until it holds all of these."""
+    output = b""
+    while not all(part in output for part in wanted):
+        output += socket.receive_bytes()
+
+
+def scrolled_back(tmux: Tmux) -> str:
+    """How many lines copy mode has scrolled back, empty outside it."""
+    shown = tmux.run("display-message", "-p", "-t", "=task-1:", "#{scroll_position}")
+    return shown.stdout.strip()
+
+
+# In the SGR form, in which tmux asks the viewer's terminal to report the mouse.
+SGR_MOUSE = b"\x1b[?1006h"
+
+
+def test_the_wheel_scrolls_back_through_a_read_only_terminal(tmux: Tmux, tmp_path: Path) -> None:
+    printed = r"os.write(1, b''.join(b'line %d.\r\n' % n for n in range(1, 201)))"
+    host = scrolling_session(tmux, tmp_path, printed)
+
+    with read_only_terminal(host, tmp_path) as socket:
+        receive_until(socket, b"line 200.", SGR_MOUSE)
+
+        for _ in range(4):
+            socket.send_bytes(WHEEL_UP)
+
+        receive_until(socket, b"line 165.")  # long scrolled out of sight
+        wait_until(lambda: scrolled_back(tmux) == "15")  # the first turn only enters copy mode
+
+        # `q` would leave copy mode, and the arrows would move in it.
+        for typed in (b"q", b"\x1b[A", b"1\r"):
+            socket.send_bytes(typed)
+        socket.send_bytes(WHEEL_UP)
+        wait_until(lambda: scrolled_back(tmux) == "20")
+
+        for _ in range(8):
+            socket.send_bytes(WHEEL_DOWN)
+        wait_until(lambda: not copy_mode(tmux))  # back at the bottom
+
+    assert (tmux.claude.parent / "typed").read_bytes() == b""
+
+
+def test_only_the_wheel_reaches_a_claude_that_takes_the_mouse_from_a_read_only_terminal(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    taken = r"os.write(1, b'\x1b[?1049h\x1b[?1000h\x1b[?1006hfullscreen')"
+    host = scrolling_session(tmux, tmp_path, taken)
+    typed = tmux.claude.parent / "typed"
+    click = b"\x1b[<0;5;5M\x1b[<0;5;5m"
+
+    with read_only_terminal(host, tmp_path) as socket:
+        receive_until(socket, b"fullscreen", SGR_MOUSE)
+
+        for sent in (b"y\r", click, WHEEL_UP, b"\x03", WHEEL_DOWN):
+            socket.send_bytes(sent)
+
+        wait_until(lambda: typed.read_bytes().endswith(WHEEL_DOWN))
+        assert typed.read_bytes() == WHEEL_UP + WHEEL_DOWN
 
 
 @contextlib.contextmanager
