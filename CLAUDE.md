@@ -1,5 +1,9 @@
 # CLAUDE.md
 
+## Shell
+
+The shell is zsh. Arrays are indexed from 1, not 0.
+
 ## Agent skills
 
 ### Issue tracker
