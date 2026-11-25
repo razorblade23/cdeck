@@ -1696,3 +1696,124 @@ def test_a_viewer_cannot_be_attached_when_tmux_does_not_answer(
             tmux.host().attach(1, 80, 24)
 
     assert child_processes() == []
+
+
+def claude_pane(tmux: Tmux) -> str:
+    """The id of the pane of Task 1's Claude Code, wherever it is; empty if it is gone."""
+    panes = tmux.run("list-panes", "-a", "-F", "#{pane_id} #{@cdeck_claude}").stdout
+    return "".join(line.split()[0] for line in panes.splitlines() if line.endswith(" 1"))
+
+
+def move_claude(tmux: Tmux, to: str) -> None:
+    """Rearrange the tmux session of Task 1 around Claude's pane, as the user might."""
+    claude = claude_pane(tmux)
+    split = ("split-window", "-d", "-t", claude, "sleep", "30")
+    join = ("join-pane", "-d", "-s", claude, "-t", "=mine:")
+    commands = {
+        "alone": [],
+        "beside a pane of the user's": [split],
+        "beside a window of the user's": [("new-window", "-d", "-t", "=task-1:", "sleep", "30")],
+        "in a window the user broke off": [
+            split,
+            ("break-pane", "-d", "-s", claude, "-t", "=task-1:"),
+        ],
+        "in a session of the user's": [split, join],
+        "all that was left, moved to a session of the user's": [join],
+    }
+    for command in commands[to]:
+        result = tmux.run(*command)
+        assert result.returncode == 0, result.stderr
+
+
+def launch_staying_session(tmux: Tmux, tmp_path: Path) -> None:
+    """A Session for Task 2, with a `claude` of its own that stays."""
+    claude = tmp_path / "staying-claude"
+    claude.write_text("#!/bin/sh\nexec sleep 30\n")
+    claude.chmod(0o755)
+    tmux.host(claude_command=str(claude)).launch(2, str(tmp_path), new("Task: u"))
+
+
+def assert_the_next_viewer_is_shown_no_error(tmux: Tmux) -> None:
+    """Attach to Task 2's Session. tmux shows an error it kept from a command that no client
+    ran to the next client to join, putting the pane into a mode that takes what is typed.
+    """
+
+    async def view() -> None:
+        viewer = tmux.host().attach(2, 80, 24)
+        await eventually(lambda: viewers(tmux))
+        mode = tmux.run("display-message", "-p", "-t", "=task-2:", "#{pane_in_mode}")
+        shown = tmux.run("capture-pane", "-p", "-M", "-t", "=task-2:").stdout.strip()
+        assert mode.stdout.strip() == "0", shown
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "alone",
+        "beside a pane of the user's",
+        "beside a window of the user's",
+        "in a window the user broke off",
+        "in a session of the user's",
+        "all that was left, moved to a session of the user's",
+    ],
+)
+@pytest.mark.parametrize("how", ["claude-exits", "stopped", "kill-pane", "kill-window"])
+def test_a_session_closing_leaves_no_error_for_the_next_viewer(
+    tmux: Tmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    where: str,
+) -> None:
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30").returncode == 0
+    # Launched first: tmux runs some hooks as if for the newest session, so this way those
+    # of the Session that closes are run.
+    launch_staying_session(tmux, tmp_path)
+    host = interactive_session(tmux, tmp_path)
+    move_claude(tmux, where)
+    claude = claude_pane(tmux)
+    moved_away = "session of the user's" in where
+
+    if how == "claude-exits":
+        tmux.let_claude_exit()
+    elif how == "stopped":
+        host.stop(1)
+    else:
+        # As typed in a pane of the user's in the Session, if there is one: tmux runs the
+        # hook for a `kill-pane` only when it is given from the Session itself.
+        panes = tmux.run("list-panes", "-a", "-F", "#{session_name} #{pane_id}").stdout
+        for session, pane in map(str.split, panes.splitlines()):
+            if session == "task-1" and pane != claude:
+                monkeypatch.setenv("TMUX_PANE", pane)
+        result = tmux.run(how, "-t", claude)
+        assert (result.returncode, result.stderr) == (0, "")
+
+    # Claude's pane goes, except when a Stop leaves it where the user moved it.
+    if not (how == "stopped" and moved_away):
+        wait_until(lambda: claude_pane(tmux) == "")
+    if how in ("claude-exits", "stopped"):
+        wait_until(lambda: "task-1" not in tmux.session_names())
+
+    assert_the_next_viewer_is_shown_no_error(tmux)
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["alone", "beside-a-pane-of-the-users"])
+def test_a_failed_launch_leaves_no_error_for_the_next_viewer(
+    tmux: Tmux, tmp_path: Path, split: bool
+) -> None:
+    launch_staying_session(tmux, tmp_path)
+    claude = exiting_claude(tmp_path, "sleep 0.5; exit 1")
+    host = tmux.host(claude_command=claude, watch_seconds=10)
+
+    def add_a_pane() -> None:
+        if split:
+            added = tmux.run("split-window", "-d", "-t", "=task-1:", "sleep", "30")
+            assert added.returncode == 0
+
+    with pytest.raises(SessionHostError, match="exited with status 1"):
+        host.launch(1, str(tmp_path), new(), on_open=add_a_pane)
+
+    assert_the_next_viewer_is_shown_no_error(tmux)
