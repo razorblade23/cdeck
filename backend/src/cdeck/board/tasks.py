@@ -4,6 +4,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import now_holds
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -115,32 +116,57 @@ def _make_room_in_now(
     entering: Task | None,
     swap_out_task_id: int | None,
     swap_destination: str | None,
-) -> None:
+) -> int | None:
     """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
 
-    `entering` is the Task being moved in (None when a new Task is being created). Nothing is
-    changed unless the entry is allowed; the caller commits.
+    Slots held for Tasks whose Sessions are still opening count as taken. `entering` is the Task
+    being moved in (None when a new Task is being created). Returns the id of the Task swapped
+    out, or None if there was room. Nothing is changed unless the entry is allowed; the caller
+    commits.
     """
     if swap_destination is not None and swap_destination not in COLUMNS[1:]:
         raise InvalidInput(
             "swap_destination_invalid", "A swapped-out Task goes to Next, Later or Done."
         )
     now = _now_tasks(session)
-    if len(now) < WIP_CAP:
-        return  # room in Now: any swap request is moot
+    entering_ids = set() if entering is None else {entering.id}
+
+    def fits(out_id: int | None = None) -> bool:
+        """Whether the Task can enter, with `out_id` leaving Now, without passing the cap."""
+        leaving = set() if out_id is None else {out_id}
+        after = ({t.id for t in now} - leaving) | entering_ids
+        taken = now_holds.occupancy(after, moving=leaving | entering_ids)
+        return taken + (entering is None) <= WIP_CAP
+
+    if fits():
+        return None  # room in Now: any swap request is moot
     if swap_out_task_id is None:
-        raise RuleViolation(
-            "wip_limit_reached",
-            f"Now already holds {len(now)} Tasks.",
-            target=WIP_TARGET,
-            cap=WIP_CAP,
-            now_tasks=[_strip_entry(t, _project_names(session)) for t in now],
-        )
+        # A Swap is only asked for where Now is full and one would get the Task in.
+        if len(now) >= WIP_CAP and any(fits(t.id) for t in now):
+            raise RuleViolation(
+                "wip_limit_reached",
+                f"Now already holds {len(now)} Tasks.",
+                target=WIP_TARGET,
+                cap=WIP_CAP,
+                now_tasks=[_strip_entry(t, _project_names(session)) for t in now],
+            )
+        raise _slot_held()
     outgoing = get_task(session, swap_out_task_id)
-    if outgoing.column != "now" or (entering is not None and outgoing.id == entering.id):
+    if outgoing.column != "now" or outgoing.id in entering_ids:
         raise InvalidInput("swap_out_not_in_now", "The Task to swap out must be in Now.")
     ensure_not_archived(get_project(session, outgoing.project_id))
+    if not fits(outgoing.id):
+        raise _slot_held()
     place_task(session, outgoing, swap_destination or "next", position=0)
+    return outgoing.id
+
+
+def _slot_held() -> RuleViolation:
+    return RuleViolation(
+        "now_slot_held",
+        "A slot in Now is held for a Task whose Claude Code is still starting. "
+        "Try again in a few seconds.",
+    )
 
 
 def add_task(
@@ -252,6 +278,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     For deletions the user didn't ask for. The caller owns the transaction.
     """
     others = [t for t in _column_tasks(session, task.project_id, task.column) if t.id != task.id]
+    now_holds.note_leaving(session, task.id)
     session.delete(task)
     _renumber(session, others)
 
@@ -319,6 +346,7 @@ def delete_task(
         )
     if task.issue_number is not None:
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
+    now_holds.note_leaving(session, task.id)
     session.delete(task)
     if live:
         session.flush()  # nothing may be left to fail in the database once Claude is stopped
@@ -365,15 +393,17 @@ def move_task(
 
 def move_into_now(
     session: Session, task: Task, swap_out_task_id: int | None, swap_destination: str | None
-) -> None:
+) -> int | None:
     """Move a Task to the bottom of Now, with a Swap if Now is full and one is given.
 
-    A Task already in Now keeps its place. The caller owns the transaction.
+    Returns the id of the Task swapped out, if one was. A Task already in Now keeps its place.
+    The caller owns the transaction.
     """
     if task.column == "now":
-        return
-    _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+        return None
+    swapped_out = _make_room_in_now(session, task, swap_out_task_id, swap_destination)
     place_task(session, task, "now")
+    return swapped_out
 
 
 def place_task(
@@ -390,6 +420,7 @@ def place_task(
     """
     source = task.column
     if source != column:
+        now_holds.note_leaving(session, task.id)
         _renumber(
             session, [t for t in _column_tasks(session, task.project_id, source) if t.id != task.id]
         )

@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import now_holds
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -253,10 +254,12 @@ def _open_session(
 
     Every check that can refuse comes before anything is stopped or launched, and neither the
     board nor the stored id is changed unless the launch succeeds. The launch lasts a few
-    seconds, so the database's write lock is held only until the Session is listed as live, and
-    the board is looked at again afterwards. A Task that can then no longer have a Session has
-    its new one stopped and the request refused, except that one moved to Done meanwhile stays
-    there with its Session.
+    seconds, so the database's write lock is held only until the Session is listed as live. For
+    the rest of that time the Task's slot in Now, and the Swap, are held, so the WIP limit can't
+    refuse the request afterwards. A board change made meanwhile wins: a Task that has left its
+    Column stays where it was moved, with its Session, and the request moves and swaps nothing.
+    A Task that was deleted, or whose Project was archived, has its new Session stopped and the
+    request refused.
     """
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
@@ -273,33 +276,41 @@ def _open_session(
             raise _launch_failed(states.error)
         to_stop = _sessions_to_stop(db, states, task, project, stop_other_session)
         working_dir = project.working_dir
+        enters_now = task.column != "now"
         # Moved only to find out whether it can be, and rolled back once the Session is open.
-        move_into_now(db, task, swap_out_task_id, swap_destination)
+        swapped_out = move_into_now(db, task, swap_out_task_id, swap_destination)
         db.flush()
-        for other_task_id in to_stop:  # first: a Project never has two Sessions
-            end_session(host, other_task_id)
+        # Taken under the same write lock as the checks, so nothing comes between them.
+        hold = now_holds.take(task_id, swapped_out) if enters_now else None
         try:
-            # Whoever takes the write lock next finds the Session live.
-            host.launch(task_id, working_dir, conversation, on_open=db.rollback)
-        except SessionHostError as error:
-            db.rollback()  # in case it never opened
-            raise _launch_failed(str(error), error.output) from error
+            for other_task_id in to_stop:  # first: a Project never has two Sessions
+                end_session(host, other_task_id)
+            try:
+                # Whoever takes the write lock next finds the Session live.
+                host.launch(task_id, working_dir, conversation, on_open=db.rollback)
+            except SessionHostError as error:
+                db.rollback()  # in case it never opened
+                raise _launch_failed(str(error), error.output) from error
 
-        try:
-            lock_out_other_changes(db)
-            task = get_task(db, task_id)
-            _ensure_same_task(task, identity)
-            ensure_not_archived(get_project(db, task.project_id))
-            if task.column != "done":  # one finished meanwhile is not taken out of Done
-                move_into_now(db, task, swap_out_task_id, swap_destination)
-            task.conversation_id = conversation.id
-            db.add(task)
-            db.commit()
-        except Exception:
-            # Under the write lock still, so no other request can be opening a Session.
-            _stop_unwanted(host, task_id)
-            db.rollback()
-            raise
+            try:
+                lock_out_other_changes(db)
+                task = get_task(db, task_id)
+                _ensure_same_task(task, identity)
+                ensure_not_archived(get_project(db, task.project_id))
+                # A hold that is gone means the Task was moved meanwhile, and that move wins.
+                if hold is not None and now_holds.release(hold):
+                    move_into_now(db, task, hold.swap_out_task_id, swap_destination)
+                task.conversation_id = conversation.id
+                db.add(task)
+                db.commit()
+            except Exception:
+                # Under the write lock still, so no other request can be opening a Session.
+                _stop_unwanted(host, task_id)
+                db.rollback()
+                raise
+        finally:
+            if hold is not None:
+                now_holds.release(hold)
     db.refresh(task)
     return task
 
