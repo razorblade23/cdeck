@@ -55,7 +55,7 @@ async def terminal(
     read_only: Annotated[bool, Query()] = False,
 ) -> None:
     # The access middleware refuses a foreign Origin but lets a request without one pass. A
-    # browser always sends one here, and this connection types into a shell.
+    # browser always sends one here, and this connection types into a Session.
     if "origin" not in websocket.headers:
         await websocket.close(POLICY_VIOLATION)
         return

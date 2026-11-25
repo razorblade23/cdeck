@@ -70,6 +70,13 @@ class ListedSession:
     attach_command: str
 
 
+def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
+    """The refusal of a request that needs the Sessions, which the host couldn't tell. `undone`
+    says what that kept from being done.
+    """
+    return UpstreamFailure("sessions_unreadable", f"Could not {undone}: {why}")
+
+
 def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     """The live Sessions of all Projects, oldest first.
 
@@ -78,9 +85,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     try:
         live = {s.task_id: s.started_at for s in host.live_sessions()}
     except SessionHostError as error:
-        raise UpstreamFailure(
-            "sessions_unreadable", f"Could not list the Sessions: {error}"
-        ) from error
+        raise _sessions_unreadable("list the Sessions", str(error)) from error
     query = select(Task, Project).join(Project).where(col(Task.id).in_(live))
     found = sorted(db.exec(query).all(), key=lambda row: (live[row[0].id], row[0].id))
     return [
@@ -110,9 +115,7 @@ def attach_viewer(
     get_task(db, task_id)
     states = read_states(host)
     if states.error is not None:
-        raise UpstreamFailure(
-            "sessions_unreadable", f"Could not check for the Session: {states.error}"
-        )
+        raise _sessions_unreadable("check for the Session", states.error)
     if not states.has_session(task_id):
         raise RuleViolation("no_session", "This Task has no live Session.", task_id=task_id)
     try:

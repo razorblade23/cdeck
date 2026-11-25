@@ -1770,7 +1770,7 @@ def test_a_session_closing_leaves_no_error_for_the_next_viewer(
 ) -> None:
     assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30").returncode == 0
     # Launched first: tmux runs some hooks as if for the newest session, so this way those
-    # of the Session that closes are run.
+    # of the Session that ends are run.
     launch_staying_session(tmux, tmp_path)
     host = interactive_session(tmux, tmp_path)
     move_claude(tmux, where)

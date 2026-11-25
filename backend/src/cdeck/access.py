@@ -27,6 +27,11 @@ class Authority(NamedTuple):
     port: int | None
 
 
+class Refusal(NamedTuple):
+    reason: str
+    message: str  # meant for the user
+
+
 def parse_authority(value: str) -> Authority | None:
     """The host, lower case and without brackets, and the port of a `host[:port]`."""
     match = AUTHORITY.fullmatch(value.lower())
@@ -69,23 +74,22 @@ class AccessMiddleware:
                 if scope["type"] == "websocket":
                     response = WebSocketClose(code=WEBSOCKET_POLICY_VIOLATION)
                 else:
-                    reason, message = refusal
-                    response = JSONResponse({"reason": reason, "message": message}, status_code=403)
+                    response = JSONResponse(refusal._asdict(), status_code=403)
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
-    def _refusal(self, headers: Headers) -> tuple[str, str] | None:
-        """Why the request is refused, as a reason and a message, or None if it may pass."""
+    def _refusal(self, headers: Headers) -> Refusal | None:
+        """Why the request is refused, or None if it may pass."""
         hosts = headers.getlist("host")
         host = parse_authority(hosts[0]) if len(hosts) == 1 else None
         if host is None or host.host not in self.allowed_hosts:
-            return (
+            return Refusal(
                 "host_not_allowed",
                 "cdeck does not answer for this host name. "
                 "Add it to CDECK_ALLOWED_HOSTS to allow it.",
             )
         origins = headers.getlist("origin")
         if origins and (len(origins) > 1 or not is_origin_of(origins[0], host)):
-            return ("origin_not_allowed", "cdeck does not answer pages from another origin.")
+            return Refusal("origin_not_allowed", "cdeck does not answer pages from another origin.")
         return None

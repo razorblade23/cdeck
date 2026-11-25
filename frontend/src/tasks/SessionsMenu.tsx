@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { LAYERS } from '../layers'
 import { TerminalLink } from '../terminal/TerminalLink'
 import { useLiveSessions } from './api'
 import { AttachCommand, StopSession } from './SessionControls'
@@ -37,7 +38,7 @@ export function SessionsMenu({
             position: 'absolute',
             right: 0,
             top: 'calc(100% + 4px)',
-            zIndex: 20, // above a Terminal and its notices
+            zIndex: LAYERS.sessionsMenu,
             width: '24rem',
             maxWidth: '90vw',
             maxHeight: '70vh',

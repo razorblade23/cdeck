@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react'
 import { TerminalLink } from '../terminal/TerminalLink'
-import { launchOutput, useStopSession, type OpenSessionRequest, type Task } from './api'
+import {
+  launchOutput,
+  sessionOffer,
+  useStopSession,
+  type OpenSessionRequest,
+  type Task,
+} from './api'
 
 /** What a Card or panel needs to offer Start and Resume. */
 export type Opening = {
@@ -26,7 +32,8 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
       </div>
     )
   }
-  if (task.column === 'done') return null
+  const offer = sessionOffer(task)
+  if (offer === null) return null
   const { pending, onOpenSession } = opening
   const underWay = pending?.taskId === task.id ? pending : null
 
@@ -45,7 +52,7 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-      {task.has_conversation ? (
+      {offer === 'resume' ? (
         <>
           {button(true, 'Resume', 'Resuming…')}
           {button(false, 'Start fresh', 'Starting…')}

@@ -525,21 +525,21 @@ class _TmuxAttachment:
     that is full, it is tmux that has to wait.
     """
 
-    def __init__(self, terminal: int, client: subprocess.Popen[bytes]) -> None:
-        self._terminal: int | None = terminal  # None once closed
+    def __init__(self, pty_fd: int, client: subprocess.Popen[bytes]) -> None:
+        self._pty_fd: int | None = pty_fd  # of cdeck's end; None once closed
         self._client = client
         self._waiting: set[asyncio.Future[None]] = set()
 
     async def read(self) -> bytes:
         loop = asyncio.get_running_loop()
-        while self._terminal is not None:
+        while self._pty_fd is not None:
             # Waited for even when there is output already, so that a client printing without
             # pause leaves the event loop its turns.
             await self._ready(loop.add_reader, loop.remove_reader)
-            if self._terminal is None:
+            if self._pty_fd is None:
                 break
             try:
-                return os.read(self._terminal, READ_BYTES)
+                return os.read(self._pty_fd, READ_BYTES)
             except BlockingIOError:
                 continue
             except OSError as error:
@@ -551,9 +551,9 @@ class _TmuxAttachment:
     async def write(self, data: bytes) -> None:
         loop = asyncio.get_running_loop()
         left = memoryview(data)
-        while left and self._terminal is not None:
+        while left and self._pty_fd is not None:
             try:
-                left = left[os.write(self._terminal, left) :]
+                left = left[os.write(self._pty_fd, left) :]
             except BlockingIOError:
                 await self._ready(loop.add_writer, loop.remove_writer)
             except OSError as error:
@@ -562,36 +562,36 @@ class _TmuxAttachment:
                 break
 
     def resize(self, columns: int, rows: int) -> None:
-        if self._terminal is not None:
-            termios.tcsetwinsize(self._terminal, (rows, columns))
+        if self._pty_fd is not None:
+            termios.tcsetwinsize(self._pty_fd, (rows, columns))
 
     async def close(self) -> None:
-        terminal, self._terminal = self._terminal, None
-        if terminal is None:
+        pty_fd, self._pty_fd = self._pty_fd, None
+        if pty_fd is None:
             return
         loop = asyncio.get_running_loop()
-        loop.remove_reader(terminal)
-        loop.remove_writer(terminal)
+        loop.remove_reader(pty_fd)
+        loop.remove_writer(pty_fd)
         for waiting in self._waiting:
             _wake(waiting)
-        os.close(terminal)
+        os.close(pty_fd)
         self._client.terminate()
         # Carried through even if the caller is cancelled, as when cdeck shuts down.
         await asyncio.shield(asyncio.to_thread(_reap, self._client))
 
     async def _ready(self, watch: Callable[..., object], unwatch: Callable[[int], object]) -> None:
-        """Wait until the terminal can be read from or written to, or is closed."""
-        terminal = self._terminal
-        assert terminal is not None
+        """Wait until the pty can be read from or written to, or is closed."""
+        pty_fd = self._pty_fd
+        assert pty_fd is not None
         waiting: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        watch(terminal, _wake, waiting)
+        watch(pty_fd, _wake, waiting)
         self._waiting.add(waiting)
         try:
             await waiting
         finally:
             self._waiting.discard(waiting)
-            if self._terminal is not None:  # closing has unwatched it already
-                unwatch(terminal)
+            if self._pty_fd is not None:  # closing has unwatched it already
+                unwatch(pty_fd)
 
 
 def _wake(waiting: asyncio.Future[None]) -> None:
