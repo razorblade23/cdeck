@@ -9,6 +9,7 @@ import {
 } from './projects/api'
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
+import { SyncNow } from './tasks/SyncNow'
 import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
@@ -142,6 +143,9 @@ export default function App() {
                 <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
               </h1>
               <ArchiveButton key={current.id} project={current} />
+              {current.github_repo && (
+                <SyncNow key={`sync-${current.id}`} projectId={current.id} />
+              )}
               <Board
                 key={current.id}
                 projectId={current.id}

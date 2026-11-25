@@ -8,6 +8,7 @@ export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
 export type NowTask = components['schemas']['NowTaskRead']
+export type SyncStatus = components['schemas']['SyncStatusRead']
 export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
 
@@ -64,6 +65,15 @@ export function useDeleteTask(taskId: number) {
   return useMutation({
     mutationFn: () => apiDelete(`/tasks/${taskId}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+/** "Sync now". A GitHub failure arrives as `last_error` in the result, not as a failed request. */
+export function useSyncProject(projectId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiPost<SyncStatus>(`/projects/${projectId}/sync`, undefined),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
 
