@@ -35,9 +35,11 @@ const SETTLED_MS = 5000
 
 const RESET = '\x1bc'
 const HIDE_CURSOR = '\x1b[?25l'
-// A tmux client draws on the alternate screen, and enters it before anything else.
+// A tmux client begins to draw with an escape sequence, and one that has nothing to draw prints
+// why as plain text. Which sequence comes first depends on the user's tmux config.
+const ESCAPE = 0x1b
+// What a tmux client draws on, unless the user's tmux config turns it off.
 const ALTERNATE_SCREEN = 1049
-const ENTER_ALTERNATE_SCREEN = new TextEncoder().encode(`\x1b[?${ALTERNATE_SCREEN}h`)
 
 /**
  * The screen of a Task's Session, filling its parent, over a WebSocket of its own. A lost
@@ -126,7 +128,7 @@ export function TerminalScreen({
         const output = new Uint8Array(data)
         if (!heard) {
           heard = true
-          drawing = ENTER_ALTERNATE_SCREEN.every((byte, i) => output[i] === byte)
+          drawing = output[0] === ESCAPE
           if (drawing || !shown) terminal.write(RESET)
           if (drawing) {
             shown = live = true
@@ -187,9 +189,10 @@ export function TerminalScreen({
 
 /**
  * As its client exits, tmux clears the screen and then leaves the alternate screen, which it does
- * at no other time. A viewer far behind may get only part of that, or none. This saves the screen
- * before it is cleared or left, and returns a function that, once all output so far is drawn, puts
- * the saved one back if the screen has since been left, or is still cleared.
+ * at no other time. A user's tmux config may keep it off that screen, and then it only clears. A
+ * viewer far behind may get only part of that, or none. This saves the screen before it is cleared
+ * or left, and returns a function that, once all output so far is drawn, puts the saved one back
+ * if the screen has since been left, or is still cleared.
  */
 function keepLastScreen(terminal: Terminal): () => void {
   const serializer = new SerializeAddon()
@@ -208,9 +211,8 @@ function keepLastScreen(terminal: Terminal): () => void {
   }
 
   function save() {
-    if (terminal.buffer.active.type === 'alternate' && !blank()) {
-      saved = serializer.serialize({ excludeModes: true })
-    }
+    // Without what has scrolled away, which tmux keeps itself.
+    if (!blank()) saved = serializer.serialize({ excludeModes: true, scrollback: 0 })
   }
 
   // Each handler returns false, which leaves the sequence to be carried out as usual.
