@@ -39,7 +39,7 @@ Non-goals:
 | Inbox | One shared holding area for Ideas captured mid-work, each optionally tied to a Project. Not a Column. |
 | Idea | Raw text in the Inbox, not yet a Task. Promoted into one or more Tasks, or dropped (ADR-0001). |
 | Session | A Claude Code instance tied to a Task, running in its own tmux session. |
-| Task state | Derived from the session: idle, running, needs input, done. Updated by Claude Code hooks. Separate from the Column. |
+| Session state | What a live Session is doing: Working, Needs input or Ready. Reported by Claude Code hooks, gone when the Session ends, separate from the Column. |
 | Handoff note | A short "where I left off" summary per Task, so picking work back up takes seconds. |
 | Focus view | A screen that shows only the current Task, its session and the next step. |
 
@@ -51,7 +51,7 @@ Vocabulary is defined in [`GLOSSARY.md`](GLOSSARY.md); decisions are in [`docs/a
 - **WIP limit.** Now refuses a third Task, counted across all Projects. Adding one offers a Swap: pick which Task leaves Now, and it goes to the top of Next in its own Project.
 - **Start a session from a card.** One click creates a tmux session in the project directory and runs `claude` with the card's issue as the starting prompt.
 - **Live terminal per card.** The card opens the real Claude Code terminal in the browser, full fidelity. I can type into it or open it read-only.
-- **Status from hooks.** A Task's state changes to "needs input" when Claude asks something and to "done" when a run finishes, with no polling.
+- **Status from hooks.** A Session reads Needs input when Claude asks something and Ready when a turn finishes, and the change is pushed to the board.
 - **Quick capture.** One keypress or a single input field drops an Idea into the Inbox, tied by default to the Project you're viewing. Works from the phone too.
 - **Auto handoff notes.** When a session stops, Claude writes a two-line summary onto the card.
 - **Focus view.** Hides the board and shows only the current card and its terminal.
@@ -77,9 +77,9 @@ The recommended approach mixes A and C: the real terminal is the main view, and 
 
 ### C. Claude Code hooks for status
 
-- Configure hooks (`SessionStart`, `Notification`, `Stop`, optionally `PreToolUse`/`PostToolUse`) to call the dashboard API with the task id.
-- The task id can be passed through an environment variable set when the session is spawned.
-- The board pushes changes to the browser over SSE or a WebSocket.
+- cdeck passes command hooks to each Session at launch with `claude --settings`.
+- A hook records the Session state on the Session's own tmux session (ADR-0005).
+- cdeck watches tmux and pushes changes to the browser over SSE.
 - Same mechanism as the Discord bridge, aimed at the board.
 
 ### D. GitHub sync
@@ -93,20 +93,20 @@ A FastAPI backend with a React single-page frontend. Most of the app's work happ
 
 Docker is optional; the app needs direct access to tmux and the project directories, so running it on the host as a systemd service is simpler. In production it is still **one process**: FastAPI serves the built frontend as static files next to the API.
 
-- **Backend:** FastAPI (Python 3.12, managed with `uv`), SQLite via SQLModel, background task for GitHub sync. Exposes a JSON API under `/api`, an SSE stream at `/api/events`, terminal WebSockets under `/ws`, and hook endpoints under `/hooks`.
+- **Backend:** FastAPI (Python 3.12, managed with `uv`), SQLite via SQLModel, background task for GitHub sync. Exposes a JSON API under `/api`, an SSE stream at `/api/events`, and terminal WebSockets under `/ws`.
 - **Frontend:** Vite + React + TypeScript (no Next.js; there is no need for SSR or a second server).
   - **TanStack Query** for server state. SSE events invalidate or patch the relevant queries, so there is no separate client store.
   - **dnd-kit** for the board. Moves are optimistic and roll back if the server refuses them (e.g. the WIP limit).
   - **@xterm/xterm** + fit addon for terminals, wrapped in a `<Terminal taskId>` component that owns its WebSocket lifecycle and stays mounted when switching between the board and Focus view.
   - API types generated from FastAPI's OpenAPI schema with `openapi-typescript`, so the contract stays in sync.
-- **Dev setup:** Vite dev server proxies `/api`, `/ws` and `/hooks` to FastAPI (`uvicorn --reload`).
+- **Dev setup:** Vite dev server proxies `/api` and `/ws` to FastAPI (`uvicorn --reload`).
 - **Sessions:** tmux via `libtmux` or plain subprocess calls; a pty per browser viewer (`ptyprocess` or `asyncio` + `pty`).
-- **Integration:** Claude Code hooks posting to `/hooks/<event>`, GitHub via API or `gh`.
+- **Integration:** Claude Code hooks writing to tmux, GitHub via API or `gh`.
 - **Access:** Tailscale only, minimal auth. The terminal endpoint is effectively a shell, so it must never be exposed publicly.
 
 &#91;embedded content: dashboard architecture · browser, server, sessions\]
 
-The browser only ever talks to the server. The server attaches to each card's tmux session for the terminal, and Claude Code reports back through hooks.
+The browser only ever talks to the server. The server attaches to each card's tmux session for the terminal, and Claude Code reports back through hooks that write to tmux.
 
 ## Suggested build order
 
@@ -123,6 +123,6 @@ The browser only ever talks to the server. The server attaches to each card's tm
 - Should a Task allow more than one session (e.g. retries, or parallel attempts in git worktrees)?
 - ~~Is GitHub sync two-way from day one, or read-only first?~~ Read-only first (ADR-0003, #12).
 - Do local-only Tasks ever get promoted to GitHub issues automatically?
-- Should the Discord bridge stay as a notification channel alongside the board?
+- Should the Discord bridge stay as a notification channel alongside the board? Step 5 leaves it alone (#15); see also #70.
 - How are finished sessions archived: keep the tmux session, save a transcript, or both?
 - How much of Matt Pocock's skills workflow should map onto Task templates or starting prompts?

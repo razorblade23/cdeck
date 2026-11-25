@@ -76,6 +76,25 @@ Moving a Task into a full Now by moving another Task out in the same step.
 One live run of Claude Code working on a Task, which ends when Claude Code exits. A Task has at most one at a time, and so does a Project.
 _Avoid_: Run, terminal, agent
 
+**Session state**:
+What a live Session is doing, above all whether it is waiting on you. It ends with the Session and says nothing about whether the Task is finished.
+_Avoid_: Task state, status
+
+**Working**:
+The Session state while Claude Code is busy, including while subagents it launched are still running.
+_Avoid_: Running, busy
+
+**Needs input**:
+The Session state when Claude Code cannot go on without you: a permission prompt or question is unanswered, even if other work continues, or a turn failed.
+_Avoid_: Blocked, failed
+
+**Ready**:
+The Session state when a turn has ended and Claude Code awaits your next prompt.
+_Avoid_: Done, finished, idle
+
+**Waiting on you**:
+Said of a Session that is in Needs input or Ready.
+
 **Terminal**:
 The view of a live Session in the browser. Closing a Terminal never ends its Session.
 _Avoid_: Console, shell
