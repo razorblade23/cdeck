@@ -113,8 +113,14 @@ def starting_prompt(task: Task) -> str:
     return "\n\n".join(parts)
 
 
-def _ensure_free(db: Session, states: SessionStates, task: Task, project: Project) -> None:
-    """Refuse a second Session for the Task, or for its Project."""
+def _sessions_to_stop(
+    db: Session, states: SessionStates, task: Task, project: Project, stop_other_session: bool
+) -> list[int]:
+    """The ids of the Tasks whose Sessions must be stopped before the Task can have one.
+
+    Refuses a second Session for the Task, and one for its Project unless `stop_other_session`
+    says to stop the one it has.
+    """
     if states.has_session(task.id):
         raise RuleViolation(
             "task_has_session",
@@ -125,8 +131,9 @@ def _ensure_free(db: Session, states: SessionStates, task: Task, project: Projec
     query = select(Task).where(
         Task.project_id == project.id, col(Task.id).in_(states.live_task_ids)
     )
-    holder = db.exec(query.order_by(col(Task.id))).first()
-    if holder is not None:
+    holders = db.exec(query.order_by(col(Task.id))).all()
+    if holders and not stop_other_session:
+        holder = holders[0]
         raise RuleViolation(
             "project_busy",
             f"Project {project.name!r} already has a Session, on the Task {holder.title!r}.",
@@ -134,6 +141,7 @@ def _ensure_free(db: Session, states: SessionStates, task: Task, project: Projec
             holding_task_id=holder.id,
             holding_task_title=holder.title,
         )
+    return [holder.id for holder in holders]  # more than one only if cdeck didn't open them all
 
 
 _turns: dict[int, Lock] = {}
@@ -158,35 +166,50 @@ def _startable_task(db: Session, task_id: int) -> tuple[Task, Project]:
     return task, project
 
 
+def _ensure_same_task(task: Task, identity: tuple[int, datetime]) -> None:
+    """Refuse a Task that has the id of the one asked for only because that one was deleted."""
+    if (task.project_id, task.created_at) != identity:
+        raise NotFound("task_not_found", f"Task {task.id} was deleted.")
+
+
 def start_session(
     db: Session,
     host: SessionHost,
     task_id: int,
     swap_out_task_id: int | None = None,
     swap_destination: str | None = None,
+    stop_other_session: bool = False,
 ) -> Task:
     """Open a Session with a new conversation for a Task, moving the Task into Now.
 
-    Every check that can refuse comes before the launch, and nothing is changed unless the
-    launch succeeds. The launch lasts a few seconds, so the database's write lock is held only
-    until the Session is listed as live, and the board is looked at again afterwards. A Task
-    that can then no longer be started has its new Session stopped and the Start refused,
-    except that one moved to Done meanwhile stays there with its Session.
+    With `stop_other_session`, a Session that another Task of the Project has is stopped first,
+    and stays stopped if the launch then fails.
+
+    Every check that can refuse comes before anything is stopped or launched, and the board is
+    not changed unless the launch succeeds. The launch lasts a few seconds, so the database's
+    write lock is held only until the Session is listed as live, and the board is looked at again
+    afterwards. A Task that can then no longer be started has its new Session stopped and the
+    Start refused, except that one moved to Done meanwhile stays there with its Session.
     """
-    project_id = get_task(db, task_id).project_id
+    asked_for = get_task(db, task_id)
+    project_id = asked_for.project_id
+    identity = (project_id, asked_for.created_at)  # a deleted Task's id is given out again
     db.rollback()  # no transaction stays open while waiting for a turn
     with _turn_to_start(project_id):
         states = read_states(host)  # before the write lock, as the host may be slow to answer
         lock_out_other_changes(db)
+        # The same Task still, or the turn taken might be another Project's.
+        _ensure_same_task(get_task(db, task_id), identity)
         task, project = _startable_task(db, task_id)
         if states.error is not None:
             raise _launch_failed(states.error)
-        _ensure_free(db, states, task, project)
-        identity = (task.project_id, task.created_at)  # a deleted Task's id is given out again
+        to_stop = _sessions_to_stop(db, states, task, project, stop_other_session)
         working_dir, prompt = project.working_dir, starting_prompt(task)
         # Moved only to find out whether it can be, and rolled back once the Session is open.
         move_into_now(db, task, swap_out_task_id, swap_destination)
         db.flush()
+        for other_task_id in to_stop:  # first: a Project never has two Sessions
+            end_session(host, other_task_id)
         try:
             # Whoever takes the write lock next finds the Session live.
             host.launch(task_id, working_dir, prompt, on_open=db.rollback)
@@ -197,8 +220,7 @@ def start_session(
         try:
             lock_out_other_changes(db)
             task = get_task(db, task_id)
-            if (task.project_id, task.created_at) != identity:
-                raise NotFound("task_not_found", f"Task {task_id} was deleted.")
+            _ensure_same_task(task, identity)
             ensure_not_archived(get_project(db, task.project_id))
             if task.column != "done":  # one finished meanwhile is not taken out of Done
                 move_into_now(db, task, swap_out_task_id, swap_destination)

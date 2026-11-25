@@ -17,6 +17,8 @@ class FakeSessionHost:
 
     def __init__(self) -> None:
         self.launches: list[Launch] = []
+        # The Tasks with a live Session as each launch opened its own.
+        self.live_at_launches: list[list[int]] = []
         self._live: dict[int, datetime] = {}
         # Set to make every launch fail with this message, and `launch_output` to have it be
         # an early exit that printed that.
@@ -29,11 +31,13 @@ class FakeSessionHost:
         # Each is called once. `during_open`: the next launch's Session is live, but its
         # `on_open` has not been called. `during_launch`: that has, and the watch for an early
         # exit is on. `after_launch`: the watch is over, but the launch has not yet returned.
-        # `during_listing`: the Sessions are being listed.
+        # `during_listing`: the Sessions are being listed. `during_stop`: a Session is being
+        # stopped, and is still live.
         self.during_open: Callable[[], object] | None = None
         self.during_launch: Callable[[], object] | None = None
         self.after_launch: Callable[[], object] | None = None
         self.during_listing: Callable[[], object] | None = None
+        self.during_stop: Callable[[], object] | None = None
 
     def launch(
         self,
@@ -43,6 +47,7 @@ class FakeSessionHost:
         on_open: Callable[[], object] = lambda: None,
     ) -> None:
         self.open(task_id)
+        self.live_at_launches.append(sorted(self._live))
         during_open, self.during_open = self.during_open, None
         during_launch, self.during_launch = self.during_launch, None
         after_launch, self.after_launch = self.after_launch, None
@@ -81,6 +86,9 @@ class FakeSessionHost:
         return [LiveSession(task_id, started) for task_id, started in self._live.items()]
 
     def stop(self, task_id: int) -> None:
+        hook, self.during_stop = self.during_stop, None
+        if hook is not None:
+            hook()
         if self.stop_failure is not None:
             raise SessionHostError(self.stop_failure)
         self._live.pop(task_id, None)
