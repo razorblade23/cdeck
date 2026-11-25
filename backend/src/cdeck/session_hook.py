@@ -1,5 +1,6 @@
 """The part of the Session host adapter that runs inside a Session: the hook cdeck gives its
-`claude`, which records the Session state on the Session's own tmux session (ADR-0005).
+`claude`, which records the Session state and the conversation on the Session's own tmux session
+(ADR-0005).
 
 Claude Code runs this file as a program, with cdeck's interpreter, for each event it names, with
 the event as JSON on standard input and waits for it. So it imports only the standard library,
@@ -27,7 +28,11 @@ STATE = "@cdeck_state"
 # JSON, in base64.
 RECORD = "@cdeck_record"
 
-# Claude Code's events that say something of the Session state, by the names it gives them.
+# A tmux session option holding the id of Claude Code's current conversation once a prompt has
+# been sent in it; empty until then.
+CONVERSATION = "@cdeck_conversation"
+
+# Claude Code's events that say something of the Session, by the names it gives them.
 CONVERSATION_BEGAN = "SessionStart"
 PROMPT_SUBMITTED = "UserPromptSubmit"
 TURN_ENDED = "Stop"  # Claude Code's name for it: nothing to do with Stop, which ends a Session
@@ -70,6 +75,8 @@ class Record(TypedDict):
     activity: Activity | None  # None until something is reported
     prompts: list[Prompt]  # the unanswered ones
     failed: bool  # whether the last turn did
+    conversation: str | None  # the id of Claude Code's current one; None until it says which
+    prompted: bool  # whether a prompt has been sent in that conversation
 
 
 def record_after(before: Record | None, event: dict) -> Record | None:
@@ -82,7 +89,10 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         if event.get("source") != "compact":
             after = _empty_record()
             after["activity"] = "ready"
+            after["conversation"] = event.get("session_id")
     elif name == PROMPT_SUBMITTED:
+        after["conversation"] = event.get("session_id")
+        after["prompted"] = True
         after["activity"] = "working"
         after["failed"] = False
         _clear_prompts(after, None)
@@ -119,8 +129,13 @@ def state_of(record: Record) -> SessionState | None:
     return "needs_input" if record["failed"] or record["prompts"] else record["activity"]
 
 
+def prompted_conversation(record: Record) -> str | None:
+    """The id of the current conversation, if a prompt has been sent in it."""
+    return record["conversation"] if record["prompted"] else None
+
+
 def _empty_record() -> Record:
-    return Record(activity=None, prompts=[], failed=False)
+    return Record(activity=None, prompts=[], failed=False, conversation=None, prompted=False)
 
 
 def _at_work(record: Record) -> None:
@@ -156,8 +171,8 @@ def _clear_prompts(record: Record, agent: str | None) -> None:
 
 def keep_record(tmux: str, event: dict) -> None:
     """Bring the record on the tmux session this runs in up to date with the event, if it is one
-    of cdeck's Sessions, and the Session state with it. The state's time stays unless the state
-    changes.
+    of cdeck's Sessions, and with it the Session state and the conversation. The state's time stays
+    unless the state changes.
     """
     server, pane = os.environ.get("TMUX"), os.environ.get("TMUX_PANE")
     if not server or not pane:  # not in tmux: whatever server tmux would find is not ours
@@ -182,6 +197,8 @@ def keep_record(tmux: str, event: dict) -> None:
         # In base64, as tmux would not give back every character of a name as it was.
         encoded = base64.b64encode(json.dumps(after).encode()).decode()
         changes = ["set-option", "-t", session, RECORD, encoded]
+        conversation = prompted_conversation(after) or ""
+        changes += [";", "set-option", "-t", session, CONVERSATION, conversation]
         now = state_of(after)
         if state.partition(":")[0] != now:
             changes += [";", "set-option", "-t", session, STATE, f"{now}:{time.time():.6f}"]
