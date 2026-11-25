@@ -163,21 +163,36 @@ export function TerminalScreen({
 }
 
 /**
- * As its client exits, tmux clears the screen and then leaves the alternate screen, as it does at
- * no other time. This saves the screen at each clear, and returns a function that, once all output
- * so far is drawn, puts the saved one back if the alternate screen has been left since.
+ * As its client exits, tmux clears the screen and then leaves the alternate screen, which it does
+ * at no other time. A viewer far behind may get only part of that, or none. This saves the screen
+ * before it is cleared or left, and returns a function that, once all output so far is drawn, puts
+ * the saved one back if the screen has since been left, or is still cleared.
  */
 function keepLastScreen(terminal: Terminal): () => void {
   const serializer = new SerializeAddon()
   terminal.loadAddon(serializer)
-  let beforeClear: string | undefined
+  let saved: string | undefined
   let left = false
+
+  // Nothing on it but, at most, the line a tmux client says goodbye with, such as `[exited]`.
+  function blank() {
+    const buffer = terminal.buffer.active
+    let text = ''
+    for (let row = 0; row < terminal.rows; row++) {
+      text += buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? ''
+    }
+    return /^(\[[^\]]*\])?$/.test(text.trim())
+  }
+
+  function save() {
+    if (terminal.buffer.active.type === 'alternate' && !blank()) {
+      saved = serializer.serialize({ excludeModes: true })
+    }
+  }
 
   // Each handler returns false, which leaves the sequence to be carried out as usual.
   terminal.parser.registerCsiHandler({ final: 'J' }, (params) => {
-    if (params[0] === 2 && terminal.buffer.active.type === 'alternate') {
-      beforeClear = serializer.serialize({ excludeModes: true })
-    }
+    if (params[0] === 2) save()
     return false
   })
   terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
@@ -185,13 +200,16 @@ function keepLastScreen(terminal: Terminal): () => void {
     return false
   })
   terminal.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => {
-    if (params.includes(ALTERNATE_SCREEN)) left = true
+    if (params.includes(ALTERNATE_SCREEN)) {
+      save() // in case the clear never came
+      left = true
+    }
     return false
   })
 
   return () =>
     terminal.write('', () => {
-      if (left && beforeClear !== undefined) terminal.write(RESET + beforeClear + HIDE_CURSOR)
+      if (saved !== undefined && (left || blank())) terminal.write(RESET + saved + HIDE_CURSOR)
       left = false
     })
 }
