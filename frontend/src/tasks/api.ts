@@ -85,23 +85,36 @@ export function useDeleteTask(taskId: number) {
   })
 }
 
+/**
+ * Refetches the boards once a request has been answered. A success waits for the fresh boards. A
+ * refusal doesn't, so its reason shows at once: a refetch can be slow to give up, as on an archived
+ * Project's board.
+ */
+function useRefetchBoardsWhenSettled() {
+  const queryClient = useQueryClient()
+  return (_data: unknown, error: Error | null) => {
+    const refetch = queryClient.invalidateQueries({ queryKey: allBoards })
+    return error ? undefined : refetch
+  }
+}
+
 /** Link a Local Task to an open Issue. A refusal's message says why. */
 export function useLinkTask(taskId: number) {
-  const queryClient = useQueryClient()
+  const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
     mutationFn: (issueNumber: number) =>
       apiPost<Task>(`/tasks/${taskId}/link`, { issue_number: issueNumber }),
     // Also after a refusal, which can mean the board shown here is out of date.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSettled: refetchBoards,
   })
 }
 
 /** "Sync now". A GitHub failure arrives as `last_error` in the result, not as a failed request. */
 export function useSyncProject(projectId: number) {
-  const queryClient = useQueryClient()
+  const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
     mutationFn: () => apiPost<SyncStatus>(`/projects/${projectId}/sync`, undefined),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSettled: refetchBoards,
   })
 }
 

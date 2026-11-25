@@ -225,6 +225,9 @@ function SortableCard({ task, onOpen }: { task: CardTask; onOpen: (task: CardTas
         transform: CSS.Transform.toString(transform),
         transition,
         opacity: isDragging ? 0.5 : 1,
+        // Long unbroken titles and label names wrap rather than widen the column's Cards.
+        minWidth: 0,
+        overflowWrap: 'anywhere',
       }}
       {...attributes}
       {...listeners}
