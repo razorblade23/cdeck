@@ -92,12 +92,27 @@ A running Card, in the Now strip too, and the Task panel show what the Session i
 | State | Meaning |
 | --- | --- |
 | **Working** | Claude Code has taken up a prompt and is busy with it. |
+| **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. It is shown as a filled label, to stand out. |
 | **Ready** | A turn has ended, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
 | **Running** | The Session has reported nothing, so cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other. |
 
 The state is what Claude Code reports through its hooks. It says nothing about whether the Task is finished, never moves a Task between Columns, and goes when the Session ends.
 
-There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted.
+**Needs input** lasts until nothing waits for you any more, and then the Session reads Working or Ready again:
+
+- A permission prompt, a question or a plan is cleared once you have approved or answered it and what it asked about has run.
+- An MCP server's request for input is cleared once you answer, decline or cancel it.
+- The end of the main agent's turn clears its prompts, though not a failed turn.
+- Your next prompt clears a failed turn and the main agent's prompts.
+- Starting, resuming or clearing a conversation clears everything, subagents' prompts included.
+
+Claude Code doesn't report everything, so a few cases mislead:
+
+- Answering **No** to a permission prompt, or dismissing a prompt or question with Escape, leaves **Needs input**, as Claude Code reports nothing then. If the turn stops there, your next prompt clears it.
+- After you approve a slow command, **Needs input** stays until the command has finished.
+- A sandboxed command's request to reach the network shows only after about six seconds without your typing, as Claude Code reports it no sooner.
+
+There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**.
 
 ### Terminal
 

@@ -448,7 +448,7 @@ export interface components {
             /** Attach Command */
             attach_command: string;
             /** Session State */
-            session_state: ("working" | "ready") | null;
+            session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */
             session_state_since: string | null;
         };
@@ -496,7 +496,7 @@ export interface components {
             /** Attach Command */
             attach_command: string | null;
             /** Session State */
-            session_state: ("working" | "ready") | null;
+            session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */
             session_state_since: string | null;
             /** Project Name */
@@ -671,7 +671,7 @@ export interface components {
             /** Attach Command */
             attach_command: string | null;
             /** Session State */
-            session_state: ("working" | "ready") | null;
+            session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */
             session_state_since: string | null;
         };

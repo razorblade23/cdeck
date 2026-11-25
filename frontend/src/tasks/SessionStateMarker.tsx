@@ -1,11 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { Task } from './api'
 
 type SessionState = NonNullable<Task['session_state']>
 
-const STATES: Record<SessionState, { label: string; color: string }> = {
-  working: { label: 'Working', color: 'royalblue' },
-  ready: { label: 'Ready', color: 'seagreen' },
+const STATES: Record<SessionState, { label: string; style: CSSProperties }> = {
+  working: { label: 'Working', style: { color: 'royalblue' } },
+  // Filled, unlike the others, so that stalled work catches the eye first.
+  needs_input: {
+    label: 'Needs input',
+    style: {
+      justifySelf: 'start',
+      padding: '0.1em 0.5em',
+      borderRadius: 4,
+      color: 'white',
+      background: '#b45309',
+    },
+  },
+  ready: { label: 'Ready', style: { color: 'seagreen' } },
 }
 
 // How often a duration on screen is brought up to date. It shows whole minutes, so it is never
@@ -19,9 +30,9 @@ const TICK_MS = 5_000
 export function SessionStateMarker({ task }: { task: Task }) {
   const { session_state: state, session_state_since: since } = task
   if (!state || !since) return <strong style={{ color: 'seagreen' }}>● Running</strong>
-  const { label, color } = STATES[state]
+  const { label, style } = STATES[state]
   return (
-    <strong style={{ color }}>
+    <strong style={style}>
       ● {label} · <Elapsed since={since} />
     </strong>
   )

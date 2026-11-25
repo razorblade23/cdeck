@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from typing import Protocol, get_args
 
 from cdeck import session_hook
-from cdeck.session_hook import CLAUDE_PANE, RECORD, SessionState
+from cdeck.session_hook import CLAUDE_PANE, STATE, SessionState
 
 
 class SessionHostError(Exception):
@@ -299,8 +299,7 @@ class TmuxSessionHost:
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
         # prints a tab as `_` in a non-UTF-8 locale.
         fields = (
-            "#{pane_dead} #{session_created}"
-            f" #{{{CLAUDE_PANE}}} #{{{RECORD}}} #{{session_name}}"
+            f"#{{pane_dead}} #{{session_created}} #{{{CLAUDE_PANE}}} #{{{STATE}}} #{{session_name}}"
         )
         result = self._tmux("list-panes", "-a", "-F", fields)
         if result.returncode != 0:
@@ -309,12 +308,12 @@ class TmuxSessionHost:
             raise _tmux_failure(result)
         live: dict[int, LiveSession] = {}
         for line in result.stdout.splitlines():
-            dead, created, marked, record, name = line.split(" ", 4)
+            dead, created, marked, state, name = line.split(" ", 4)
             match = SESSION_NAME.fullmatch(name)
             if match and marked == match[1] and dead == "0":
                 task_id = int(match[1])
                 started_at = datetime.fromtimestamp(int(created), UTC)
-                live[task_id] = LiveSession(task_id, started_at, _reported_state(record))
+                live[task_id] = LiveSession(task_id, started_at, _reported_state(state))
         return list(live.values())
 
     def stop(self, task_id: int) -> None:
@@ -713,9 +712,9 @@ def _hook_settings() -> str:
     return json.dumps({"hooks": {event: [{"hooks": [hook]}] for event in session_hook.EVENTS}})
 
 
-def _reported_state(record: str) -> ReportedState | None:
-    """What a Session's record says of its state; None if there is no record."""
-    state, _, since = record.partition(":")
+def _reported_state(recorded: str) -> ReportedState | None:
+    """The Session state a hook recorded; None if none has."""
+    state, _, since = recorded.partition(":")
     if state not in get_args(SessionState):
         return None
     return ReportedState(state, datetime.fromtimestamp(float(since), UTC))

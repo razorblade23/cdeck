@@ -27,7 +27,7 @@ def read(client: TestClient, task_id: int) -> dict:
     return response.json()
 
 
-@pytest.mark.parametrize("state", ["working", "ready"])
+@pytest.mark.parametrize("state", ["working", "needs_input", "ready"])
 def test_responses_show_a_sessions_state_and_when_it_began(
     client: TestClient, session_host: FakeSessionHost, tmp_path: Path, state: str
 ) -> None:
@@ -53,7 +53,7 @@ def test_the_state_shows_in_every_column_and_never_moves_a_task(
     for column in ("next", "later", "done"):
         moved(client, task["id"], column)
 
-        for state in ("working", "ready"):
+        for state in ("working", "needs_input", "ready"):
             session_host.report(task["id"], state, SINCE)
 
             [on_board] = board(client, pid)[column]
