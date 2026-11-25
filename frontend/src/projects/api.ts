@@ -41,6 +41,10 @@ export function useUpdateProject(id: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: ProjectUpdate) => apiPatch<Project>(`/projects/${id}`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: PROJECTS_KEY }),
+    // A repo change alters the board too: its Linked Tasks become Local Tasks.
+    onSuccess: () =>
+      Promise.all(
+        [PROJECTS_KEY, ['board']].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
   })
 }

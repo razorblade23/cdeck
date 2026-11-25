@@ -69,6 +69,35 @@ def test_a_step_1_database_keeps_its_tasks_as_local_tasks(tmp_path: Path) -> Non
         assert [t["title"] for t in remaining] == ["first", "second"]
 
 
+def test_projects_already_sharing_a_repo_are_not_altered_and_stay_editable(
+    tmp_path: Path,
+) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _step_1_database(url, tmp_path)
+    engine = make_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into project "
+                "(id, name, working_dir, github_repo, archived, created_at, updated_at) "
+                "values (2, 'q', :dir, 'Octo/P', 0, '2026-01-01', '2026-01-01')"
+            ),
+            {"dir": str(tmp_path)},
+        )
+    engine.dispose()
+
+    with TestClient(create_app(Settings(database_url=url), github=FakeGitHub())) as client:
+        assert [p["github_repo"] for p in client.get("/api/projects").json()] == [
+            "octo/p",
+            "Octo/P",
+        ]
+
+        # The edit form always sends the repo, changed or not.
+        for repo in ("Octo/P", "octo/P"):
+            response = client.patch("/api/projects/2", json={"name": "r", "github_repo": repo})
+            assert response.status_code == 200, response.text
+
+
 def _version(engine: Engine) -> list[str]:
     with engine.connect() as conn:
         return [row[0] for row in conn.execute(text("select version_num from alembic_version"))]
