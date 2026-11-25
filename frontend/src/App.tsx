@@ -64,7 +64,8 @@ export default function App() {
   }
 
   if (projects.isPending) return <main style={{ padding: '2rem' }}>Loading…</main>
-  if (projects.isError) return <main style={{ padding: '2rem' }}>Backend unreachable.</main>
+  // A failed refetch, as while cdeck restarts, keeps what was last loaded, and any open drafts.
+  if (!projects.data) return <main style={{ padding: '2rem' }}>Backend unreachable.</main>
 
   const firstRun = list.length === 0
 

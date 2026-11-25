@@ -88,11 +88,18 @@ def sync_project(
         return _apply(session, host, project_id, repo, snapshot, tracked)
 
 
-def sync_in_background(engine: Engine, github: GitHub, host: SessionHost, project_id: int) -> None:
+def sync_in_background(
+    engine: Engine,
+    github: GitHub,
+    host: SessionHost,
+    changed: Callable[[], object],
+    project_id: int,
+) -> None:
     """Sync one Project with no request waiting for the result, as the timer and a first Sync do.
 
     Never raises: a failure of any kind is logged and shown in the Project's Sync status. An
-    archived Project, or one without a repo, is skipped.
+    archived Project, or one without a repo, is skipped. `changed` is called once a Sync is
+    over, whether or not it succeeded.
     """
     try:
         with Session(engine) as session:
@@ -114,18 +121,30 @@ def sync_in_background(engine: Engine, github: GitHub, host: SessionHost, projec
                 )
     except Exception:  # even the failure could not be saved
         logger.exception("Sync of Project %s failed", project_id)
+    changed()
 
 
 def run_timer(
-    engine: Engine, github: GitHub, host: SessionHost, interval_seconds: float, stop: Event
+    engine: Engine,
+    github: GitHub,
+    host: SessionHost,
+    changed: Callable[[], object],
+    interval_seconds: float,
+    stop: Event,
 ) -> None:
     """Sync every Project now and again `interval_seconds` after each round, until `stop` is set."""
     while not stop.is_set():
-        _sync_all(engine, github, host, stop)
+        _sync_all(engine, github, host, changed, stop)
         stop.wait(interval_seconds)
 
 
-def _sync_all(engine: Engine, github: GitHub, host: SessionHost, stop: Event) -> None:
+def _sync_all(
+    engine: Engine,
+    github: GitHub,
+    host: SessionHost,
+    changed: Callable[[], object],
+    stop: Event,
+) -> None:
     """Sync the unarchived Projects one by one; those without a repo are skipped."""
     try:
         with Session(engine) as session:
@@ -136,7 +155,7 @@ def _sync_all(engine: Engine, github: GitHub, host: SessionHost, stop: Event) ->
     for project_id in project_ids:
         if stop.is_set():
             return
-        sync_in_background(engine, github, host, project_id)
+        sync_in_background(engine, github, host, changed, project_id)
 
 
 def _outdated(project: Project, repo: str) -> bool:

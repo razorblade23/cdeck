@@ -1,5 +1,6 @@
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
+from functools import partial
 from threading import Event, Thread
 
 from fastapi import APIRouter, FastAPI
@@ -7,17 +8,18 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
-from cdeck.board import sync
+from cdeck.board import sync, watch
+from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
 from cdeck.errors import register_error_handlers
 from cdeck.github import GhCli, GitHub
-from cdeck.routers import claude_sessions, ideas, projects, tasks, terminal
+from cdeck.routers import claude_sessions, events, ideas, projects, tasks, terminal
 from cdeck.session_host import SessionHost, TmuxSessionHost
 
 api = APIRouter(prefix="/api")
 
-TIMER_STOP_TIMEOUT_SECONDS = 5
+THREAD_STOP_TIMEOUT_SECONDS = 5
 
 
 @api.get("/health")
@@ -29,6 +31,7 @@ api.include_router(projects.router)
 api.include_router(tasks.router)
 api.include_router(ideas.router)
 api.include_router(claude_sessions.router)
+api.include_router(events.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -49,30 +52,51 @@ def mount_frontend(app: FastAPI, settings: Settings) -> None:
 
 
 @contextmanager
-def sync_timer(app: FastAPI, settings: Settings) -> Iterator[None]:
-    """Run the Sync timer, unless it is turned off, in a thread of its own while the app runs."""
-    if not settings.sync_timer_enabled:
-        yield
-        return
+def background_thread(name: str, run: Callable[[Event], object]) -> Iterator[None]:
+    """Call `run` in a thread of its own while the context lasts, then set the event it was given,
+    which tells it to return.
+    """
     stop = Event()
-    timer = Thread(
-        target=sync.run_timer,
-        args=(
-            app.state.engine,
-            app.state.github,
-            app.state.session_host,
-            settings.sync_interval_seconds,
-            stop,
-        ),
-        name="sync-timer",
-        daemon=True,  # a Sync still reading GitHub must not keep the process alive
+    thread = Thread(
+        target=run,
+        args=(stop,),
+        name=name,
+        daemon=True,  # one still waiting on GitHub or tmux must not keep the process alive
     )
-    timer.start()
+    thread.start()
     try:
         yield
     finally:
         stop.set()
-        timer.join(timeout=TIMER_STOP_TIMEOUT_SECONDS)
+        thread.join(timeout=THREAD_STOP_TIMEOUT_SECONDS)
+
+
+def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
+    """Run the Sync timer, unless it is turned off, while the app runs."""
+    if not settings.sync_timer_enabled:
+        return nullcontext()
+    run = partial(
+        sync.run_timer,
+        app.state.engine,
+        app.state.github,
+        app.state.session_host,
+        app.state.changes.publish,
+        settings.sync_interval_seconds,
+    )
+    return background_thread("sync-timer", run)
+
+
+def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
+    """Watch the Session host, unless that is turned off, while the app runs."""
+    if not settings.session_watch_enabled:
+        return nullcontext()
+    run = partial(
+        watch.run_watch,
+        app.state.session_host,
+        settings.session_watch_interval_seconds,
+        app.state.changes.publish,
+    )
+    return background_thread("session-watch", run)
 
 
 def create_app(
@@ -85,13 +109,20 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         run_migrations(app.state.engine)
-        with sync_timer(app, settings):
+        app.state.changes = Changes()
+        with (
+            closed_on_shutdown(app.state.changes),
+            sync_timer(app, settings),
+            session_watch(app, settings),
+        ):
             yield
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.session_host = session_host or TmuxSessionHost(claude_args=settings.claude_args)
+    app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
+    # Added last, so that it stands in front of everything.
     app.add_middleware(AccessMiddleware, allowed_hosts=settings.allowed_hosts.split(","))
     register_error_handlers(app)
     app.include_router(api)

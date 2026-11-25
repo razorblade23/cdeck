@@ -18,7 +18,7 @@ Python 3.12+, uv, Node 24+, tmux. Sessions need [Claude Code](https://claude.com
 ```sh
 make install
 make dev-backend    # terminal 1: API on http://127.0.0.1:8420
-make dev-frontend   # terminal 2: UI on http://127.0.0.1:5173 (proxies /api, /ws, /hooks)
+make dev-frontend   # terminal 2: UI on http://127.0.0.1:5173 (proxies /api, /ws)
 ```
 
 After changing API endpoints, regenerate the frontend types while the backend is running:
@@ -63,6 +63,14 @@ This covers the whole app: API, pages and WebSockets. A request for any other ho
 3. Run `tailscale serve --bg 8420`, then open `https://machine.tailnet-name.ts.net`.
 
 Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale serve`, never `tailscale funnel`, which publishes it to the internet.
+
+## Live updates
+
+An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, and a Session that appears or ends, however it ends, show within about a second.
+
+cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
+
+`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll.
 
 ## Sessions
 
