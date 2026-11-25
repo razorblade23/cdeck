@@ -18,6 +18,11 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
 
+  // The repo being given up on save, if any. Capitalisation alone is not a change.
+  const oldRepo = project?.github_repo
+  const droppedRepo =
+    oldRepo && oldRepo.toLowerCase() !== githubRepo.trim().toLowerCase() ? oldRepo : null
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     onSubmit({
@@ -50,6 +55,12 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
           placeholder="owner/name"
         />
       </label>
+      {droppedRepo && (
+        <p role="status" style={{ color: 'darkorange', margin: 0 }}>
+          Saving unlinks {droppedRepo}: this Project&apos;s Linked Tasks become Local Tasks, and its
+          dismissed Issues and Sync status are forgotten.
+        </p>
+      )}
       {error && (
         <p role="alert" style={{ color: 'crimson', margin: 0 }}>
           {error}
