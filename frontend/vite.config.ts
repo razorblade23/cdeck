@@ -8,8 +8,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': backend,
-      '/hooks': backend,
+      // The backend refuses an Origin for another host than the request's Host, so the proxy
+      // must keep the browser's Host: no `changeOrigin`, which the string shorthand turns on.
+      '/api': { target: backend },
+      '/hooks': { target: backend },
       '/ws': { target: backend, ws: true },
     },
   },
