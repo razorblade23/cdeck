@@ -1,8 +1,11 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
+import { copyToClipboard } from './clipboard'
+import { handleKeys } from './keys'
 
 /** Why a Terminal's connection is over. */
 export type Closed =
@@ -45,6 +48,11 @@ export function TerminalScreen({
     // Without this, xterm.js gives emoji one column where tmux gives them two.
     terminal.loadAddon(new Unicode11Addon())
     terminal.unicode.activeVersion = '11'
+    // Plain URLs, opened in a new tab. Links a program marks as such (OSC 8) xterm.js opens in
+    // one by itself, asking first, as their text needn't show where they lead.
+    terminal.loadAddon(new WebLinksAddon())
+    copyToClipboard(terminal)
+    handleKeys(terminal)
     terminal.open(element)
     fit.fit()
 

@@ -83,7 +83,27 @@ A Project has at most one Session at a time. A Start or Resume in a busy Project
 
 Each Task's Terminal has its own address, `/tasks/<task id>/terminal`, so a reload or bookmark opens it again, showing the Session's current screen. **Back to board** returns to the Task's Project board, and the browser's back button leaves the Terminal as well. Leaving, or closing the tab, never ends the Session.
 
-A Terminal says when its Session has ended or its connection has dropped; reload the page to reconnect. Keys your browser keeps for itself, such as Ctrl+W, don't reach Claude Code.
+A Terminal says when its Session has ended or its connection has dropped; reload the page to reconnect.
+
+#### Keys, copy and paste, and links
+
+What you type goes to Claude Code, with these differences from a plain terminal:
+
+| Key | What it does |
+| --- | --- |
+| Shift+Enter | Inserts a newline: it sends Escape followed by Enter. |
+| Ctrl+V | Pastes your browser's clipboard text. Multi-line text arrives as one paste, not submitted line by line. Pasting images is not supported. |
+| Ctrl+C | Copies the selected text, if any is selected in the browser, and otherwise interrupts. The selection stays until you click or type, so do that before a Ctrl+C that should interrupt. |
+
+Dragging with the mouse selects in tmux (or in Claude Code, if it takes the mouse), which copies by itself. Outside macOS, hold Shift while dragging to select in the browser instead, for Ctrl+C. On macOS, paste with Cmd+V: browsers there don't paste on Ctrl+V.
+
+Keys your browser keeps for itself, such as Ctrl+W and Ctrl+T, don't reach Claude Code. Closing or reloading the tab while a Terminal is open asks you to confirm first, until its Session has ended; browsers only ask once you have clicked or typed in the page.
+
+Text that Claude Code or tmux copies reaches your browser's clipboard (tmux sends it as an OSC 52 sequence, which needs its `set-clipboard` option to be `external`, the default, or `on`; cdeck leaves it as it is). The browser may refuse such a copy while the tab is not focused. Nothing can read your clipboard through a Terminal: such requests are ignored.
+
+Clipboard features are not supported over plain HTTP on a non-localhost address, where browsers withhold clipboard access. Use `localhost` or [HTTPS through `tailscale serve`](#over-tailscale-with-https).
+
+Links open in a new tab, leaving the Terminal open. For a link whose text may differ from its address, the Terminal shows the address and asks first.
 
 The mouse wheel scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
 
