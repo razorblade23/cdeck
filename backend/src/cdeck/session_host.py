@@ -1,7 +1,7 @@
 """The Session host adapter: the only code that talks to tmux and `claude`.
 
 A Session here is a Session of the glossary, one live run of Claude Code, not a database session.
-Each one is the tmux session named `task-<task id>`.
+Each one is the tmux session named `task-<task id>`, for as long as Claude Code's own pane is in it.
 """
 
 import contextlib
@@ -99,6 +99,8 @@ MAX_OUTPUT_CHARACTERS = 4000  # of what an exited Claude Code printed, keeping t
 MAX_ARGUMENT_BYTES = 131_071
 
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
+# A tmux pane option holding the Task's id, which tells Claude's pane from any the user adds.
+CLAUDE_PANE = "@cdeck_claude"
 
 # What tmux runs in a new Session: it reads the command from a file, deletes the file and becomes
 # that command. The command can't be given to tmux itself, which limits a whole command to about
@@ -123,10 +125,11 @@ def _session_name(task_id: int) -> str:
 
 
 class TmuxSessionHost:
-    """Runs each Session as `claude` in a tmux session, which closes when `claude` exits.
+    """Runs each Session as `claude` in a tmux session, which closes when `claude` exits, along
+    with any panes and windows the user added to it.
 
-    While a launch is watched for an early exit, tmux keeps an exited pane, so that its output
-    can be read. Such a pane is not a live Session.
+    Liveness follows Claude's pane. While a launch is watched for an early exit, tmux keeps that
+    pane once exited, so that its output can be read. Such a pane is not a live Session.
 
     By default it uses the user's default tmux server, so a plain `tmux attach` works.
     `socket_name` (tmux's `-L`) and `config_file` (`-f`) point it elsewhere. `claude_args` is
@@ -172,14 +175,14 @@ class TmuxSessionHost:
         name = _session_name(task_id)
         try:
             try:
-                pane = self._open(name, spec, working_dir)
+                pane = self._open(task_id, spec, working_dir)
             except SessionHostError as error:
                 # Looked for only now, to ask tmux no more than needed before `on_open`.
                 if not (_is_duplicate(error) and self._remove_leftover(name)):
                     raise
-                pane = self._open(name, spec, working_dir)
+                pane = self._open(task_id, spec, working_dir)
             on_open()
-            self._watch(pane)
+            self._watch(name, pane)
         except SessionHostError:
             _remove(spec)
             raise
@@ -187,18 +190,17 @@ class TmuxSessionHost:
     def live_sessions(self) -> list[LiveSession]:
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
         # prints a tab as `_` in a non-UTF-8 locale.
-        result = self._tmux(
-            "list-panes", "-a", "-F", "#{pane_dead} #{session_created} #{session_name}"
-        )
+        fields = f"#{{pane_dead}} #{{session_created}} #{{{CLAUDE_PANE}}} #{{session_name}}"
+        result = self._tmux("list-panes", "-a", "-F", fields)
         if result.returncode != 0:
             if _no_server(result.stderr):
                 return []
             raise _tmux_failure(result)
         live: dict[int, LiveSession] = {}
         for line in result.stdout.splitlines():
-            dead, created, name = line.split(" ", 2)
+            dead, created, marked, name = line.split(" ", 3)
             match = SESSION_NAME.fullmatch(name)
-            if match and dead == "0":  # the user's config may keep panes whose program exited
+            if match and marked == match[1] and dead == "0":
                 task_id = int(match[1])
                 live[task_id] = LiveSession(task_id, datetime.fromtimestamp(int(created), UTC))
         return list(live.values())
@@ -212,19 +214,25 @@ class TmuxSessionHost:
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
         return f"tmux {socket}attach -t '={_session_name(task_id)}'"
 
-    def _open(self, name: str, spec: str, working_dir: str) -> str:
+    def _open(self, task_id: int, spec: str, working_dir: str) -> str:
         """Create the tmux session that runs the launcher, and return the id of its pane."""
-        window = ("-t", f"={name}:")
+        name = _session_name(task_id)
+        target = ("-t", f"={name}:")  # its one window and pane, as yet
+        close = _close_if_claude_is_gone(task_id)
         try:
             result = self._tmux(
                 *("new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name, "--"),
                 *(sys.executable, "-I", "-c", LAUNCHER, spec),
-                # In the same command, so they apply however soon `claude` exits. An exited
-                # pane is kept for the watch, without tmux's own "Pane is dead" line, and the
-                # user's config must not destroy a detached session.
-                *(";", "set-option", "-w", *window, "remain-on-exit", "on"),
-                *(";", "set-option", "-wq", *window, "remain-on-exit-format", ""),
-                *(";", "set-option", *window, "destroy-unattached", "off"),
+                # In the same command, so they apply however soon `claude` exits. Claude's
+                # pane is kept once exited, for the watch, without tmux's own "Pane is dead"
+                # line, and the user's config must not destroy a detached session. The hooks
+                # close the session if the user closes Claude's pane or its window.
+                *(";", "set-option", "-p", *target, CLAUDE_PANE, str(task_id)),
+                *(";", "set-option", "-p", *target, "remain-on-exit", "on"),
+                *(";", "set-option", "-wq", *target, "remain-on-exit-format", ""),
+                *(";", "set-option", *target, "destroy-unattached", "off"),
+                *(";", "set-hook", *target, "after-kill-pane", close),
+                *(";", "set-hook", *target, "window-unlinked", close),
                 cwd=working_dir,
             )
             if result.returncode != 0 or not result.stdout.strip():
@@ -236,7 +244,7 @@ class TmuxSessionHost:
             raise
         return result.stdout.strip()
 
-    def _watch(self, pane: str) -> None:
+    def _watch(self, name: str, pane: str) -> None:
         """Wait out the early-exit watch, then have the tmux session close when `claude` exits.
 
         Raises SessionHostError, leaving no tmux session behind, if `claude` exits first.
@@ -246,13 +254,17 @@ class TmuxSessionHost:
             while time.monotonic() < deadline:
                 self._ensure_running(pane)
                 time.sleep(WATCH_INTERVAL_SECONDS)
-            result = self._tmux("set-option", "-w", "-t", pane, "remain-on-exit", "off")
-            # It may have exited before the option was off, and then its pane is still there.
+            # Only now that its output is no longer wanted. The pane goes first, in case the
+            # user moved it elsewhere.
+            close = f"kill-pane -t {pane} ; kill-session -t ={name}"
+            result = self._tmux("set-hook", "-p", "-t", pane, "pane-died", close)
+            # It may have exited before the hook was set, and then its pane is still there.
             self._ensure_running(pane)
             if result.returncode != 0:
                 raise _tmux_failure(result)
         except SessionHostError:
             self._discard(pane)
+            self._discard(f"={name}")  # still there if the user closed Claude's pane in it
             raise
 
     def _ensure_running(self, pane: str) -> None:
@@ -351,6 +363,14 @@ class TmuxSessionHost:
                 break
             time.sleep(0.05 * attempt)
         return result
+
+
+def _close_if_claude_is_gone(task_id: int) -> str:
+    """The tmux command that closes the Task's session once Claude's pane is nowhere any more."""
+    name = _session_name(task_id)
+    marked = f"#{{?#{{==:#{{{CLAUDE_PANE}}},{task_id}}},yes,}}"
+    anywhere = f"#{{S:#{{W:#{{P:{marked}}}}}}}"  # looked for in every session's windows
+    return f"if-shell -F -t ={name}: '{anywhere}' '' 'kill-session -t ={name}'"
 
 
 def _no_server(stderr: str) -> bool:

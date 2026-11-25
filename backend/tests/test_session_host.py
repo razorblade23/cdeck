@@ -92,6 +92,7 @@ def tmux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tmux]:
     launches.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(launches))
     monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.delenv("TMUX_PANE", raising=False)
     monkeypatch.setenv("TMUX_TMPDIR", sockets)
     claude = tmp_path / "bin" / "claude"
     claude.parent.mkdir()
@@ -223,7 +224,8 @@ def test_live_sessions_are_listed_with_their_start_times(tmux: Tmux, tmp_path: P
 
 
 def test_the_users_own_tmux_sessions_are_ignored(tmux: Tmux, tmp_path: Path) -> None:
-    for name in ("mine", "task-", "task-x", "task-01", "task-2 notes", "my-task-3"):
+    # Not even a name like a Session's makes one: Claude must be in it.
+    for name in ("mine", "task-", "task-x", "task-01", "task-2", "task-2 notes", "my-task-3"):
         assert tmux.run("new-session", "-d", "-s", name, "sleep", "30").returncode == 0
 
     host = tmux.host()
@@ -257,6 +259,156 @@ def test_the_tmux_session_closes_when_claude_exits(tmux: Tmux, tmp_path: Path, c
 
     wait_until(lambda: live_ids(host) == [])
     assert "task-1" not in tmux.session_names()
+
+
+USER_CONFIGS = pytest.mark.parametrize(
+    "config",
+    ["", "set -g remain-on-exit on\nset -g destroy-unattached on\n"],
+    ids=["default", "user-config-keeping-panes-and-destroying-detached-sessions"],
+)
+
+
+def launched_among_the_users_panes(tmux: Tmux, tmp_path: Path) -> tuple[TmuxSessionHost, str]:
+    """A launched Session to which the user then added a pane and a window, and the id of
+    Claude's pane. Another session of the user's keeps the server up.
+    """
+    # In one command, so that the config can't destroy it before it is told not to.
+    kept = (";", "set-option", "-t", "=mine:", "destroy-unattached", "off")
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30", *kept).returncode == 0
+    host = tmux.host()
+    host.launch(1, str(project_dir(tmp_path)), new())
+    tmux.record()
+    [claude] = tmux.run("list-panes", "-t", "=task-1:", "-F", "#{pane_id}").stdout.split()
+    assert tmux.run("split-window", "-d", "-t", claude, "sleep", "30").returncode == 0
+    assert tmux.run("new-window", "-t", "=task-1:", "sleep", "30").returncode == 0
+    return host, claude
+
+
+@USER_CONFIGS
+def test_the_tmux_session_closes_when_claude_exits_beside_panes_the_user_added(
+    tmux: Tmux, tmp_path: Path, config: str
+) -> None:
+    tmux.config.write_text(config)
+    host, _ = launched_among_the_users_panes(tmux, tmp_path)
+    assert live_ids(host) == [1]
+
+    tmux.let_claude_exit()
+
+    wait_until(lambda: live_ids(host) == [])
+    wait_until(lambda: tmux.session_names() == ["mine"])
+
+
+@pytest.mark.parametrize("command", ["kill-pane", "kill-window"])
+def test_the_tmux_session_closes_when_the_user_closes_claudes_pane(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    host, claude = launched_among_the_users_panes(tmux, tmp_path)
+    panes = tmux.run("list-panes", "-s", "-t", "=task-1:", "-F", "#{pane_id}").stdout.split()
+    # As typed in one of the user's own panes there. tmux runs the hook for a `kill-pane` only
+    # when it is given from the Session itself.
+    monkeypatch.setenv("TMUX_PANE", next(pane for pane in panes if pane != claude))
+
+    assert tmux.run(command, "-t", claude).returncode == 0
+
+    wait_until(lambda: tmux.session_names() == ["mine"])
+    assert live_ids(host) == []
+
+
+def test_the_session_stays_while_the_users_own_panes_come_and_go(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host, claude = launched_among_the_users_panes(tmux, tmp_path)
+    panes = tmux.run("list-panes", "-s", "-t", "=task-1:", "-F", "#{pane_id}").stdout.split()
+    split, window = [pane for pane in panes if pane != claude]
+    assert tmux.run("new-window", "-d", "-t", "=task-1:", "true").returncode == 0
+
+    assert tmux.run("kill-pane", "-t", split).returncode == 0
+    assert tmux.run("kill-window", "-t", window).returncode == 0
+
+    assert live_ids(host) == [1]
+    assert tmux.session_names() == ["mine", "task-1"]
+
+
+def test_claude_is_followed_to_another_window_of_its_session(tmux: Tmux, tmp_path: Path) -> None:
+    host, claude = launched_among_the_users_panes(tmux, tmp_path)
+    moved = tmux.run("break-pane", "-d", "-s", claude, "-t", "=task-1:")
+    assert moved.returncode == 0, moved.stderr
+    assert live_ids(host) == [1]
+
+    tmux.let_claude_exit()
+
+    wait_until(lambda: tmux.session_names() == ["mine"])
+
+
+def test_claude_exiting_in_a_session_of_the_users_leaves_that_session_alone(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host, claude = launched_among_the_users_panes(tmux, tmp_path)
+    assert tmux.run("join-pane", "-d", "-s", claude, "-t", "=mine:").returncode == 0
+    # Claude is no longer in the Task's tmux session, which the user can still close.
+    assert live_ids(host) == []
+    assert tmux.session_names() == ["mine", "task-1"]
+
+    tmux.let_claude_exit()
+
+    wait_until(lambda: tmux.session_names() == ["mine"])
+    panes = tmux.run("list-panes", "-s", "-t", "=mine:", "-F", "#{pane_id}").stdout.split()
+    assert len(panes) == 1 and claude not in panes
+
+
+def test_an_exit_during_the_watch_is_noticed_beside_a_pane_the_user_added(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    claude = exiting_claude(tmp_path, "sleep 1; echo no; exit 1")
+    host = tmux.host(claude_command=claude, watch_seconds=10)
+
+    def split() -> None:
+        assert tmux.run("split-window", "-d", "-t", "=task-1:", "sleep", "30").returncode == 0
+
+    with pytest.raises(SessionHostError, match="exited with status 1") as raised:
+        host.launch(1, str(tmp_path), new(), on_open=split)
+
+    assert raised.value.output == "no"
+    assert tmux.session_names() == []
+
+
+@pytest.mark.parametrize("typed_in", ["the Session", "another session"])
+def test_closing_claudes_pane_during_the_watch_fails_the_launch(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed_in: str
+) -> None:
+    mine = tmux.run("new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "mine", "sleep", "30")
+    host = tmux.host(watch_seconds=10)
+
+    def split_and_close_claude() -> None:
+        target = ("-t", "=task-1:")
+        [claude] = tmux.run("list-panes", *target, "-F", "#{pane_id}").stdout.split()
+        assert tmux.run("split-window", "-d", *target, "sleep", "30").returncode == 0
+        if typed_in == "another session":
+            monkeypatch.setenv("TMUX_PANE", mine.stdout.strip())
+        assert tmux.run("kill-pane", "-t", claude).returncode == 0
+
+    with pytest.raises(SessionHostError, match="stopped while Claude Code was starting"):
+        host.launch(1, str(tmp_path), new(), on_open=split_and_close_claude)
+
+    assert tmux.session_names() == ["mine"]
+
+
+def test_an_exited_claude_still_being_watched_is_not_a_live_session(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host = tmux.host(claude_command=exiting_claude(tmp_path, "exit 1"), watch_seconds=10)
+    listed: list[list[int]] = []
+
+    def list_once_exited() -> None:
+        wait_until(
+            lambda: tmux.run("list-panes", "-t", "=task-1:", "-F", "#{pane_dead}").stdout == "1\n"
+        )
+        listed.append(live_ids(host))
+
+    with pytest.raises(SessionHostError):
+        host.launch(1, str(tmp_path), new(), on_open=list_once_exited)
+
+    assert listed == [[]]
 
 
 def test_a_dead_pane_kept_by_tmux_is_not_a_live_session(tmux: Tmux) -> None:
