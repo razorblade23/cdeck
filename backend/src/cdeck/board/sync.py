@@ -5,9 +5,8 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session
 
-from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task, utcnow
-from cdeck.board.projects import ensure_not_archived, get_project
+from cdeck.board.projects import ensure_not_archived, get_project, require_repo
 from cdeck.board.tasks import (
     add_linked_tasks,
     dismissed_issue_numbers,
@@ -45,20 +44,15 @@ def sync_project(session: Session, github: GitHub, project_id: int) -> SyncStatu
     """Sync one Project. A GitHub failure is saved in the status; the board stays unchanged."""
     project = get_project(session, project_id)
     ensure_not_archived(project)
-    if project.github_repo is None:
-        raise RuleViolation(
-            "project_without_repo",
-            f"Project {project.name!r} has no GitHub repo.",
-            project_id=project_id,
-        )
-    repo = project.github_repo
-    tracked = linked_issue_numbers(session, project_id)
+    repo = require_repo(project)
+    # Which Task holds each Issue now, before the fetch.
+    tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
     session.commit()  # no transaction stays open while GitHub is read
     try:
-        snapshot = github.snapshot(repo, tracked)
+        snapshot = github.snapshot(repo, tracked.keys())
     except GitHubError as error:
         return _record_failure(session, project_id, repo, str(error))
-    return _apply(session, project_id, repo, snapshot)
+    return _apply(session, project_id, repo, snapshot, tracked)
 
 
 def _outdated(project: Project, repo: str) -> bool:
@@ -79,10 +73,13 @@ def _record_failure(session: Session, project_id: int, repo: str, message: str) 
     return _status_of(project)
 
 
-def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> SyncStatus:
+def _apply(
+    session: Session, project_id: int, repo: str, snapshot: Snapshot, tracked: dict[int, int]
+) -> SyncStatus:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
-    An outdated snapshot is discarded.
+    An outdated snapshot is discarded. `tracked` maps each Issue number asked about to the id of
+    the Task that held it then.
     """
     project = get_project(session, project_id)
     if _outdated(project, repo):
@@ -91,8 +88,10 @@ def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> 
         update_linked_tasks(session, project_id, snapshot.open_issues)
         open_numbers = {issue.number for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
-        # A Task in none of these was linked after the fetch began: nothing is known about it.
         for task in linked_tasks(session, project_id):
+            # A Task linked after the fetch began is newer than the snapshot: leave it be.
+            if tracked.get(task.issue_number) != task.id:
+                continue
             if task.issue_number in open_numbers:
                 _see_open(session, task)
             elif task.issue_number in closed:
