@@ -2,6 +2,8 @@ import os
 
 # Keep tests off the real database file. Must run before cdeck.main is imported.
 os.environ.setdefault("CDECK_DATABASE_URL", "sqlite://")
+# No test syncs on a timer unless it says so in its own settings.
+os.environ["CDECK_SYNC_TIMER_ENABLED"] = "false"
 
 from collections.abc import Iterator
 from pathlib import Path

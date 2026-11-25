@@ -58,10 +58,16 @@ def test_changing_or_clearing_the_repo_forgets_the_sync_status(
     sync(client, project["id"])
     github.failure = "error connecting to api.github.com"
     sync(client, project["id"])
+    github.failure = None
 
     set_repo(client, project["id"], new_repo)
 
-    assert sync_status(client, project["id"]) == NEVER_SYNCED
+    status = sync_status(client, project["id"])
+    assert status["last_synced_at"] is None
+    # At most the new repo's first Sync has left an error of its own.
+    assert "api.github.com" not in (status["last_error"] or "")
+    if new_repo is None:
+        assert status == NEVER_SYNCED
 
 
 @pytest.mark.parametrize("via", [[NEW_REPO], [None, NEW_REPO]])

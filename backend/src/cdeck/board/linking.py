@@ -4,8 +4,9 @@ from sqlmodel import Session
 
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
-from cdeck.board.projects import ensure_not_archived, get_project, require_repo
+from cdeck.board.projects import ensure_not_archived, get_project, require_repo, same_repo
 from cdeck.board.tasks import get_task, link_issue
+from cdeck.db import lock_out_other_changes
 from cdeck.github import GitHub, GitHubError, Issue
 
 
@@ -48,9 +49,11 @@ def link_task(session: Session, github: GitHub, task_id: int, number: int) -> Ta
     _, repo = _linkable(session, task_id)
     session.commit()  # no transaction stays open while GitHub is read
     issue = _open_issue(github, repo, number)
-    # Checked again: the Task or its Project may have changed while GitHub was read.
+    # Checked again: the Task or its Project may have changed while GitHub was read. A Sync, a
+    # Project edit or another link must not come between this check and the write.
+    lock_out_other_changes(session)
     task, repo_now = _linkable(session, task_id)
-    if repo_now.casefold() != repo.casefold():
+    if not same_repo(repo_now, repo):
         raise RuleViolation(
             "project_repo_changed",
             "The Project's GitHub repo changed while the Issue was read. Try again.",

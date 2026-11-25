@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
+from cdeck.db import lock_out_other_changes
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -76,8 +78,14 @@ def _commit(session: Session, project: Project) -> Project:
 
 
 def create_project(
-    session: Session, name: str, working_dir: str, github_repo: str | None = None
+    session: Session,
+    name: str,
+    working_dir: str,
+    github_repo: str | None = None,
+    on_repo_set: Callable[[int], object] | None = None,
 ) -> Project:
+    """Create a Project. `on_repo_set` is called with its id once saved, if it has a repo."""
+    lock_out_other_changes(session)  # the name and repo must still be free when saved
     name = _clean_name(name)
     _ensure_name_free(session, name)
     working_dir = _check_working_dir(working_dir)
@@ -85,12 +93,30 @@ def create_project(
     _ensure_repo_free(session, github_repo)
     project = Project(name=name, working_dir=working_dir, github_repo=github_repo)
     session.add(project)
-    return _commit(session, project)
+    project = _commit(session, project)
+    if on_repo_set is not None and project.github_repo is not None:
+        on_repo_set(project.id)
+    return project
 
 
-def update_project(session: Session, project_id: int, changes: dict[str, Any]) -> Project:
-    """Apply only the fields present in `changes` (name, working_dir, github_repo)."""
+def same_repo(one: str | None, other: str | None) -> bool:
+    """Whether two repo values name the same repo; capitalisation alone is not a change."""
+    return (one or "").casefold() == (other or "").casefold()
+
+
+def update_project(
+    session: Session,
+    project_id: int,
+    changes: dict[str, Any],
+    on_repo_set: Callable[[int], object] | None = None,
+) -> Project:
+    """Apply only the fields present in `changes` (name, working_dir, github_repo).
+
+    `on_repo_set` is called with the Project's id once saved, if its repo was set or changed.
+    """
+    lock_out_other_changes(session)  # a Sync or link must not add to what is unlinked
     project = get_project(session, project_id)
+    old_repo = project.github_repo
     if "github_repo" in changes:  # first: its queries must not flush an unchecked name
         _set_repo(session, project, _check_github_repo(changes["github_repo"]))
     if "name" in changes:
@@ -101,7 +127,11 @@ def update_project(session: Session, project_id: int, changes: dict[str, Any]) -
         project.working_dir = _check_working_dir(changes["working_dir"])
     project.updated_at = utcnow()
     session.add(project)
-    return _commit(session, project)
+    project = _commit(session, project)
+    repo = project.github_repo
+    if on_repo_set is not None and repo is not None and not same_repo(old_repo, repo):
+        on_repo_set(project.id)
+    return project
 
 
 def _set_repo(session: Session, project: Project, repo: str | None) -> None:
@@ -110,7 +140,7 @@ def _set_repo(session: Session, project: Project, repo: str | None) -> None:
     """
     from cdeck.board.tasks import unlink_all  # imported here: tasks imports this module
 
-    if (project.github_repo or "").casefold() != (repo or "").casefold():
+    if not same_repo(project.github_repo, repo):
         _ensure_repo_free(session, repo)
         unlink_all(session, project.id)
         project.last_synced_at = None
@@ -138,6 +168,7 @@ def require_repo(project: Project) -> str:
 
 
 def archive_project(session: Session, project_id: int) -> Project:
+    lock_out_other_changes(session)
     project = get_project(session, project_id)
     if project.archived:
         return project

@@ -14,6 +14,8 @@ class FakeGitHub:
         self._closed: dict[str, dict[int, tuple[Issue, ClosedIssue]]] = {}
         # Set to make every read fail with this message.
         self.failure: str | None = None
+        # Reading one of these repos raises the given exception, adapter error or not.
+        self.crashes: dict[str, Exception] = {}
         # Runs once, after the next read and before it returns or fails.
         self.during_fetch: Callable[[], object] | None = None
 
@@ -58,6 +60,8 @@ class FakeGitHub:
             self.open_issue(new_name, number, issue.title, issue.body, issue.labels)
 
     def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
+        if repo in self.crashes:
+            raise self.crashes[repo]
         # GitHub ignores capitalisation in a repo's name.
         names = {name.casefold(): name for name in self._open}
         repo = names.get(repo.casefold(), repo)
