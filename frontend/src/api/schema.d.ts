@@ -346,6 +346,8 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Issue Labels */
+            issue_labels: string[] | null;
             /**
              * Created At
              * Format: date-time
@@ -484,6 +486,8 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Issue Labels */
+            issue_labels: string[] | null;
             /**
              * Created At
              * Format: date-time

@@ -1,4 +1,6 @@
 from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
 
 from cdeck.github import GitHubError, Issue, Snapshot
 
@@ -23,6 +25,9 @@ class FakeGitHub:
     ) -> None:
         url = f"https://github.com/{repo}/issues/{number}"
         self._open.setdefault(repo, {})[number] = Issue(number, title, body, labels, url)
+
+    def edit_issue(self, repo: str, number: int, **changes: Any) -> None:
+        self._open[repo][number] = replace(self._open[repo][number], **changes)
 
     def close_issue(self, repo: str, number: int) -> None:
         del self._open[repo][number]
