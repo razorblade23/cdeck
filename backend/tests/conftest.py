@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 
 from cdeck.config import Settings
@@ -14,12 +15,17 @@ from cdeck.main import create_app
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> Iterator[TestClient]:
+def github() -> FakeGitHub:
+    return FakeGitHub()
+
+
+@pytest.fixture
+def client(tmp_path: Path, github: FakeGitHub) -> Iterator[TestClient]:
     """The real app over HTTP, on a fresh in-memory database built by the startup migrations.
 
     The frontend is pointed at an empty directory so a local `frontend/dist` build never adds
     a catch-all route that shadows routes the tests register.
     """
     settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings, github=github)) as client:
         yield client

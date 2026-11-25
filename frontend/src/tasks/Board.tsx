@@ -236,6 +236,19 @@ function SortableCard({ task, onOpen }: { task: CardTask; onOpen: (task: CardTas
         )}
         {task.title}
       </button>
+      {task.issue_url && (
+        // Outside the button: a link can't nest in it. Pressing it must not start a drag.
+        <a
+          href={task.issue_url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open issue #${task.issue_number} on GitHub`}
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{ fontSize: '0.85rem' }}
+        >
+          #{task.issue_number}
+        </a>
+      )}
     </li>
   )
 }

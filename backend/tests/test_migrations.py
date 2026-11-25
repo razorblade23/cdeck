@@ -1,12 +1,63 @@
 from pathlib import Path
 
+from alembic import command
+from alembic.config import Config
+from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, text
 
 from cdeck.config import Settings
+from cdeck.db import MIGRATIONS_DIR, make_engine
 from cdeck.main import create_app
 
 TABLES = {"project", "task", "idea"}
+
+
+def _step_1_database(url: str, working_dir: Path) -> None:
+    """A database as step 1 left it: revision 0001 with a Project and two Tasks."""
+    engine = make_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0001")
+        conn.execute(
+            text(
+                "insert into project "
+                "(id, name, working_dir, github_repo, archived, created_at, updated_at) "
+                "values (1, 'p', :dir, 'octo/p', 0, '2026-01-01', '2026-01-01')"
+            ),
+            {"dir": str(working_dir)},
+        )
+        for position, title in enumerate(["first", "second"]):
+            conn.execute(
+                text(
+                    'insert into task (project_id, title, "column", position, created_at, '
+                    "updated_at) values (1, :title, 'later', :position, '2026-01-01', "
+                    "'2026-01-01')"
+                ),
+                {"title": title, "position": position},
+            )
+    engine.dispose()
+
+
+def test_a_step_1_database_keeps_its_tasks_as_local_tasks(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _step_1_database(url, tmp_path)
+    github = FakeGitHub()
+    github.open_issue("octo/p", 1, "from GitHub")
+
+    with TestClient(create_app(Settings(database_url=url), github=github)) as client:
+        before = client.get("/api/projects/1/board").json()["later"]
+        assert [(t["title"], t["issue_number"], t["issue_url"]) for t in before] == [
+            ("first", None, None),
+            ("second", None, None),
+        ]
+
+        assert client.post("/api/projects/1/sync").status_code == 200
+
+        after = client.get("/api/projects/1/board").json()["later"]
+        assert [t["title"] for t in after] == ["first", "second", "from GitHub"]
 
 
 def _version(engine: Engine) -> list[str]:
@@ -17,7 +68,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0001"]
+    assert _version(engine) == ["0002"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:

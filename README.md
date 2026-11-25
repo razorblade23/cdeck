@@ -11,7 +11,7 @@ In production FastAPI serves the built frontend, so the whole app is one process
 
 ## Requirements
 
-Python 3.12+, uv, Node 24+, tmux.
+Python 3.12+, uv, Node 24+, tmux. Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
 
 ## Development
 
