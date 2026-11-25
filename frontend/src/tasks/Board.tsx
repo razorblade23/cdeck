@@ -77,7 +77,8 @@ export function Board(props: {
   }
 
   if (board.isPending) return <p>Loading…</p>
-  if (board.isError) return <p role="alert">Could not load the board.</p>
+  // A failed refetch keeps the board last loaded, so an open panel and its drafts survive.
+  if (!board.data) return <p role="alert">Could not load the board.</p>
 
   const openedTask = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
 

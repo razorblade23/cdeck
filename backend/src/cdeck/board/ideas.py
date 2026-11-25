@@ -7,6 +7,7 @@ from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Idea, Project, Task, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.tasks import add_task
+from cdeck.db import lock_out_other_changes
 
 
 def _clean_text(text: str) -> str:
@@ -82,6 +83,8 @@ def promote_idea(
     has a `title` and optionally `body`, `column` (Later by default) and `position` (bottom by
     default). Any refusal (WIP limit, archived Project, ...) rolls everything back.
     """
+    # Neither the Idea nor the Columns may change before the Tasks are saved.
+    lock_out_other_changes(session)
     idea = get_idea(session, idea_id)
     _ensure_open(idea)
     target = project_id if project_id is not None else idea.project_id

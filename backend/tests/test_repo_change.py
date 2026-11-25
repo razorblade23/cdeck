@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from test_dismissal import delete, import_issues
+from helpers import moved, sync_later_by_number
+from test_dismissal import delete
 from test_sync import NEVER_SYNCED, REPO, make_synced_project, numbers, sync, sync_status
-from test_sync_state import full_board, move
+from test_sync_state import full_board
 from test_tasks import board, titles
 
 NEW_REPO = "octo/elsewhere"
@@ -21,7 +22,7 @@ def set_repo(client: TestClient, project_id: int, repo: str | None) -> None:
 
 def dismiss_all_in_later(client: TestClient, project_id: int) -> None:
     """Sync, then delete every Linked Task in Later."""
-    for task in import_issues(client, project_id).values():
+    for task in sync_later_by_number(client, project_id).values():
         delete(client, task["id"])
 
 
@@ -34,7 +35,7 @@ def test_changing_or_clearing_the_repo_turns_linked_tasks_into_local_tasks(
         github.open_issue(REPO, number, f"in {column}", body="text", labels=("bug",))
         sync(client, project["id"])
         task = board(client, project["id"])["later"][-1]
-        move(client, task["id"], column)
+        moved(client, task["id"], column)
     before = full_board(client, project["id"])
 
     set_repo(client, project["id"], new_repo)

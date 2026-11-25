@@ -1,0 +1,38 @@
+"""Requests that tests in several modules make."""
+
+from fake_github import FakeGitHub
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from test_sync import REPO, sync
+from test_tasks import board
+
+
+def move(client: TestClient, task_id: int, column: str, position: int = 99) -> Response:
+    """Ask to move a Task; the default position is the bottom of any Column the tests fill."""
+    return client.post(f"/api/tasks/{task_id}/move", json={"column": column, "position": position})
+
+
+def moved(client: TestClient, task_id: int, column: str, position: int = 99) -> None:
+    """Move a Task, which must succeed."""
+    response = move(client, task_id, column, position)
+    assert response.status_code == 200, response.text
+
+
+def link(client: TestClient, task_id: int, number: int) -> Response:
+    return client.post(f"/api/tasks/{task_id}/link", json={"issue_number": number})
+
+
+def sync_later_by_number(client: TestClient, project_id: int) -> dict[int, dict]:
+    """Sync, then the Tasks in Later by issue number."""
+    sync(client, project_id)
+    return {t["issue_number"]: t for t in board(client, project_id)["later"]}
+
+
+def open_and_sync(
+    client: TestClient, github: FakeGitHub, project: dict, *numbers: int
+) -> list[dict]:
+    """Open the Issues, sync, and return their Linked Tasks in the order given."""
+    for number in numbers:
+        github.open_issue(REPO, number, f"issue {number}")
+    tasks = sync_later_by_number(client, project["id"])
+    return [tasks[number] for number in numbers]

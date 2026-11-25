@@ -1,12 +1,9 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from helpers import move
 from test_projects import make_project
 from test_tasks import board, make_task, titles
-
-
-def move(client: TestClient, task_id: int, column: str, position: int):
-    return client.post(f"/api/tasks/{task_id}/move", json={"column": column, "position": position})
 
 
 def test_move_within_column_reorders_and_persists(client: TestClient, tmp_path: Path) -> None:

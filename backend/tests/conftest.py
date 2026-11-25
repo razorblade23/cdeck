@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from test_sync import make_synced_project
 
 from cdeck.config import Settings
 from cdeck.main import create_app
@@ -31,3 +32,9 @@ def client(tmp_path: Path, github: FakeGitHub) -> Iterator[TestClient]:
     settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
     with TestClient(create_app(settings, github=github)) as client:
         yield client
+
+
+@pytest.fixture
+def project(client: TestClient, tmp_path: Path) -> dict:
+    """A Project with a repo, not yet holding any Issue."""
+    return make_synced_project(client, tmp_path)

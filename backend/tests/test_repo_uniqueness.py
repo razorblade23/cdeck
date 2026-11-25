@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from helpers import sync_later_by_number
 from test_archiving import archive
-from test_dismissal import delete, import_issues
+from test_dismissal import delete
 from test_projects import make_project
 from test_sync import numbers, sync
 from test_tasks import board
@@ -49,7 +50,7 @@ def test_changing_to_a_taken_repo_is_refused_and_changes_nothing(
     if own_repo is not None:
         github.open_issue(own_repo, 1)
         github.open_issue(own_repo, 2)
-        delete(client, import_issues(client, project["id"])[1]["id"])
+        delete(client, sync_later_by_number(client, project["id"])[1]["id"])
     projects = client.get("/api/projects").json()
     before = board(client, project["id"])
 

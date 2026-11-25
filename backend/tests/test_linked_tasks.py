@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from test_moves import move
+from helpers import move
 from test_projects import make_project
 from test_sync import REPO, make_synced_project, sync
 from test_tasks import board, make_task, titles
@@ -45,8 +45,8 @@ def test_labels_follow_the_issue_as_they_are_added_and_removed(
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, labels=("bug", "ui"))
     sync(client, project["id"])
-    [imported] = board(client, project["id"])["later"]
-    assert imported["issue_labels"] == ["bug", "ui"]
+    [added] = board(client, project["id"])["later"]
+    assert added["issue_labels"] == ["bug", "ui"]
 
     github.edit_issue(REPO, 1, labels=("ui", "urgent"))
     sync(client, project["id"])

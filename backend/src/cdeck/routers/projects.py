@@ -58,7 +58,7 @@ def list_projects(session: SessionDep, archived: bool = False):
 @router.post("", response_model=ProjectRead, status_code=201)
 def create_project(body: ProjectCreate, session: SessionDep, first_sync: FirstSyncDep):
     return projects.create_project(
-        session, body.name, body.working_dir, body.github_repo, on_repo_set=first_sync
+        session, body.name, body.working_dir, body.github_repo, on_new_repo=first_sync
     )
 
 
@@ -69,7 +69,7 @@ def update_project(
     changes = body.model_dump(exclude_unset=True)
     # name and working_dir are required; an explicit null only means something for github_repo.
     changes = {k: v for k, v in changes.items() if v is not None or k == "github_repo"}
-    return projects.update_project(session, project_id, changes, on_repo_set=first_sync)
+    return projects.update_project(session, project_id, changes, on_new_repo=first_sync)
 
 
 @router.post("/{project_id}/archive", response_model=ProjectRead)

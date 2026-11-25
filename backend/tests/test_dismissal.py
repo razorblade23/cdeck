@@ -4,14 +4,9 @@ from pathlib import Path
 
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from helpers import sync_later_by_number
 from test_sync import REPO, make_synced_project, numbers, sync
 from test_tasks import board, make_task
-
-
-def import_issues(client: TestClient, project_id: int) -> dict[int, dict]:
-    """Sync, then the Tasks in Later by issue number."""
-    sync(client, project_id)
-    return {t["issue_number"]: t for t in board(client, project_id)["later"]}
 
 
 def delete(client: TestClient, task_id: int) -> None:
@@ -24,7 +19,7 @@ def test_a_deleted_linked_task_is_not_brought_back_by_later_syncs(
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "tracker")
     github.open_issue(REPO, 2, "real work")
-    tasks = import_issues(client, project["id"])
+    tasks = sync_later_by_number(client, project["id"])
 
     delete(client, tasks[1]["id"])
     sync(client, project["id"])
@@ -42,7 +37,7 @@ def test_a_dismissed_issue_stays_off_the_board_when_closed_and_reopened(
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "tracker")
     github.open_issue(REPO, 2, "real work")
-    delete(client, import_issues(client, project["id"])[1]["id"])
+    delete(client, sync_later_by_number(client, project["id"])[1]["id"])
 
     github.close_issue(REPO, 1)
     sync(client, project["id"])
@@ -59,7 +54,7 @@ def test_an_issue_dismissed_while_a_sync_was_fetching_is_not_recreated(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1)
-    task = import_issues(client, project["id"])[1]
+    task = sync_later_by_number(client, project["id"])[1]
     github.open_issue(REPO, 2)
     github.during_fetch = lambda: delete(client, task["id"])
 
@@ -76,7 +71,7 @@ def test_a_dismissal_applies_only_to_its_own_project(
     beta = make_synced_project(client, tmp_path, "beta", github_repo="octo/beta")
     github.open_issue(REPO, 1)
     github.open_issue("octo/beta", 1)
-    delete(client, import_issues(client, alpha["id"])[1]["id"])
+    delete(client, sync_later_by_number(client, alpha["id"])[1]["id"])
 
     sync(client, beta["id"])
     sync(client, alpha["id"])

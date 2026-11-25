@@ -6,6 +6,19 @@ from typing import Any
 from cdeck.github import ClosedIssue, GitHubError, Issue, Snapshot
 
 
+class _WatchedIssue:
+    """An Issue that calls `on_read` whenever more than its number is read."""
+
+    def __init__(self, issue: Issue, on_read: Callable[[], object]) -> None:
+        self.number = issue.number
+        self._issue = issue
+        self._on_read = on_read
+
+    def __getattr__(self, name: str) -> Any:
+        self._on_read()
+        return getattr(self._issue, name)
+
+
 class FakeGitHub:
     """An in-memory GitHub. A test changes it, then syncs over HTTP."""
 
@@ -18,6 +31,9 @@ class FakeGitHub:
         self.crashes: dict[str, Exception] = {}
         # Runs once, after the next read and before it returns or fails.
         self.during_fetch: Callable[[], object] | None = None
+        # Runs once, when the text of an open Issue in the next answer is first read, which a
+        # Sync or link does while writing it to a Task.
+        self.during_write: Callable[[], object] | None = None
 
     def open_issue(
         self,
@@ -81,4 +97,18 @@ class FakeGitHub:
             hook()
         if failure is not None:
             raise GitHubError(failure)
-        return snapshot
+        return self._watched(snapshot)
+
+    def _watched(self, snapshot: Snapshot) -> Snapshot:
+        """The answer, set up to run `during_write` if a test asked for that."""
+        hook, self.during_write = self.during_write, None
+        if hook is None:
+            return snapshot
+        pending = [hook]
+
+        def on_read() -> None:
+            if pending:
+                pending.pop()()
+
+        issues = tuple(_WatchedIssue(issue, on_read) for issue in snapshot.open_issues)
+        return replace(snapshot, open_issues=issues)

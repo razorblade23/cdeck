@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '../api/client'
 import type { components } from '../api/schema'
+import { useProjects } from '../projects/api'
 
 export type Task = components['schemas']['TaskRead']
 export type Board = components['schemas']['BoardRead']
@@ -37,13 +39,25 @@ const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(proje
 const allBoards = ['board']
 // How often an open board refetches, so that synced changes appear. There is no live push.
 const BOARD_REFETCH_MS = 60_000
+// How often, and for how long, it refetches while a repo's first Sync is awaited.
+const FIRST_SYNC_REFETCH_MS = 3_000
+const FIRST_SYNC_WAIT_MS = 60_000
 
 export function useBoard(projectId: number, allDone = false) {
+  const repo = useProjects().data?.find((p) => p.id === projectId)?.github_repo
+  // Since when the first Sync of a repo has been awaited here.
+  const awaited = useRef<{ repo: string; since: number } | null>(null)
   return useQuery({
     queryKey: boardViewKey(projectId, allDone),
     queryFn: () =>
       apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
-    refetchInterval: BOARD_REFETCH_MS,
+    refetchInterval: (query) => {
+      const status = query.state.data?.sync_status
+      if (!repo || !status || status.last_synced_at || status.last_error) return BOARD_REFETCH_MS
+      if (awaited.current?.repo !== repo) awaited.current = { repo, since: Date.now() }
+      const waited = Date.now() - awaited.current.since
+      return waited < FIRST_SYNC_WAIT_MS ? FIRST_SYNC_REFETCH_MS : BOARD_REFETCH_MS
+    },
   })
 }
 
