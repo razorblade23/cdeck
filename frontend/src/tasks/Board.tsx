@@ -22,7 +22,7 @@ import {
   type NowTask,
   type SwapDestination,
 } from './api'
-import { SessionControls } from './SessionControls'
+import { SessionControls, StartError } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { SwapDialog } from './SwapDialog'
 import { TaskPanel } from './TaskPanel'
@@ -130,11 +130,7 @@ export function Board(props: {
         Could not move the task: {move.error.message}
       </p>
     )}
-    {start.isError && !wipRefusal(start.error) && (
-      <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
-        {start.error.message}
-      </p>
-    )}
+    {start.isError && !wipRefusal(start.error) && <StartError error={start.error} />}
     {board.data.sessions_error && (
       <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
         Sessions are unavailable: {board.data.sessions_error}

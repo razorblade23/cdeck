@@ -27,6 +27,17 @@ export function wipRefusal(error: unknown): NowTask[] | null {
   return null
 }
 
+/**
+ * What Claude Code printed before exiting, carried by a refusal of a launch that it left as soon
+ * as it started (409 `launch_failed`), or null for any other error.
+ */
+export function launchOutput(error: unknown): string | null {
+  if (error instanceof ApiError && error.reason === 'launch_failed') {
+    return (error.data?.output as string | null | undefined) ?? null
+  }
+  return null
+}
+
 export const COLUMNS: { name: ColumnName; label: string }[] = [
   { name: 'now', label: 'Now' },
   { name: 'next', label: 'Next' },
