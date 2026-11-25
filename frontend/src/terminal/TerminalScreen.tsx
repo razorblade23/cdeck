@@ -68,10 +68,15 @@ export function TerminalScreen({
     const element = container.current!
     const terminal = new Terminal({
       allowProposedApi: true, // for `terminal.unicode`
+      // Off, or an Option-click that selects nothing would send Claude Code arrow keys.
+      altClickMovesCursor: false,
       cursorBlink: true,
       disableStdin: true, // until there is a Session to type into
       fontFamily: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace',
       fontSize: 14,
+      // With tmux taking the mouse, the way to select in the browser on macOS, as Shift-drag is
+      // elsewhere.
+      macOptionClickForcesSelection: true,
       theme: { background: BACKGROUND },
     })
     const fit = new FitAddon()
