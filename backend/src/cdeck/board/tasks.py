@@ -5,7 +5,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import COLUMNS, Project, Task, utcnow
+from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.github import Issue
 
@@ -203,6 +203,12 @@ def linked_tasks(session: Session, project_id: int) -> list[Task]:
     return list(session.exec(query.order_by(col(Task.issue_number))))
 
 
+def dismissed_issue_numbers(session: Session, project_id: int) -> set[int]:
+    """The numbers of the Issues dismissed in this Project."""
+    query = select(Dismissal.issue_number).where(Dismissal.project_id == project_id)
+    return set(session.exec(query))
+
+
 def _issue_content(issue: Issue) -> dict[str, Any]:
     """The Task fields an Issue supplies. Column and order are never among them."""
     return {
@@ -306,7 +312,14 @@ def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task
 
 
 def delete_task(session: Session, task_id: int) -> None:
-    session.delete(get_task(session, task_id))
+    """Delete a Task for the user. Deleting a Linked Task also dismisses its Issue.
+
+    Only for deletions the user asks for: a Task that Sync removes is not a dismissal.
+    """
+    task = get_task(session, task_id)
+    if task.issue_number is not None:
+        session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
+    session.delete(task)
     session.commit()
 
 

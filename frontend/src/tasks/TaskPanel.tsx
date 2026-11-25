@@ -21,7 +21,10 @@ export function TaskPanel({ task, onClose }: Props) {
   }
 
   function confirmDelete() {
-    if (window.confirm(`Delete "${task.title}"? This cannot be undone.`)) {
+    const dismissal = linked
+      ? ` Issue #${task.issue_number} will be dismissed: Sync will not bring it back.`
+      : ''
+    if (window.confirm(`Delete "${task.title}"?${dismissal} This cannot be undone.`)) {
       remove.mutate(undefined, { onSuccess: onClose })
     }
   }

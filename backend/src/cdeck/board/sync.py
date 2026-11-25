@@ -10,6 +10,7 @@ from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.tasks import (
     add_linked_tasks,
+    dismissed_issue_numbers,
     linked_issue_numbers,
     linked_tasks,
     make_local,
@@ -98,8 +99,11 @@ def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> 
                 _close(session, task, closed[task.issue_number])
             elif task.issue_number in snapshot.gone:
                 make_local(session, task)
-        known = linked_issue_numbers(session, project_id)
-        new = [issue for issue in snapshot.open_issues if issue.number not in known]
+        # Both are read now, after the fetch, so deletions made during it count. Linked numbers
+        # come first: a Task deleted between the two reads is then still seen in one of them.
+        skip = linked_issue_numbers(session, project_id)
+        skip |= dismissed_issue_numbers(session, project_id)
+        new = [issue for issue in snapshot.open_issues if issue.number not in skip]
         add_linked_tasks(session, project_id, sorted(new, key=lambda issue: issue.number))
         project.last_synced_at = utcnow()
         project.last_sync_error = None
