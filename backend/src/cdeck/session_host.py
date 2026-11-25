@@ -29,6 +29,24 @@ class SessionHostError(Exception):
 
 
 @dataclass(frozen=True)
+class NewConversation:
+    """A conversation that a launch begins, under an id cdeck chose, by sending `prompt`."""
+
+    id: str  # a UUID
+    prompt: str
+
+
+@dataclass(frozen=True)
+class ResumedConversation:
+    """An earlier conversation that a launch continues, sending it nothing."""
+
+    id: str
+
+
+Conversation = NewConversation | ResumedConversation
+
+
+@dataclass(frozen=True)
 class LiveSession:
     task_id: int
     started_at: datetime  # UTC
@@ -39,10 +57,10 @@ class SessionHost(Protocol):
         self,
         task_id: int,
         working_dir: str,
-        prompt: str,
+        conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
     ) -> None:
-        """Open a Session for the Task: a new conversation in `working_dir`, sent `prompt`.
+        """Open a Session for the Task: `claude` in `working_dir`, holding `conversation`.
 
         `on_open` is called as soon as the Session is listed as live. This returns once the
         Session has then stayed up for a few seconds. Raises SessionHostError, leaving no
@@ -134,7 +152,7 @@ class TmuxSessionHost:
         self,
         task_id: int,
         working_dir: str,
-        prompt: str,
+        conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
     ) -> None:
         # tmux and exec report none of these, or not plainly, so they are checked here.
@@ -147,7 +165,7 @@ class TmuxSessionHost:
             raise SessionHostError(
                 f"{self._claude_command} is not installed or not on cdeck's PATH."
             )
-        argv = [os.path.abspath(claude), prompt, *self._claude_args]
+        argv = [os.path.abspath(claude), *_conversation_args(conversation), *self._claude_args]
         _check_arguments(argv)
 
         spec = _write_spec({"cwd": working_dir, "argv": argv})
@@ -359,6 +377,14 @@ def _is_duplicate(error: SessionHostError) -> bool:
 def _tmux_failure(result: subprocess.CompletedProcess[str]) -> SessionHostError:
     why = " ".join(result.stderr.split()) or f"it exited with status {result.returncode}"
     return SessionHostError(f"tmux failed: {why}")
+
+
+def _conversation_args(conversation: Conversation) -> list[str]:
+    """The arguments that have `claude` begin or continue the conversation."""
+    if isinstance(conversation, ResumedConversation):
+        return ["--resume", conversation.id]
+    # The prompt comes before the extra arguments, as some of their options take every word after.
+    return ["--session-id", conversation.id, conversation.prompt]
 
 
 def _check_arguments(argv: list[str]) -> None:

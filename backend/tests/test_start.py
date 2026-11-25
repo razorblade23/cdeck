@@ -15,6 +15,7 @@ from test_tasks import board, make_task, titles
 
 from cdeck.config import Settings
 from cdeck.main import create_app
+from cdeck.session_host import NewConversation
 
 
 def start(client: TestClient, task_id: int, **swap) -> Response:
@@ -60,9 +61,10 @@ def test_start_launches_claude_in_the_working_directory_and_moves_the_task_into_
 
     result = started(client, task["id"])
 
-    assert session_host.launches == [
-        Launch(task["id"], str(tmp_path), "Task: Fix the login\n\nIt fails.\n\nTwice.")
-    ]
+    [launch] = session_host.launches
+    prompt = "Task: Fix the login\n\nIt fails.\n\nTwice."
+    new = NewConversation(launch.conversation.id, prompt)
+    assert launch == Launch(task["id"], str(tmp_path), new)
     assert result["column"] == "now"
     assert result["has_session"] is True
     assert result["attach_command"] == f"fake attach task-{task['id']}"
@@ -78,7 +80,7 @@ def test_a_task_without_a_body_can_be_started(
 
     started(client, task["id"])
 
-    assert session_host.launches[0].prompt == "Task: Just a title"
+    assert session_host.launches[0].conversation.prompt == "Task: Just a title"
 
 
 def test_the_prompt_of_a_linked_task_gives_the_issue_number_and_url(
@@ -90,7 +92,7 @@ def test_the_prompt_of_a_linked_task_gives_the_issue_number_and_url(
 
     started(client, task["id"])
 
-    assert session_host.launches[0].prompt == (
+    assert session_host.launches[0].conversation.prompt == (
         "Task: Crash on save\n\n"
         f"GitHub Issue #7: https://github.com/{REPO}/issues/7\n\n"
         "Stack trace."
@@ -106,7 +108,7 @@ def test_special_characters_in_a_task_reach_claude_unchanged(
 
     started(client, task["id"])
 
-    assert session_host.launches[0].prompt == f"Task: {title}\n\n{body}"
+    assert session_host.launches[0].conversation.prompt == f"Task: {title}\n\n{body}"
 
 
 def test_start_leaves_a_task_already_in_now_where_it_is(client: TestClient, tmp_path: Path) -> None:

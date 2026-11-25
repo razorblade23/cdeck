@@ -1,19 +1,20 @@
 import { useRef, useState } from 'react'
-import { launchOutput, useStopSession, type Task } from './api'
+import { launchOutput, useStopSession, type SessionRequest, type Task } from './api'
 
-type Props = {
-  task: Task
-  /** The Task whose Start is under way, if any; no other can be asked for meanwhile. */
-  startingTaskId: number | null
-  onStart: (taskId: number) => void
+/** What a Card or panel needs to offer Start and Resume. */
+export type Opening = {
+  /** The Start or Resume under way, if any; no other can be asked for meanwhile. */
+  pending: SessionRequest | null
+  onOpenSession: (taskId: number, resume: boolean) => void
 }
 
 /**
  * A Task's Session, on its Card and in its panel: the running marker with the command that joins
- * it and Stop, or else Start. A Task in Done offers no Start. When the Sessions can't be queried,
- * Start is still offered and its refusal says why.
+ * it and Stop, or else Start, or Resume and Start fresh for a Task with a previous conversation. A
+ * Task in Done offers neither. When the Sessions can't be queried, they are still offered and the
+ * refusal says why.
  */
-export function SessionControls({ task, startingTaskId, onStart }: Props) {
+export function SessionControls({ task, opening }: { task: Task; opening: Opening }) {
   if (task.has_session) {
     return (
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
@@ -24,20 +25,47 @@ export function SessionControls({ task, startingTaskId, onStart }: Props) {
     )
   }
   if (task.column === 'done') return null
+  const { pending, onOpenSession } = opening
+  const underWay = pending?.taskId === task.id ? pending : null
+
+  function button(resume: boolean, label: string, busyLabel: string) {
+    return (
+      <button
+        type="button"
+        disabled={pending !== null}
+        onClick={() => onOpenSession(task.id, resume)}
+        style={{ fontSize: '0.85rem' }}
+      >
+        {underWay?.resume === resume ? busyLabel : label}
+      </button>
+    )
+  }
+
   return (
-    <button
-      type="button"
-      disabled={startingTaskId !== null}
-      onClick={() => onStart(task.id)}
-      style={{ justifySelf: 'start', fontSize: '0.85rem' }}
-    >
-      {startingTaskId === task.id ? 'Starting…' : 'Start'}
-    </button>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+      {task.has_conversation ? (
+        <>
+          {button(true, 'Resume', 'Resuming…')}
+          {button(false, 'Start fresh', 'Starting…')}
+        </>
+      ) : (
+        button(false, 'Start', 'Starting…')
+      )}
+    </div>
   )
 }
 
-/** Why a Start was refused, with Claude Code's own message if it exited as soon as it started. */
-export function StartError({ error }: { error: Error }) {
+/**
+ * Why a Start or Resume was refused, with Claude Code's own message if it exited as soon as it
+ * started, and Start fresh if `onStartFresh` offers it.
+ */
+export function SessionError({
+  error,
+  onStartFresh,
+}: {
+  error: Error
+  onStartFresh?: () => void
+}) {
   const output = launchOutput(error)
   return (
     <div role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere', margin: '1em 0' }}>
@@ -55,6 +83,11 @@ export function StartError({ error }: { error: Error }) {
         >
           {output}
         </pre>
+      )}
+      {onStartFresh && (
+        <button type="button" onClick={onStartFresh} style={{ display: 'block', marginTop: 4 }}>
+          Start fresh
+        </button>
       )}
     </div>
   )

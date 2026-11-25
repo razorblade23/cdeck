@@ -2,18 +2,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from cdeck.session_host import LiveSession, SessionHostError
+from cdeck.session_host import Conversation, LiveSession, SessionHostError
 
 
 @dataclass(frozen=True)
 class Launch:
     task_id: int
     working_dir: str
-    prompt: str
+    conversation: Conversation
 
 
 class FakeSessionHost:
-    """An in-memory Session host. A test Starts over HTTP, then looks at what was launched."""
+    """An in-memory Session host. A test Starts or Resumes over HTTP, then looks at what was
+    launched.
+    """
 
     def __init__(self) -> None:
         self.launches: list[Launch] = []
@@ -43,7 +45,7 @@ class FakeSessionHost:
         self,
         task_id: int,
         working_dir: str,
-        prompt: str,
+        conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
     ) -> None:
         self.open(task_id)
@@ -61,7 +63,7 @@ class FakeSessionHost:
             raise SessionHostError(self.launch_failure, output=self.launch_output)
         if task_id not in self._live:
             raise SessionHostError("The Session was stopped while Claude Code was starting.")
-        self.launches.append(Launch(task_id, working_dir, prompt))
+        self.launches.append(Launch(task_id, working_dir, conversation))
         if after_launch is not None:
             after_launch()
 

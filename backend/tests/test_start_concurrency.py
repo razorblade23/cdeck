@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from helpers import link, move, moved, open_and_sync
 from httpx2 import Response
 from test_projects import make_project
+from test_resume import ended_task, resume, resumed
 from test_start import start, started
 from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task, titles
@@ -177,9 +178,10 @@ def refused_after_the_watch(
     """
     meanwhile = Meanwhile(change)
     session_host.during_launch = meanwhile
+    launched = len(session_host.launches)
     response = start(client, task_id, **swap)
     assert meanwhile.response().is_success, meanwhile.response().text
-    assert [launch.task_id for launch in session_host.launches] == [task_id]
+    assert [launch.task_id for launch in session_host.launches[launched:]] == [task_id]
     assert session_host.live_sessions() == []
     return response
 
@@ -526,3 +528,68 @@ def test_a_move_to_done_that_stops_the_session_once_the_watch_is_over_stands(
     assert changing.response().status_code == 200, changing.response().text
     assert (result["column"], result["has_session"]) == ("done", False)
     assert board(client, pid)["now"] == []
+
+
+@pytest.mark.parametrize(
+    ("same_task", "reason"),
+    [(True, "task_has_session"), (False, "project_busy")],
+    ids=["one Task", "two Tasks"],
+)
+@pytest.mark.parametrize("first_request", [start, resume], ids=["Start first", "Resume first"])
+def test_a_resume_overlapping_a_start_or_a_resume_gives_one_session(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    first_request: Callable[[TestClient, int], Response],
+    same_task: bool,
+    reason: str,
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    first = ended_task(client, session_host, pid, "first")
+    moved(client, first["id"], "later")  # leaves room in Now for the second
+    second = first if same_task else ended_task(client, session_host, pid, "second")
+    other = Meanwhile(lambda: resume(client, second["id"]))
+    session_host.during_launch = other
+    launched = len(session_host.launches)
+
+    response = first_request(client, first["id"])
+
+    assert response.status_code == 200, response.text
+    refusal = other.response()
+    assert (refusal.status_code, refusal.json()["reason"]) == (409, reason)
+    assert [launch.task_id for launch in session_host.launches[launched:]] == [first["id"]]
+    assert [s.task_id for s in session_host.live_sessions()] == [first["id"]]
+
+
+def test_a_start_fresh_refused_after_the_watch_keeps_the_earlier_conversation(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    wanted = ended_task(client, session_host, pid, "wanted")
+    earlier = session_host.launches[-1].conversation.id
+    moved(client, wanted["id"], "later")
+    make_task(client, pid, "a", column="now")
+    b = make_task(client, pid, "b")
+
+    response = refused_after_the_watch(
+        client, session_host, wanted["id"], lambda: move(client, b["id"], "now")
+    )
+
+    assert response.json()["reason"] == "wip_limit_reached"
+    moved(client, b["id"], "later")
+    resumed(client, wanted["id"])
+    assert session_host.launches[-1].conversation.id == earlier
+
+
+def test_a_task_moved_to_done_during_the_watch_keeps_the_new_conversation(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task = make_task(client, pid)
+    change = Meanwhile(lambda: move(client, task["id"], "done"))
+    session_host.during_launch = change
+
+    result = started(client, task["id"])
+
+    assert change.response().status_code == 200, change.response().text
+    assert (result["column"], result["has_conversation"]) == ("done", True)

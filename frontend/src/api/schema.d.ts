@@ -231,6 +231,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Session */
+        post: operations["resume_session_api_tasks__task_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ideas": {
         parameters: {
             query?: never;
@@ -447,6 +464,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Has Conversation */
+            has_conversation: boolean;
             /** Has Session */
             has_session: boolean | null;
             /** Attach Command */
@@ -601,12 +620,17 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Has Conversation */
+            has_conversation: boolean;
             /** Has Session */
             has_session: boolean | null;
             /** Attach Command */
             attach_command: string | null;
         };
-        /** TaskStart */
+        /**
+         * TaskStart
+         * @description What a Start and a Resume accept.
+         */
         TaskStart: {
             /** Swap Out Task Id */
             swap_out_task_id?: number | null;
@@ -1139,6 +1163,41 @@ export interface operations {
         };
     };
     start_session_api_tasks__task_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_session_api_tasks__task_id__resume_post: {
         parameters: {
             query?: never;
             header?: never;

@@ -58,5 +58,7 @@ class Task(SQLModel, table=True):
     issue_state: IssueState | None = Field(default=None, sa_type=AutoString)  # as last seen by Sync
     issue_labels: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     issue_url: str | None = None
+    # The Claude Code conversation of the last Session that launched, which Resume continues.
+    conversation_id: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)

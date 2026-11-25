@@ -23,7 +23,14 @@ import pytest
 from test_sync_timer import wait_until
 
 from cdeck.config import Settings
-from cdeck.session_host import SessionHostError, TmuxSessionHost
+from cdeck.session_host import (
+    NewConversation,
+    ResumedConversation,
+    SessionHostError,
+    TmuxSessionHost,
+)
+
+CONVERSATION_ID = "0b9f6a52-3c41-4f0e-9d57-6a1e2b8c4d90"
 
 # Records how it was run, then stays until the test lets it exit.
 STAND_IN = f"""#!{sys.executable}
@@ -101,6 +108,10 @@ def tmux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tmux]:
         shutil.rmtree(sockets, ignore_errors=True)
 
 
+def new(prompt: str = "Task: t") -> NewConversation:
+    return NewConversation(CONVERSATION_ID, prompt)
+
+
 def project_dir(tmp_path: Path, name: str = "project") -> Path:
     path = tmp_path / name
     path.mkdir()
@@ -121,9 +132,12 @@ def test_claude_runs_in_the_working_directory_with_the_prompt_as_its_only_argume
     # Odd characters that tmux or a shell would act on if either were given the directory.
     directory = project_dir(tmp_path, "sp ace;#(touch pwned) #{pid} $(touch pwned);")
 
-    tmux.host().launch(1, str(directory), "Task: hello")
+    tmux.host().launch(1, str(directory), new("Task: hello"))
 
-    assert tmux.record() == {"argv": ["Task: hello"], "cwd": str(directory)}
+    assert tmux.record() == {
+        "argv": ["--session-id", CONVERSATION_ID, "Task: hello"],
+        "cwd": str(directory),
+    }
     assert list(tmp_path.rglob("pwned")) == []
 
 
@@ -141,9 +155,9 @@ def test_claude_runs_in_the_working_directory_with_the_prompt_as_its_only_argume
     ids=["special", "semicolon", "escaped-semicolon", "only-semicolon", "long"],
 )
 def test_the_prompt_reaches_claude_unchanged(tmux: Tmux, tmp_path: Path, prompt: str) -> None:
-    tmux.host().launch(1, str(project_dir(tmp_path)), prompt)
+    tmux.host().launch(1, str(project_dir(tmp_path)), new(prompt))
 
-    assert tmux.record()["argv"] == [prompt]
+    assert tmux.record()["argv"] == ["--session-id", CONVERSATION_ID, prompt]
     assert list(tmp_path.rglob("pwned")) == []
     assert live_ids(tmux.host()) == [1]
 
@@ -151,9 +165,11 @@ def test_the_prompt_reaches_claude_unchanged(tmux: Tmux, tmp_path: Path, prompt:
 def test_extra_claude_args_follow_the_prompt(tmux: Tmux, tmp_path: Path) -> None:
     args = "--model opus --append-system-prompt 'be; brief $(touch pwned);' ';'"
 
-    tmux.host(claude_args=args).launch(1, str(project_dir(tmp_path)), "Task: t")
+    tmux.host(claude_args=args).launch(1, str(project_dir(tmp_path)), new())
 
     assert tmux.record()["argv"] == [
+        "--session-id",
+        CONVERSATION_ID,
         "Task: t",
         "--model",
         "opus",
@@ -161,6 +177,25 @@ def test_extra_claude_args_follow_the_prompt(tmux: Tmux, tmp_path: Path) -> None
         "be; brief $(touch pwned);",
         ";",
     ]
+
+
+def test_a_resumed_conversation_is_continued_by_its_id_without_a_prompt(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    directory = project_dir(tmp_path)
+
+    tmux.host().launch(1, str(directory), ResumedConversation(CONVERSATION_ID))
+
+    assert tmux.record() == {"argv": ["--resume", CONVERSATION_ID], "cwd": str(directory)}
+    assert live_ids(tmux.host()) == [1]
+
+
+def test_extra_claude_args_follow_a_resumed_conversation(tmux: Tmux, tmp_path: Path) -> None:
+    host = tmux.host(claude_args="--permission-mode plan")
+
+    host.launch(1, str(project_dir(tmp_path)), ResumedConversation(CONVERSATION_ID))
+
+    assert tmux.record()["argv"] == ["--resume", CONVERSATION_ID, "--permission-mode", "plan"]
 
 
 def test_the_extra_claude_args_come_from_a_setting_that_is_empty_by_default(
@@ -178,8 +213,8 @@ def test_live_sessions_are_listed_with_their_start_times(tmux: Tmux, tmp_path: P
     # A second's slack: tmux gives whole seconds.
     before = datetime.now(UTC) - timedelta(seconds=1)
 
-    host.launch(12, str(project_dir(tmp_path)), "Task: t")
-    host.launch(3, str(tmp_path), "Task: u")
+    host.launch(12, str(project_dir(tmp_path)), new())
+    host.launch(3, str(tmp_path), new("Task: u"))
 
     sessions = host.live_sessions()
     assert sorted(s.task_id for s in sessions) == [3, 12]
@@ -192,13 +227,13 @@ def test_the_users_own_tmux_sessions_are_ignored(tmux: Tmux, tmp_path: Path) -> 
         assert tmux.run("new-session", "-d", "-s", name, "sleep", "30").returncode == 0
 
     host = tmux.host()
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
 
     assert live_ids(host) == [1]
 
 
 def test_a_session_is_found_again_by_a_new_host(tmux: Tmux, tmp_path: Path) -> None:
-    tmux.host().launch(5, str(project_dir(tmp_path)), "Task: t")
+    tmux.host().launch(5, str(project_dir(tmp_path)), new())
 
     assert live_ids(tmux.host()) == [5]
 
@@ -214,7 +249,7 @@ def test_the_tmux_session_closes_when_claude_exits(tmux: Tmux, tmp_path: Path, c
     tmux.run("new-session", "-d", "-s", "mine", "sleep", "30")
     tmux.run("set-option", "-t", "=mine:", "destroy-unattached", "off")
     host = tmux.host()
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
     tmux.record()
     assert live_ids(host) == [1]
 
@@ -236,7 +271,7 @@ def test_a_dead_pane_kept_by_tmux_is_not_a_live_session(tmux: Tmux) -> None:
 
 def test_the_last_session_closing_leaves_nothing_to_list(tmux: Tmux, tmp_path: Path) -> None:
     host = tmux.host()
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
     tmux.record()
 
     tmux.let_claude_exit()
@@ -254,8 +289,8 @@ def test_a_server_left_without_sessions_has_no_live_ones(tmux: Tmux) -> None:
 def test_stopping_closes_only_that_tasks_session(tmux: Tmux, tmp_path: Path) -> None:
     assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30").returncode == 0
     host = tmux.host()
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
-    host.launch(2, str(tmp_path), "Task: u")
+    host.launch(1, str(project_dir(tmp_path)), new())
+    host.launch(2, str(tmp_path), new("Task: u"))
 
     host.stop(1)
 
@@ -281,7 +316,7 @@ def test_stopping_with_no_tmux_server_running_is_not_an_error(tmux: Tmux) -> Non
 
 def test_stopping_a_session_twice_is_not_an_error(tmux: Tmux, tmp_path: Path) -> None:
     host = tmux.host()
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
 
     host.stop(1)  # the last session, so the server goes with it
     host.stop(1)
@@ -298,10 +333,10 @@ def test_stopping_on_a_server_left_without_sessions_is_not_an_error(tmux: Tmux) 
 
 def test_a_stopped_session_can_be_launched_again(tmux: Tmux, tmp_path: Path) -> None:
     host = tmux.host()
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
     host.stop(1)
 
-    host.launch(1, str(tmp_path), "Task: t")
+    host.launch(1, str(tmp_path), new())
 
     assert live_ids(host) == [1]
 
@@ -325,7 +360,7 @@ def test_the_attach_command_targets_exactly_the_tasks_session() -> None:
 
 def refused_launch(host: TmuxSessionHost, directory: Path, prompt: str = "Task: t") -> str:
     with pytest.raises(SessionHostError) as raised:
-        host.launch(1, str(directory), prompt)
+        host.launch(1, str(directory), new(prompt))
     return str(raised.value)
 
 
@@ -399,7 +434,7 @@ def test_a_prompt_that_no_program_can_be_given_is_reported(
 
 def test_a_second_launch_for_a_task_is_refused_by_tmux(tmux: Tmux, tmp_path: Path) -> None:
     host = tmux.host()
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
 
     assert "duplicate session" in refused_launch(host, tmp_path)
 
@@ -419,7 +454,7 @@ def test_the_launch_leaves_no_file_behind(tmux: Tmux, tmp_path: Path) -> None:
     launches = Path(tempfile.gettempdir())
     host = tmux.host()
 
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
     tmux.record()
     refused_launch(host, tmp_path)  # a duplicate, refused by tmux
 
@@ -439,7 +474,7 @@ def exiting_claude(tmp_path: Path, script: str) -> str:
 
 def failed_launch(host: TmuxSessionHost, directory: Path) -> SessionHostError:
     with pytest.raises(SessionHostError) as raised:
-        host.launch(1, str(directory), "Task: t")
+        host.launch(1, str(directory), new())
     return raised.value
 
 
@@ -537,7 +572,7 @@ def test_an_early_exit_leaves_other_sessions_alone(tmux: Tmux, tmp_path: Path, c
     # In one command, so that the config can't destroy it before it is told not to.
     kept = (";", "set-option", "-t", "=mine:", "destroy-unattached", "off")
     assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30", *kept).returncode == 0
-    tmux.host().launch(12, str(tmp_path), "Task: stays")
+    tmux.host().launch(12, str(tmp_path), new("Task: stays"))
     claude = exiting_claude(tmp_path, "echo no; exit 1")
 
     error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
@@ -598,9 +633,9 @@ def test_a_dead_session_left_under_the_tasks_name_does_not_block_a_launch(
     )
     host = tmux.host()
 
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
 
-    assert tmux.record()["argv"] == ["Task: t"]
+    assert tmux.record()["argv"] == ["--session-id", CONVERSATION_ID, "Task: t"]
     assert live_ids(host) == [1]
 
 
@@ -613,7 +648,7 @@ def test_the_session_is_listed_as_live_when_the_launch_says_it_is_open(
     listed: list[list[int]] = []
 
     def launch() -> None:
-        host.launch(1, str(tmp_path), "Task: t", on_open=lambda: listed.append(live_ids(host)))
+        host.launch(1, str(tmp_path), new(), on_open=lambda: listed.append(live_ids(host)))
 
     if fails:
         with pytest.raises(SessionHostError):
@@ -626,10 +661,10 @@ def test_the_session_is_listed_as_live_when_the_launch_says_it_is_open(
 
 def test_a_session_that_never_opened_is_not_said_to_be(tmux: Tmux, tmp_path: Path) -> None:
     host = tmux.host()
-    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+    host.launch(1, str(project_dir(tmp_path)), new())
     opened: list[bool] = []
 
     with pytest.raises(SessionHostError, match="duplicate session"):
-        host.launch(1, str(tmp_path), "Task: u", on_open=lambda: opened.append(True))
+        host.launch(1, str(tmp_path), new("Task: u"), on_open=lambda: opened.append(True))
 
     assert opened == []
