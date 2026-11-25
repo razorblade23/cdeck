@@ -668,6 +668,82 @@ def test_what_an_exited_claude_printed_is_returned(
     assert tmux.session_names() == []
 
 
+@pytest.mark.parametrize(
+    ("script", "how"),
+    [("exit 3", "exited with status 3"), ("kill -9 $$", "was ended by signal 9")],
+    ids=["status", "signal"],
+)
+def test_an_exit_whose_status_tmux_learns_late_is_reported_with_it(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, how: str
+) -> None:
+    # A tmux that, the first few times it reports a dead pane, does not yet say how it died.
+    real = shutil.which("tmux")
+    wrapper = tmp_path / "wrapper" / "tmux"
+    wrapper.parent.mkdir()
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import re, subprocess, sys\n"
+        "from pathlib import Path\n"
+        f"result = subprocess.run([{real!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
+        "output = result.stdout\n"
+        "seen = Path(__file__).with_name('seen')\n"
+        "dead = re.compile(r'^(%\\d+) 1 .*$', re.MULTILINE)\n"
+        "if any('pane_dead_status' in w for w in sys.argv) and dead.search(output):\n"
+        "    count = len(seen.read_text()) if seen.exists() else 0\n"
+        "    if count < 3:\n"
+        "        seen.write_text('x' * (count + 1))\n"
+        "        output = dead.sub(r'\\1 1  ', output)\n"
+        "sys.stdout.write(output)\n"
+        "sys.stderr.write(result.stderr)\n"
+        "sys.exit(result.returncode)\n"
+    )
+    wrapper.chmod(0o755)
+    claude = exiting_claude(tmp_path, f"echo gone; {script}")
+    host = tmux.host(claude_command=claude, watch_seconds=10)
+
+    with monkeypatch.context() as patch:  # undone before the teardown, which needs tmux
+        patch.setenv("PATH", f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}")
+        error = failed_launch(host, tmp_path)
+
+    assert (wrapper.parent / "seen").read_text() == "xxx"
+    assert str(error) == f"Claude Code {how} right after starting."
+    assert error.output == "gone"
+
+
+def test_claude_is_started_without_a_child_process_of_its_own(tmux: Tmux, tmp_path: Path) -> None:
+    tmux.claude.write_text(
+        f"#!{sys.executable}\n"
+        "import os, time\n"
+        "try:\n"
+        "    os.waitpid(-1, os.WNOHANG)\n"
+        "    found = 'a child'\n"
+        "except ChildProcessError:\n"
+        "    found = 'no child'\n"
+        "print(found)\n"
+        "raise SystemExit(1)\n"
+    )
+
+    error = failed_launch(tmux.host(watch_seconds=10), tmp_path)
+
+    assert error.output == "no child"
+
+
+def test_every_exit_after_the_watch_closes_the_tmux_session(tmux: Tmux, tmp_path: Path) -> None:
+    # tmux 3.4 can miss that a pane's program has ended, now and then, and its hook for that then
+    # waits. So this takes many exits to notice.
+    go = tmp_path / "go"
+    claude = exiting_claude(tmp_path, f"while [ ! -e '{go}' ]; do sleep 0.01; done; seq 1 60")
+    host = tmux.host(claude_command=claude)
+    tmux.run("new-session", "-d", "-s", "mine", "sleep", "60")
+
+    for _ in range(30):
+        go.unlink(missing_ok=True)
+        host.launch(1, str(tmp_path), new())
+        go.touch()
+        # Only tmux is asked, as it is left to itself while nothing in cdeck looks.
+        wait_until(lambda: tmux.session_names() == ["mine"], seconds=5)
+
+
 def test_output_printed_before_the_alternate_screen_is_not_lost(tmux: Tmux, tmp_path: Path) -> None:
     # It never leaves that screen, which hides what was printed before.
     script = "echo before; printf '\\033[?1049h'; exit 1"
@@ -679,7 +755,9 @@ def test_output_printed_before_the_alternate_screen_is_not_lost(tmux: Tmux, tmp_
 
 
 def test_a_very_long_output_keeps_its_end(tmux: Tmux, tmp_path: Path) -> None:
-    claude = exiting_claude(tmp_path, "seq 1 1500; echo the reason; exit 1")
+    # The pause lets tmux read everything first: tmux 3.4 can drop the last lines of a program
+    # that exits right after printing them (issue #53). Only the cap on the output is tested here.
+    claude = exiting_claude(tmp_path, "seq 1 1500; echo the reason; sleep 0.5; exit 1")
 
     error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
 
