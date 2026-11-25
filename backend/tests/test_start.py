@@ -286,6 +286,27 @@ def test_a_failed_launch_says_why_and_leaves_the_board_unchanged(
     assert started(client, c["id"], swap_out_task_id=a["id"])["has_session"] is True
 
 
+@pytest.mark.parametrize("full", [False, True], ids=["room in Now", "with a Swap"])
+def test_claude_exiting_early_is_refused_with_its_output_and_changes_nothing(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path, full: bool
+) -> None:
+    if full:
+        pid, a, _, task = full_now(client, tmp_path)
+        swap = {"swap_out_task_id": a["id"], "swap_destination": "later"}
+    else:
+        pid = make_project(client, tmp_path)["id"]
+        task, swap = make_task(client, pid, "c"), {}
+    session_host.launch_failure = "Claude Code exited with status 1 right after starting."
+    session_host.launch_output = "Error: unknown option '--nope'\n  Did you mean --model?"
+
+    refusal = refused(client, session_host, pid, task["id"], **swap)
+
+    assert refusal["reason"] == "launch_failed"
+    assert refusal["detail"] == "Claude Code exited with status 1 right after starting."
+    assert refusal["output"] == "Error: unknown option '--nope'\n  Did you mean --model?"
+    assert session_host.live_sessions() == []
+
+
 def test_a_failed_launch_does_not_move_a_task_into_now(
     client: TestClient, session_host: FakeSessionHost, tmp_path: Path
 ) -> None:

@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -52,6 +53,7 @@ class Tmux:
                 "socket_name": self.socket,
                 "config_file": str(self.config),
                 "claude_command": str(self.claude),
+                "watch_seconds": 0.2,
                 **options,
             }
         )
@@ -359,3 +361,190 @@ def test_the_launch_leaves_no_file_behind(tmux: Tmux, tmp_path: Path) -> None:
     while list(launches.iterdir()):
         assert time.monotonic() < deadline, "the launch file was left behind"
         time.sleep(0.01)
+
+
+def exiting_claude(tmp_path: Path, script: str) -> str:
+    """A stand-in `claude` that does not stay: a shell script."""
+    path = tmp_path / "exiting-claude"
+    path.write_text(f"#!/bin/sh\n{script}\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+def failed_launch(host: TmuxSessionHost, directory: Path) -> SessionHostError:
+    with pytest.raises(SessionHostError) as raised:
+        host.launch(1, str(directory), "Task: t")
+    return raised.value
+
+
+@pytest.mark.parametrize("status", [1, 0])
+def test_claude_exiting_early_is_a_failed_launch_carrying_its_output(
+    tmux: Tmux, tmp_path: Path, status: int
+) -> None:
+    script = f"echo 'on stdout'\necho '  on stderr' >&2\nsleep 0.3\nexit {status}"
+    # The watch ends as soon as the exit is seen, so a long one costs nothing.
+    host = tmux.host(claude_command=exiting_claude(tmp_path, script), watch_seconds=10)
+    before = time.monotonic()
+
+    error = failed_launch(host, tmp_path)
+
+    assert time.monotonic() - before < 8
+    assert str(error) == f"Claude Code exited with status {status} right after starting."
+    assert error.output == "on stdout\n  on stderr"
+    assert tmux.session_names() == []
+    assert live_ids(host) == []
+
+
+@pytest.mark.parametrize(
+    ("script", "message", "output"),
+    [
+        ("echo gone at once; exit 3", "exited with status 3", "gone at once"),
+        ("echo killed; kill -9 $$", "was ended by signal 9", "killed"),
+        ("exit 1", "exited with status 1", None),
+        # More than the pane shows: the first lines have scrolled out of sight.
+        ("seq 1 60; exit 1", "exited with status 1", "\n".join(map(str, range(1, 61)))),
+    ],
+    ids=["instant", "signal", "silent", "scrolled"],
+)
+def test_what_an_exited_claude_printed_is_returned(
+    tmux: Tmux, tmp_path: Path, script: str, message: str, output: str | None
+) -> None:
+    claude = exiting_claude(tmp_path, script)
+
+    error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
+
+    assert str(error) == f"Claude Code {message} right after starting."
+    assert error.output == output
+    assert tmux.session_names() == []
+
+
+def test_output_printed_before_the_alternate_screen_is_not_lost(tmux: Tmux, tmp_path: Path) -> None:
+    # It never leaves that screen, which hides what was printed before.
+    script = "echo before; printf '\\033[?1049h'; exit 1"
+    claude = exiting_claude(tmp_path, script)
+
+    error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
+
+    assert error.output == "before"
+
+
+def test_a_very_long_output_keeps_its_end(tmux: Tmux, tmp_path: Path) -> None:
+    claude = exiting_claude(tmp_path, "seq 1 1500; echo the reason; exit 1")
+
+    error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
+
+    assert error.output is not None
+    assert error.output.endswith("1500\nthe reason")
+    assert len(error.output) <= 4000
+
+
+def test_a_claude_that_cannot_be_run_is_a_failed_launch(tmux: Tmux, tmp_path: Path) -> None:
+    claude = tmp_path / "broken-claude"
+    claude.write_text("#!/no/such/interpreter\n")
+    claude.chmod(0o755)
+
+    error = failed_launch(tmux.host(claude_command=str(claude), watch_seconds=10), tmp_path)
+
+    assert "FileNotFoundError" in (error.output or "")
+    assert tmux.session_names() == []
+
+
+def test_the_watch_lasts_a_few_seconds_unless_told_otherwise(tmux: Tmux, tmp_path: Path) -> None:
+    claude = exiting_claude(tmp_path, "sleep 1.5; exit 1")
+    host = TmuxSessionHost(
+        socket_name=tmux.socket, config_file=str(tmux.config), claude_command=claude
+    )
+
+    error = failed_launch(host, tmp_path)
+
+    assert "exited with status 1" in str(error)
+    assert tmux.session_names() == []
+
+
+@pytest.mark.parametrize(
+    "config",
+    ["", "set -g remain-on-exit on\nset -g destroy-unattached on\n"],
+    ids=["default", "user-config-keeping-panes-and-destroying-detached-sessions"],
+)
+def test_an_early_exit_leaves_other_sessions_alone(tmux: Tmux, tmp_path: Path, config: str) -> None:
+    tmux.config.write_text(config)
+    # In one command, so that the config can't destroy it before it is told not to.
+    kept = (";", "set-option", "-t", "=mine:", "destroy-unattached", "off")
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30", *kept).returncode == 0
+    tmux.host().launch(12, str(tmp_path), "Task: stays")
+    claude = exiting_claude(tmp_path, "echo no; exit 1")
+
+    error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
+
+    assert error.output == "no"
+    assert sorted(tmux.session_names()) == ["mine", "task-12"]
+
+
+def test_a_session_ended_by_someone_else_during_the_watch_is_a_failed_launch(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host = tmux.host(watch_seconds=10)
+    errors: list[SessionHostError] = []
+    launch = Thread(target=lambda: errors.append(failed_launch(host, tmp_path)))
+    launch.start()
+    tmux.record()  # Claude is running, and the watch is on
+    assert live_ids(host) == [1]
+
+    host.stop(1)
+    launch.join(timeout=8)
+
+    assert [str(e) for e in errors] == ["The Session ended while Claude Code was starting."]
+    assert tmux.session_names() == []
+
+
+def test_a_launch_that_fails_after_creating_the_tmux_session_leaves_none_behind(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A tmux that refuses the last option set on a new session, after having created it.
+    real = shutil.which("tmux")
+    wrapper = tmp_path / "wrapper" / "tmux"
+    wrapper.parent.mkdir()
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        "words = ['no-such-option' if w == 'destroy-unattached' else w for w in sys.argv[1:]]\n"
+        f"os.execv({real!r}, ['tmux', *words])\n"
+    )
+    wrapper.chmod(0o755)
+    directory = project_dir(tmp_path)
+
+    with monkeypatch.context() as patch:  # undone before the teardown, which needs tmux
+        patch.setenv("PATH", f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}")
+        message = refused_launch(tmux.host(), directory)
+
+    assert "no-such-option" in message
+    assert tmux.session_names() == []
+
+
+def test_a_dead_session_left_under_the_tasks_name_does_not_block_a_launch(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    # As cdeck dying during a watch would leave behind.
+    tmux.config.write_text("set -g remain-on-exit on\n")
+    assert tmux.run("new-session", "-d", "-s", "task-1", "true", "x").returncode == 0
+    wait_until(
+        lambda: tmux.run("list-panes", "-t", "=task-1:", "-F", "#{pane_dead}").stdout == "1\n"
+    )
+    host = tmux.host()
+
+    host.launch(1, str(project_dir(tmp_path)), "Task: t")
+
+    assert tmux.record()["argv"] == ["Task: t"]
+    assert live_ids(host) == [1]
+
+
+def test_stopping_ends_the_tasks_session_and_only_that_one(tmux: Tmux, tmp_path: Path) -> None:
+    host = tmux.host()
+    host.stop(1)  # no tmux server yet
+    host.launch(12, str(tmp_path), "Task: t")
+
+    host.stop(1)  # no such Session, though another one's name starts the same
+    assert live_ids(host) == [12]
+
+    host.stop(12)
+    assert live_ids(host) == []

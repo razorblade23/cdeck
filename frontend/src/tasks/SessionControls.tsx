@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Task } from './api'
+import { launchOutput, type Task } from './api'
 
 type Props = {
   task: Task
@@ -32,6 +32,30 @@ export function SessionControls({ task, startingTaskId, onStart }: Props) {
     >
       {startingTaskId === task.id ? 'Starting…' : 'Start'}
     </button>
+  )
+}
+
+/** Why a Start was refused, with Claude Code's own message if it exited as soon as it started. */
+export function StartError({ error }: { error: Error }) {
+  const output = launchOutput(error)
+  return (
+    <div role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere', margin: '1em 0' }}>
+      {error.message}
+      {output && (
+        <pre
+          style={{
+            whiteSpace: 'pre-wrap',
+            maxHeight: '15em',
+            overflow: 'auto',
+            background: '#8881',
+            borderRadius: 4,
+            padding: '0.5rem',
+          }}
+        >
+          {output}
+        </pre>
+      )}
+    </div>
   )
 }
 

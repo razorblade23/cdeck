@@ -1,0 +1,274 @@
+"""Overlapping Starts, and changes made while a Start watches for an early exit.
+
+Requests here overlap, so the app runs on a database file: an in-memory database has one
+connection, which concurrent requests would share.
+"""
+
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from threading import Thread
+
+import pytest
+from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
+from fastapi.testclient import TestClient
+from helpers import move
+from httpx2 import Response
+from test_projects import make_project
+from test_start import start, started
+from test_tasks import board, make_task, titles
+
+from cdeck.config import Settings
+from cdeck.main import create_app
+
+
+@pytest.fixture
+def client(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> Iterator[TestClient]:
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'cdeck.db'}", frontend_dist=tmp_path / "no-dist"
+    )
+    with TestClient(create_app(settings, github=github, session_host=session_host)) as client:
+        yield client
+
+
+class Meanwhile:
+    """A request made from within another one, in a thread of its own."""
+
+    def __init__(self, request: Callable[[], Response]) -> None:
+        self._responses: list[Response] = []
+        self._thread = Thread(target=lambda: self._responses.append(request()))
+        self.got_through: bool | None = None  # whether it finished while the other still waited
+
+    def __call__(self) -> None:
+        self._thread.start()
+        self._thread.join(timeout=0.5)  # time to get through, if nothing holds it back
+        self.got_through = not self._thread.is_alive()
+
+    def response(self) -> Response:
+        self._thread.join(timeout=10)
+        [only] = self._responses
+        return only
+
+
+@pytest.mark.parametrize(
+    ("same_task", "reason"),
+    [(True, "task_has_session"), (False, "project_busy")],
+    ids=["one Task", "two Tasks"],
+)
+def test_two_starts_in_a_project_at_once_give_one_session(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    same_task: bool,
+    reason: str,
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    first = make_task(client, pid, "first")
+    second = first if same_task else make_task(client, pid, "second")
+    other = Meanwhile(lambda: start(client, second["id"]))
+    session_host.during_launch = other
+
+    started(client, first["id"])
+
+    refusal = other.response()
+    assert (refusal.status_code, refusal.json()["reason"]) == (409, reason)
+    assert [launch.task_id for launch in session_host.launches] == [first["id"]]
+    assert [s.task_id for s in session_host.live_sessions()] == [first["id"]]
+    assert titles(board(client, pid)["now"]) == ["first"]
+
+
+def test_a_start_that_waited_gets_the_session_when_the_one_before_it_fails(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    first, second = make_task(client, pid, "first"), make_task(client, pid, "second")
+    other = Meanwhile(lambda: start(client, second["id"]))
+
+    def overlap() -> None:
+        session_host.launch_failure = "claude exited."
+        other()
+        # Only the first launch fails: the other has not reached the host while this one runs.
+        assert session_host.during_launch is None
+        session_host.during_launch = lambda: setattr(session_host, "launch_failure", None)
+
+    session_host.during_launch = overlap
+
+    response = start(client, first["id"])
+
+    assert response.json()["reason"] == "launch_failed"
+    assert other.response().status_code == 200, other.response().text
+    assert titles(board(client, pid)["now"]) == ["second"]
+
+
+def test_the_board_can_be_changed_while_a_start_watches(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task, bystander = make_task(client, pid, "task"), make_task(client, pid, "bystander")
+    change = Meanwhile(lambda: move(client, bystander["id"], "next"))
+    session_host.during_launch = change
+
+    started(client, task["id"])
+
+    assert change.got_through is True
+    assert change.response().status_code == 200, change.response().text
+    after = board(client, pid)
+    assert titles(after["now"]) == ["task"]
+    assert titles(after["next"]) == ["bystander"]
+
+
+def test_the_board_can_be_changed_while_a_start_queries_the_sessions(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task, bystander = make_task(client, pid, "task"), make_task(client, pid, "bystander")
+    change = Meanwhile(lambda: move(client, bystander["id"], "next"))
+    session_host.during_listing = change
+
+    started(client, task["id"])
+
+    assert change.got_through is True
+    assert change.response().status_code == 200, change.response().text
+
+
+def test_starts_in_different_projects_do_not_wait_for_each_other(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    one = make_task(client, make_project(client, tmp_path, "one")["id"], "a")
+    two = make_task(client, make_project(client, tmp_path, "two")["id"], "b")
+    other = Meanwhile(lambda: start(client, two["id"]))
+    session_host.during_launch = other
+
+    started(client, one["id"])
+
+    assert other.got_through is True
+    assert other.response().status_code == 200, other.response().text
+    strip = board(client, one["project_id"])["now"]
+    assert sorted((t["title"], t["has_session"]) for t in strip) == [("a", True), ("b", True)]
+
+
+def test_a_task_moved_into_now_during_the_watch_keeps_its_place(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task = make_task(client, pid, "task")
+    make_task(client, pid, "other", column="now")
+    change = Meanwhile(lambda: move(client, task["id"], "now", position=0))
+    session_host.during_launch = change
+
+    started(client, task["id"])
+
+    assert titles(board(client, pid)["now"]) == ["task", "other"]
+
+
+def refused_after_the_watch(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    change: Callable[[], Response],
+    **swap,
+) -> Response:
+    """Start while the board changes so that the Task can no longer be started.
+
+    The Start must be refused, and the Session it launched stopped.
+    """
+    meanwhile = Meanwhile(change)
+    session_host.during_launch = meanwhile
+    response = start(client, task_id, **swap)
+    assert meanwhile.response().is_success, meanwhile.response().text
+    assert [launch.task_id for launch in session_host.launches] == [task_id]
+    assert session_host.live_sessions() == []
+    return response
+
+
+def test_now_filling_up_during_the_watch_refuses_the_start(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    make_task(client, pid, "a", column="now")
+    b, wanted = make_task(client, pid, "b"), make_task(client, pid, "wanted")
+
+    response = refused_after_the_watch(
+        client, session_host, wanted["id"], lambda: move(client, b["id"], "now")
+    )
+
+    assert (response.status_code, response.json()["reason"]) == (409, "wip_limit_reached")
+    assert [t["title"] for t in response.json()["now_tasks"]] == ["a", "b"]
+    after = board(client, pid)
+    assert titles(after["now"]) == ["a", "b"]
+    assert titles(after["later"]) == ["wanted"]
+
+
+def test_the_task_to_swap_out_leaving_a_full_now_during_the_watch_swaps_nothing(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    a = make_task(client, pid, "a", column="now")
+    make_task(client, pid, "b", column="now")
+    c, wanted = make_task(client, pid, "c"), make_task(client, pid, "wanted")
+
+    def replace() -> Response:
+        assert move(client, a["id"], "next").status_code == 200
+        return move(client, c["id"], "now")
+
+    response = refused_after_the_watch(
+        client, session_host, wanted["id"], replace, swap_out_task_id=a["id"]
+    )
+
+    assert response.json()["reason"] == "swap_out_not_in_now"
+    after = board(client, pid)
+    assert titles(after["now"]) == ["b", "c"]
+    assert titles(after["next"]) == ["a"]
+    assert titles(after["later"]) == ["wanted"]
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "reason"),
+    [
+        (lambda client, pid, task: move(client, task, "done"), 409, "task_done"),
+        (lambda client, pid, task: client.delete(f"/api/tasks/{task}"), 404, "task_not_found"),
+        (
+            lambda client, pid, task: client.post(f"/api/projects/{pid}/archive"),
+            409,
+            "project_archived",
+        ),
+    ],
+    ids=["moved to Done", "deleted", "Project archived"],
+)
+def test_a_task_that_can_no_longer_be_started_after_the_watch_gets_no_session(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    change: Callable[[TestClient, int, int], Response],
+    status: int,
+    reason: str,
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task = make_task(client, pid)
+
+    response = refused_after_the_watch(
+        client, session_host, task["id"], lambda: change(client, pid, task["id"])
+    )
+
+    assert (response.status_code, response.json()["reason"]) == (status, reason)
+
+
+def test_a_task_created_in_place_of_a_deleted_one_during_the_watch_gets_no_session(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task = make_task(client, pid, "old")
+    replacements: list[dict] = []
+
+    def replace() -> Response:
+        response = client.delete(f"/api/tasks/{task['id']}")
+        replacements.append(make_task(client, pid, "new"))
+        return response
+
+    response = refused_after_the_watch(client, session_host, task["id"], replace)
+
+    assert replacements[0]["id"] == task["id"]  # SQLite gives the id out again
+    assert (response.status_code, response.json()["reason"]) == (404, "task_not_found")
+    assert titles(board(client, pid)["later"]) == ["new"]
