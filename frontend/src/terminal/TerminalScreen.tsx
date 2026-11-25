@@ -1,13 +1,15 @@
 import { FitAddon } from '@xterm/addon-fit'
+import { SerializeAddon } from '@xterm/addon-serialize'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
 
-/** Why a Terminal's connection is over. */
-export type Closed =
+/** Why a Terminal is not showing its Session live. */
+export type Status =
+  | { kind: 'reconnecting'; why?: string } // trying again, after what `why` says went wrong
   | { kind: 'ended' } // the Session ended
-  | { kind: 'refused'; reason: string; message: string } // no Terminal could be opened
-  | { kind: 'lost' } // the connection dropped
+  | { kind: 'no_session' } // the Task had no live Session to show
+  | { kind: 'task_not_found' }
 
 /** A text message from the server. Terminal bytes come as binary messages. */
 type ControlMessage = { type: 'ended' } | { type: 'error'; reason: string; message: string }
@@ -16,17 +18,30 @@ export const BACKGROUND = '#111111'
 
 const MAX_SIZE = 1000 // the most columns or rows the server accepts
 
+// How long to wait before each try to reconnect in a row, the last one from then on.
+const RETRY_DELAYS_MS = [500, 1000, 2000, 5000]
+// A connection that showed the Session this long ends the row.
+const SETTLED_MS = 5000
+
+const RESET = '\x1bc'
+const HIDE_CURSOR = '\x1b[?25l'
+// A tmux client draws on the alternate screen, and enters it before anything else.
+const ALTERNATE_SCREEN = 1049
+const ENTER_ALTERNATE_SCREEN = new TextEncoder().encode(`\x1b[?${ALTERNATE_SCREEN}h`)
+
 /**
- * The screen of a Task's Session, filling its parent, over a WebSocket of its own. Unmounting it
- * disconnects, which leaves the Session running. `onClosed` must be stable, as a new one would
- * reconnect.
+ * The screen of a Task's Session, filling its parent, over a WebSocket of its own. A lost
+ * connection is retried until the server says there is nothing to connect to, and meanwhile, and
+ * from then on, the screen last shown stays. Unmounting it disconnects, which leaves the Session
+ * running. `onStatus` is told null while the Session is shown live, and must be stable, as a new
+ * one would reconnect.
  */
 export function TerminalScreen({
   taskId,
-  onClosed,
+  onStatus,
 }: {
   taskId: number
-  onClosed: (closed: Closed) => void
+  onStatus: (status: Status | null) => void
 }) {
   const container = useRef<HTMLDivElement>(null)
 
@@ -34,46 +49,85 @@ export function TerminalScreen({
     const element = container.current!
     const terminal = new Terminal({
       cursorBlink: true,
+      disableStdin: true, // until there is a Session to type into
       fontFamily: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace',
       fontSize: 14,
       theme: { background: BACKGROUND },
     })
     const fit = new FitAddon()
     terminal.loadAddon(fit)
+    const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
     fit.fit()
 
-    const size = () => ({
-      columns: Math.min(terminal.cols, MAX_SIZE),
-      rows: Math.min(terminal.rows, MAX_SIZE),
+    const clamp = ({ cols, rows }: { cols: number; rows: number }) => ({
+      columns: Math.min(cols, MAX_SIZE),
+      rows: Math.min(rows, MAX_SIZE),
     })
-    const url = new URL(`/ws/tasks/${taskId}/terminal`, window.location.href)
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    for (const [name, value] of Object.entries(size())) url.searchParams.set(name, String(value))
-    const socket = new WebSocket(url)
-    socket.binaryType = 'arraybuffer'
+
+    let socket: WebSocket
+    let retry: number | undefined
+    let failures = 0 // tries in a row
+    let shown = false // whether any connection has shown the Session
+    let live = false // whether the present one does
 
     function send(data: string | Uint8Array<ArrayBuffer>) {
       if (socket.readyState === WebSocket.OPEN) socket.send(data)
     }
-    const sendSize = () => send(JSON.stringify({ type: 'resize', ...size() }))
+    const sendSize = () => send(JSON.stringify({ type: 'resize', ...clamp(terminal) }))
 
-    let closed: Closed = { kind: 'lost' } // unless the server says otherwise before closing
-    socket.onopen = sendSize // the window may have changed size while connecting
-    socket.onmessage = ({ data }: MessageEvent<ArrayBuffer | string>) => {
-      if (typeof data !== 'string') {
-        terminal.write(new Uint8Array(data))
-        return
+    function connect() {
+      const url = new URL(`/ws/tasks/${taskId}/terminal`, window.location.href)
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      // The size the screen is to have. It takes it only once there is output to draw.
+      const size = clamp(fit.proposeDimensions() ?? terminal)
+      for (const [name, value] of Object.entries(size)) url.searchParams.set(name, String(value))
+      socket = new WebSocket(url)
+      socket.binaryType = 'arraybuffer'
+
+      let message: ControlMessage | undefined
+      let heard = false // whether any output has come
+      let drawing = false // whether the output is a screen, rather than why there is none
+      let liveSince: number | undefined
+
+      socket.onmessage = ({ data }: MessageEvent<ArrayBuffer | string>) => {
+        if (typeof data === 'string') {
+          message = JSON.parse(data) as ControlMessage
+          return
+        }
+        const output = new Uint8Array(data)
+        if (!heard) {
+          heard = true
+          drawing = ENTER_ALTERNATE_SCREEN.every((byte, i) => output[i] === byte)
+          if (drawing || !shown) terminal.write(RESET)
+          if (drawing) {
+            shown = live = true
+            liveSince = performance.now()
+            terminal.options.disableStdin = false
+            fit.fit() // the window may have changed size meanwhile
+            sendSize()
+            onStatus(null)
+          }
+        }
+        // A client that ends without drawing, as when its Session has just gone, prints why.
+        // That must not spoil a screen shown before.
+        if (drawing || !shown) terminal.write(output)
       }
-      const message = JSON.parse(data) as ControlMessage
-      closed =
-        message.type === 'ended'
-          ? { kind: 'ended' }
-          : { kind: 'refused', reason: message.reason, message: message.message }
-    }
-    socket.onclose = () => {
-      terminal.options.disableStdin = true
-      onClosed(closed)
+
+      socket.onclose = () => {
+        live = false
+        terminal.options.disableStdin = true
+        restoreLastScreen()
+        const status = statusAfter(message, shown)
+        onStatus(status)
+        if (status.kind !== 'reconnecting') {
+          terminal.blur()
+          return
+        }
+        if (liveSince !== undefined && performance.now() - liveSince >= SETTLED_MS) failures = 0
+        const delay = RETRY_DELAYS_MS[Math.min(failures++, RETRY_DELAYS_MS.length - 1)]
+        retry = window.setTimeout(connect, delay)
+      }
     }
 
     const encoder = new TextEncoder()
@@ -81,19 +135,68 @@ export function TerminalScreen({
     // Some mouse reports are bytes rather than text, one to a character.
     terminal.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))))
     terminal.onResize(sendSize)
-    const observer = new ResizeObserver(() => fit.fit())
+    // A screen no longer live keeps its size, as shrinking it would lose lines of it.
+    const observer = new ResizeObserver(() => {
+      if (live) fit.fit()
+    })
     observer.observe(element)
     terminal.focus()
+    connect()
 
     return () => {
+      window.clearTimeout(retry)
       observer.disconnect()
       // Leaving is no news to anyone: the handlers go before the socket does.
-      socket.onopen = socket.onmessage = socket.onclose = null
+      socket.onmessage = socket.onclose = null
       socket.close()
       terminal.dispose()
     }
-  }, [taskId, onClosed])
+  }, [taskId, onStatus])
 
   // The fit addon measures this element, so it must have no padding of its own.
   return <div ref={container} style={{ height: '100%', overflow: 'hidden' }} />
+}
+
+/**
+ * As its client exits, tmux clears the screen and then leaves the alternate screen, as it does at
+ * no other time. This saves the screen at each clear, and returns a function that, once all output
+ * so far is drawn, puts the saved one back if the alternate screen has been left since.
+ */
+function keepLastScreen(terminal: Terminal): () => void {
+  const serializer = new SerializeAddon()
+  terminal.loadAddon(serializer)
+  let beforeClear: string | undefined
+  let left = false
+
+  // Each handler returns false, which leaves the sequence to be carried out as usual.
+  terminal.parser.registerCsiHandler({ final: 'J' }, (params) => {
+    if (params[0] === 2 && terminal.buffer.active.type === 'alternate') {
+      beforeClear = serializer.serialize({ excludeModes: true })
+    }
+    return false
+  })
+  terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
+    if (params.includes(ALTERNATE_SCREEN)) left = false
+    return false
+  })
+  terminal.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => {
+    if (params.includes(ALTERNATE_SCREEN)) left = true
+    return false
+  })
+
+  return () =>
+    terminal.write('', () => {
+      if (left && beforeClear !== undefined) terminal.write(RESET + beforeClear + HIDE_CURSOR)
+      left = false
+    })
+}
+
+/** What a connection's close means, given the last the server said over it. */
+function statusAfter(message: ControlMessage | undefined, shown: boolean): Status {
+  if (message === undefined) return { kind: 'reconnecting' }
+  if (message.type === 'ended') return { kind: 'ended' }
+  if (message.reason === 'task_not_found') return { kind: 'task_not_found' }
+  // A Session that was shown and is now gone has ended.
+  if (message.reason === 'no_session') return { kind: shown ? 'ended' : 'no_session' }
+  return { kind: 'reconnecting', why: message.message } // such as tmux not answering
 }

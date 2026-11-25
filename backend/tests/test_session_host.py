@@ -1222,3 +1222,116 @@ def test_a_viewer_that_reads_nothing_holds_nobody_else_up(tmux: Tmux, tmp_path: 
 
     assert child_processes() == []
     assert live_ids(host) == [1]
+
+
+def with_a_session_of_the_users(tmux: Tmux) -> None:
+    """A running server that moves clients on when their session ends, as a user's config may
+    have it, and another session for them to be moved to.
+    """
+    tmux.run("new-session", "-d", "-s", "mine")  # first, as it starts the server
+    tmux.run("set-option", "-g", "detach-on-destroy", "off")
+
+
+def end_session(tmux: Tmux, host: TmuxSessionHost, how: str) -> None:
+    if how == "stopped":
+        host.stop(1)
+    else:
+        tmux.let_claude_exit()
+
+
+@pytest.mark.parametrize("how", ["claude-exits", "stopped"])
+def test_a_viewer_is_not_moved_to_another_session_when_its_session_ends(
+    tmux: Tmux, tmp_path: Path, how: str
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+    with_a_session_of_the_users(tmux)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+
+        end_session(tmux, host, how)
+
+        await read_to_the_end(viewer)
+        await viewer.close()
+
+    asyncio.run(view())
+
+    assert tmux.session_names() == ["mine"]
+    assert viewers(tmux) == []
+
+
+def own_option(tmux: Tmux, session: str) -> str:
+    """The session's own `detach-on-destroy`, empty if it only has the server-wide one."""
+    shown = tmux.run("show-options", "-qv", "-t", f"={session}:", "detach-on-destroy")
+    assert shown.returncode == 0, shown.stderr
+    return shown.stdout.strip()
+
+
+def server_option(tmux: Tmux) -> str:
+    return tmux.run("show-options", "-gv", "detach-on-destroy").stdout.strip()
+
+
+def test_a_session_is_launched_with_detach_on_destroy_on_and_nothing_else_is_changed(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    with_a_session_of_the_users(tmux)
+
+    interactive_session(tmux, tmp_path)
+
+    assert own_option(tmux, "task-1") == "on"
+    assert (own_option(tmux, "mine"), server_option(tmux)) == ("", "off")
+
+
+def test_a_session_launched_without_detach_on_destroy_has_it_once_a_viewer_joins(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+    with_a_session_of_the_users(tmux)
+    # As a Session launched before cdeck set it is.
+    tmux.run("set-option", "-u", "-t", "=task-1:", "detach-on-destroy")
+
+    async def view() -> None:
+        viewer = tmux.host().attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+
+        assert own_option(tmux, "task-1") == "on"
+        assert (own_option(tmux, "mine"), server_option(tmux)) == ("", "off")
+
+        host.stop(1)
+        await read_to_the_end(viewer)
+        await viewer.close()
+
+    asyncio.run(view())
+
+    assert viewers(tmux) == []
+
+
+def test_a_session_of_the_users_that_only_has_a_tasks_name_is_not_changed(tmux: Tmux) -> None:
+    tmux.run("new-session", "-d", "-s", "task-1")
+
+    async def view() -> None:
+        viewer = tmux.host().attach(1, 80, 24)
+        await eventually(lambda: viewers(tmux))
+        await viewer.close()
+
+    asyncio.run(view())
+
+    assert own_option(tmux, "task-1") == ""
+
+
+def test_a_viewer_cannot_be_attached_when_tmux_does_not_answer(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = tmp_path / "broken" / "tmux"
+    broken.parent.mkdir()
+    broken.write_text("#!/bin/sh\necho 'lost server' >&2\nexit 1\n")
+    broken.chmod(0o755)
+
+    # Only while attaching: the fixture's teardown needs tmux.
+    with monkeypatch.context() as patch:
+        patch.setenv("PATH", str(broken.parent))
+        with pytest.raises(SessionHostError, match="lost server"):
+            tmux.host().attach(1, 80, 24)
+
+    assert child_processes() == []

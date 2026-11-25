@@ -141,6 +141,10 @@ CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is kill
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
 # A tmux pane option holding the Task's id, which tells Claude's pane from any the user adds.
 CLAUDE_PANE = "@cdeck_claude"
+# The tmux session options cdeck sets on its own Sessions, whatever the user's config says.
+SESSION_OPTIONS = (
+    ("detach-on-destroy", "on"),  # a viewer of an ended Session is not moved to another one
+)
 
 # What tmux runs in a new Session: it reads the command from a file, deletes the file and becomes
 # that command. The command can't be given to tmux itself, which limits a whole command to about
@@ -293,6 +297,8 @@ class TmuxSessionHost:
         tmux = shutil.which("tmux")
         if tmux is None:
             raise SessionHostError("tmux is not installed or not on cdeck's PATH.")
+        # Before any viewer joins, as a Session launched by an older cdeck lacks them.
+        self._set_session_options(task_id)
         command = [
             *(os.path.abspath(tmux), *self._socket, *self._config),
             # Never a server of cdeck's making. UTF-8 whatever the locale, and what the
@@ -344,6 +350,7 @@ class TmuxSessionHost:
                 *(";", "set-option", "-p", *target, "remain-on-exit", "on"),
                 *(";", "set-option", "-wq", *target, "remain-on-exit-format", ""),
                 *(";", "set-option", *target, "destroy-unattached", "off"),
+                *_set_options(task_id),
                 *(";", "set-hook", *target, "after-kill-pane", close),
                 *(";", "set-hook", *target, "window-unlinked", close),
                 cwd=working_dir,
@@ -356,6 +363,17 @@ class TmuxSessionHost:
                 self._discard(f"={name}")
             raise
         return result.stdout.strip()
+
+    def _set_session_options(self, task_id: int) -> None:
+        """Give the Task's tmux session cdeck's options, if it is there and is cdeck's own."""
+        target = f"={_session_name(task_id)}:"
+        result = self._tmux("list-panes", "-s", "-t", target, "-F", f"#{{{CLAUDE_PANE}}}")
+        if result.returncode == 0:
+            if str(task_id) not in result.stdout.split():
+                return  # a session of the user's that only has the name
+            result = self._tmux(*_set_options(task_id)[1:])
+        if result.returncode != 0 and not _gone(result.stderr):
+            raise _tmux_failure(result)
 
     def _watch(self, name: str, pane: str) -> None:
         """Wait out the early-exit watch, then have the tmux session close when `claude` exits.
@@ -585,6 +603,16 @@ def _tmux_environment() -> dict[str, str]:
     """cdeck's environment, as tmux is to get it."""
     # With TMUX set, as when cdeck runs inside tmux, tmux would use that server.
     return {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+
+
+def _set_options(task_id: int) -> list[str]:
+    """The tmux commands that set cdeck's options on the Task's session, each led by a `;`."""
+    target = f"={_session_name(task_id)}:"
+    return [
+        word
+        for option, value in SESSION_OPTIONS
+        for word in (";", "set-option", "-t", target, option, value)
+    ]
 
 
 def _close_if_claude_is_gone(task_id: int) -> str:

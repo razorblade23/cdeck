@@ -311,3 +311,19 @@ def test_a_viewer_lost_without_the_session_known_to_have_ended_is_a_lost_connect
         # No message says the Session ended.
         assert last_messages(socket) == ([], 1011)
     wait_until(lambda: attachment.closed)
+
+
+def test_a_terminal_that_lost_track_of_its_session_learns_why_and_then_that_it_is_gone(
+    client: TestClient, session_host: FakeSessionHost, live_task_id: int
+) -> None:
+    with terminal(client, live_task_id) as socket:
+        viewer(session_host)
+        session_host.listing_failure = "tmux did not answer"
+        session_host.end(live_task_id)
+
+        assert last_messages(socket) == ([], 1011)
+
+    # What the browser's next tries are told.
+    assert "tmux did not answer" in refusal(client, live_task_id)["message"]
+    session_host.listing_failure = None
+    assert refusal(client, live_task_id)["reason"] == "no_session"

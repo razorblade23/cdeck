@@ -97,6 +97,8 @@ export function useTask(taskId: number) {
     queryKey: [...allBoards, 'task', taskId],
     queryFn: () => apiGet<Task>(`/tasks/${taskId}`),
     retry: false, // a Task that doesn't exist will not turn up
+    // So that a Terminal learns of changes made elsewhere, such as a move to Done.
+    refetchInterval: BOARD_REFETCH_MS,
   })
 }
 

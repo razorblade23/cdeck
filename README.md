@@ -83,7 +83,13 @@ A Project has at most one Session at a time. A Start or Resume in a busy Project
 
 Each Task's Terminal has its own address, `/tasks/<task id>/terminal`, so a reload or bookmark opens it again, showing the Session's current screen. **Back to board** returns to the Task's Project board, and the browser's back button leaves the Terminal as well. Leaving, or closing the tab, never ends the Session.
 
-A Terminal says when its Session has ended or its connection has dropped; reload the page to reconnect. Keys your browser keeps for itself, such as Ctrl+W, don't reach Claude Code.
+When Claude Code exits or the Session is stopped, the Terminal keeps the last screen and says **Session ended**. It then offers **Resume** under the same rules as a Card, Swap and **Stop it and continue** included, and **Start fresh** after a Resume that fails to launch. There is no Resume for a Task that is in Done or has been deleted. The address of a Task with no live Session says so and offers Resume the same way. The last screen is kept only while the page stays open: cdeck saves no output of ended Sessions, and links on the kept screen may no longer open.
+
+If the connection drops while the Session is live, as when cdeck restarts or a laptop sleeps, the Terminal shows **Reconnecting…** over the last screen and retries by itself, until it is back or learns that the Session has ended. When it can't connect, such as while tmux doesn't answer, it also says why, and keeps trying. Detaching with tmux's keys (`Ctrl+b d`) reconnects too.
+
+A Session that ends never moves its viewers to another tmux session: cdeck turns tmux's `detach-on-destroy` option on for its own Sessions, whatever your tmux config says, and changes nothing for your other sessions. A Session launched by an earlier version of cdeck gets it when a Terminal first opens on it.
+
+Keys your browser keeps for itself, such as Ctrl+W, don't reach Claude Code.
 
 A Terminal is a `tmux attach` of its own, so tmux's key bindings work in it. It is not confined to its Task: those keys and Claude Code's shell mode reach the rest of this machine.
 
