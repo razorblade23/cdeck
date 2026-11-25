@@ -12,7 +12,7 @@ import pytest
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from helpers import link, move, open_and_sync
+from helpers import link, move, moved, open_and_sync
 from httpx2 import Response
 from test_projects import make_project
 from test_start import start, started
@@ -432,6 +432,85 @@ def test_a_confirmed_change_that_stops_the_session_during_the_watch_is_not_undon
     after = board(client, pid)
     assert [column for column in ("now", "next", "later", "done") if after[column]] == left_in
     assert session_host.live_sessions() == []
+
+
+@pytest.mark.parametrize("when", ["during_stop", "during_launch"])
+@pytest.mark.parametrize("flag", [True, False], ids=["flagged", "unflagged"])
+def test_a_start_overlapping_stop_it_and_continue_never_gives_two_sessions(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    when: str,
+    flag: bool,
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    holder = make_task(client, pid, "holder")
+    first = make_task(client, pid, "first")
+    second = make_task(client, pid, "second", column="next")
+    started(client, holder["id"])
+    swap = {"swap_out_task_id": first["id"]}  # for the Now that `first` will have filled
+    other = Meanwhile(lambda: start(client, second["id"], stop_other_session=flag, **swap))
+    setattr(session_host, when, other)
+
+    started(client, first["id"], stop_other_session=True)
+
+    response = other.response()
+    assert response.status_code == (200 if flag else 409), response.text
+    if not flag:
+        assert response.json()["reason"] == "project_busy"
+    holds = [holder, first, second] if flag else [holder, first]
+    assert session_host.live_at_launches == [[task["id"]] for task in holds]
+    assert [s.task_id for s in session_host.live_sessions()] == [holds[-1]["id"]]
+
+
+def test_the_board_cannot_change_between_the_checks_and_the_new_session_opening(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    holder, wanted = make_task(client, pid, "holder"), make_task(client, pid, "wanted")
+    started(client, holder["id"])
+    moved(client, holder["id"], "later")  # a Task in Now would itself refuse the archiving
+    archiving = Meanwhile(lambda: client.post(f"/api/projects/{pid}/archive"))
+    session_host.during_stop = archiving
+    session_host.during_launch = archiving.response
+
+    started(client, wanted["id"], stop_other_session=True)
+
+    assert archiving.got_through is False
+    assert archiving.response().json()["reason"] == "project_has_session"
+
+
+def test_a_start_whose_task_id_passed_to_another_project_while_it_waited_stops_nothing(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    one = make_project(client, tmp_path, "one")["id"]
+    two = make_project(client, tmp_path, "two")["id"]
+    first = make_task(client, one, "first")
+    theirs = make_task(client, two, "theirs")
+    wanted = make_task(client, one, "wanted")  # the highest id, so the next Task gets it again
+    waiting = Meanwhile(lambda: start(client, wanted["id"], stop_other_session=True))
+    replacements: list[dict] = []
+
+    def delete_and_create() -> Response:
+        assert client.delete(f"/api/tasks/{wanted['id']}").status_code == 204
+        replacements.append(make_task(client, two, "new"))
+        return client.get("/api/health")
+
+    def overlap() -> None:
+        session_host.open(theirs["id"])
+        waiting()
+        replacing = Meanwhile(delete_and_create)
+        replacing()
+        replacing.response()
+
+    session_host.during_launch = overlap
+
+    started(client, first["id"])
+
+    assert replacements[0]["id"] == wanted["id"]
+    response = waiting.response()
+    assert (response.status_code, response.json()["reason"]) == (404, "task_not_found")
+    assert sorted(s.task_id for s in session_host.live_sessions()) == [first["id"], theirs["id"]]
 
 
 def test_a_move_to_done_that_stops_the_session_once_the_watch_is_over_stands(

@@ -612,6 +612,11 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /**
+             * Stop Other Session
+             * @default false
+             */
+            stop_other_session: boolean;
         };
         /** TaskUpdate */
         TaskUpdate: {

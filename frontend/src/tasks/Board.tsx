@@ -12,6 +12,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities'
 import {
   COLUMNS,
+  busyRefusal,
   useBoard,
   useCreateTask,
   useMoveTask,
@@ -21,8 +22,10 @@ import {
   type ColumnName,
   type NowTask,
   type SwapDestination,
+  type TaskStart,
 } from './api'
 import { SessionControls, StartError } from './SessionControls'
+import { StopAndContinueDialog } from './StopAndContinueDialog'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { SwapDialog } from './SwapDialog'
 import { TaskPanel } from './TaskPanel'
@@ -32,6 +35,8 @@ type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
 type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
 /** A move to Done of a Task with a live Session, waiting to hear whether to Stop it. */
 type PendingDone = { title: string; confirm: (stopSession: boolean) => void }
+/** A Start refused for a busy Project, waiting to hear whether to Stop the Session holding it. */
+type PendingStop = { holdingTitle: string; confirm: () => void }
 /** What a Card or panel needs to offer Start. */
 type Starting = { startingTaskId: number | null; onStart: (taskId: number) => void }
 
@@ -46,6 +51,7 @@ export function Board(props: {
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
+  const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
   const move = useMoveTask(projectId, allDone)
   const start = useStartSession()
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
@@ -93,23 +99,33 @@ export function Board(props: {
     })
   }
 
-  function startSession(taskId: number, swap?: Swap) {
-    start.mutate(
-      { taskId, ...swap },
-      {
-        onError: (error) => {
-          const nowTasks = wipRefusal(error)
-          if (nowTasks) {
-            setPendingSwap({ nowTasks, retry: (chosen) => startSession(taskId, chosen) })
-          }
-        },
+  /** Each retry after a refusal keeps what the user chose for the ones before it. */
+  function startSession(request: TaskStart & { taskId: number }) {
+    start.mutate(request, {
+      onError: (error) => {
+        const nowTasks = wipRefusal(error)
+        if (nowTasks) {
+          setPendingSwap({ nowTasks, retry: (swap) => startSession({ ...request, ...swap }) })
+        }
+        const holdingTitle = busyRefusal(error)
+        if (holdingTitle !== null) {
+          setPendingStop({
+            holdingTitle,
+            confirm: () => startSession({ ...request, stop_other_session: true }),
+          })
+        }
       },
-    )
+    })
   }
 
   const starting: Starting = {
     startingTaskId: start.isPending ? start.variables.taskId : null,
-    onStart: (taskId) => startSession(taskId),
+    onStart: (taskId) => {
+      // What an earlier refusal asked no longer stands: its holding Task may not hold any more.
+      setPendingSwap(null)
+      setPendingStop(null)
+      startSession({ taskId, stop_other_session: false })
+    },
   }
 
   function openTask(task: CardTask) {
@@ -130,7 +146,9 @@ export function Board(props: {
         Could not move the task: {move.error.message}
       </p>
     )}
-    {start.isError && !wipRefusal(start.error) && <StartError error={start.error} />}
+    {start.isError && !wipRefusal(start.error) && busyRefusal(start.error) === null && (
+      <StartError error={start.error} />
+    )}
     {board.data.sessions_error && (
       <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
         Sessions are unavailable: {board.data.sessions_error}
@@ -144,6 +162,16 @@ export function Board(props: {
         onConfirm={(swap) => {
           pendingSwap.retry(swap)
           setPendingSwap(null)
+        }}
+      />
+    )}
+    {pendingStop && (
+      <StopAndContinueDialog
+        holdingTitle={pendingStop.holdingTitle}
+        onCancel={() => setPendingStop(null)}
+        onConfirm={() => {
+          pendingStop.confirm()
+          setPendingStop(null)
         }}
       />
     )}

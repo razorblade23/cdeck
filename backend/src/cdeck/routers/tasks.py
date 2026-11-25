@@ -74,6 +74,7 @@ class TaskMove(BaseModel):
 class TaskStart(BaseModel):
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
+    stop_other_session: bool = False  # stop the Session another Task of the Project has
 
 
 class TaskLink(BaseModel):
@@ -191,6 +192,11 @@ def stop_session(task_id: int, session: SessionDep, host: SessionHostDep):
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)
 def start_session(task_id: int, body: TaskStart, session: SessionDep, host: SessionHostDep):
     task = claude_sessions.start_session(
-        session, host, task_id, body.swap_out_task_id, body.swap_destination
+        session,
+        host,
+        task_id,
+        body.swap_out_task_id,
+        body.swap_destination,
+        body.stop_other_session,
     )
     return _read_task(task, host)

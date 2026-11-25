@@ -28,6 +28,17 @@ export function wipRefusal(error: unknown): NowTask[] | null {
 }
 
 /**
+ * The title of the Task whose Session keeps the Project busy, carried by a refusal for that (409
+ * `project_busy`), or null for any other error.
+ */
+export function busyRefusal(error: unknown): string | null {
+  if (error instanceof ApiError && error.status === 409 && error.reason === 'project_busy') {
+    return (error.data?.holding_task_title as string | undefined) ?? null
+  }
+  return null
+}
+
+/**
  * What Claude Code printed before exiting, carried by a refusal of a launch that it left as soon
  * as it started (409 `launch_failed`), or null for any other error.
  */
