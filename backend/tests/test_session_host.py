@@ -755,7 +755,9 @@ def test_output_printed_before_the_alternate_screen_is_not_lost(tmux: Tmux, tmp_
 
 
 def test_a_very_long_output_keeps_its_end(tmux: Tmux, tmp_path: Path) -> None:
-    claude = exiting_claude(tmp_path, "seq 1 1500; echo the reason; exit 1")
+    # The pause lets tmux read everything first: tmux 3.4 can drop the last lines of a program
+    # that exits right after printing them (issue #53). Only the cap on the output is tested here.
+    claude = exiting_claude(tmp_path, "seq 1 1500; echo the reason; sleep 0.5; exit 1")
 
     error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
 
