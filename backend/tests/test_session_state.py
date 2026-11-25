@@ -40,9 +40,18 @@ def prompt_submitted(prompt: str = "go on") -> dict[str, Any]:
     return event("UserPromptSubmit", permission_mode="default", prompt=prompt)
 
 
-def turn_ended(**fields: Any) -> dict[str, Any]:
-    """Claude Code's `Stop` event."""
-    return event("Stop", stop_hook_active=False, background_tasks=[], **fields)
+def turn_ended(*background: dict[str, str], **fields: Any) -> dict[str, Any]:
+    """Claude Code's `Stop` event, listing the background tasks still in flight."""
+    return event("Stop", stop_hook_active=False, background_tasks=list(background), **fields)
+
+
+def background_task(kind: str, id: str, status: str = "running") -> dict[str, str]:
+    """A background task as Claude Code lists it. A subagent's id is its `agent_id`."""
+    return {"id": id, "type": kind, "status": status, "description": "look around"}
+
+
+def subagent_task(agent: dict[str, str], status: str = "running") -> dict[str, str]:
+    return background_task("subagent", agent["agent_id"], status)
 
 
 def permission_asked(tool: str = "Bash", **fields: Any) -> dict[str, Any]:
@@ -85,6 +94,21 @@ def input_asked(server: str = "tracker", **fields: Any) -> dict[str, Any]:
 def input_given(server: str = "tracker", action: str = "accept", **fields: Any) -> dict[str, Any]:
     """Claude Code's `ElicitationResult` event: the user has answered an MCP server."""
     return event("ElicitationResult", mcp_server_name=server, action=action, **fields)
+
+
+def subagent_ended(agent: dict[str, str], *background: dict[str, str]) -> dict[str, Any]:
+    """Claude Code's `SubagentStop` event."""
+    return event(
+        "SubagentStop",
+        stop_hook_active=False,
+        agent_transcript_path="/home/me/.claude/projects/p/agent.jsonl",
+        background_tasks=list(background),
+        **agent,
+    )
+
+
+# As of an agent Claude Code runs for its own ends, about a second after every turn's end.
+HELPER = {"agent_id": "9f8e7d", "agent_type": ""}
 
 
 def notified(notification_type: str = "permission_prompt") -> dict[str, Any]:
@@ -194,10 +218,95 @@ def test_compaction_says_nothing_of_the_state(
     assert session.listed().reported == reported
 
 
+def pre_compact(trigger: str = "manual") -> dict[str, Any]:
+    """Claude Code's `PreCompact` event."""
+    return event("PreCompact", trigger=trigger, custom_instructions="")
+
+
+def post_compact(trigger: str = "manual") -> dict[str, Any]:
+    """Claude Code's `PostCompact` event."""
+    return event("PostCompact", trigger=trigger, compact_summary="So far, so good.")
+
+
+@pytest.mark.parametrize("before", [[], [session_start()]], ids=["no-record", "ready"])
+def test_a_manual_compaction_is_work_until_it_has_finished(
+    session: Session, before: list[dict[str, Any]]
+) -> None:
+    session.report(*before)
+
+    session.report(pre_compact())
+    assert session.state() == "working"
+
+    # The conversation begins anew before Claude Code reports the compaction over.
+    session.report(session_start("compact"))
+    assert session.state() == "working"
+
+    session.report(post_compact())
+    assert session.state() == "ready"
+
+
+@pytest.mark.parametrize(
+    "before",
+    [[], [prompt_submitted()], [turn_ended()], [prompt_submitted(), permission_asked()]],
+    ids=["no-record", "working", "ready", "needs-input"],
+)
+def test_automatic_compaction_leaves_the_state_alone(
+    session: Session, before: list[dict[str, Any]]
+) -> None:
+    session.report(*before)
+    reported = session.listed().reported
+
+    for step in (pre_compact("auto"), session_start("compact"), post_compact("auto")):
+        session.report(step)
+        assert session.listed().reported == reported
+
+
 def test_a_turn_that_ends_for_another_agent_leaves_the_session_working(session: Session) -> None:
     session.report(prompt_submitted())
 
     session.report(turn_ended(agent_id="a1b2c3", agent_type="general-purpose"))
+
+    assert session.state() == "working"
+
+
+def test_the_session_stays_at_work_while_a_subagent_it_launched_runs(session: Session) -> None:
+    session.report(prompt_submitted())
+
+    session.report(turn_ended(subagent_task(SUBAGENT)))
+    assert session.state() == "working"
+
+    # As Claude Code reports a background subagent that has finished.
+    session.report(prompt_submitted(), turn_ended())
+    assert session.state() == "ready"
+
+
+@pytest.mark.parametrize(
+    "background",
+    [
+        [background_task("shell", "b7x2")],
+        [background_task("monitor", "m1")],
+        [subagent_task(SUBAGENT, "pending")],
+        [subagent_task(SUBAGENT, "completed")],
+    ],
+    ids=["shell", "monitor", "pending-subagent", "completed-subagent"],
+)
+def test_a_turn_that_leaves_no_subagent_running_leaves_the_session_ready(
+    session: Session, background: list[dict[str, str]]
+) -> None:
+    session.report(prompt_submitted())
+
+    cron = {"id": "c1", "schedule": "*/5 * * * *", "recurring": True, "prompt": "check"}
+    session.report(turn_ended(*background, session_crons=[cron]))
+
+    assert session.state() == "ready"
+
+
+def test_one_running_subagent_among_other_background_tasks_keeps_the_session_at_work(
+    session: Session,
+) -> None:
+    session.report(prompt_submitted())
+
+    session.report(turn_ended(background_task("shell", "b7x2"), subagent_task(SUBAGENT)))
 
     assert session.state() == "working"
 
@@ -355,14 +464,76 @@ def test_a_new_prompt_and_the_turns_end_clear_the_main_agents_prompts(
 
 
 @pytest.mark.parametrize(
-    "clearing", [prompt_submitted(), turn_ended()], ids=["new-prompt", "turns-end"]
+    "leaving",
+    [prompt_submitted(), turn_ended(subagent_task(SUBAGENT))],
+    ids=["new-prompt", "turns-end"],
 )
-def test_a_new_prompt_and_the_turns_end_leave_a_subagents_prompt(
-    session: Session, clearing: dict[str, Any]
+def test_a_new_prompt_and_the_turns_end_leave_a_running_subagents_prompt(
+    session: Session, leaving: dict[str, Any]
 ) -> None:
     session.report(prompt_submitted(), permission_asked("Bash", **SUBAGENT))
 
-    session.report(clearing)
+    session.report(leaving)
+
+    assert session.state() == "needs_input"
+
+
+def test_a_subagents_prompt_followed_at_once_by_the_turns_end_needs_input(
+    session: Session,
+) -> None:
+    session.report(prompt_submitted())
+
+    # As observed of a background subagent: the last event does not win.
+    session.report(permission_asked("Bash", **SUBAGENT), turn_ended(subagent_task(SUBAGENT)))
+
+    assert session.state() == "needs_input"
+
+    session.report(tool_ended("Bash", **SUBAGENT))
+    assert session.state() == "working"
+
+
+def test_a_subagents_prompt_needs_input_after_the_turn_has_ended(session: Session) -> None:
+    session.report(prompt_submitted(), turn_ended(subagent_task(SUBAGENT)))
+
+    session.report(permission_asked("Bash", **SUBAGENT))
+
+    assert session.state() == "needs_input"
+
+
+@pytest.mark.parametrize(
+    ("background", "state"),
+    [
+        ([], "ready"),
+        ([subagent_task(OTHER_SUBAGENT)], "working"),
+        ([subagent_task(SUBAGENT, "completed")], "ready"),
+    ],
+    ids=["none-listed", "another-listed", "listed-not-running"],
+)
+def test_the_turns_end_clears_the_prompts_of_subagents_no_longer_running(
+    session: Session, background: list[dict[str, str]], state: str
+) -> None:
+    # As after "No" to a prompt, or an interrupt, which Claude Code reports nothing of.
+    session.report(prompt_submitted(), permission_asked("Bash", **SUBAGENT))
+
+    session.report(turn_ended(*background))
+
+    assert session.state() == state
+
+
+def test_one_unanswered_prompt_needs_input_however_busy_other_agents_are(
+    session: Session,
+) -> None:
+    session.report(prompt_submitted(), permission_asked("Bash", **SUBAGENT))
+
+    session.report(
+        tool_ended("Read"),
+        batch_ended(),
+        permission_asked("Write", **OTHER_SUBAGENT),
+        tool_ended("Write", **OTHER_SUBAGENT),
+        batch_ended(**OTHER_SUBAGENT),
+        prompt_submitted(),
+        turn_ended(subagent_task(SUBAGENT)),
+    )
 
     assert session.state() == "needs_input"
 
@@ -461,6 +632,54 @@ def test_a_server_is_known_again_whatever_its_name(session: Session, server: str
     session.report(input_given(server))
 
     assert session.state() == "working"
+
+
+@pytest.mark.parametrize(
+    ("before", "state"),
+    [
+        ([prompt_submitted()], "working"),
+        ([turn_ended()], "ready"),
+    ],
+    ids=["working", "ready"],
+)
+def test_a_subagents_end_clears_its_prompts_and_leaves_the_activity(
+    session: Session, before: list[dict[str, Any]], state: str
+) -> None:
+    session.report(*before)
+    session.report(permission_asked("Bash", **SUBAGENT), input_asked(**SUBAGENT))
+
+    session.report(subagent_ended(SUBAGENT))
+
+    assert session.state() == state
+
+
+@pytest.mark.parametrize("asking", [{}, OTHER_SUBAGENT], ids=["mains", "anothers"])
+def test_a_subagents_end_leaves_other_agents_prompts(
+    session: Session, asking: dict[str, str]
+) -> None:
+    session.report(prompt_submitted(), permission_asked("Bash", **asking))
+
+    session.report(subagent_ended(SUBAGENT))
+
+    assert session.state() == "needs_input"
+
+
+def test_a_helper_agents_end_leaves_a_ready_session_ready(session: Session) -> None:
+    session.report(prompt_submitted(), turn_ended())
+    reported = session.listed().reported
+
+    session.report(subagent_ended(HELPER))
+
+    assert session.listed().reported == reported
+
+
+def test_a_helper_agents_end_is_ignored_entirely(session: Session) -> None:
+    # Even were a prompt recorded for it.
+    session.report(prompt_submitted(), permission_asked("Bash", **HELPER))
+
+    session.report(subagent_ended(HELPER))
+
+    assert session.state() == "needs_input"
 
 
 PROMPT_NOTIFICATIONS = pytest.mark.parametrize(

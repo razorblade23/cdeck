@@ -91,28 +91,37 @@ A running Card, in the Now strip too, and the Task panel show what the Session i
 
 | State | Meaning |
 | --- | --- |
-| **Working** | Claude Code has taken up a prompt and is busy with it. |
+| **Working** | Claude Code is busy with a prompt, with subagents it launched that are still running, or with a `/compact` of yours. |
 | **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. It is shown as a filled label, to stand out. |
-| **Ready** | A turn has ended, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
+| **Ready** | A turn has ended with no subagent still running, a `/compact` of yours has finished, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
 | **Running** | The Session has reported nothing, so cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other. |
 
 The state is what Claude Code reports through its hooks. It says nothing about whether the Task is finished, never moves a Task between Columns, and goes when the Session ends.
+
+Subagents, background work and compaction count like this:
+
+- A subagent's prompt reads **Needs input** like any other, even after the main agent's turn has ended. One unanswered prompt is enough, however busy the other agents are.
+- A turn that leaves subagents running keeps the Session **Working**. As each finishes in the background, Claude Code takes another turn to hear of it, and the Session reads **Ready** once a turn ends with none still running.
+- Background shells, such as a dev server, and scheduled prompts don't count: a turn that leaves only those behind reads **Ready**.
+- The agents Claude Code runs for its own ends are ignored.
+- `/compact` reads **Working** until it has finished, then **Ready**. Automatic compaction leaves the state as it is. Neither clears a prompt or a failed turn, so a Session that needs input still reads so.
 
 **Needs input** lasts until nothing waits for you any more, and then the Session reads Working or Ready again:
 
 - A permission prompt, a question or a plan is cleared once you have approved or answered it and what it asked about has run.
 - An MCP server's request for input is cleared once you answer, decline or cancel it.
-- The end of the main agent's turn clears its prompts, though not a failed turn.
+- The end of the main agent's turn clears its prompts, and those of subagents no longer running, though not a failed turn.
+- The end of a subagent clears its prompts.
 - Your next prompt clears a failed turn and the main agent's prompts.
 - Starting, resuming or clearing a conversation clears everything, subagents' prompts included.
 
 Claude Code doesn't report everything, so a few cases mislead:
 
-- Answering **No** to a permission prompt, or dismissing a prompt or question with Escape, leaves **Needs input**, as Claude Code reports nothing then. If the turn stops there, your next prompt clears it.
+- Answering **No** to a permission prompt, or dismissing a prompt or question with Escape, leaves **Needs input**, as Claude Code reports nothing then. If the turn stops there, your next prompt clears it. A subagent's stays until that subagent finishes its tool calls or ends, or a turn of the main agent's ends without it running.
 - After you approve a slow command, **Needs input** stays until the command has finished.
 - A sandboxed command's request to reach the network shows only after about six seconds without your typing, as Claude Code reports it no sooner.
 
-There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**.
+There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, or not follow a `/compact`.
 
 ### Terminal
 
