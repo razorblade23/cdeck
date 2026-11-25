@@ -93,7 +93,7 @@ A running Card, in the Now strip too, and the Task panel show what the Session i
 | --- | --- |
 | **Working** | Claude Code has taken up a prompt and is busy with it. |
 | **Ready** | A turn has ended, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
-| **Running** | The Session has reported nothing, so cdeck doesn't guess. Such is a Session still at Claude Code's trust dialog, or one launched by an earlier version of cdeck, which keeps working as before. |
+| **Running** | The Session has reported nothing, so cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other. |
 
 The state is what Claude Code reports through its hooks. It says nothing about whether the Task is finished, never moves a Task between Columns, and goes when the Session ends.
 
