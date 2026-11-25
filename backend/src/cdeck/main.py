@@ -6,6 +6,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from cdeck.access import AccessMiddleware
 from cdeck.board import sync
 from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
@@ -91,6 +92,7 @@ def create_app(
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.session_host = session_host or TmuxSessionHost(claude_args=settings.claude_args)
+    app.add_middleware(AccessMiddleware, allowed_hosts=settings.allowed_hosts.split(","))
     register_error_handlers(app)
     app.include_router(api)
     mount_frontend(app, settings)
