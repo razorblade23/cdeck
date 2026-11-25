@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, delete, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
@@ -295,6 +295,17 @@ def make_local(session: Session, task: Task) -> None:
     task.issue_url = None
     task.updated_at = utcnow()
     session.add(task)
+
+
+def unlink_all(session: Session, project_id: int) -> None:
+    """Forget the Project's tie to its Issues: its Linked Tasks become Local Tasks and its
+    dismissals are removed.
+
+    The caller owns the transaction.
+    """
+    for task in linked_tasks(session, project_id):
+        make_local(session, task)
+    session.exec(delete(Dismissal).where(col(Dismissal.project_id) == project_id))
 
 
 def create_task(

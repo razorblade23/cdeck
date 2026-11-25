@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
@@ -40,6 +41,18 @@ def _ensure_name_free(session: Session, name: str, own_id: int | None = None) ->
         raise InvalidInput("name_taken", f"A Project named {name!r} already exists.")
 
 
+def _ensure_repo_free(session: Session, repo: str | None) -> None:
+    """A repo belongs to at most one Project, archived or not, whatever its capitalisation."""
+    if repo is None:
+        return
+    query = select(Project).where(func.lower(Project.github_repo) == repo.lower())
+    owner = session.exec(query).first()
+    if owner is not None:
+        raise InvalidInput(
+            "github_repo_taken", f"The Project {owner.name!r} already uses the repo {repo}."
+        )
+
+
 def list_projects(session: Session, archived: bool = False) -> list[Project]:
     query = select(Project).where(Project.archived == archived).order_by(col(Project.name))
     return list(session.exec(query))
@@ -67,11 +80,10 @@ def create_project(
 ) -> Project:
     name = _clean_name(name)
     _ensure_name_free(session, name)
-    project = Project(
-        name=name,
-        working_dir=_check_working_dir(working_dir),
-        github_repo=_check_github_repo(github_repo),
-    )
+    working_dir = _check_working_dir(working_dir)
+    github_repo = _check_github_repo(github_repo)
+    _ensure_repo_free(session, github_repo)
+    project = Project(name=name, working_dir=working_dir, github_repo=github_repo)
     session.add(project)
     return _commit(session, project)
 
@@ -79,17 +91,31 @@ def create_project(
 def update_project(session: Session, project_id: int, changes: dict[str, Any]) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo)."""
     project = get_project(session, project_id)
+    if "github_repo" in changes:  # first: its queries must not flush an unchecked name
+        _set_repo(session, project, _check_github_repo(changes["github_repo"]))
     if "name" in changes:
         name = _clean_name(changes["name"])
         _ensure_name_free(session, name, own_id=project.id)
         project.name = name
     if "working_dir" in changes:
         project.working_dir = _check_working_dir(changes["working_dir"])
-    if "github_repo" in changes:
-        project.github_repo = _check_github_repo(changes["github_repo"])
     project.updated_at = utcnow()
     session.add(project)
     return _commit(session, project)
+
+
+def _set_repo(session: Session, project: Project, repo: str | None) -> None:
+    """Store the Project's repo. A change unlinks the old one: Linked Tasks become Local Tasks,
+    and the dismissals and Sync status are forgotten. Capitalisation alone is not a change.
+    """
+    from cdeck.board.tasks import unlink_all  # imported here: tasks imports this module
+
+    if (project.github_repo or "").casefold() != (repo or "").casefold():
+        _ensure_repo_free(session, repo)
+        unlink_all(session, project.id)
+        project.last_synced_at = None
+        project.last_sync_error = None
+    project.github_repo = repo
 
 
 def ensure_not_archived(project: Project) -> None:
