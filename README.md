@@ -78,7 +78,7 @@ cdeck checks tmux for Sessions once a second for as long as it runs, and each pa
 
 Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh. Switching conversations inside a Session, such as with `/clear`, is not tracked: Resume continues the conversation cdeck started.
 
-**Sessions** in the header counts the live Sessions of all Projects and opens a list of them, each with **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+**Sessions** in the header counts the live Sessions of all Projects, and those [waiting on you](#waiting-on-you), and opens a list of them, each with **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
 A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
 
@@ -123,13 +123,26 @@ Claude Code doesn't report everything, so a few cases mislead:
 
 There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, or not follow a `/compact`.
 
+### Waiting on you
+
+A Session in **Needs input** or **Ready** is waiting on you. cdeck shows how many are, across all Projects, so that you notice them from anywhere:
+
+- The header reads like **Sessions: 3 · 2 waiting**, in a Terminal's bar too. With none waiting it reads just **Sessions: 3**.
+- The browser tab title reads like **(2) cdeck**, and has no count when none is waiting.
+
+A Session counts for as long as it is in either state, whether or not you have looked at it, in the browser or with `tmux attach`. The count drops once Claude Code gets going again, within the limits of what [Claude Code reports](#session-state).
+
+The **Sessions** list puts those in Needs input first, then Ready, then Working, then those that show only Running. Within each group the Session longest in that state comes first, and among the Running ones the one that started earliest, so the top entry is where to go next.
+
+All of this follows [changes](#live-updates) without reloading.
+
 ### Terminal
 
 The Terminal shows a Session in the browser: the real Claude Code interface, filling the window, which you type into as in your own terminal, answering prompts and using Escape and Ctrl combinations included.
 
 A successful **Start**, **Resume** or **Stop it and continue** opens the Task's Terminal by itself; one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project, always beside the attach command. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
 
-A bar shows the Project and Task title, with these controls:
+A bar shows the Project and Task title and, while the Session is live, its [Session state](#session-state), with these controls:
 
 | Control | What it does |
 | --- | --- |

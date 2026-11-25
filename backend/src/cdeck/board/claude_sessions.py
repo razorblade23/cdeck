@@ -23,6 +23,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.session_host import (
     Attachment,
     Conversation,
+    LiveSession,
     NewConversation,
     ReportedState,
     ResumedConversation,
@@ -93,8 +94,23 @@ def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
     return UpstreamFailure("sessions_unreadable", f"Could not {undone}: {why}")
 
 
+# The order in which Sessions are listed by their Session state. Those with none come last.
+_LISTING_ORDER: tuple[SessionState, ...] = ("needs_input", "ready", "working")
+
+
+def _listing_rank(live: LiveSession) -> tuple[int, datetime]:
+    """Where a live Session comes in the listing: by its Session state, then by how long it has
+    been in that state, or, with none, by how long it has run.
+    """
+    if live.reported is None:
+        return len(_LISTING_ORDER), live.started_at
+    return _LISTING_ORDER.index(live.reported.state), live.reported.since
+
+
 def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
-    """The live Sessions of all Projects, oldest first.
+    """The live Sessions of all Projects: those in Needs input first, then Ready, then Working,
+    then those that have reported nothing. Within each, the one longest in its state comes first,
+    and of those that have reported nothing the one that started earliest.
 
     One the host reports for a Task that doesn't exist is not cdeck's, and is left out.
     """
@@ -103,7 +119,9 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     except SessionHostError as error:
         raise _sessions_unreadable("list the Sessions", str(error)) from error
     query = select(Task, Project).join(Project).where(col(Task.id).in_(live))
-    found = sorted(db.exec(query).all(), key=lambda row: (live[row[0].id].started_at, row[0].id))
+    found = sorted(
+        db.exec(query).all(), key=lambda row: (_listing_rank(live[row[0].id]), row[0].id)
+    )
     return [
         ListedSession(
             task_id=task.id,

@@ -106,6 +106,16 @@ export function useLiveSessions() {
   })
 }
 
+/**
+ * How many Sessions of all Projects are waiting on you, in Needs input or Ready; undefined while
+ * the Sessions can't be listed.
+ */
+export function useWaitingCount(): number | undefined {
+  return useLiveSessions().data?.list?.filter(
+    ({ session_state: state }) => state === 'needs_input' || state === 'ready',
+  ).length
+}
+
 export function useCreateTask(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
