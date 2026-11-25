@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { QuickCapture } from '../ideas/QuickCapture'
+import { LAYERS } from '../layers'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
-import { useTask } from '../tasks/api'
+import { sessionOffer, useTask } from '../tasks/api'
 import { SessionError, StopSession } from '../tasks/SessionControls'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
@@ -39,17 +40,18 @@ export function TerminalView({ taskId }: { taskId: number }) {
   const { opening, dialogs, refusal } = useSessionOpening(showOpened)
   useCloseConfirmation(!hasNoSession(status))
 
-  const over = status?.kind === 'ended' || status?.kind === 'no_session'
+  const withoutSession = existingTaskHasNoSession(status)
   // What was last heard of the Task may be from before its Session ended.
   useEffect(() => {
-    if (over) void refetchTask()
-  }, [over, refetchTask])
+    if (withoutSession) void refetchTask()
+  }, [withoutSession, refetchTask])
 
   // The server's rules for opening a Session, as a Card follows them. A deleted Task leaves the
   // data last read of it.
   const deleted = taskError instanceof ApiError && taskError.status === 404
-  const openable = over && !deleted && task !== undefined && task.column !== 'done' && !!project
-  const resumable = openable && task.has_conversation && !task.has_session
+  const openable =
+    withoutSession && !deleted && task !== undefined && sessionOffer(task) !== null && !!project
+  const resumable = openable && sessionOffer(task) === 'resume' && !task.has_session
   const resuming = opening.pending?.resume === true
 
   // After a visit to the bar, so that the next key goes to Claude Code again, rather than pressing
@@ -130,7 +132,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
             onClose={focusScreen}
             onOpenTerminal={(openedId) => {
               // This Task's Session, resumed elsewhere since it ended here.
-              if (openedId === taskId && over) showOpened()
+              if (openedId === taskId && withoutSession) showOpened()
               else focusScreen()
             }}
           />
@@ -217,9 +219,17 @@ function ReadOnlyToggle({
   )
 }
 
-/** Whether the Session is known to be over, or there never was one. */
+/**
+ * Whether there is no Session to show or wait for: it is known to be over, there never was one, or
+ * there is no such Task.
+ */
 function hasNoSession(status: Status | null): boolean {
   return status !== null && status.kind !== 'reconnecting'
+}
+
+/** The same, of a Task that exists as far as the server said. */
+function existingTaskHasNoSession(status: Status | null): boolean {
+  return hasNoSession(status) && status?.kind !== 'task_not_found'
 }
 
 /** Why the Terminal is not showing the Session live, with what can be done about it. */
@@ -231,7 +241,7 @@ function Notice({ status, children }: { status: Status; children: ReactNode }) {
         top: '1rem',
         left: '50%',
         transform: 'translateX(-50%)',
-        zIndex: 10, // above the terminal's own layers
+        zIndex: LAYERS.terminalNotice,
         width: 'max-content',
         maxWidth: '90%',
         maxHeight: '80%',
