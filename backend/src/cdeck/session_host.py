@@ -94,6 +94,7 @@ TIMEOUT_SECONDS = 2
 SERVER_EXIT_RETRIES = 3
 WATCH_SECONDS = 3.0  # Claude Code exiting this soon after its launch makes it a failed one
 WATCH_INTERVAL_SECONDS = 0.05
+STATUS_WAIT_SECONDS = 2.0  # for tmux to learn how a program that closed its pane ended
 MAX_OUTPUT_CHARACTERS = 4000  # of what an exited Claude Code printed, keeping the end
 # Linux refuses to run a program with a longer argument.
 MAX_ARGUMENT_BYTES = 131_071
@@ -106,8 +107,37 @@ CLAUDE_PANE = "@cdeck_claude"
 # that command. The command can't be given to tmux itself, which limits a whole command to about
 # 16 KiB, reads an argument ending in `;` as a command separator and expands `#` in a directory.
 # Python ignores some signals, which the command must not inherit.
+#
+# First it leaves a helper behind, where the system can tell it of another process ending. tmux 3.4
+# as Ubuntu builds it can lose the signal that a pane's program has ended: it then knows no exit
+# status and doesn't run the `pane-died` hook until something else of its own ends. Shortly after
+# the command ends, the helper sends tmux, its parent, that signal again. It is made by a process
+# that ends at once, so the command gets no child it didn't start.
 LAUNCHER = """
-import json, os, signal, sys
+import json, os, select, signal, sys, time
+try:
+    command = os.pidfd_open(os.getpid())
+except (AttributeError, OSError):
+    command = None
+if command is not None:
+    tmux = os.getppid()
+    parent = os.fork()
+    if parent == 0:
+        os.setsid()  # or it would get the SIGHUP sent as the command ends
+        if os.fork() == 0:
+            null = os.open(os.devnull, os.O_RDWR)
+            for stream in (0, 1, 2):  # it must not hold the pane open
+                os.dup2(null, stream)
+            select.select([command], [], [])
+            for pause in (0.1, 0.9):
+                time.sleep(pause)
+                try:
+                    os.kill(tmux, signal.SIGCHLD)
+                except OSError:
+                    break  # tmux has gone
+        os._exit(0)
+    os.waitpid(parent, 0)
+    os.close(command)
 with open(sys.argv[1], encoding="ascii") as file:
     spec = json.load(file)
 os.unlink(sys.argv[1])
@@ -269,24 +299,38 @@ class TmuxSessionHost:
 
     def _ensure_running(self, pane: str) -> None:
         """Raise SessionHostError unless the program in the pane is still running."""
+        deadline = time.monotonic() + STATUS_WAIT_SECONDS
+        while True:
+            dead, status, ended_by = self._pane_state(pane)
+            if dead == "0":
+                return
+            # A pane can be dead before tmux knows how its program ended.
+            if status or ended_by or time.monotonic() >= deadline:
+                break
+            time.sleep(WATCH_INTERVAL_SECONDS)
+        how = "exited"
+        if status:
+            how = f"exited with status {status}"
+        elif ended_by:
+            how = f"was ended by signal {ended_by}"
+        raise SessionHostError(
+            f"Claude Code {how} right after starting.", output=self._output(pane)
+        )
+
+    def _pane_state(self, pane: str) -> list[str]:
+        """Whether the pane is dead, and its program's exit status and ending signal, each empty
+        unless known.
+
+        Raises SessionHostError if the pane is gone.
+        """
         fields = "#{pane_id} #{pane_dead} #{pane_dead_status} #{pane_dead_signal}"
         result = self._tmux("list-panes", "-t", pane, "-F", fields)
         if result.returncode != 0 and not _gone(result.stderr):
             raise _tmux_failure(result)
         for line in result.stdout.splitlines():  # every pane of the window, if the user split it
-            found, dead, status, ended_by = line.split(" ")
-            if found != pane:
-                continue
-            if dead == "0":
-                return
-            how = "exited"
-            if status:
-                how = f"exited with status {status}"
-            elif ended_by:
-                how = f"was ended by signal {ended_by}"
-            raise SessionHostError(
-                f"Claude Code {how} right after starting.", output=self._output(pane)
-            )
+            found, *state = line.split(" ")
+            if found == pane:
+                return state
         # An exited pane is kept during the watch, so someone ended the tmux session itself.
         raise SessionHostError("The Session was stopped while Claude Code was starting.")
 
