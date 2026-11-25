@@ -107,7 +107,9 @@ async def _relay(websocket: WebSocket, attachment: Attachment, read_only: bool) 
     finally:
         output.cancel()
         received.cancel()
-        await asyncio.gather(output, received, return_exceptions=True)
+        # Not `gather`: cancelled itself, it raises a task's CancelledError in place of the one
+        # it was sent, which a cancel scope then doesn't know for its own and lets through.
+        await asyncio.wait((output, received))
     for task in done:
         task.result()  # raises whatever went wrong
     return received not in done

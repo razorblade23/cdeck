@@ -12,35 +12,20 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities'
 import {
   COLUMNS,
-  busyRefusal,
-  launchFailed,
   useBoard,
   useCreateTask,
   useMoveTask,
-  useOpenSession,
   wipRefusal,
   type CardTask,
   type ColumnName,
-  type NowTask,
-  type OpenSessionRequest,
-  type SwapDestination,
 } from './api'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
-import { StopAndContinueDialog } from './StopAndContinueDialog'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
-import { SwapDialog } from './SwapDialog'
 import { TaskPanel } from './TaskPanel'
+import { useSessionOpening, type PendingSwap } from './useSessionOpening'
 
-type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
-/** A refused move, create, Start or Resume, waiting for the user to pick a Task to swap out. */
-type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
 /** A move to Done of a Task with a live Session, waiting to hear whether to Stop it. */
 type PendingDone = { title: string; confirm: (stopSession: boolean) => void }
-/**
- * A Start or Resume refused for a busy Project, waiting to hear whether to Stop the Session holding
- * it.
- */
-type PendingStop = { holdingTitle: string; confirm: () => void }
 
 export function Board(props: {
   projectId: number
@@ -51,11 +36,9 @@ export function Board(props: {
   const [allDone, setAllDone] = useState(false)
   const board = useBoard(projectId, allDone)
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
-  const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
-  const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
   const move = useMoveTask(projectId, allDone)
-  const session = useOpenSession()
+  const { opening, askForSwap, dialogs, refusal } = useSessionOpening()
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
   function onDragEnd({ active, over }: DragEndEvent) {
@@ -95,39 +78,10 @@ export function Board(props: {
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
-          setPendingSwap({ nowTasks, retry: (swap) => move.mutate({ ...vars, ...swap }) })
+          askForSwap({ nowTasks, retry: (swap) => move.mutate({ ...vars, ...swap }) })
         }
       },
     })
-  }
-
-  /** Each retry after a refusal keeps what the user chose for the ones before it. */
-  function openSession(request: OpenSessionRequest) {
-    session.mutate(request, {
-      onError: (error) => {
-        const nowTasks = wipRefusal(error)
-        if (nowTasks) {
-          setPendingSwap({ nowTasks, retry: (swap) => openSession({ ...request, ...swap }) })
-        }
-        const holdingTitle = busyRefusal(error)
-        if (holdingTitle !== null) {
-          setPendingStop({
-            holdingTitle,
-            confirm: () => openSession({ ...request, stop_other_session: true }),
-          })
-        }
-      },
-    })
-  }
-
-  const opening: Opening = {
-    pending: session.isPending ? session.variables : null,
-    onOpenSession: (taskId, resume) => {
-      // What an earlier refusal asked no longer stands: its holding Task may not hold any more.
-      setPendingSwap(null)
-      setPendingStop(null)
-      openSession({ taskId, resume, stop_other_session: false })
-    },
   }
 
   function openTask(task: CardTask) {
@@ -148,43 +102,14 @@ export function Board(props: {
         Could not move the task: {move.error.message}
       </p>
     )}
-    {session.isError && !wipRefusal(session.error) && busyRefusal(session.error) === null && (
-      <SessionError
-        error={session.error}
-        // A conversation that can't be resumed, as once Claude has deleted it, leaves Start fresh.
-        onStartFresh={
-          session.variables.resume && launchFailed(session.error)
-            ? () => opening.onOpenSession(session.variables.taskId, false)
-            : undefined
-        }
-      />
-    )}
+    {refusal && <SessionError {...refusal} />}
     {board.data.sessions_error && (
       <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
         Sessions are unavailable: {board.data.sessions_error}
       </p>
     )}
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}>
-    {pendingSwap && (
-      <SwapDialog
-        nowTasks={pendingSwap.nowTasks}
-        onCancel={() => setPendingSwap(null)}
-        onConfirm={(swap) => {
-          pendingSwap.retry(swap)
-          setPendingSwap(null)
-        }}
-      />
-    )}
-    {pendingStop && (
-      <StopAndContinueDialog
-        holdingTitle={pendingStop.holdingTitle}
-        onCancel={() => setPendingStop(null)}
-        onConfirm={() => {
-          pendingStop.confirm()
-          setPendingStop(null)
-        }}
-      />
-    )}
+    {dialogs}
     {pendingDone && (
       <StopOnDoneDialog
         title={pendingDone.title}
@@ -202,7 +127,7 @@ export function Board(props: {
         label="Now"
         tasks={board.data.now}
         onOpen={openTask}
-        onWipRefused={setPendingSwap}
+        onWipRefused={askForSwap}
         opening={opening}
         wip={board.data.wip}
       />
@@ -215,7 +140,7 @@ export function Board(props: {
             label={column.label}
             tasks={board.data[column.name]}
             onOpen={openTask}
-            onWipRefused={setPendingSwap}
+            onWipRefused={askForSwap}
             opening={opening}
             allDone={allDone}
             onToggleAllDone={() => setAllDone((value) => !value)}

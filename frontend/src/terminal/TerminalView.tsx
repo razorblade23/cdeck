@@ -1,20 +1,43 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ApiError } from '../api/client'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
 import { useTask } from '../tasks/api'
-import { BACKGROUND, TerminalScreen, type Closed } from './TerminalScreen'
+import { SessionError } from '../tasks/SessionControls'
+import { useSessionOpening } from '../tasks/useSessionOpening'
+import { BACKGROUND, TerminalScreen, type Status } from './TerminalScreen'
 import { useCloseConfirmation } from './useCloseConfirmation'
 
 const READ_ONLY_COLOUR = '#ffbf00'
 
 /** A Task's Terminal, filling the window, under a bar that says whose Session it is. */
 export function TerminalView({ taskId }: { taskId: number }) {
-  const [closed, setClosed] = useState<Closed | null>(null)
+  const [status, setStatus] = useState<Status | null>(null)
   const [readOnly, setReadOnly] = useState(false) // not kept: a reload is interactive again
-  const task = useTask(taskId).data
+  // Counts the Sessions opened from here, each of which gets a screen of its own.
+  const [opened, setOpened] = useState(0)
+  const { data: task, error: taskError, refetch: refetchTask } = useTask(taskId)
   const project = useProjects().data?.find((p) => p.id === task?.project_id)
-  useCloseConfirmation(!hasNoSession(closed))
+  const showOpened = useCallback(() => {
+    setStatus(null)
+    setOpened((count) => count + 1)
+  }, [])
+  const { opening, dialogs, refusal } = useSessionOpening(showOpened)
+  useCloseConfirmation(!hasNoSession(status))
+
+  const over = status?.kind === 'ended' || status?.kind === 'no_session'
+  // What was last heard of the Task may be from before its Session ended.
+  useEffect(() => {
+    if (over) void refetchTask()
+  }, [over, refetchTask])
+
+  // The server's rules for opening a Session, as a Card follows them. A deleted Task leaves the
+  // data last read of it.
+  const deleted = taskError instanceof ApiError && taskError.status === 404
+  const openable = over && !deleted && task !== undefined && task.column !== 'done' && !!project
+  const resumable = openable && task.has_conversation && !task.has_session
+  const resuming = opening.pending?.resume === true
 
   function backToBoard() {
     if (task) rememberProject(task.project_id)
@@ -62,12 +85,34 @@ export function TerminalView({ taskId }: { taskId: number }) {
             {task.title}
           </h1>
         )}
-        <ReadOnlyToggle readOnly={readOnly} disabled={closed !== null} onChange={setReadOnly} />
+        <ReadOnlyToggle readOnly={readOnly} disabled={status !== null} onChange={setReadOnly} />
       </header>
       <main style={{ position: 'relative', flex: 1, minHeight: 0, padding: 4 }}>
-        <TerminalScreen taskId={taskId} readOnly={readOnly} onClosed={setClosed} />
-        {closed && <Notice closed={closed} onBack={backToBoard} />}
+        <TerminalScreen key={opened} taskId={taskId} readOnly={readOnly} onStatus={setStatus} />
+        {status && (
+          <Notice status={status}>
+            {refusal && (
+              <SessionError
+                error={refusal.error}
+                onStartFresh={openable ? refusal.onStartFresh : undefined}
+              />
+            )}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+              {resumable && (
+                <button
+                  disabled={opening.pending !== null}
+                  onClick={() => opening.onOpenSession(taskId, true)}
+                >
+                  {resuming ? 'Resuming…' : 'Resume'}
+                </button>
+              )}
+              {openable && opening.pending?.resume === false && <span>Starting…</span>}
+              <button onClick={backToBoard}>Go to the board</button>
+            </div>
+          </Notice>
+        )}
       </main>
+      {dialogs}
     </div>
   )
 }
@@ -103,17 +148,14 @@ function ReadOnlyToggle({
 }
 
 /** Whether the Session is known to be over, or there never was one. */
-function hasNoSession(closed: Closed | null): boolean {
-  if (closed?.kind === 'ended') return true
-  if (closed?.kind !== 'refused') return false
-  return closed.reason === 'task_not_found' || closed.reason === 'no_session'
+function hasNoSession(status: Status | null): boolean {
+  return status !== null && status.kind !== 'reconnecting'
 }
 
-/** Why the Terminal is no longer, or never was, connected. */
-function Notice({ closed, onBack }: { closed: Closed; onBack: () => void }) {
+/** Why the Terminal is not showing the Session live, with what can be done about it. */
+function Notice({ status, children }: { status: Status; children: ReactNode }) {
   return (
     <div
-      role="alert"
       style={{
         position: 'absolute',
         top: '1rem',
@@ -122,6 +164,8 @@ function Notice({ closed, onBack }: { closed: Closed; onBack: () => void }) {
         zIndex: 10, // above the terminal's own layers
         width: 'max-content',
         maxWidth: '90%',
+        maxHeight: '80%',
+        overflow: 'auto',
         overflowWrap: 'anywhere',
         textAlign: 'center',
         background: '#222222',
@@ -130,16 +174,27 @@ function Notice({ closed, onBack }: { closed: Closed; onBack: () => void }) {
         padding: '0.75rem 1.5rem',
       }}
     >
-      <p style={{ margin: '0 0 0.5rem' }}>{describe(closed)}</p>
-      <button onClick={onBack}>Go to the board</button>
+      <div role="status" style={{ marginBottom: '0.5rem' }}>
+        {describe(status).map((line) => (
+          <p key={line} style={{ margin: 0 }}>
+            {line}
+          </p>
+        ))}
+      </div>
+      {children}
     </div>
   )
 }
 
-function describe(closed: Closed): string {
-  if (closed.kind === 'ended') return 'Session ended.'
-  if (closed.kind === 'lost') return 'Connection lost. Reload the page to reconnect.'
-  if (closed.reason === 'task_not_found') return 'This Task does not exist.'
-  if (closed.reason === 'no_session') return 'This Task has no live Session.'
-  return closed.message
+function describe(status: Status): string[] {
+  switch (status.kind) {
+    case 'ended':
+      return ['Session ended.']
+    case 'no_session':
+      return ['This Task has no live Session.']
+    case 'task_not_found':
+      return ['This Task does not exist.']
+    case 'reconnecting':
+      return status.why === undefined ? ['Reconnecting…'] : [status.why, 'Reconnecting…']
+  }
 }

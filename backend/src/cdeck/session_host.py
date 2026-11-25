@@ -141,9 +141,11 @@ CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is kill
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
 # A tmux pane option holding the Task's id, which tells Claude's pane from any the user adds.
 CLAUDE_PANE = "@cdeck_claude"
-# The tmux session options cdeck sets, on its own Sessions only. With the mouse on, the wheel
-# scrolls back through what Claude Code printed, or reaches it if it takes the mouse itself.
-SESSION_OPTIONS = (("mouse", "on"),)
+# The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
+# With the mouse on, the wheel scrolls back through what Claude Code printed, or reaches it if it
+# takes the mouse itself. With `detach-on-destroy` on, a viewer of an ended Session is not moved to
+# another tmux session.
+SESSION_OPTIONS = (("mouse", "on"), ("detach-on-destroy", "on"))
 
 # What tmux runs in a new Session: it reads the command from a file, deletes the file and becomes
 # that command. The command can't be given to tmux itself, which limits a whole command to about
