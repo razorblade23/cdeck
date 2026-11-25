@@ -15,18 +15,22 @@ import {
   useBoard,
   useCreateTask,
   useMoveTask,
+  useStartSession,
   wipRefusal,
   type CardTask,
   type ColumnName,
   type NowTask,
   type SwapDestination,
 } from './api'
+import { SessionControls } from './SessionControls'
 import { SwapDialog } from './SwapDialog'
 import { TaskPanel } from './TaskPanel'
 
 type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
-/** A refused move or create, waiting for the user to pick a Task to swap out of Now. */
+/** A refused move, create or Start, waiting for the user to pick a Task to swap out of Now. */
 type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
+/** What a Card or panel needs to offer Start. */
+type Starting = { startingTaskId: number | null; onStart: (taskId: number) => void }
 
 export function Board(props: {
   projectId: number
@@ -39,6 +43,7 @@ export function Board(props: {
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const move = useMoveTask(projectId, allDone)
+  const start = useStartSession()
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
   function onDragEnd({ active, over }: DragEndEvent) {
@@ -71,6 +76,25 @@ export function Board(props: {
     })
   }
 
+  function startSession(taskId: number, swap?: Swap) {
+    start.mutate(
+      { taskId, ...swap },
+      {
+        onError: (error) => {
+          const nowTasks = wipRefusal(error)
+          if (nowTasks) {
+            setPendingSwap({ nowTasks, retry: (chosen) => startSession(taskId, chosen) })
+          }
+        },
+      },
+    )
+  }
+
+  const starting: Starting = {
+    startingTaskId: start.isPending ? start.variables.taskId : null,
+    onStart: (taskId) => startSession(taskId),
+  }
+
   function openTask(task: CardTask) {
     if (task.project_id === projectId) setOpenTaskId(task.id)
     else props.onOpenInProject(task.project_id, task.id)
@@ -87,6 +111,16 @@ export function Board(props: {
     {move.isError && !wipRefusal(move.error) && (
       <p role="alert" style={{ color: 'crimson' }}>
         Could not move the task: {move.error.message}
+      </p>
+    )}
+    {start.isError && !wipRefusal(start.error) && (
+      <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
+        {start.error.message}
+      </p>
+    )}
+    {board.data.sessions_error && (
+      <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
+        Sessions are unavailable: {board.data.sessions_error}
       </p>
     )}
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}>
@@ -108,6 +142,7 @@ export function Board(props: {
         tasks={board.data.now}
         onOpen={openTask}
         onWipRefused={setPendingSwap}
+        starting={starting}
         wip={board.data.wip}
       />
       <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
@@ -120,6 +155,7 @@ export function Board(props: {
             tasks={board.data[column.name]}
             onOpen={openTask}
             onWipRefused={setPendingSwap}
+            starting={starting}
             allDone={allDone}
             onToggleAllDone={() => setAllDone((value) => !value)}
           />
@@ -130,6 +166,7 @@ export function Board(props: {
             key={`${openedTask.id}:${openedTask.issue_number}`}
             task={openedTask}
             onClose={() => setOpenTaskId(null)}
+            {...starting}
           />
         )}
       </div>
@@ -146,6 +183,7 @@ function Column(props: {
   tasks: CardTask[]
   onOpen: (task: CardTask) => void
   onWipRefused: (swap: PendingSwap) => void
+  starting: Starting
   allDone?: boolean
   onToggleAllDone?: () => void
   /** Only the Now strip carries the WIP status. */
@@ -198,7 +236,12 @@ function Column(props: {
           }}
         >
           {props.tasks.map((task) => (
-            <SortableCard key={task.id} task={task} onOpen={props.onOpen} />
+            <SortableCard
+              key={task.id}
+              task={task}
+              onOpen={props.onOpen}
+              starting={props.starting}
+            />
           ))}
         </ul>
       </SortableContext>
@@ -214,7 +257,15 @@ function Column(props: {
   )
 }
 
-function SortableCard({ task, onOpen }: { task: CardTask; onOpen: (task: CardTask) => void }) {
+function SortableCard({
+  task,
+  onOpen,
+  starting,
+}: {
+  task: CardTask
+  onOpen: (task: CardTask) => void
+  starting: Starting
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
   })
@@ -241,6 +292,10 @@ function SortableCard({ task, onOpen }: { task: CardTask; onOpen: (task: CardTas
         )}
         {task.title}
       </button>
+      {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
+      <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid' }}>
+        <SessionControls task={task} {...starting} />
+      </div>
       {task.issue_url && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}>
           {/* Outside the button: a link can't nest in it. Pressing it must not start a drag. */}

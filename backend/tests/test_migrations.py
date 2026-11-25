@@ -3,6 +3,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, text
 
@@ -47,7 +48,9 @@ def test_a_step_1_database_keeps_its_tasks_as_local_tasks(tmp_path: Path) -> Non
     github = FakeGitHub()
     github.open_issue("octo/p", 1, "from GitHub")
 
-    with TestClient(create_app(Settings(database_url=url), github=github)) as client:
+    with TestClient(
+        create_app(Settings(database_url=url), github=github, session_host=FakeSessionHost())
+    ) as client:
         before = client.get("/api/projects/1/board").json()["later"]
         assert [(t["title"], t["issue_number"], t["issue_url"]) for t in before] == [
             ("first", None, None),
@@ -86,7 +89,9 @@ def test_projects_already_sharing_a_repo_are_not_altered_and_stay_editable(
         )
     engine.dispose()
 
-    with TestClient(create_app(Settings(database_url=url), github=FakeGitHub())) as client:
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
         assert [p["github_repo"] for p in client.get("/api/projects").json()] == [
             "octo/p",
             "Octo/P",
@@ -113,14 +118,18 @@ def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
     db_file = tmp_path / "cdeck.db"
     assert not db_file.exists()
 
-    with TestClient(create_app(Settings(database_url=f"sqlite:///{db_file}"))) as client:
+    with TestClient(
+        create_app(Settings(database_url=f"sqlite:///{db_file}"), session_host=FakeSessionHost())
+    ) as client:
         assert set(inspect(client.app.state.engine).get_table_names()) >= TABLES
 
 
 def test_restarting_against_up_to_date_database_changes_nothing(tmp_path: Path) -> None:
     url = f"sqlite:///{tmp_path / 'cdeck.db'}"
 
-    with TestClient(create_app(Settings(database_url=url))) as first:
+    with TestClient(
+        create_app(Settings(database_url=url), session_host=FakeSessionHost())
+    ) as first:
         with first.app.state.engine.begin() as conn:
             conn.execute(
                 text(
@@ -130,7 +139,9 @@ def test_restarting_against_up_to_date_database_changes_nothing(tmp_path: Path) 
             )
         before = _version(first.app.state.engine)
 
-    with TestClient(create_app(Settings(database_url=url))) as second:
+    with TestClient(
+        create_app(Settings(database_url=url), session_host=FakeSessionHost())
+    ) as second:
         engine = second.app.state.engine
         assert _version(engine) == before
         with engine.connect() as conn:

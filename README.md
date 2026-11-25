@@ -11,7 +11,7 @@ In production FastAPI serves the built frontend, so the whole app is one process
 
 ## Requirements
 
-Python 3.12+, uv, Node 24+, tmux. Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
+Python 3.12+, uv, Node 24+, tmux. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
 
 ## Development
 
@@ -41,5 +41,23 @@ make serve          # builds the frontend, then serves everything on :8420
 ```
 
 Settings come from `CDECK_*` environment variables or `backend/.env` (see `.env.example`).
+
+## Sessions
+
+**Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits.
+
+- Claude Code starts with your own settings. cdeck adds no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text, which on a public repo someone else may have written, so choose the permission mode with that in mind.
+- `tmux` and `claude` must be on the `PATH` of the cdeck process.
+
+### Under systemd
+
+By default (`KillMode=control-group`), stopping a service also kills a tmux server that the service started, and every Session with it. To keep Sessions alive when cdeck stops or restarts, set this in the unit:
+
+```ini
+[Service]
+KillMode=process
+```
+
+Also check the unit's `PATH` (it often lacks `~/.local/bin`, where `claude` may live), and don't set `PrivateTmp=true`: cdeck and the tmux server must see the same temporary directory.
 
 > **Security:** the terminal endpoints are effectively a shell on this machine. Bind to localhost or a Tailscale address only, and never expose the app publicly.
