@@ -12,10 +12,11 @@ import pytest
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from helpers import move
+from helpers import move, open_and_sync
 from httpx2 import Response
 from test_projects import make_project
 from test_start import start, started
+from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task, titles
 
 from cdeck.config import Settings
@@ -227,7 +228,6 @@ def test_the_task_to_swap_out_leaving_a_full_now_during_the_watch_swaps_nothing(
 @pytest.mark.parametrize(
     ("change", "status", "reason"),
     [
-        (lambda client, pid, task: move(client, task, "done"), 409, "task_done"),
         (lambda client, pid, task: client.delete(f"/api/tasks/{task}"), 404, "task_not_found"),
         (
             lambda client, pid, task: client.post(f"/api/projects/{pid}/archive"),
@@ -235,9 +235,9 @@ def test_the_task_to_swap_out_leaving_a_full_now_during_the_watch_swaps_nothing(
             "project_archived",
         ),
     ],
-    ids=["moved to Done", "deleted", "Project archived"],
+    ids=["deleted", "Project archived"],
 )
-def test_a_task_that_can_no_longer_be_started_after_the_watch_gets_no_session(
+def test_a_task_gone_or_frozen_once_the_watch_is_over_refuses_the_start(
     client: TestClient,
     session_host: FakeSessionHost,
     tmp_path: Path,
@@ -247,28 +247,107 @@ def test_a_task_that_can_no_longer_be_started_after_the_watch_gets_no_session(
 ) -> None:
     pid = make_project(client, tmp_path)["id"]
     task = make_task(client, pid)
+    responses: list[Response] = []
 
-    response = refused_after_the_watch(
-        client, session_host, task["id"], lambda: change(client, pid, task["id"])
-    )
+    def exit_and_change() -> None:
+        session_host.end(task["id"])  # Claude Code exits just as the watch ends
+        meanwhile = Meanwhile(lambda: change(client, pid, task["id"]))
+        meanwhile()
+        responses.append(meanwhile.response())
 
+    session_host.after_launch = exit_and_change
+
+    response = start(client, task["id"])
+
+    assert responses[0].is_success, responses[0].text
     assert (response.status_code, response.json()["reason"]) == (status, reason)
+    assert session_host.live_sessions() == []
 
 
-def test_a_task_created_in_place_of_a_deleted_one_during_the_watch_gets_no_session(
+def test_a_task_created_in_place_of_a_deleted_one_is_not_moved_by_its_start(
     client: TestClient, session_host: FakeSessionHost, tmp_path: Path
 ) -> None:
     pid = make_project(client, tmp_path)["id"]
     task = make_task(client, pid, "old")
     replacements: list[dict] = []
 
-    def replace() -> Response:
-        response = client.delete(f"/api/tasks/{task['id']}")
-        replacements.append(make_task(client, pid, "new"))
-        return response
+    def replace() -> None:
+        session_host.end(task["id"])
 
-    response = refused_after_the_watch(client, session_host, task["id"], replace)
+        def delete_and_create() -> Response:
+            assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+            replacements.append(make_task(client, pid, "new"))
+            return client.get("/api/health")
+
+        meanwhile = Meanwhile(delete_and_create)
+        meanwhile()
+        meanwhile.response()
+
+    session_host.after_launch = replace
+
+    response = start(client, task["id"])
 
     assert replacements[0]["id"] == task["id"]  # SQLite gives the id out again
     assert (response.status_code, response.json()["reason"]) == (404, "task_not_found")
     assert titles(board(client, pid)["later"]) == ["new"]
+
+
+def test_a_task_moved_to_done_during_the_watch_stays_there_with_its_session(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task = make_task(client, pid)
+    change = Meanwhile(lambda: move(client, task["id"], "done"))
+    session_host.during_launch = change
+
+    result = started(client, task["id"])
+
+    assert change.response().status_code == 200, change.response().text
+    assert (result["column"], result["has_session"]) == ("done", True)
+    assert board(client, pid)["now"] == []
+
+
+def test_stopping_during_the_watch_fails_the_start_and_leaves_the_board_unchanged(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    task = make_task(client, pid)
+    before = board(client, pid)
+    stop = Meanwhile(lambda: client.post(f"/api/tasks/{task['id']}/stop"))
+    session_host.during_launch = stop
+
+    response = start(client, task["id"])
+
+    assert stop.got_through is True
+    assert stop.response().status_code == 200, stop.response().text
+    assert response.json()["reason"] == "launch_failed"
+    assert "stopped" in response.json()["detail"]
+    assert board(client, pid) == before
+
+
+@pytest.mark.parametrize("when", ["during_open", "during_launch"])
+@pytest.mark.parametrize(
+    ("reason", "column"), [("not_planned", "now"), ("completed", "done")], ids=str
+)
+def test_a_sync_during_a_start_neither_removes_the_task_nor_ends_its_session(
+    client: TestClient,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    when: str,
+    reason: str,
+    column: str,
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    [task] = open_and_sync(client, github, project, 1)
+    github.close_issue(REPO, 1, reason)
+    syncing = Meanwhile(lambda: client.post(f"/api/projects/{project['id']}/sync"))
+    setattr(session_host, when, syncing)
+
+    started(client, task["id"])
+
+    # While the Session is being opened the write lock is held, and during the watch it is not.
+    assert syncing.got_through is (when == "during_launch")
+    assert syncing.response().json()["last_error"] is None
+    [found] = board(client, project["id"])[column]
+    assert (found["id"], found["has_session"]) == (task["id"], True)

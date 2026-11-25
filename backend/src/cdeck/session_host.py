@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
@@ -35,18 +35,19 @@ class LiveSession:
 
 
 class SessionHost(Protocol):
-    def launch(self, task_id: int, working_dir: str, prompt: str) -> None:
+    def launch(
+        self,
+        task_id: int,
+        working_dir: str,
+        prompt: str,
+        on_open: Callable[[], object] = lambda: None,
+    ) -> None:
         """Open a Session for the Task: a new conversation in `working_dir`, sent `prompt`.
 
-        Returns once the new Session has stayed up for a few seconds. Raises SessionHostError,
-        leaving no Session behind, if it can't be launched or Claude Code exits in that time.
-        """
-        ...
-
-    def stop(self, task_id: int) -> None:
-        """End the Task's Session. One that has already ended is not an error.
-
-        Raises SessionHostError if it can't be stopped.
+        `on_open` is called as soon as the Session is listed as live. This returns once the
+        Session has then stayed up for a few seconds. Raises SessionHostError, leaving no
+        Session behind, if it can't be launched, or ends in that time because Claude Code
+        exits or someone stops it.
         """
         ...
 
@@ -57,12 +58,21 @@ class SessionHost(Protocol):
         """
         ...
 
+    def stop(self, task_id: int) -> None:
+        """End the Task's Session. One that has already ended is not an error.
+
+        Raises SessionHostError if it can't be stopped.
+        """
+        ...
+
     def attach_command(self, task_id: int) -> str:
         """The shell command that joins the Task's Session from a terminal."""
         ...
 
 
-TIMEOUT_SECONDS = 5  # per tmux command; a stopped tmux server would otherwise hang the request
+# Per tmux command: a stopped tmux server would otherwise hang the request. Some are run under the
+# database's write lock, so even two in a row must give up before SQLite's 5 s busy timeout.
+TIMEOUT_SECONDS = 2
 SERVER_EXIT_RETRIES = 3
 WATCH_SECONDS = 3.0  # Claude Code exiting this soon after its launch makes it a failed one
 WATCH_INTERVAL_SECONDS = 0.05
@@ -120,7 +130,13 @@ class TmuxSessionHost:
         self._config = [] if config_file is None else ["-f", config_file]
         self._watch_seconds = watch_seconds
 
-    def launch(self, task_id: int, working_dir: str, prompt: str) -> None:
+    def launch(
+        self,
+        task_id: int,
+        working_dir: str,
+        prompt: str,
+        on_open: Callable[[], object] = lambda: None,
+    ) -> None:
         # tmux and exec report none of these, or not plainly, so they are checked here.
         if not os.path.isdir(working_dir):
             raise SessionHostError(f"The working directory {working_dir} does not exist.")
@@ -137,15 +153,18 @@ class TmuxSessionHost:
         spec = _write_spec({"cwd": working_dir, "argv": argv})
         name = _session_name(task_id)
         try:
-            self._remove_leftover(name)
-            pane = self._open(name, spec, working_dir)
+            try:
+                pane = self._open(name, spec, working_dir)
+            except SessionHostError:
+                # Looked for only now, to ask tmux no more than needed before `on_open`.
+                if not self._remove_leftover(name):
+                    raise
+                pane = self._open(name, spec, working_dir)
+            on_open()
             self._watch(pane)
         except SessionHostError:
             _remove(spec)
             raise
-
-    def stop(self, task_id: int) -> None:
-        self._kill(f"={_session_name(task_id)}")
 
     def live_sessions(self) -> list[LiveSession]:
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
@@ -165,6 +184,10 @@ class TmuxSessionHost:
                 task_id = int(match[1])
                 live[task_id] = LiveSession(task_id, datetime.fromtimestamp(int(created), UTC))
         return list(live.values())
+
+    def stop(self, task_id: int) -> None:
+        # `=`: without it tmux would also take a session whose name only begins like this.
+        self._kill(f"={_session_name(task_id)}")
 
     def attach_command(self, task_id: int) -> str:
         # `=` makes tmux match the name exactly; unquoted, zsh would expand it.
@@ -234,7 +257,8 @@ class TmuxSessionHost:
             raise SessionHostError(
                 f"Claude Code {how} right after starting.", output=self._output(pane)
             )
-        raise SessionHostError("The Session ended while Claude Code was starting.")
+        # An exited pane is kept during the watch, so someone ended the tmux session itself.
+        raise SessionHostError("The Session was stopped while Claude Code was starting.")
 
     def _output(self, pane: str) -> str | None:
         """What the pane shows and has scrolled away; None if nothing can be read."""
@@ -251,15 +275,17 @@ class TmuxSessionHost:
                 return text[-MAX_OUTPUT_CHARACTERS:]
         return None
 
-    def _remove_leftover(self, name: str) -> None:
-        """Remove a tmux session of this name in which nothing runs any more.
+    def _remove_leftover(self, name: str) -> bool:
+        """Remove a tmux session of this name in which nothing runs any more, if there is one.
 
         One is left if cdeck dies during a watch, or by a user's `remain-on-exit`. It is not a
         live Session, but it would take the name.
         """
         result = self._tmux("list-panes", "-s", "-t", f"={name}:", "-F", "#{pane_dead}")
-        if result.returncode == 0 and set(result.stdout.split()) == {"1"}:
-            self._kill(f"={name}")
+        if result.returncode != 0 or set(result.stdout.split()) != {"1"}:
+            return False
+        self._kill(f"={name}")
+        return True
 
     def _kill(self, target: str) -> None:
         """End the tmux session of the target, if it is still there."""

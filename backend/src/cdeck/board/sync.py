@@ -1,13 +1,19 @@
-"""Sync: bringing a Project's board up to date with its Issues. It only reads from GitHub."""
+"""Sync: bringing a Project's board up to date with its Issues. It only reads from GitHub.
+
+It never ends a Session, nor removes the Task of a live one.
+"""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cache, partial
 from threading import Event, Lock
 
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from cdeck.board.claude_sessions import SessionStates, read_states
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import (
     ensure_not_archived,
@@ -27,6 +33,7 @@ from cdeck.board.tasks import (
 from cdeck.board.unlinking import linked_tasks, make_local
 from cdeck.db import lock_out_other_changes
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
+from cdeck.session_host import SessionHost
 
 # Close reasons meaning the work was abandoned. Any other reason, or none, counts as completed.
 REMOVING_REASONS = ("not_planned", "duplicate")
@@ -63,7 +70,9 @@ def _turn_to_sync(project_id: int, repo: str) -> Lock:
     return _turns.setdefault((project_id, repo.casefold()), Lock())
 
 
-def sync_project(session: Session, github: GitHub, project_id: int) -> SyncStatus:
+def sync_project(
+    session: Session, github: GitHub, host: SessionHost, project_id: int
+) -> SyncStatus:
     """Sync one Project. A GitHub failure is saved in the status; the board stays unchanged."""
     project = get_project(session, project_id)
     ensure_not_archived(project)
@@ -76,10 +85,10 @@ def sync_project(session: Session, github: GitHub, project_id: int) -> SyncStatu
             snapshot = github.snapshot(repo, tracked.keys())
         except GitHubError as error:
             return _record_failure(session, project_id, repo, str(error))
-        return _apply(session, project_id, repo, snapshot, tracked)
+        return _apply(session, host, project_id, repo, snapshot, tracked)
 
 
-def sync_in_background(engine: Engine, github: GitHub, project_id: int) -> None:
+def sync_in_background(engine: Engine, github: GitHub, host: SessionHost, project_id: int) -> None:
     """Sync one Project with no request waiting for the result, as the timer and a first Sync do.
 
     Never raises: a failure of any kind is logged and shown in the Project's Sync status. An
@@ -92,7 +101,7 @@ def sync_in_background(engine: Engine, github: GitHub, project_id: int) -> None:
             if project.archived or repo is None:
                 return
             try:
-                sync_project(session, github, project_id)
+                sync_project(session, github, host, project_id)
             except Exception as error:
                 logger.exception("Sync of Project %s failed", project_id)
                 session.rollback()
@@ -107,14 +116,16 @@ def sync_in_background(engine: Engine, github: GitHub, project_id: int) -> None:
         logger.exception("Sync of Project %s failed", project_id)
 
 
-def run_timer(engine: Engine, github: GitHub, interval_seconds: float, stop: Event) -> None:
+def run_timer(
+    engine: Engine, github: GitHub, host: SessionHost, interval_seconds: float, stop: Event
+) -> None:
     """Sync every Project now and again `interval_seconds` after each round, until `stop` is set."""
     while not stop.is_set():
-        _sync_all(engine, github, stop)
+        _sync_all(engine, github, host, stop)
         stop.wait(interval_seconds)
 
 
-def _sync_all(engine: Engine, github: GitHub, stop: Event) -> None:
+def _sync_all(engine: Engine, github: GitHub, host: SessionHost, stop: Event) -> None:
     """Sync the unarchived Projects one by one; those without a repo are skipped."""
     try:
         with Session(engine) as session:
@@ -125,7 +136,7 @@ def _sync_all(engine: Engine, github: GitHub, stop: Event) -> None:
     for project_id in project_ids:
         if stop.is_set():
             return
-        sync_in_background(engine, github, project_id)
+        sync_in_background(engine, github, host, project_id)
 
 
 def _outdated(project: Project, repo: str) -> bool:
@@ -160,7 +171,12 @@ def _record_failure(session: Session, project_id: int, repo: str, message: str) 
 
 
 def _apply(
-    session: Session, project_id: int, repo: str, snapshot: Snapshot, tracked: dict[int, int]
+    session: Session,
+    host: SessionHost,
+    project_id: int,
+    repo: str,
+    snapshot: Snapshot,
+    tracked: dict[int, int],
 ) -> SyncStatus:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
@@ -171,6 +187,9 @@ def _apply(
     project, outdated = _lock_to_save(session, project_id, repo)
     if outdated:
         return _status_of(project)
+    # Asked at most once, only if a Task is to be removed, and under the write lock: a Start
+    # can't then open a Session between the answer and the removal.
+    sessions = cache(partial(read_states, host))
     try:
         still_open = {issue.number: issue for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
@@ -182,7 +201,7 @@ def _apply(
                 update_linked_task(session, task, still_open[task.issue_number])
                 _see_open(session, task)
             elif task.issue_number in closed:
-                _close(session, task, closed[task.issue_number])
+                _close(session, task, closed[task.issue_number], sessions)
             elif task.issue_number in snapshot.gone:
                 make_local(session, task)
         # Both are read now, after the fetch, so deletions made during it count.
@@ -210,12 +229,19 @@ def _see_open(session: Session, task: Task) -> None:
         place_task(session, task, "later")
 
 
-def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
-    """React to an Issue seen closed. Only the change from open to closed moves anything."""
+def _close(
+    session: Session, task: Task, issue: ClosedIssue, sessions: Callable[[], SessionStates]
+) -> None:
+    """React to an Issue seen closed. Only the change from open to closed moves anything.
+
+    A Task to be removed stays while it has a live Session, or while that can't be found out.
+    Its Issue is then not recorded as closed, so a later Sync removes it.
+    """
     if task.issue_state == "closed":
         return
     if issue.reason in REMOVING_REASONS:
-        delete_without_dismissing(session, task)  # a reopened Issue comes back
+        if sessions().has_session(task.id) is False:
+            delete_without_dismissing(session, task)  # a reopened Issue comes back
         return
     task.issue_state = "closed"
     session.add(task)

@@ -178,6 +178,11 @@ def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHo
     return _read_task(task, host)
 
 
+@router.post("/tasks/{task_id}/stop", response_model=TaskRead)
+def stop_session(task_id: int, session: SessionDep, host: SessionHostDep):
+    return _read_task(claude_sessions.stop_session(session, host, task_id), host)
+
+
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)
 def start_session(task_id: int, body: TaskStart, session: SessionDep, host: SessionHostDep):
     task = claude_sessions.start_session(

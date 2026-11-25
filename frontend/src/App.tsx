@@ -10,6 +10,7 @@ import {
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
+import { SessionsMenu } from './tasks/SessionsMenu'
 import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
@@ -102,6 +103,7 @@ export default function App() {
         {current && <button onClick={() => setMode('edit')}>Edit project</button>}
         <button onClick={() => setMode('archived')}>Archived projects</button>
         <button onClick={() => setMode('inbox')}>Inbox</button>
+        <SessionsMenu />
       </header>
       {capturing && (
         <QuickCapture

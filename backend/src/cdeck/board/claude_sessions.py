@@ -5,11 +5,12 @@ Which Sessions are live is asked of the Session host every time; the database ho
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from threading import Lock
 
 from sqlmodel import Session, col, select
 
-from cdeck.board.errors import NotFound, RuleViolation
+from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.tasks import get_task, move_into_now
@@ -44,6 +45,54 @@ def read_states(host: SessionHost) -> SessionStates:
     except SessionHostError as error:
         return SessionStates(host, frozenset(), str(error))
     return SessionStates(host, frozenset(s.task_id for s in live))
+
+
+@dataclass(frozen=True)
+class ListedSession:
+    """A live Session with the Task it works on and that Task's Project."""
+
+    task_id: int
+    task_title: str
+    project_id: int
+    project_name: str
+    started_at: datetime
+    attach_command: str
+
+
+def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
+    """The live Sessions of all Projects, oldest first.
+
+    One the host reports for a Task that doesn't exist is not cdeck's, and is left out.
+    """
+    try:
+        live = {s.task_id: s.started_at for s in host.live_sessions()}
+    except SessionHostError as error:
+        raise UpstreamFailure(
+            "sessions_unreadable", f"Could not list the Sessions: {error}"
+        ) from error
+    query = select(Task, Project).join(Project).where(col(Task.id).in_(live))
+    found = sorted(db.exec(query).all(), key=lambda row: (live[row[0].id], row[0].id))
+    return [
+        ListedSession(
+            task_id=task.id,
+            task_title=task.title,
+            project_id=project.id,
+            project_name=project.name,
+            started_at=live[task.id],
+            attach_command=host.attach_command(task.id),
+        )
+        for task, project in found
+    ]
+
+
+def stop_session(db: Session, host: SessionHost, task_id: int) -> Task:
+    """End a Task's Session, if it still has one. The board is not changed."""
+    task = get_task(db, task_id)
+    try:
+        host.stop(task.id)
+    except SessionHostError as error:
+        raise UpstreamFailure("stop_failed", f"Could not stop the Session: {error}") from error
+    return task
 
 
 def _launch_failed(why: str, output: str | None = None) -> RuleViolation:
@@ -121,32 +170,30 @@ def start_session(
     """Open a Session with a new conversation for a Task, moving the Task into Now.
 
     Every check that can refuse comes before the launch, and nothing is changed unless the
-    launch succeeds. The database's write lock is held neither while the host is asked anything
-    nor during the launch, which lasts a few seconds, so the board is checked again afterwards:
-    if the Task can no longer be started, its new Session is stopped and the Start refused.
+    launch succeeds. The launch lasts a few seconds, so the database's write lock is held only
+    until the Session is listed as live, and the board is looked at again afterwards. A Task
+    that can then no longer be started has its new Session stopped and the Start refused,
+    except that one moved to Done meanwhile stays there with its Session.
     """
     project_id = get_task(db, task_id).project_id
     db.rollback()  # no transaction stays open while waiting for a turn
     with _turn_to_start(project_id):
-        states = read_states(host)
-
-        lock_out_other_changes(db)  # the checks must all see the same board
+        states = read_states(host)  # before the write lock, as the host may be slow to answer
+        lock_out_other_changes(db)
         task, project = _startable_task(db, task_id)
         if states.error is not None:
             raise _launch_failed(states.error)
         _ensure_free(db, states, task, project)
-        # Moved only to find out whether it can be: the move is made once Claude is running.
-        move_into_now(db, task, swap_out_task_id, swap_destination)
-        db.flush()
-        db.rollback()
-        task, project = _startable_task(db, task_id)
         identity = (task.project_id, task.created_at)  # a deleted Task's id is given out again
         working_dir, prompt = project.working_dir, starting_prompt(task)
-        db.rollback()
-
+        # Moved only to find out whether it can be, and rolled back once the Session is open.
+        move_into_now(db, task, swap_out_task_id, swap_destination)
+        db.flush()
         try:
-            host.launch(task_id, working_dir, prompt)
+            # Whoever takes the write lock next finds the Session live.
+            host.launch(task_id, working_dir, prompt, on_open=db.rollback)
         except SessionHostError as error:
+            db.rollback()  # in case it never opened
             raise _launch_failed(str(error), error.output) from error
 
         try:
@@ -154,12 +201,14 @@ def start_session(
             task = get_task(db, task_id)
             if (task.project_id, task.created_at) != identity:
                 raise NotFound("task_not_found", f"Task {task_id} was deleted.")
-            task, _ = _startable_task(db, task_id)
-            move_into_now(db, task, swap_out_task_id, swap_destination)
+            ensure_not_archived(get_project(db, task.project_id))
+            if task.column != "done":  # one finished meanwhile is not taken out of Done
+                move_into_now(db, task, swap_out_task_id, swap_destination)
             db.commit()
         except Exception:
-            db.rollback()  # before the host is asked anything
+            # Under the write lock still, so no other Start can be opening a Session.
             _stop_unwanted(host, task_id)
+            db.rollback()
             raise
     db.refresh(task)
     return task

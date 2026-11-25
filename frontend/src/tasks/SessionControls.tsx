@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { launchOutput, type Task } from './api'
+import { useRef, useState } from 'react'
+import { launchOutput, useStopSession, type Task } from './api'
 
 type Props = {
   task: Task
@@ -10,8 +10,8 @@ type Props = {
 
 /**
  * A Task's Session, on its Card and in its panel: the running marker with the command that joins
- * it, or else Start. A Task in Done offers no Start. When the Sessions can't be queried, Start is
- * still offered and its refusal says why.
+ * it and Stop, or else Start. A Task in Done offers no Start. When the Sessions can't be queried,
+ * Start is still offered and its refusal says why.
  */
 export function SessionControls({ task, startingTaskId, onStart }: Props) {
   if (task.has_session) {
@@ -19,6 +19,7 @@ export function SessionControls({ task, startingTaskId, onStart }: Props) {
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
         <strong style={{ color: 'seagreen' }}>● Running</strong>
         {task.attach_command && <AttachCommand command={task.attach_command} />}
+        <StopSession taskId={task.id} title={task.title} />
       </div>
     )
   }
@@ -59,27 +60,64 @@ export function StartError({ error }: { error: Error }) {
   )
 }
 
-function AttachCommand({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false)
+/** Stop, behind a confirmation. */
+export function StopSession({ taskId, title }: { taskId: number; title: string }) {
+  const stop = useStopSession()
+
+  function confirmStop() {
+    if (window.confirm(`Stop the Session of "${title}"? This ends Claude Code.`)) {
+      stop.mutate(taskId)
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={stop.isPending}
+        onClick={confirmStop}
+        style={{ justifySelf: 'start' }}
+      >
+        {stop.isPending ? 'Stopping…' : 'Stop'}
+      </button>
+      {stop.error && (
+        <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere', margin: 0 }}>
+          {stop.error.message}
+        </p>
+      )}
+    </>
+  )
+}
+
+/** The command that joins a Session from a terminal, with a button to copy it. */
+export function AttachCommand({ command }: { command: string }) {
+  const code = useRef<HTMLElement>(null)
+  const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null)
+
+  function copy() {
+    // Selected first: the fallback copies the selection, and so can the user should copying fail.
+    if (code.current) window.getSelection()?.selectAllChildren(code.current)
+    // Only a secure context (https or localhost) has navigator.clipboard. Over plain http, as on
+    // a Tailscale address, the older copy command still works.
+    if (!window.isSecureContext) {
+      setOutcome(document.execCommand('copy') ? 'copied' : 'failed')
+      return
+    }
+    void navigator.clipboard.writeText(command).then(
+      () => setOutcome('copied'),
+      () => setOutcome('failed'),
+    )
+  }
+
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-      {/* One click selects it all, for where the page may not use the clipboard. */}
-      <code style={{ userSelect: 'all', overflowWrap: 'anywhere' }}>{command}</code>
-      {/* Only a secure context (https or localhost) has a clipboard to write to. */}
-      {window.isSecureContext && (
-        <button
-          type="button"
-          aria-label="Copy attach command"
-          onClick={() => {
-            void navigator.clipboard.writeText(command).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      )}
+      <code ref={code} style={{ userSelect: 'all', overflowWrap: 'anywhere' }}>
+        {command}
+      </code>
+      <button type="button" aria-label="Copy attach command" onClick={copy}>
+        {outcome === 'copied' ? 'Copied' : 'Copy'}
+      </button>
+      {outcome === 'failed' && <small role="status">Could not copy. Copy the selected text.</small>}
     </div>
   )
 }
