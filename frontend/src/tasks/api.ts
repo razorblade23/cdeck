@@ -35,12 +35,15 @@ const boardKey = (projectId: number) => ['board', projectId]
 const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(projectId), { allDone }]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
+// How often an open board refetches, so that synced changes appear. There is no live push.
+const BOARD_REFETCH_MS = 60_000
 
 export function useBoard(projectId: number, allDone = false) {
   return useQuery({
     queryKey: boardViewKey(projectId, allDone),
     queryFn: () =>
       apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
+    refetchInterval: BOARD_REFETCH_MS,
   })
 }
 

@@ -172,8 +172,8 @@ def test_sync_is_refused_for_an_archived_project_or_one_without_a_repo(
     repo: str | None,
     reason: str,
 ) -> None:
-    github.open_issue(REPO, 1)
     project = make_project(client, tmp_path, github_repo=repo)
+    github.open_issue(REPO, 1)
     if archived:
         archive(client, project["id"])
 
@@ -250,7 +250,7 @@ def test_the_snapshot_is_discarded_if_the_repo_changed_while_it_was_fetched(
 
     status = sync(client, project["id"])
 
-    assert status == {"last_synced_at": None, "last_error": None}
+    assert status["last_synced_at"] is None
     assert board(client, project["id"])["later"] == []
 
 
@@ -272,18 +272,19 @@ def test_the_snapshot_is_discarded_if_the_project_was_archived_while_it_was_fetc
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)
+    before = sync_status(client, project["id"])
     github.open_issue(REPO, 1)
     github.during_fetch = lambda: archive(client, project["id"])
 
     status = sync(client, project["id"])
 
-    assert status == {"last_synced_at": None, "last_error": None}
+    assert status == before
     unarchive(client, project["id"])
     assert board(client, project["id"])["later"] == []
 
 
 def test_a_project_never_synced_has_no_sync_status(client: TestClient, tmp_path: Path) -> None:
-    project = make_synced_project(client, tmp_path)
+    project = make_project(client, tmp_path)
 
     assert sync_status(client, project["id"]) == NEVER_SYNCED
 
@@ -294,6 +295,7 @@ def test_a_later_board_read_shows_when_the_project_was_last_synced(
     project = make_synced_project(client, tmp_path)
     other = make_synced_project(client, tmp_path, "beta", github_repo="octo/beta")
     github.open_issue(REPO, 1)
+    others_status = sync_status(client, other["id"])
     started = datetime.now(UTC)
 
     status = sync(client, project["id"])
@@ -301,7 +303,7 @@ def test_a_later_board_read_shows_when_the_project_was_last_synced(
     assert started <= datetime.fromisoformat(status["last_synced_at"]) <= datetime.now(UTC)
     assert status["last_error"] is None
     assert sync_status(client, project["id"]) == status
-    assert sync_status(client, other["id"]) == NEVER_SYNCED
+    assert sync_status(client, other["id"]) == others_status
 
 
 def test_the_next_successful_sync_clears_the_error(
@@ -326,25 +328,29 @@ def test_a_failure_is_discarded_if_the_repo_changed_while_github_was_read(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.failure = "error connecting to api.github.com"
-    github.during_fetch = lambda: client.patch(
-        f"/api/projects/{project['id']}", json={"github_repo": new_repo}
-    )
+
+    def change_repo() -> None:
+        github.failure = None  # only the read already under way fails this way
+        client.patch(f"/api/projects/{project['id']}", json={"github_repo": new_repo})
+
+    github.during_fetch = change_repo
 
     status = sync(client, project["id"])
 
-    assert status == NEVER_SYNCED
-    assert sync_status(client, project["id"]) == NEVER_SYNCED
+    assert status["last_error"] != "error connecting to api.github.com"
+    assert sync_status(client, project["id"]) == status
 
 
 def test_a_failure_is_discarded_if_the_project_was_archived_while_github_was_read(
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)
+    before = sync_status(client, project["id"])
     github.failure = "error connecting to api.github.com"
     github.during_fetch = lambda: archive(client, project["id"])
 
     status = sync(client, project["id"])
 
-    assert status == NEVER_SYNCED
+    assert status == before
     unarchive(client, project["id"])
-    assert sync_status(client, project["id"]) == NEVER_SYNCED
+    assert sync_status(client, project["id"]) == before

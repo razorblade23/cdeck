@@ -12,6 +12,8 @@ class FakeGitHub:
         self._open: dict[str, dict[int, Issue]] = {}
         # Set to make every read fail with this message.
         self.failure: str | None = None
+        # Reading one of these repos raises the given exception, adapter error or not.
+        self.crashes: dict[str, Exception] = {}
         # Runs once, after the next read and before it returns or fails.
         self.during_fetch: Callable[[], object] | None = None
 
@@ -33,6 +35,8 @@ class FakeGitHub:
         del self._open[repo][number]
 
     def snapshot(self, repo: str) -> Snapshot:
+        if repo in self.crashes:
+            raise self.crashes[repo]
         failure = self.failure
         if failure is None and repo not in self._open:
             failure = f"Could not resolve to a Repository with the name '{repo}'."

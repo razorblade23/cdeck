@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -63,8 +64,13 @@ def _commit(session: Session, project: Project) -> Project:
 
 
 def create_project(
-    session: Session, name: str, working_dir: str, github_repo: str | None = None
+    session: Session,
+    name: str,
+    working_dir: str,
+    github_repo: str | None = None,
+    on_repo_set: Callable[[int], object] | None = None,
 ) -> Project:
+    """Create a Project. `on_repo_set` is called with its id once saved, if it has a repo."""
     name = _clean_name(name)
     _ensure_name_free(session, name)
     project = Project(
@@ -73,12 +79,29 @@ def create_project(
         github_repo=_check_github_repo(github_repo),
     )
     session.add(project)
-    return _commit(session, project)
+    project = _commit(session, project)
+    if on_repo_set is not None and project.github_repo is not None:
+        on_repo_set(project.id)
+    return project
 
 
-def update_project(session: Session, project_id: int, changes: dict[str, Any]) -> Project:
-    """Apply only the fields present in `changes` (name, working_dir, github_repo)."""
+def same_repo(one: str | None, other: str | None) -> bool:
+    """Whether two repo values name the same repo; capitalisation alone is not a change."""
+    return (one or "").casefold() == (other or "").casefold()
+
+
+def update_project(
+    session: Session,
+    project_id: int,
+    changes: dict[str, Any],
+    on_repo_set: Callable[[int], object] | None = None,
+) -> Project:
+    """Apply only the fields present in `changes` (name, working_dir, github_repo).
+
+    `on_repo_set` is called with the Project's id once saved, if its repo was set or changed.
+    """
     project = get_project(session, project_id)
+    old_repo = project.github_repo
     if "name" in changes:
         name = _clean_name(changes["name"])
         _ensure_name_free(session, name, own_id=project.id)
@@ -89,7 +112,11 @@ def update_project(session: Session, project_id: int, changes: dict[str, Any]) -
         project.github_repo = _check_github_repo(changes["github_repo"])
     project.updated_at = utcnow()
     session.add(project)
-    return _commit(session, project)
+    project = _commit(session, project)
+    repo = project.github_repo
+    if on_repo_set is not None and repo is not None and not same_repo(old_repo, repo):
+        on_repo_set(project.id)
+    return project
 
 
 def ensure_not_archived(project: Project) -> None:
