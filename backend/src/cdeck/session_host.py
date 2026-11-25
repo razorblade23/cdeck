@@ -394,8 +394,9 @@ class TmuxSessionHost:
                 self._ensure_running(pane)
                 time.sleep(WATCH_INTERVAL_SECONDS)
             # Only now that its output is no longer wanted. The pane goes first, in case the
-            # user moved it elsewhere.
-            close = f"kill-pane -t {pane} ; kill-session -t ={name}"
+            # user moved it elsewhere. That takes the session with it, unless it holds other
+            # panes.
+            close = f"kill-pane -t {pane} ; {_kill_if_there(name)}"
             result = self._tmux("set-hook", "-p", "-t", pane, "pane-died", close)
             # It may have exited before the hook was set, and then its pane is still there.
             self._ensure_running(pane)
@@ -630,6 +631,16 @@ def _close_if_claude_is_gone(task_id: int) -> str:
     marked = _claude_mark(task_id)
     anywhere = f"#{{S:#{{W:#{{P:{marked}}}}}}}"  # looked for in every session's windows
     return f"if-shell -F -t ={name}: '{anywhere}' '' 'kill-session -t ={name}'"
+
+
+def _kill_if_there(name: str) -> str:
+    """The tmux command that closes the session, for a hook, if it is still there.
+
+    No client runs a hook's commands, so tmux keeps what they fail with for the next client to
+    join, and shows it there in a mode that takes what is typed.
+    """
+    there = f"#{{S:#{{?#{{==:#{{session_name}},{name}}},yes,}}}}"
+    return f"if-shell -F '{there}' 'kill-session -t ={name}'"
 
 
 def _no_server(stderr: str) -> bool:
