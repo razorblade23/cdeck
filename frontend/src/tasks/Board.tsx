@@ -355,7 +355,7 @@ function SortableCard({
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid' }}>
-        <SessionControls task={task} opening={opening} />
+        <SessionControls task={task} opening={opening} offerTerminal />
       </div>
       {task.issue_url && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}>

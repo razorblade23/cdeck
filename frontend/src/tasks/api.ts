@@ -91,6 +91,15 @@ export function useBoard(projectId: number, allDone = false) {
   })
 }
 
+export function useTask(taskId: number) {
+  return useQuery({
+    // Under the boards' key, so that whatever refetches the boards refetches this Task too.
+    queryKey: [...allBoards, 'task', taskId],
+    queryFn: () => apiGet<Task>(`/tasks/${taskId}`),
+    retry: false, // a Task that doesn't exist will not turn up
+  })
+}
+
 type LiveSessions = { list: LiveSession[]; error: null } | { list: null; error: string }
 
 /** The live Sessions of all Projects, or why they can't be listed. */

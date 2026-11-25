@@ -4,6 +4,7 @@ Every test uses a tmux server of its own, on a private socket, that loads no con
 user's. A stand-in script takes the place of `claude`, so Claude is never run.
 """
 
+import asyncio
 import json
 import os
 import shutil
@@ -25,6 +26,7 @@ from test_sync_timer import wait_until
 
 from cdeck.config import Settings
 from cdeck.session_host import (
+    Attachment,
     NewConversation,
     ResumedConversation,
     SessionHostError,
@@ -895,3 +897,328 @@ def test_a_session_that_never_opened_is_not_said_to_be(tmux: Tmux, tmp_path: Pat
         host.launch(1, str(tmp_path), new("Task: u"), on_open=lambda: opened.append(True))
 
     assert opened == []
+
+
+# Shows colour, a link and non-ASCII text, then its screen's size, again whenever that changes.
+# Saves what is typed to a file, and exits once told to.
+INTERACTIVE = f"""#!{sys.executable}
+import os, signal, time, tty
+from pathlib import Path
+
+here = Path(__file__).parent
+
+def say(text):
+    os.write(1, text.encode() + b"\\r\\n")
+
+def show_size(*_):
+    size = os.get_terminal_size(0)
+    say(f"size {{size.columns}}x{{size.lines}}")
+
+tty.setraw(0)
+say("\\x1b[38;2;12;34;56mcolour\\x1b[0m")
+say("\\x1b]8;;https://example.com/page\\x1b\\\\link\\x1b]8;;\\x1b\\\\")
+say("caf\\u00e9 \\u2500\\u2713")
+signal.signal(signal.SIGWINCH, show_size)
+show_size()
+with open(here / "typed", "ab", buffering=0) as typed:
+    typed.write(b"")
+    while not (here / "exit").exists():
+        os.set_blocking(0, False)
+        try:
+            typed.write(os.read(0, 65536))
+        except BlockingIOError:
+            time.sleep(0.01)
+"""
+
+
+def interactive_session(tmux: Tmux, tmp_path: Path, **options: Any) -> TmuxSessionHost:
+    """A host with a live Session for Task 1, running the interactive stand-in."""
+    tmux.claude.write_text(INTERACTIVE)
+    tmux.config.write_text("set -g status off\n")  # so a window is as tall as its viewer
+    host = tmux.host(**options)
+    host.launch(1, str(project_dir(tmp_path)), new())
+    wait_until((tmux.claude.parent / "typed").exists)
+    return host
+
+
+async def read_until(viewer: Attachment, *wanted: bytes) -> bytes:
+    """Read the viewer's output until it holds all of these."""
+    output = b""
+    async with asyncio.timeout(10):
+        while not all(part in output for part in wanted):
+            read = await viewer.read()
+            assert read, f"the viewer ended after {output!r}"
+            output += read
+    return output
+
+
+async def read_to_the_end(viewer: Attachment) -> None:
+    async with asyncio.timeout(10):
+        while await viewer.read():
+            pass
+
+
+async def eventually(condition: Callable[[], object]) -> None:
+    async with asyncio.timeout(10):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+def window_size(tmux: Tmux) -> str:
+    form = "#{window_width}x#{window_height}"
+    return tmux.run("display-message", "-p", "-t", "=task-1:", form).stdout.strip()
+
+
+def viewers(tmux: Tmux) -> list[str]:
+    """The tmux clients attached to any session."""
+    return tmux.run("list-clients", "-F", "#{client_pid}").stdout.split()
+
+
+def child_processes() -> list[str]:
+    """The processes this one has started that are still there, exited ones included."""
+    children = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            text = stat.read_text()
+        except OSError:
+            continue  # gone meanwhile
+        if int(text.rsplit(")", 1)[1].split()[1]) == os.getpid():
+            children.append(text)
+    return children
+
+
+def open_files() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+def test_a_viewer_is_shown_the_sessions_current_screen(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+
+    async def view() -> None:
+        # Twice: what was printed before a viewer joined, however often it does.
+        for _ in range(2):
+            viewer = host.attach(1, 80, 24)
+            await read_until(viewer, b"colour", b"link")
+            await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_a_viewer_gets_utf8_24_bit_colour_and_links_whatever_cdecks_environment(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+    # As under systemd, or run from a terminal inside tmux.
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.delenv("COLORTERM", raising=False)
+    monkeypatch.setenv("TMUX", "/nowhere/tmux,1,0")
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        output = await read_until(
+            viewer, "caf\u00e9 \u2500\u2713".encode(), b"https://example.com/page", b"size "
+        )
+        assert b"38;2;12;34;56" in output
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_what_a_viewer_types_reaches_claude(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+    typed = tmux.claude.parent / "typed"
+    # Enter, Ctrl+C, Ctrl+D, a non-ASCII character and Escape.
+    keys = b"yes\r\x03\x04" + "\u00e9".encode() + b"\x1b"
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+        await viewer.write(keys)
+        await eventually(lambda: typed.read_bytes() == keys)
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_a_large_paste_reaches_claude_whole(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+    typed = tmux.claude.parent / "typed"
+    paste = b"a line of a long paste\r" * 20_000
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+        reading = asyncio.create_task(read_to_the_end(viewer))
+        async with asyncio.timeout(10):
+            await viewer.write(paste)
+        await eventually(lambda: typed.stat().st_size >= len(paste))
+        assert typed.read_bytes() == paste
+        await viewer.close()
+        await reading
+
+    asyncio.run(view())
+
+
+def test_the_session_takes_a_viewers_size_and_follows_its_resizes(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host = interactive_session(tmux, tmp_path)
+
+    async def view() -> None:
+        viewer = host.attach(1, 101, 31)
+        await read_until(viewer, b"size 101x31")
+        assert window_size(tmux) == "101x31"
+
+        viewer.resize(63, 17)
+
+        await read_until(viewer, b"size 63x17")
+        assert window_size(tmux) == "63x17"
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_waiting_for_output_does_not_block_the_event_loop(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+        reading = asyncio.create_task(read_to_the_end(viewer))
+
+        async with asyncio.timeout(1):
+            for _ in range(10):
+                await asyncio.sleep(0.01)
+
+        assert not reading.done()
+        await viewer.close()
+        await reading  # closing releases the reader
+
+    asyncio.run(view())
+
+
+@pytest.mark.parametrize("how", ["claude-exits", "stopped"])
+def test_a_viewer_ends_with_its_session(tmux: Tmux, tmp_path: Path, how: str) -> None:
+    host = interactive_session(tmux, tmp_path)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"size ")
+
+        if how == "stopped":
+            host.stop(1)
+        else:
+            tmux.let_claude_exit()
+
+        await read_to_the_end(viewer)
+        assert await viewer.read() == b""
+        await viewer.write(b"too late")
+        viewer.resize(90, 20)
+        await viewer.close()
+
+    asyncio.run(view())
+    assert child_processes() == []
+
+
+def test_a_viewer_joins_only_exactly_the_tasks_session(tmux: Tmux, tmp_path: Path) -> None:
+    interactive_session(tmux, tmp_path)
+    # Task 1 has none, but tmux would take this one for it, unless told to match exactly.
+    tmux.run("rename-session", "-t", "=task-1", "task-12")
+
+    async def view() -> None:
+        viewer = tmux.host().attach(1, 80, 24)
+        await read_to_the_end(viewer)
+        await viewer.close()
+
+    asyncio.run(view())
+
+
+def test_attaching_with_no_tmux_server_running_starts_none(tmux: Tmux) -> None:
+    async def view() -> None:
+        viewer = tmux.host().attach(1, 80, 24)
+        await read_to_the_end(viewer)
+        await viewer.close()
+
+    asyncio.run(view())
+
+    # A server would load the user's config, and might restore sessions from it.
+    assert not Path(os.environ["TMUX_TMPDIR"], f"tmux-{os.getuid()}", tmux.socket).exists()
+
+
+def test_a_viewer_cannot_be_attached_without_tmux(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = open_files()
+
+    # Only while attaching: the fixture's teardown needs tmux.
+    with monkeypatch.context() as patch:
+        patch.setenv("PATH", str(tmp_path))
+        with pytest.raises(SessionHostError, match="tmux is not installed"):
+            tmux.host().attach(1, 80, 24)
+
+    assert open_files() == before
+
+
+@pytest.mark.parametrize("read", [True, False], ids=["having-read", "never-read"])
+def test_closing_a_viewer_ends_only_its_client(tmux: Tmux, tmp_path: Path, read: bool) -> None:
+    host = interactive_session(tmux, tmp_path)
+    before = open_files()
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await eventually(lambda: viewers(tmux))
+        if read:
+            await read_until(viewer, b"size ")
+
+        await viewer.close()
+        await viewer.close()  # again is not an error
+
+        assert child_processes() == []
+        await eventually(lambda: not viewers(tmux))
+        assert await viewer.read() == b""
+
+    asyncio.run(view())
+
+    assert live_ids(host) == [1]
+    assert open_files() == before
+
+
+def test_a_viewer_closed_at_once_leaves_nothing_behind(tmux: Tmux, tmp_path: Path) -> None:
+    host = interactive_session(tmux, tmp_path)
+    before = open_files()
+
+    async def view() -> None:
+        for _ in range(10):
+            await host.attach(1, 80, 24).close()
+
+    asyncio.run(view())
+
+    assert child_processes() == []
+    assert open_files() == before
+    wait_until(lambda: not viewers(tmux))
+    assert live_ids(host) == [1]
+
+
+def test_a_viewer_that_reads_nothing_holds_nobody_else_up(tmux: Tmux, tmp_path: Path) -> None:
+    tmux.claude.write_text(
+        f"#!{sys.executable}\nimport time\n"
+        "while True:\n    print('flood ' * 1000, flush=True)\n    time.sleep(0.001)\n"
+    )
+    host = tmux.host()
+    host.launch(1, str(project_dir(tmp_path)), new())
+
+    async def view() -> None:
+        stalled = host.attach(1, 200, 50)
+        reading = host.attach(1, 200, 50)
+        for _ in range(100):
+            await read_until(reading, b"flood")
+
+        async with asyncio.timeout(5):
+            await stalled.close()
+            await reading.close()
+
+    asyncio.run(view())
+
+    assert child_processes() == []
+    assert live_ids(host) == [1]

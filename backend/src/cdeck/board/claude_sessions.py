@@ -20,6 +20,7 @@ from cdeck.board.session_guards import end_session, holder_data, session_holders
 from cdeck.board.tasks import get_task, move_into_now
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import (
+    Attachment,
     Conversation,
     NewConversation,
     ResumedConversation,
@@ -100,6 +101,24 @@ def stop_session(db: Session, host: SessionHost, task_id: int) -> Task:
     task = get_task(db, task_id)
     end_session(host, task.id)
     return task
+
+
+def attach_viewer(
+    db: Session, host: SessionHost, task_id: int, columns: int, rows: int
+) -> Attachment:
+    """Join a viewer to a Task's live Session, refusing a Task that has none."""
+    get_task(db, task_id)
+    states = read_states(host)
+    if states.error is not None:
+        raise UpstreamFailure(
+            "sessions_unreadable", f"Could not check for the Session: {states.error}"
+        )
+    if not states.has_session(task_id):
+        raise RuleViolation("no_session", "This Task has no live Session.", task_id=task_id)
+    try:
+        return host.attach(task_id, columns, rows)
+    except SessionHostError as error:
+        raise UpstreamFailure("attach_failed", f"Could not open the Terminal: {error}") from error
 
 
 def _launch_failed(why: str, output: str | None = None) -> RuleViolation:

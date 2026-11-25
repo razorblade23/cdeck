@@ -6,7 +6,7 @@ install:
 
 # Run these two in separate terminals during development.
 dev-backend:
-	cd backend && uv run uvicorn cdeck.main:app --reload --host 127.0.0.1 --port 8420
+	cd backend && uv run uvicorn cdeck.main:app --reload --host 127.0.0.1 --port 8420 --timeout-graceful-shutdown 5
 
 dev-frontend:
 	cd frontend && npm run dev

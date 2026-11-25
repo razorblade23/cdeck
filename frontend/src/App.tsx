@@ -7,6 +7,7 @@ import {
   useUpdateProject,
   type Project,
 } from './projects/api'
+import { readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
@@ -19,13 +20,6 @@ import { QuickCapture } from './ideas/QuickCapture'
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
-}
-
-const LAST_PROJECT_KEY = 'cdeck.lastProjectId'
-
-function readLastProjectId(): number | null {
-  const raw = localStorage.getItem(LAST_PROJECT_KEY)
-  return raw === null ? null : Number(raw)
 }
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox'
@@ -41,7 +35,7 @@ export default function App() {
   const current = list.find((p) => p.id === lastId) ?? list[0] ?? null
 
   useEffect(() => {
-    if (current) localStorage.setItem(LAST_PROJECT_KEY, String(current.id))
+    if (current) rememberProject(current.id)
   }, [current])
 
   const [capturing, setCapturing] = useState(false)
