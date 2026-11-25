@@ -43,6 +43,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
       style={{
         position: 'fixed',
         inset: 0,
+        zIndex: 30, // above a Terminal, its notices and the Sessions menu
         background: '#0006',
         display: 'grid',
         placeItems: 'start center',

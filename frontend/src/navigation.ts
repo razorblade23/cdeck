@@ -7,11 +7,17 @@ const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 export const BOARD_PATH = '/'
 export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 
-/** Go to another of the app's paths, as a new entry in the browser's history. */
+/**
+ * Go to another of the app's paths, as a new entry in the browser's history. Going to the present
+ * path does nothing.
+ */
 export function navigate(path: string) {
+  if (path === window.location.pathname) return
   window.history.pushState(null, '', path)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
+
+export const openTerminal = (taskId: number) => navigate(terminalPath(taskId))
 
 function subscribe(onChange: () => void) {
   window.addEventListener('popstate', onChange)
