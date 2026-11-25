@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     # The timer that syncs every Project with a repo at startup and then on this interval.
     sync_timer_enabled: bool = True
     sync_interval_seconds: float = Field(default=300, gt=0)
+    # Extra arguments for the `claude` of every Session, split as a shell would split them.
+    claude_args: str = ""
 
 
 @lru_cache

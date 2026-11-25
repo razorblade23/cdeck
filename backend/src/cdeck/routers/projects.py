@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
 
 from cdeck.board import projects, sync
-from cdeck.routers.deps import GitHubDep, SessionDep
+from cdeck.routers.deps import GitHubDep, SessionDep, SessionHostDep
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -40,11 +40,11 @@ class SyncStatusRead(BaseModel):
 
 
 def get_first_sync(
-    request: Request, background: BackgroundTasks, github: GitHubDep
+    request: Request, background: BackgroundTasks, github: GitHubDep, host: SessionHostDep
 ) -> Callable[[int], None]:
     """Schedules a Project's first Sync to run once the response is sent."""
     engine = request.app.state.engine
-    return partial(background.add_task, sync.sync_in_background, engine, github)
+    return partial(background.add_task, sync.sync_in_background, engine, github, host)
 
 
 FirstSyncDep = Annotated[Callable[[int], None], Depends(get_first_sync)]
@@ -73,8 +73,8 @@ def update_project(
 
 
 @router.post("/{project_id}/archive", response_model=ProjectRead)
-def archive_project(project_id: int, session: SessionDep):
-    return projects.archive_project(session, project_id)
+def archive_project(project_id: int, session: SessionDep, host: SessionHostDep):
+    return projects.archive_project(session, host, project_id)
 
 
 @router.post("/{project_id}/unarchive", response_model=ProjectRead)
@@ -83,6 +83,6 @@ def unarchive_project(project_id: int, session: SessionDep):
 
 
 @router.post("/{project_id}/sync", response_model=SyncStatusRead)
-def sync_project(project_id: int, session: SessionDep, github: GitHubDep):
+def sync_project(project_id: int, session: SessionDep, github: GitHubDep, host: SessionHostDep):
     """Sync now. A GitHub failure is reported in the returned status, not as an HTTP error."""
-    return sync.sync_project(session, github, project_id)
+    return sync.sync_project(session, github, host, project_id)

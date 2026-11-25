@@ -10,6 +10,7 @@ from threading import Thread
 
 import pytest
 from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, move
 from httpx2 import Response
@@ -23,11 +24,13 @@ from cdeck.main import create_app
 
 
 @pytest.fixture
-def client(tmp_path: Path, github: FakeGitHub) -> Iterator[TestClient]:
+def client(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> Iterator[TestClient]:
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'cdeck.db'}", frontend_dist=tmp_path / "no-dist"
     )
-    with TestClient(create_app(settings, github=github)) as client:
+    with TestClient(create_app(settings, github=github, session_host=session_host)) as client:
         yield client
 
 

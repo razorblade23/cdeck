@@ -9,8 +9,12 @@ export type Board = components['schemas']['BoardRead']
 export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
+export type TaskOpenSession = components['schemas']['TaskOpenSession']
+/** A request to open a Session for a Task: Resume its last conversation, or else Start. */
+export type OpenSessionRequest = TaskOpenSession & { taskId: number; resume: boolean }
 export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
+export type LiveSession = components['schemas']['LiveSessionRead']
 export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
 
@@ -25,6 +29,31 @@ export function wipRefusal(error: unknown): NowTask[] | null {
   return null
 }
 
+/**
+ * The title of the Task whose Session keeps the Project busy, carried by a refusal for that (409
+ * `project_busy`), or null for any other error.
+ */
+export function busyRefusal(error: unknown): string | null {
+  if (error instanceof ApiError && error.status === 409 && error.reason === 'project_busy') {
+    return (error.data?.holding_task_title as string | undefined) ?? null
+  }
+  return null
+}
+
+/** Whether a Start or Resume was refused because Claude Code could not be launched. */
+export function launchFailed(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.reason === 'launch_failed'
+}
+
+/**
+ * What Claude Code printed before exiting, carried by a refusal of a launch that it left as soon
+ * as it started (409 `launch_failed`), or null for any other error.
+ */
+export function launchOutput(error: unknown): string | null {
+  if (!launchFailed(error)) return null
+  return ((error as ApiError).data?.output as string | null | undefined) ?? null
+}
+
 export const COLUMNS: { name: ColumnName; label: string }[] = [
   { name: 'now', label: 'Now' },
   { name: 'next', label: 'Next' },
@@ -37,8 +66,9 @@ const boardKey = (projectId: number) => ['board', projectId]
 const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(projectId), { allDone }]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
-// How often an open board refetches, so that synced changes appear. There is no live push.
-const BOARD_REFETCH_MS = 60_000
+// How often an open board and the list of live Sessions refetch, so that a Session that ended soon
+// disappears and synced changes appear. There is no live push.
+const BOARD_REFETCH_MS = 5_000
 // How often, and for how long, it refetches while a repo's first Sync is awaited.
 const FIRST_SYNC_REFETCH_MS = 3_000
 const FIRST_SYNC_WAIT_MS = 60_000
@@ -61,6 +91,23 @@ export function useBoard(projectId: number, allDone = false) {
   })
 }
 
+type LiveSessions = { list: LiveSession[]; error: null } | { list: null; error: string }
+
+/** The live Sessions of all Projects, or why they can't be listed. */
+export function useLiveSessions() {
+  return useQuery({
+    // Under the boards' key, so that whatever refetches the boards refetches this list too.
+    queryKey: [...allBoards, 'sessions'],
+    // A failure is an answer too: it shows at once, and stays shown while the next poll runs.
+    queryFn: () =>
+      apiGet<LiveSession[]>('/sessions').then(
+        (list): LiveSessions => ({ list, error: null }),
+        (error: Error): LiveSessions => ({ list: null, error: error.message }),
+      ),
+    refetchInterval: BOARD_REFETCH_MS,
+  })
+}
+
 export function useCreateTask(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -73,14 +120,6 @@ export function useUpdateTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: TaskUpdate) => apiPatch<Task>(`/tasks/${taskId}`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
-  })
-}
-
-export function useDeleteTask(taskId: number) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: () => apiDelete(`/tasks/${taskId}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
@@ -98,6 +137,20 @@ function useRefetchBoardsWhenSettled() {
   }
 }
 
+/**
+ * Delete a Task. One with a live Session is only deleted if `stopSession` confirms stopping it.
+ * A refusal's message says why.
+ */
+export function useDeleteTask(taskId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: (stopSession: boolean) =>
+      apiDelete(`/tasks/${taskId}${stopSession ? '?stop_session=true' : ''}`),
+    // Also after a refusal, so the board shows a Session it didn't know of and the next try warns.
+    onSettled: refetchBoards,
+  })
+}
+
 /** Link a Local Task to an open Issue. A refusal's message says why. */
 export function useLinkTask(taskId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()
@@ -105,6 +158,25 @@ export function useLinkTask(taskId: number) {
     mutationFn: (issueNumber: number) =>
       apiPost<Task>(`/tasks/${taskId}/link`, { issue_number: issueNumber }),
     // Also after a refusal, which can mean the board shown here is out of date.
+    onSettled: refetchBoards,
+  })
+}
+
+/** Start or Resume a Session for a Task. A refusal's message says why. */
+export function useOpenSession() {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: ({ taskId, resume, ...body }: OpenSessionRequest) =>
+      apiPost<Task>(`/tasks/${taskId}/${resume ? 'resume' : 'start'}`, body),
+    onSettled: refetchBoards,
+  })
+}
+
+/** Stop a Task's Session. One that has already ended is not an error. */
+export function useStopSession() {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: (taskId: number) => apiPost<Task>(`/tasks/${taskId}/stop`, undefined),
     onSettled: refetchBoards,
   })
 }
