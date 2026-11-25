@@ -1,4 +1,5 @@
 import { FitAddon } from '@xterm/addon-fit'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
@@ -33,6 +34,7 @@ export function TerminalScreen({
   useEffect(() => {
     const element = container.current!
     const terminal = new Terminal({
+      allowProposedApi: true, // for `terminal.unicode`
       cursorBlink: true,
       fontFamily: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace',
       fontSize: 14,
@@ -40,6 +42,9 @@ export function TerminalScreen({
     })
     const fit = new FitAddon()
     terminal.loadAddon(fit)
+    // Without this, xterm.js gives emoji one column where tmux gives them two.
+    terminal.loadAddon(new Unicode11Addon())
+    terminal.unicode.activeVersion = '11'
     terminal.open(element)
     fit.fit()
 
