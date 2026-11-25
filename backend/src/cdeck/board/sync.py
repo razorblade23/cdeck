@@ -6,10 +6,20 @@ from datetime import datetime
 from sqlmodel import Session
 
 from cdeck.board.errors import RuleViolation
-from cdeck.board.models import utcnow
+from cdeck.board.models import Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
-from cdeck.board.tasks import add_linked_tasks, linked_issue_numbers
-from cdeck.github import GitHub, GitHubError, Snapshot
+from cdeck.board.tasks import (
+    add_linked_tasks,
+    linked_issue_numbers,
+    linked_tasks,
+    make_local,
+    place_task,
+    remove_task,
+)
+from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
+
+# Close reasons meaning the work was abandoned. Any other reason, or none, counts as completed.
+REMOVING_REASONS = ("not_planned", "duplicate")
 
 
 @dataclass(frozen=True)
@@ -29,9 +39,10 @@ def sync_project(session: Session, github: GitHub, project_id: int) -> SyncStatu
             project_id=project_id,
         )
     repo = project.github_repo
+    tracked = linked_issue_numbers(session, project_id)
     session.commit()  # no transaction stays open while GitHub is read
     try:
-        snapshot = github.snapshot(repo)
+        snapshot = github.snapshot(repo, tracked)
     except GitHubError as error:
         return SyncStatus(last_error=str(error))
     return _apply(session, project_id, repo, snapshot)
@@ -47,6 +58,16 @@ def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> 
     if project.archived or (project.github_repo or "").casefold() != repo.casefold():
         return SyncStatus()
     try:
+        open_numbers = {issue.number for issue in snapshot.open_issues}
+        closed = {issue.number: issue for issue in snapshot.closed}
+        # A Task in none of these was linked after the fetch began: nothing is known about it.
+        for task in linked_tasks(session, project_id):
+            if task.issue_number in open_numbers:
+                _see_open(session, task)
+            elif task.issue_number in closed:
+                _close(session, task, closed[task.issue_number])
+            elif task.issue_number in snapshot.gone:
+                make_local(session, task)
         known = linked_issue_numbers(session, project_id)
         new = [issue for issue in snapshot.open_issues if issue.number not in known]
         add_linked_tasks(session, project_id, sorted(new, key=lambda issue: issue.number))
@@ -55,3 +76,26 @@ def _apply(session: Session, project_id: int, repo: str, snapshot: Snapshot) -> 
         session.rollback()
         raise
     return SyncStatus(last_synced_at=utcnow())
+
+
+def _see_open(session: Session, task: Task) -> None:
+    """React to an Issue seen open. Only the change from closed to open moves anything."""
+    if task.issue_state != "closed":
+        return
+    task.issue_state = "open"
+    session.add(task)
+    if task.column == "done":
+        place_task(session, task, "later")
+
+
+def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
+    """React to an Issue seen closed. Only the change from open to closed moves anything."""
+    if task.issue_state == "closed":
+        return
+    if issue.reason in REMOVING_REASONS:
+        remove_task(session, task)  # not a dismissal: a reopened Issue comes back
+        return
+    task.issue_state = "closed"
+    session.add(task)
+    if task.column != "done":
+        place_task(session, task, "done", finished_at=issue.closed_at)

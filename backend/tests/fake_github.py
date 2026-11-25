@@ -1,6 +1,7 @@
-from collections.abc import Callable
+from collections.abc import Callable, Collection
+from datetime import UTC, datetime
 
-from cdeck.github import GitHubError, Issue, Snapshot
+from cdeck.github import ClosedIssue, GitHubError, Issue, Snapshot
 
 
 class FakeGitHub:
@@ -8,6 +9,7 @@ class FakeGitHub:
 
     def __init__(self) -> None:
         self._open: dict[str, dict[int, Issue]] = {}
+        self._closed: dict[str, dict[int, tuple[Issue, ClosedIssue]]] = {}
         # Set to make every read fail with this message.
         self.failure: str | None = None
         # Runs once, after the next snapshot is taken and before it is returned.
@@ -24,15 +26,39 @@ class FakeGitHub:
         url = f"https://github.com/{repo}/issues/{number}"
         self._open.setdefault(repo, {})[number] = Issue(number, title, body, labels, url)
 
-    def close_issue(self, repo: str, number: int) -> None:
-        del self._open[repo][number]
+    def close_issue(
+        self,
+        repo: str,
+        number: int,
+        reason: str | None = "completed",
+        closed_at: datetime | None = None,
+    ) -> None:
+        closed = ClosedIssue(number, reason, closed_at or datetime.now(UTC))
+        self._closed.setdefault(repo, {})[number] = (self._open[repo].pop(number), closed)
 
-    def snapshot(self, repo: str) -> Snapshot:
+    def reopen_issue(self, repo: str, number: int) -> None:
+        self._open[repo][number], _ = self._closed[repo].pop(number)
+
+    def remove_issue(self, repo: str, number: int) -> None:
+        """Delete an Issue, open or closed, or transfer it away."""
+        if self._open[repo].pop(number, None) is None:
+            del self._closed[repo][number]
+
+    def remove_repo(self, repo: str) -> None:
+        del self._open[repo]
+
+    def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
         if self.failure is not None:
             raise GitHubError(self.failure)
         if repo not in self._open:
             raise GitHubError(f"Could not resolve to a Repository with the name '{repo}'.")
-        snapshot = Snapshot(open_issues=tuple(self._open[repo].values()))
+        closed = self._closed.get(repo, {})
+        missing = set(tracked) - self._open[repo].keys()
+        snapshot = Snapshot(
+            open_issues=tuple(self._open[repo].values()),
+            closed=tuple(closed[number][1] for number in sorted(missing & closed.keys())),
+            gone=frozenset(missing - closed.keys()),
+        )
         hook, self.during_fetch = self.during_fetch, None
         if hook is not None:
             hook()
