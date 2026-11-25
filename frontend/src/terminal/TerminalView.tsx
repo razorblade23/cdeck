@@ -4,6 +4,7 @@ import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
 import { useTask } from '../tasks/api'
 import { BACKGROUND, TerminalScreen, type Closed } from './TerminalScreen'
+import { useCloseConfirmation } from './useCloseConfirmation'
 
 const READ_ONLY_COLOUR = '#ffbf00'
 
@@ -13,6 +14,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
   const [readOnly, setReadOnly] = useState(false) // not kept: a reload is interactive again
   const task = useTask(taskId).data
   const project = useProjects().data?.find((p) => p.id === task?.project_id)
+  useCloseConfirmation(!hasNoSession(closed))
 
   function backToBoard() {
     if (task) rememberProject(task.project_id)
@@ -98,6 +100,13 @@ function ReadOnlyToggle({
       </label>
     </div>
   )
+}
+
+/** Whether the Session is known to be over, or there never was one. */
+function hasNoSession(closed: Closed | null): boolean {
+  if (closed?.kind === 'ended') return true
+  if (closed?.kind !== 'refused') return false
+  return closed.reason === 'task_not_found' || closed.reason === 'no_session'
 }
 
 /** Why the Terminal is no longer, or never was, connected. */
