@@ -266,6 +266,7 @@ export interface components {
             done: components["schemas"]["TaskRead"][];
             /** Open Idea Count */
             open_idea_count: number;
+            sync_status: components["schemas"]["SyncStatusRead"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {

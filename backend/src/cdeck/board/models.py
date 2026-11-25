@@ -18,6 +18,9 @@ class Project(SQLModel, table=True):
     working_dir: str
     github_repo: str | None = None
     archived: bool = False
+    # Sync status: the last Sync that succeeded, and the latest one's error if it failed.
+    last_synced_at: datetime | None = None
+    last_sync_error: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
