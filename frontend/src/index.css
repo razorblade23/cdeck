@@ -20,6 +20,23 @@ body {
   margin: 0;
 }
 
+/* The Task panel and dialogs in the phone layout: nothing in them is wider than they are, and
+   text is typed into fields of their full width. */
+form.fits-phone,
+.fits-phone :is(form, fieldset, section) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fits-phone :is(fieldset, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fits-phone :is(input:not([type='checkbox'], [type='radio']), textarea) {
+  display: block;
+  width: 100%;
+}
+
 /* The Columns of the phone layout: text and controls big enough to read and tap. */
 .phone-column :is(button, input, textarea) {
   font-size: 1rem;

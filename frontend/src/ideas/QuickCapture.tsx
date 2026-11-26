@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { LAYERS } from '../layers'
+import { useNarrowScreen } from '../layout'
+import { useBackToClose } from '../navigation'
 import type { Project } from '../projects/api'
 import { useCaptureIdea } from './api'
 
@@ -14,6 +16,8 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
   const capture = useCaptureIdea()
   const [text, setText] = useState('')
   const [projectId, setProjectId] = useState<number | null>(defaultProjectId)
+  const narrow = useNarrowScreen()
+  useBackToClose(onClose)
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -49,15 +53,24 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
         display: 'grid',
         placeItems: 'start center',
         paddingTop: '10vh',
+        // The phone layout leaves the on-screen keyboard room, and scrolls what still doesn't fit.
+        ...(narrow && {
+          gridTemplateColumns: 'minmax(0, 1fr)',
+          alignContent: 'start',
+          padding: '0.5rem',
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+        }),
       }}
     >
       <form
         onSubmit={submit}
+        className={narrow ? 'fits-phone' : undefined}
         style={{
           background: 'Canvas',
           padding: '1rem',
           borderRadius: 6,
-          width: 'min(32rem, 90vw)',
+          width: narrow ? '100%' : 'min(32rem, 90vw)',
           display: 'grid',
           gap: 8,
         }}
