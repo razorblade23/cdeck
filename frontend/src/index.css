@@ -8,6 +8,14 @@
   box-sizing: border-box;
 }
 
+/* No pull-to-reload, on any screen: pulling down past the top of the page, or past the end of
+   anything scrolling inside it, does nothing. The root element's value is the one that counts;
+   older Chromium browsers read the body's. */
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
 body {
   margin: 0;
 }
