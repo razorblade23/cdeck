@@ -132,7 +132,10 @@ export default function App() {
           onClose={() => setCapturing(false)}
         />
       )}
-      <main style={{ padding: '2rem' }}>
+      <main
+        // In the phone layout long names and messages wrap rather than widen the page.
+        style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
+      >
         {mode === 'inbox' ? (
           // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
           <Inbox projects={list} />
