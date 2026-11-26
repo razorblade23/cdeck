@@ -1,15 +1,17 @@
-import type { ReactNode, RefObject } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
 import { LAYERS } from '../layers'
 import { useTouchInput } from '../touch'
 import { KeyBar } from './KeyBar'
+import { SelectText } from './SelectText'
 import { TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
 import { useStickyCtrl } from './useStickyCtrl'
 
 /**
  * A Task's Terminal screen, filling the space left, and over it, while it is not showing the
  * Session live, why not, with `children` for what can be done about it. With touch input, the key
- * bar is under it, disabled while the screen is read-only or not live. A new `screenKey` gets a
- * screen of its own. `ref` is given the screen's handle. The other props are the screen's.
+ * bar is under it, its keys disabled while the screen is read-only or not live, and its **Select
+ * text** shows what is on the screen as ordinary text. A new `screenKey` gets a screen of its own.
+ * `ref` is given the screen's handle. The other props are the screen's.
  */
 export function TerminalPane({
   screenKey,
@@ -30,6 +32,8 @@ export function TerminalPane({
   const touch = useTouchInput()
   const keysDisabled = screen.readOnly || status !== null
   const ctrl = useStickyCtrl(!touch || keysDisabled)
+  // What was on the screen as Select text was tapped, while that is shown.
+  const [selectable, setSelectable] = useState<string | null>(null)
 
   return (
     <>
@@ -50,8 +54,13 @@ export function TerminalPane({
             ctrl.disarm()
             ref.current?.paste(text)
           }}
+          onSelectText={() => {
+            ctrl.disarm()
+            setSelectable(ref.current?.readText() ?? '')
+          }}
         />
       )}
+      {selectable !== null && <SelectText text={selectable} onClose={() => setSelectable(null)} />}
     </>
   )
 }
