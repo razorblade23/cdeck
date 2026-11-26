@@ -74,7 +74,7 @@ cdeck checks tmux for Sessions once a second for as long as it runs, and each pa
 
 ## Handoff notes
 
-A **Handoff note** is a short "where I left off" summary of a Task. cdeck writes it when a Session ends, however it ends, and you can edit, clear or write one in the Task panel or the [Focus view](#focus-view). A Task keeps only the latest. There is nothing to set up.
+A **Handoff note** is a short "where I left off" summary of a Task. cdeck writes it when a Session ends, however it ends, and you can edit, clear or write one in the Task panel or the [Focus view](#focus-view). A Card in Now or Next shows it, cut to two lines, while the Task has no live Session. A Task keeps only the latest. There is nothing to set up.
 
 ### Where a note comes from
 
