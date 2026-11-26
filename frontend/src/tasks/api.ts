@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
 
@@ -74,12 +75,35 @@ const boardKey = (projectId: number) => ['board', projectId]
 const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(projectId), { allDone }]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
+const boardQuery = (projectId: number, allDone: boolean) => ({
+  queryKey: boardViewKey(projectId, allDone),
+  queryFn: () => apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
+})
+
 export function useBoard(projectId: number, allDone = false) {
+  return useQuery(boardQuery(projectId, allDone))
+}
+
+/**
+ * The board as the Focus view reads it, for the Now strip: that of any Project carries it. Nothing
+ * is read without a Project. Should the Project asked for change, the last board read stays until
+ * the next one has come, so that what is on screen stays too.
+ */
+export function useFocusBoard(projectId: number | null) {
   return useQuery({
-    queryKey: boardViewKey(projectId, allDone),
-    queryFn: () =>
-      apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
+    ...boardQuery(projectId ?? 0, false),
+    enabled: projectId !== null,
+    placeholderData: keepPreviousData,
   })
+}
+
+/** Reads the boards, and all that goes with them, again. */
+export function useRefetchBoards() {
+  const queryClient = useQueryClient()
+  return useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: allBoards }),
+    [queryClient],
+  )
 }
 
 export function useTask(taskId: number) {

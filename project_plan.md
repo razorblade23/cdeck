@@ -97,7 +97,7 @@ Docker is optional; the app needs direct access to tmux and the project director
 - **Frontend:** Vite + React + TypeScript (no Next.js; there is no need for SSR or a second server).
   - **TanStack Query** for server state. SSE events invalidate or patch the relevant queries, so there is no separate client store.
   - **dnd-kit** for the board. Moves are optimistic and roll back if the server refuses them (e.g. the WIP limit).
-  - **@xterm/xterm** + fit addon for terminals, wrapped in a `<Terminal taskId>` component that owns its WebSocket lifecycle and stays mounted when switching between the board and Focus view.
+  - **@xterm/xterm** + fit addon for terminals, wrapped in a `<Terminal taskId>` component that owns its WebSocket lifecycle. It connects when shown and disconnects when left, so switching between the board and Focus view reconnects, and tmux redraws the screen.
   - API types generated from FastAPI's OpenAPI schema with `openapi-typescript`, so the contract stays in sync.
 - **Dev setup:** Vite dev server proxies `/api` and `/ws` to FastAPI (`uvicorn --reload`).
 - **Sessions:** tmux via `libtmux` or plain subprocess calls; a pty per browser viewer (`ptyprocess` or `asyncio` + `pty`).

@@ -10,6 +10,7 @@ import { SessionError, StopSession } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
+import { hasNoSession } from './status'
 import { BACKGROUND, TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
 import { useCloseConfirmation } from './useCloseConfirmation'
 
@@ -188,7 +189,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
 }
 
 /** Switches a Terminal between interactive and read-only, and says when it is the latter. */
-function ReadOnlyToggle({
+export function ReadOnlyToggle({
   readOnly,
   disabled,
   onChange,
@@ -225,21 +226,13 @@ function ReadOnlyToggle({
   )
 }
 
-/**
- * Whether there is no Session to show or wait for: it is known to be over, there never was one, or
- * there is no such Task.
- */
-function hasNoSession(status: Status | null): boolean {
-  return status !== null && status.kind !== 'reconnecting'
-}
-
 /** The same, of a Task that exists as far as the server said. */
 function existingTaskHasNoSession(status: Status | null): boolean {
   return hasNoSession(status) && status?.kind !== 'task_not_found'
 }
 
 /** Why the Terminal is not showing the Session live, with what can be done about it. */
-function Notice({ status, children }: { status: Status; children: ReactNode }) {
+export function Notice({ status, children }: { status: Status; children?: ReactNode }) {
   return (
     <div
       style={{

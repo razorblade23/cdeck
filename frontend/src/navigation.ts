@@ -1,10 +1,12 @@
-/** The app's own routing: the board at any path, except for the Terminal of a Task. */
+/** The app's own routing: the board at any path but those of the Focus view and the Terminals. */
 
 import { useSyncExternalStore } from 'react'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
+const FOCUS_VIEW_PATH = /^\/focus\/?$/
 
 export const BOARD_PATH = '/'
+export const FOCUS_PATH = '/focus'
 export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 
 /**
@@ -24,9 +26,15 @@ function subscribe(onChange: () => void) {
   return () => window.removeEventListener('popstate', onChange)
 }
 
-/** The id of the Task whose Terminal the address asks for, or null for the board. */
+const usePath = () => useSyncExternalStore(subscribe, () => window.location.pathname)
+
+/** The id of the Task whose Terminal the address asks for, or null for another page. */
 export function useTerminalTaskId(): number | null {
-  const path = useSyncExternalStore(subscribe, () => window.location.pathname)
-  const match = TERMINAL_PATH.exec(path)
+  const match = TERMINAL_PATH.exec(usePath())
   return match ? Number(match[1]) : null
+}
+
+/** Whether the address asks for the Focus view. */
+export function useIsFocusView(): boolean {
+  return FOCUS_VIEW_PATH.test(usePath())
 }
