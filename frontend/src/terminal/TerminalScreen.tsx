@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { copyToClipboard } from './clipboard'
 import { handleKeys, keySequence, type Key } from './keys'
+import { scrollOnSwipe } from './swipeScroll'
 
 /** Why a Terminal is not showing its Session live. */
 export type Status =
@@ -126,6 +127,7 @@ export function TerminalScreen({
     handleKeys(terminal)
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
+    const stopSwipeScroll = scrollOnSwipe(terminal)
     shownTerminal.current = terminal
     fit.fit()
 
@@ -219,6 +221,7 @@ export function TerminalScreen({
       // Leaving is no news to anyone: the handlers go before the socket does.
       socket.onmessage = socket.onclose = null
       socket.close()
+      stopSwipeScroll()
       terminal.dispose()
     }
   }, [taskId, readOnly, onStatus])

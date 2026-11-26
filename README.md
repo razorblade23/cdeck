@@ -312,7 +312,7 @@ Links open in a new tab, leaving the Terminal open. For a link whose text may di
 
 A Terminal is interactive when it opens. Tick **Read-only** in its bar to look without touching, so that a stray keypress can't answer a permission prompt: the bar then says so, and cdeck passes nothing you type, paste or click to the Session. Dragging selects nothing in tmux there; Shift-drag (Option-drag on macOS) still selects in the browser, for copying. The mouse wheel still scrolls (leave tmux's copy mode by scrolling to the bottom), and the window still follows your screen's size. cdeck's server enforces this, one connection at a time, so changing the box reconnects, other viewers stay as they are, and a reload opens the Terminal interactive again. The box can't be changed while the Terminal isn't showing the Session live. It guards against slips, not against anyone who can reach cdeck.
 
-The mouse wheel scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
+The mouse wheel, or with touch input [a swipe](#swipe-to-scroll), scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
 
 The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.
 
@@ -339,6 +339,10 @@ Tapping a key leaves the on-screen keyboard as it was, open or closed. In browse
 **Select text**, at the start of the [key bar](#key-bar) and so offered with touch input, shows what is on the Terminal's screen as ordinary text, filling the window. Press and hold to select part of it, and copy it with your phone's own handles, or tap **Copy all** to copy the whole of it. Where the browser withholds or refuses the clipboard, as over [plain HTTP](#over-tailscale-with-https) to another machine, **Copy all** says why, and the text stays there to copy by hand. **Close** returns you to the Terminal. Opening Select text puts the on-screen keyboard away; tap the Terminal to bring it back.
 
 It covers one screen: the text as it was when you tapped the button, which stays still while Claude Code writes on. There is no longer history to offer, so to copy earlier text, scroll to it first. It also works on a **Read-only** Terminal and, on the Terminal page, on the kept screen of an ended Session. In the [Focus view](#focus-view), a Session that ends takes its Terminal away, and Select text with it.
+
+#### Swipe to scroll
+
+With touch input, swipe on the Terminal to scroll it, on the Terminal page and in the Focus view: swipe down to go back through the conversation, and up to come forward again. It turns the mouse wheel, a notch for each line of text your finger travels, so it scrolls [as the wheel does](#keys-copy-and-paste-and-links), with either Claude Code renderer and in a **Read-only** Terminal too. With the classic renderer, swipe up to the bottom to leave tmux's copy mode. Swiping needs the Session shown live. Scrolling stops when your finger does: a flick does not carry on. A tap focuses the Terminal for typing, as before.
 
 ### Several viewers and your own tmux
 

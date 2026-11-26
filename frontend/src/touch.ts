@@ -10,4 +10,7 @@ function subscribe(onChange: () => void) {
 }
 
 /** Whether to offer the touch features, which is so with touch input at any width. */
-export const useTouchInput = () => useSyncExternalStore(subscribe, () => TOUCH_INPUT.matches)
+export const hasTouchInput = () => TOUCH_INPUT.matches
+
+/** The same for a component, which is rendered again when the answer changes. */
+export const useTouchInput = () => useSyncExternalStore(subscribe, hasTouchInput)
