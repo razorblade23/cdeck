@@ -55,6 +55,7 @@ Vocabulary is defined in [`GLOSSARY.md`](GLOSSARY.md); decisions are in [`docs/a
 - **Quick capture.** One keypress or a single input field drops an Idea into the Inbox, tied by default to the Project you're viewing. Works from the phone too.
 - **Auto handoff notes.** When a session stops, Claude writes a two-line summary onto the card.
 - **Focus view.** Hides the board and shows only the current card and its terminal.
+- **Phone support.** On a narrow screen the board shows Now above one Column at a time. On touch, the Terminal adds a key bar, text selection and swipe scrolling. cdeck can be installed to the home screen.
 - **Same sessions everywhere.** A session started from the board can also be attached from the terminal (`tmux attach -t task-42`) over SSH or mosh.
 
 ## Potential implementations
@@ -116,7 +117,9 @@ The browser only ever talks to the server. The server attaches to each card's tm
 4. Browser terminal: xterm.js over WebSocket attached to the card's tmux session.
 5. Hooks: status updates from Claude Code pushed live to the board.
 6. Handoff notes and Focus view.
-7. Nice-to-haves: write-back to GitHub, mobile-friendly capture, stream-json/Agent SDK for headless tasks.
+7. Phone support: everything the desktop does, from a phone (#17).
+
+Deferred past the MVP: write-back to GitHub (#92) and stream-json/Agent SDK for headless tasks (#93).
 
 ## Open questions
 
