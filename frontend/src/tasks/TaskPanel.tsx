@@ -4,6 +4,7 @@ import { useNarrowScreen } from '../layout'
 import { useProjects } from '../projects/api'
 import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
 import { HandoffNoteSection } from './HandoffNote'
+import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
 import { SessionControls, type Opening } from './SessionControls'
 
@@ -11,6 +12,7 @@ type Props = {
   task: Task
   onClose: () => void
   opening: Opening
+  moving: Moving
   noteDrafts: NoteDrafts
   /** Messages of the board that the panel would hide when it fills the window. */
   alerts?: ReactNode
@@ -38,9 +40,9 @@ const FULL_SCREEN: CSSProperties = {
  * Detail panel: edit a Local Task's title and body, or delete a Task after confirming. A Linked
  * Task's title and body come from its Issue, so they are read-only. It also shows the Task's
  * Session, or offers Start or Resume, and its Handoff note, which can be edited. In the phone
- * layout it fills the window and scrolls.
+ * layout it fills the window and scrolls, and has **Move**.
  */
-export function TaskPanel({ task, onClose, opening, noteDrafts, alerts }: Props) {
+export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }: Props) {
   const narrow = useNarrowScreen()
   const update = useUpdateTask(task.id)
   const remove = useDeleteTask(task.id)
@@ -80,6 +82,11 @@ export function TaskPanel({ task, onClose, opening, noteDrafts, alerts }: Props)
       <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
         <SessionControls task={task} opening={opening} />
       </div>
+      {narrow && (
+        <div style={{ marginBottom: '0.75rem' }}>
+          <MoveButton task={task} moving={moving} />
+        </div>
+      )}
       {alerts}
       <div style={{ marginBottom: '0.75rem' }}>
         <HandoffNoteSection task={task} drafts={noteDrafts} />
