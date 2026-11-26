@@ -36,3 +36,38 @@ form.fits-phone,
   display: block;
   width: 100%;
 }
+
+/* The Columns of the phone layout: text and controls big enough to read and tap. */
+.phone-column :is(button, input, textarea) {
+  font-size: 1rem;
+}
+
+.phone-column :is(button, input:not([type='checkbox']), a, label) {
+  min-height: 2.75rem;
+}
+
+.phone-column :is(button, a) {
+  min-width: 2.75rem;
+}
+
+.phone-column :is(a, label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.phone-column input[type='checkbox'] {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Room between a Card's parts, so that one isn't tapped for another. */
+.phone-column li > * + * {
+  margin-top: 0.4rem;
+}
+
+/* Keeps the labels beside the Issue link their own height. */
+.phone-column .card-issue {
+  align-items: center;
+}

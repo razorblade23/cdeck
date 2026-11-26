@@ -19,6 +19,7 @@ import {
   type CardTask,
   type ColumnName,
 } from './api'
+import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
 import { HandoffNotePreview } from './HandoffNote'
@@ -46,6 +47,8 @@ export function Board(props: {
   const { opening, askForSwap, dialogs, refusal } = useSessionOpening(openTerminal)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
   const narrow = useNarrowScreen()
+  // The Column the phone layout shows below Now.
+  const [tab, setTab] = useState<TabColumn>('next')
   const openedTask =
     board.data && COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
   // Here, not in the panel, which is remounted when its Task is linked.
@@ -109,6 +112,7 @@ export function Board(props: {
   // A failed refetch keeps the board last loaded, so an open panel and its drafts survive.
   if (!board.data) return <p role="alert">Could not load the board.</p>
 
+  const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
   const alerts = (
     <>
       {move.isError && !wipRefusal(move.error) && (
@@ -142,7 +146,14 @@ export function Board(props: {
         }}
       />
     )}
-    <div style={{ display: 'grid', gap: '1rem' }}>
+    <div
+      style={{
+        display: 'grid',
+        gap: '1rem',
+        // In the phone layout nothing may widen the page, a Card dragged sideways included.
+        ...(narrow && { gridTemplateColumns: 'minmax(0, 1fr)', overflowX: 'clip' }),
+      }}
+    >
       <Column
         projectId={projectId}
         name="now"
@@ -152,22 +163,38 @@ export function Board(props: {
         onWipRefused={askForSwap}
         opening={opening}
         wip={board.data.wip}
+        phone={narrow}
       />
-      <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
-        {COLUMNS.filter((c) => c.name !== 'now').map((column) => (
-          <Column
-            key={column.name}
-            projectId={projectId}
-            name={column.name}
-            label={column.label}
-            tasks={board.data[column.name]}
-            onOpen={openTask}
-            onWipRefused={askForSwap}
-            opening={opening}
-            allDone={allDone}
-            onToggleAllDone={() => setAllDone((value) => !value)}
-          />
-        ))}
+      <div
+        style={{
+          display: 'flex',
+          gap: '1rem',
+          ...(narrow ? { flexDirection: 'column' } : { alignItems: 'flex-start' }),
+        }}
+      >
+        <ColumnTabs
+          tabbed={narrow}
+          tabs={belowNow.map((c) => ({ ...c, count: board.data[c.name].length }))}
+          selected={tab}
+          onSelect={setTab}
+        >
+          {belowNow.map((column) => (
+            <Column
+              key={column.name}
+              projectId={projectId}
+              name={column.name}
+              label={column.label}
+              tasks={board.data[column.name]}
+              onOpen={openTask}
+              onWipRefused={askForSwap}
+              opening={opening}
+              allDone={allDone}
+              onToggleAllDone={() => setAllDone((value) => !value)}
+              phone={narrow}
+              hidden={narrow && column.name !== tab}
+            />
+          ))}
+        </ColumnTabs>
         {openedTask && (
           <TaskPanel
             // Remounts if the Task gains or loses its Issue, so the fields start from its text.
@@ -198,13 +225,19 @@ function Column(props: {
   onToggleAllDone?: () => void
   /** Only the Now strip carries the WIP status. */
   wip?: { count: number; target: number; cap: number; over_target: boolean }
+  /** In the phone layout, where its controls are big enough to tap. */
+  phone: boolean
+  /** Kept mounted out of sight, so that a Task half written here stays. Nothing drops on it. */
+  hidden?: boolean
 }) {
   const [adding, setAdding] = useState(false)
-  const { setNodeRef } = useDroppable({ id: `column-${props.name}` })
+  const { setNodeRef } = useDroppable({ id: `column-${props.name}`, disabled: props.hidden })
   return (
     <section
       ref={setNodeRef}
       aria-label={props.label}
+      className={props.phone ? 'phone-column' : undefined}
+      hidden={props.hidden}
       style={{
         flex: 1,
         minWidth: 0,
@@ -251,6 +284,7 @@ function Column(props: {
               task={task}
               onOpen={props.onOpen}
               opening={props.opening}
+              hidden={props.hidden}
             />
           ))}
         </ul>
@@ -271,13 +305,17 @@ function SortableCard({
   task,
   onOpen,
   opening,
+  hidden,
 }: {
   task: CardTask
   onOpen: (task: CardTask) => void
   opening: Opening
+  /** Its Column is out of sight, so nothing is dragged to or from it. */
+  hidden?: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
+    disabled: hidden,
   })
   return (
     <li
@@ -312,7 +350,10 @@ function SortableCard({
         <SessionControls task={task} opening={opening} />
       </div>
       {task.issue_url && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}>
+        <div
+          className="card-issue"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}
+        >
           {/* Outside the button: a link can't nest in it. Pressing it must not start a drag. */}
           <a
             href={task.issue_url}
