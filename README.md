@@ -64,6 +64,21 @@ This covers the whole app: API, pages and WebSockets. A request for any other ho
 
 Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale serve`, never `tailscale funnel`, which publishes it to the internet.
 
+## Phone
+
+### Installing
+
+cdeck can be installed to your phone's home screen, with its own name and icon. It then opens like an app, full screen, on the board. Installing needs HTTPS, so set up [`tailscale serve`](#over-tailscale-with-https) first.
+
+1. In Chrome on Android, open `https://machine.tailnet-name.ts.net`.
+2. Open the browser's menu (⋮), choose **Add to Home screen**, then **Install**.
+
+The installed app is the same cdeck: it needs to reach your machine over your tailnet, as there is no offline use, and it sends no push notifications.
+
+### Pull-to-reload
+
+Pulling down never reloads the page, on any screen at any width, so that scrolling and dragging can't reload it by accident. The page [keeps up by itself](#live-updates). To reload it anyway, use the browser's reload button, or close the installed app and open it again.
+
 ## Live updates
 
 An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](#session-state), and a Session that appears or ends, however it ends, show within about a second.
