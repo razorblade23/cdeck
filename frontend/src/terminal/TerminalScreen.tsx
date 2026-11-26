@@ -6,7 +6,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { copyToClipboard } from './clipboard'
-import { handleKeys } from './keys'
+import { handleKeys, keySequence, type Key } from './keys'
 
 /** Why a Terminal is not showing its Session live. */
 export type Status =
@@ -22,6 +22,10 @@ type ControlMessage = { type: 'ended' } | { type: 'error'; reason: string; messa
 export type ScreenHandle = {
   /** Have what is typed go to the screen, and so to the Session. */
   focus: () => void
+  /** Send the key as typed input, leaving the focus where it is. */
+  press: (key: Key) => void
+  /** Paste the text, as the browser's own paste does, leaving the focus where it is. */
+  paste: (text: string) => void
 }
 
 export const BACKGROUND = '#111111'
@@ -48,7 +52,8 @@ const ALTERNATE_SCREEN = 1049
  * running. `onStatus` is told null while the Session is shown live, and must be stable, as a new
  * one would start over. So does changing `readOnly`, which is a property of the connection: on a
  * read-only one the server drops all typed but the mouse wheel. Each new screen takes the keys,
- * unless `shouldFocus` says otherwise as it appears.
+ * unless `shouldFocus` says otherwise as it appears. What goes to the Session as text, typed or
+ * not, goes as `rewriteInput` returns it.
  */
 export function TerminalScreen({
   ref,
@@ -56,20 +61,36 @@ export function TerminalScreen({
   readOnly,
   onStatus,
   shouldFocus,
+  rewriteInput,
 }: {
   ref?: Ref<ScreenHandle>
   taskId: number
   readOnly: boolean
   onStatus: (status: Status | null) => void
   shouldFocus?: () => boolean
+  rewriteInput?: (data: string) => string
 }) {
   const container = useRef<HTMLDivElement>(null)
   const shownTerminal = useRef<Terminal>(null)
-  useImperativeHandle(ref, () => ({ focus: () => shownTerminal.current?.focus() }), [])
-  // In a ref, as a new one must not start the screen over.
+  // The terminal itself drops input while there is no live Session to take it.
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => shownTerminal.current?.focus(),
+      press: (key) => {
+        const terminal = shownTerminal.current
+        terminal?.input(keySequence(key, terminal.modes.applicationCursorKeysMode))
+      },
+      paste: (text) => shownTerminal.current?.paste(text),
+    }),
+    [],
+  )
+  // In refs, as new ones must not start the screen over.
   const asksForFocus = useRef(shouldFocus)
+  const rewrites = useRef(rewriteInput)
   useLayoutEffect(() => {
     asksForFocus.current = shouldFocus
+    rewrites.current = rewriteInput
   })
 
   useEffect(() => {
@@ -174,7 +195,7 @@ export function TerminalScreen({
     }
 
     const encoder = new TextEncoder()
-    terminal.onData((data) => send(encoder.encode(data)))
+    terminal.onData((data) => send(encoder.encode(rewrites.current?.(data) ?? data)))
     // Some mouse reports are bytes rather than text, one to a character.
     terminal.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))))
     terminal.onResize(sendSize)
