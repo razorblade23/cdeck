@@ -7,17 +7,25 @@ replaces the excerpt, which takes a while, so a thread of its own does that.
 import logging
 from collections.abc import Callable
 from threading import Event, Thread
+from time import monotonic
 
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board.models import Task, utcnow
+from cdeck.board.models import Task
 from cdeck.db import lock_out_other_changes
-from cdeck.session_host import Exchange, SessionHost, SessionHostError
+from cdeck.session_host import (
+    CondensingUnfinished,
+    Exchange,
+    SessionHost,
+    SessionHostError,
+)
 
 logger = logging.getLogger(__name__)
 
 EXCERPT_LENGTH = 200  # characters
+# For the condensing calls under way to end once told to, which the app must wait out.
+CALLS_STOP_SECONDS = 3.0
 
 
 def run_pickup(
@@ -32,14 +40,16 @@ def run_pickup(
     until `stop` is set. They are condensed with the model of this name, or not at all if it is
     None. `changed` is called after each Handoff note saved.
 
-    This does not wait for the exchanges still being condensed. One whose call fails once `stop`
-    is set is left to be picked up at the next start.
+    Setting `stop` also cuts short the calls condensing exchanges, which this waits a moment
+    for. An exchange whose call is cut short, or fails once `stop` is set, is left to be picked
+    up at the next start.
     """
     pickup = _Pickup(engine, host, changed, model, stop)
     while True:
         pickup.pick_up()
         if stop.wait(interval_seconds):
-            return
+            break
+    pickup.wait_for_calls(CALLS_STOP_SECONDS)
 
 
 class _Pickup:
@@ -59,9 +69,12 @@ class _Pickup:
         self._model = model
         self._stop = stop
         # The ids of the exchanges ever given to a thread to condense, none of which is to be
-        # condensed again, and of those whose thread is not done with them.
+        # condensed again, of those whose thread is not done with them, and of those whose call
+        # was cut short, which are to be left as they are.
         self._taken: set[str] = set()
         self._in_progress: set[str] = set()
+        self._unfinished: set[str] = set()
+        self._threads: list[Thread] = []
 
     def pick_up(self) -> None:
         """Deal with every exchange of an ended Session that no thread is busy with: save its
@@ -76,12 +89,19 @@ class _Pickup:
             logger.exception("Could not read the exchanges of ended Sessions")
             return
         for exchange in ended:
-            if exchange.id in self._in_progress:
+            # In this order, as a thread adds to the second before it leaves the first.
+            if exchange.id in self._in_progress or exchange.id in self._unfinished:
                 continue
             try:
                 self._deal_with(exchange)
             except Exception:  # nor may one exchange keep the others waiting
                 logger.exception("Could not pick up an exchange of Task %s", exchange.task_id)
+
+    def wait_for_calls(self, seconds: float) -> None:
+        """Wait up to this long for the threads condensing exchanges to be done."""
+        deadline = monotonic() + seconds
+        for thread in self._threads:
+            thread.join(max(0.0, deadline - monotonic()))
 
     def _deal_with(self, exchange: Exchange) -> None:
         # One already taken is only left to discard, which failed when its thread tried.
@@ -93,22 +113,28 @@ class _Pickup:
             if self._model is not None and _may_be_written(self._engine, exchange):
                 self._taken.add(exchange.id)
                 self._in_progress.add(exchange.id)
-                Thread(
+                thread = Thread(
                     target=self._condense,
                     args=(exchange, self._model),
                     name="handoff-note",
-                    daemon=True,  # a call under way must not keep the process alive
-                ).start()
+                    daemon=True,  # a call that will not end must not keep the process alive
+                )
+                self._threads = [other for other in self._threads if other.is_alive()]
+                thread.start()
+                self._threads.append(thread)
                 return
         self._host.discard_exchange(exchange)
 
     def _condense(self, exchange: Exchange, model: str) -> None:
         """Replace the excerpt with the written note, if the call for it succeeds, and discard
-        the exchange. Never raises.
+        the exchange. One whose call is cut short is left as it is. Never raises.
         """
         try:
             try:
-                note = self._host.condense(exchange, model)
+                note = self._host.condense(exchange, model, self._stop)
+            except CondensingUnfinished:
+                self._unfinished.add(exchange.id)
+                return
             except Exception as error:
                 if self._stop.is_set():  # which may be why it failed
                     return
@@ -169,15 +195,7 @@ def _save_note(engine: Engine, exchange: Exchange, text: str, *, is_excerpt: boo
         task = _task_to_note(db, exchange, is_excerpt=is_excerpt)
         if task is None:
             return False
-        task.sqlmodel_update(
-            {
-                "handoff_text": text,
-                "handoff_is_excerpt": is_excerpt,
-                "handoff_by_user": False,
-                "handoff_at": exchange.finished_at,
-                "updated_at": utcnow(),
-            }
-        )
+        task.write_handoff_note(text, is_excerpt=is_excerpt, by_user=False, at=exchange.finished_at)
         db.add(task)
         db.commit()
     return True

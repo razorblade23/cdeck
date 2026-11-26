@@ -4,7 +4,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { copyToClipboard } from './clipboard'
 import { handleKeys } from './keys'
 
@@ -47,22 +47,30 @@ const ALTERNATE_SCREEN = 1049
  * from then on, the screen last shown stays. Unmounting it disconnects, which leaves the Session
  * running. `onStatus` is told null while the Session is shown live, and must be stable, as a new
  * one would start over. So does changing `readOnly`, which is a property of the connection: on a
- * read-only one the server drops all typed but the mouse wheel.
+ * read-only one the server drops all typed but the mouse wheel. Each new screen takes the keys,
+ * unless `shouldFocus` says otherwise as it appears.
  */
 export function TerminalScreen({
   ref,
   taskId,
   readOnly,
   onStatus,
+  shouldFocus,
 }: {
   ref?: Ref<ScreenHandle>
   taskId: number
   readOnly: boolean
   onStatus: (status: Status | null) => void
+  shouldFocus?: () => boolean
 }) {
   const container = useRef<HTMLDivElement>(null)
   const shownTerminal = useRef<Terminal>(null)
   useImperativeHandle(ref, () => ({ focus: () => shownTerminal.current?.focus() }), [])
+  // In a ref, as a new one must not start the screen over.
+  const asksForFocus = useRef(shouldFocus)
+  useLayoutEffect(() => {
+    asksForFocus.current = shouldFocus
+  })
 
   useEffect(() => {
     const element = container.current!
@@ -175,7 +183,7 @@ export function TerminalScreen({
       if (live) fit.fit()
     })
     observer.observe(element)
-    terminal.focus()
+    if (asksForFocus.current?.() ?? true) terminal.focus()
     connect()
 
     return () => {

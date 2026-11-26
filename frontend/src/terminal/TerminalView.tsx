@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { QuickCapture } from '../ideas/QuickCapture'
-import { LAYERS } from '../layers'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
@@ -11,10 +10,10 @@ import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { hasNoSession } from './status'
-import { BACKGROUND, TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
+import { READ_ONLY_COLOUR, ReadOnlyToggle } from './ReadOnlyToggle'
+import { TerminalPane } from './TerminalPane'
+import { BACKGROUND, type ScreenHandle, type Status } from './TerminalScreen'
 import { useCloseConfirmation } from './useCloseConfirmation'
-
-const READ_ONLY_COLOUR = '#ffbf00'
 
 /**
  * A Task's Terminal, filling the window, under a bar that says whose Session it is and offers what
@@ -145,36 +144,34 @@ export function TerminalView({ taskId }: { taskId: number }) {
           />
         </div>
       </header>
-      <main style={{ position: 'relative', flex: 1, minHeight: 0, padding: 4 }}>
-        <TerminalScreen
-          key={opened}
+      <main style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <TerminalPane
+          screenKey={opened}
           ref={screen}
           taskId={taskId}
           readOnly={readOnly}
+          status={status}
           onStatus={setStatus}
-        />
-        {status && (
-          <Notice status={status}>
-            {refusal && (
-              <SessionError
-                error={refusal.error}
-                onStartFresh={openable ? refusal.onStartFresh : undefined}
-              />
+        >
+          {refusal && (
+            <SessionError
+              error={refusal.error}
+              onStartFresh={openable ? refusal.onStartFresh : undefined}
+            />
+          )}
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+            {resumable && (
+              <button
+                disabled={opening.pending !== null}
+                onClick={() => opening.onOpenSession(taskId, true)}
+              >
+                {resuming ? 'Resuming…' : 'Resume'}
+              </button>
             )}
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
-              {resumable && (
-                <button
-                  disabled={opening.pending !== null}
-                  onClick={() => opening.onOpenSession(taskId, true)}
-                >
-                  {resuming ? 'Resuming…' : 'Resume'}
-                </button>
-              )}
-              {openable && opening.pending?.resume === false && <span>Starting…</span>}
-              <button onClick={backToBoard}>Go to the board</button>
-            </div>
-          </Notice>
-        )}
+            {openable && opening.pending?.resume === false && <span>Starting…</span>}
+            <button onClick={backToBoard}>Go to the board</button>
+          </div>
+        </TerminalPane>
       </main>
       {dialogs}
       {capturing && (
@@ -188,92 +185,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
   )
 }
 
-/** Switches a Terminal between interactive and read-only, and says when it is the latter. */
-export function ReadOnlyToggle({
-  readOnly,
-  disabled,
-  onChange,
-}: {
-  readOnly: boolean
-  disabled: boolean
-  onChange: (readOnly: boolean) => void
-}) {
-  return (
-    <div
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        justifyContent: 'flex-end',
-        gap: '0 1rem',
-        whiteSpace: 'nowrap',
-      }}
-    >
-      {readOnly && (
-        <strong role="status" style={{ color: READ_ONLY_COLOUR }}>
-          Read-only: typing does nothing
-        </strong>
-      )}
-      <label>
-        <input
-          type="checkbox"
-          checked={readOnly}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)}
-        />{' '}
-        Read-only
-      </label>
-    </div>
-  )
-}
-
 /** The same, of a Task that exists as far as the server said. */
 function existingTaskHasNoSession(status: Status | null): boolean {
   return hasNoSession(status) && status?.kind !== 'task_not_found'
-}
-
-/** Why the Terminal is not showing the Session live, with what can be done about it. */
-export function Notice({ status, children }: { status: Status; children?: ReactNode }) {
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        top: '1rem',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: LAYERS.terminalNotice,
-        width: 'max-content',
-        maxWidth: '90%',
-        maxHeight: '80%',
-        overflow: 'auto',
-        overflowWrap: 'anywhere',
-        textAlign: 'center',
-        background: '#222222',
-        border: '1px solid #8886',
-        borderRadius: 6,
-        padding: '0.75rem 1.5rem',
-      }}
-    >
-      <div role="status" style={{ marginBottom: '0.5rem' }}>
-        {describe(status).map((line) => (
-          <p key={line} style={{ margin: 0 }}>
-            {line}
-          </p>
-        ))}
-      </div>
-      {children}
-    </div>
-  )
-}
-
-function describe(status: Status): string[] {
-  switch (status.kind) {
-    case 'ended':
-      return ['Session ended.']
-    case 'no_session':
-      return ['This Task has no live Session.']
-    case 'task_not_found':
-      return ['This Task does not exist.']
-    case 'reconnecting':
-      return status.why === undefined ? ['Reconnecting…'] : [status.why, 'Reconnecting…']
-  }
 }

@@ -10,10 +10,17 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event, Thread
 
 import pytest
+from test_sync_timer import wait_until
 
-from cdeck.session_host import Exchange, SessionHostError, TmuxSessionHost
+from cdeck.session_host import (
+    CondensingUnfinished,
+    Exchange,
+    SessionHostError,
+    TmuxSessionHost,
+)
 
 NOTE = "The parser is done.\nNext: wire it up."
 
@@ -149,20 +156,101 @@ def test_a_call_that_does_not_succeed_gives_no_note(tmp_path: Path, ending: str)
         host(tmp_path, claude).condense(exchange(reply="y" * 200_000), "haiku")
 
     assert "Claude Code" in str(raised.value)
+    assert not isinstance(raised.value, CondensingUnfinished)
 
 
-def test_a_call_that_takes_too_long_fails_and_is_ended(tmp_path: Path) -> None:
-    body = "(here / 'pid').write_text(str(os.getpid()))\nprint('too late', flush=True)\n"
-    claude = claude_that(tmp_path, body + "time.sleep(60)")
+@pytest.mark.parametrize(
+    "ending",
+    [
+        *(
+            f"signal.signal(signal.{name}, signal.SIG_DFL); os.kill(os.getpid(), signal.{name})"
+            for name in ("SIGTERM", "SIGINT", "SIGHUP")
+        ),
+        *(f"sys.exit({status})" for status in (143, 130, 129)),
+    ],
+    ids=["term", "int", "hup", "exit-143", "exit-130", "exit-129"],
+)
+def test_a_call_ended_by_a_termination_signal_is_unfinished(tmp_path: Path, ending: str) -> None:
+    # As when systemd tells cdeck and the call to stop at once, and the call is first to end.
+    claude = claude_that(tmp_path, ending)
+
+    with pytest.raises(CondensingUnfinished):
+        host(tmp_path, claude).condense(exchange(), "haiku")
+
+
+# Starts a process of its own, as `claude` may, writes down both ids, then stays. Neither heeds
+# SIGTERM if `{deaf}`.
+STAYING = """
+import subprocess
+if {deaf}:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+(here / "pids.tmp").write_text(f"{{os.getpid()}} {{child.pid}}")
+(here / "pids.tmp").rename(here / "pids")
+time.sleep(60)
+"""
+
+
+def gone(pid: int) -> bool:
+    """Whether the process has ended, if perhaps its parent has yet to hear of it."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z"
+    except FileNotFoundError:
+        return True
+
+
+def all_gone(tmp_path: Path) -> None:
+    pids = [int(word) for word in (tmp_path / "stand-in" / "pids").read_text().split()]
+    wait_until(lambda: all(map(gone, pids)), seconds=5)
+
+
+def test_a_call_that_takes_too_long_fails_and_all_it_started_is_ended(tmp_path: Path) -> None:
+    claude = claude_that(tmp_path, STAYING.format(deaf=False))
     began = time.monotonic()
 
-    with pytest.raises(SessionHostError, match="1.0 s"):
+    with pytest.raises(SessionHostError, match="1.0 s") as raised:
         host(tmp_path, claude, condense_timeout_seconds=1.0).condense(exchange(), "haiku")
 
+    assert not isinstance(raised.value, CondensingUnfinished)
     assert time.monotonic() - began < 10
-    pid = int((tmp_path / "stand-in" / "pid").read_text())
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
+    all_gone(tmp_path)
+
+
+@pytest.mark.parametrize("deaf", [False, True], ids=["heeding-sigterm", "ignoring-sigterm"])
+def test_a_call_told_to_stop_is_unfinished_and_all_it_started_is_ended(
+    tmp_path: Path, deaf: bool
+) -> None:
+    condensing = host(tmp_path, claude_that(tmp_path, STAYING.format(deaf=deaf)))
+    stop = Event()
+    raised: list[Exception] = []
+
+    def call() -> None:
+        try:
+            condensing.condense(exchange(), "haiku", stop)
+        except Exception as error:
+            raised.append(error)
+
+    thread = Thread(target=call, daemon=True)
+    thread.start()
+    wait_until((tmp_path / "stand-in" / "pids").exists)
+
+    stop.set()
+    thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    assert [type(error) for error in raised] == [CondensingUnfinished]
+    all_gone(tmp_path)
+
+
+def test_no_call_is_made_once_told_to_stop(tmp_path: Path) -> None:
+    claude = claude_that(tmp_path, RECORDING)
+    stop = Event()
+    stop.set()
+
+    with pytest.raises(CondensingUnfinished):
+        host(tmp_path, claude).condense(exchange(), "haiku", stop)
+
+    assert not (tmp_path / "stand-in" / "record.json").exists()
 
 
 def test_a_signal_to_cdecks_process_group_does_not_reach_the_call(tmp_path: Path) -> None:

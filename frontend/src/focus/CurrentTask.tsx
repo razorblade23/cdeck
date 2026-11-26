@@ -2,14 +2,12 @@ import { useCallback, useState, type RefObject } from 'react'
 import { useRefetchBoards, type NowTask } from '../tasks/api'
 import type { ScreenHandle } from '../terminal/TerminalScreen'
 import { HandoffNoteSection } from '../tasks/HandoffNote'
+import type { NoteDrafts } from '../tasks/noteDrafts'
 import { SessionControls, SessionError } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { StopOnDoneDialog } from '../tasks/StopOnDoneDialog'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { FocusTerminal } from './FocusTerminal'
-
-/** A Session opened from here shows by itself, once the board says it is live. */
-const stayHere = () => {}
 
 type Props = {
   task: NowTask
@@ -21,18 +19,44 @@ type Props = {
   finishDisabled: boolean
   /** Given the Terminal's handle. */
   screen: RefObject<ScreenHandle | null>
+  /** Whether, as this appears, the user has asked to see the Task, so its Terminal takes the keys. */
+  takesKeys: boolean
+  noteDrafts: NoteDrafts
 }
 
 /**
  * The current Task: its title and Project, its Session state, its Handoff note and, behind a
  * toggle, its body and Issue link, with the Done button. Below them is the live Session's
- * Terminal, or else the buttons that Start or Resume one.
+ * Terminal, or else the buttons that Start or Resume one. A Terminal takes the keys if it comes
+ * with this on the user's asking, or of a Start or Resume asked for here, and never otherwise.
  */
-export function CurrentTask({ task, readAt, screen, onFinish, finishDisabled }: Props) {
+export function CurrentTask({
+  task,
+  readAt,
+  screen,
+  takesKeys,
+  noteDrafts,
+  onFinish,
+  finishDisabled,
+}: Props) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [askingStop, setAskingStop] = useState(false)
-  const { opening, dialogs, refusal } = useSessionOpening(stayHere)
+  // Whether the user has asked for the Terminal: the one this comes with, or one of a Session
+  // opened from here. Once it has gone, no longer.
+  const [askedFor, setAskedFor] = useState(takesKeys && task.has_session === true)
+  // A Session opened from here shows by itself, once the board says it is live.
+  const { opening, dialogs, refusal } = useSessionOpening(() => setAskedFor(true))
   const { live, onOver } = useLiveSession(task.has_session, readAt)
+  const [wasLive, setWasLive] = useState(live)
+  if (live !== wasLive) {
+    setWasLive(live)
+    if (!live) setAskedFor(false)
+  }
+
+  function cancelDone() {
+    setAskingStop(false)
+    screen.current?.focus() // so that the next key goes to Claude Code again
+  }
 
   return (
     <>
@@ -76,11 +100,16 @@ export function CurrentTask({ task, readAt, screen, onFinish, finishDisabled }: 
           maxHeight: live ? '35%' : undefined,
         }}
       >
-        <HandoffNoteSection task={task} />
+        <HandoffNoteSection task={task} drafts={noteDrafts} />
         {detailsOpen && <Details task={task} />}
       </div>
       {live ? (
-        <FocusTerminal task={task} screen={screen} onOver={onOver} />
+        <FocusTerminal
+          task={task}
+          screen={screen}
+          takesKeys={askedFor || opening.pending !== null}
+          onOver={onOver}
+        />
       ) : (
         <div style={{ padding: '0 1rem 1rem', justifyItems: 'start', display: 'grid' }}>
           {/* A Session known to be over is no longer offered, even before the board says so. */}
@@ -92,7 +121,7 @@ export function CurrentTask({ task, readAt, screen, onFinish, finishDisabled }: 
       {askingStop && (
         <StopOnDoneDialog
           title={task.title}
-          onCancel={() => setAskingStop(false)}
+          onCancel={cancelDone}
           onConfirm={(stopSession) => {
             setAskingStop(false)
             onFinish(stopSession)

@@ -22,15 +22,15 @@ export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
 type PendingStop = { holdingTitle: string; confirm: () => void }
 
 /**
- * The Start and Resume flow of the board and of the Terminal: a full Now asks for a Swap, and a
- * busy Project whether to stop its Session and continue.
+ * The Start and Resume flow of every page: a full Now asks for a Swap, and a busy Project whether
+ * to stop its Session and continue.
  *
  * `dialogs` is to be rendered, and asks those questions; `askForSwap` has it ask for a Swap on
  * behalf of another request too. `refusal` is why the last Start or Resume was otherwise refused,
  * with `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
  * Session is open, unless the caller has been unmounted meanwhile.
  */
-export function useSessionOpening(onOpened: (taskId: number) => void): {
+export function useSessionOpening(onOpened?: (taskId: number) => void): {
   opening: Opening
   askForSwap: (swap: PendingSwap) => void
   dialogs: ReactNode
@@ -43,7 +43,7 @@ export function useSessionOpening(onOpened: (taskId: number) => void): {
   /** Each retry after a refusal keeps what the user chose for the ones before it. */
   function openSession(request: OpenSessionRequest) {
     session.mutate(request, {
-      onSuccess: () => onOpened(request.taskId),
+      onSuccess: () => onOpened?.(request.taskId),
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
