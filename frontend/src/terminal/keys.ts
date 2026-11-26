@@ -5,6 +5,47 @@ const ENTER = 13
 const C = 67
 const V = 86
 
+// A newline in Claude Code is Escape then Enter.
+const NEWLINE = '\x1b\r'
+
+// What the keys of the key bar send, the arrows apart.
+const SEQUENCES = {
+  escape: '\x1b',
+  tab: '\t',
+  shiftTab: '\x1b[Z',
+  interrupt: '\x03',
+  newline: NEWLINE,
+}
+
+// The last character of what each arrow sends.
+const ARROWS = { up: 'A', down: 'B', right: 'C', left: 'D' }
+
+/** A key that can be sent to a Session without being typed. */
+export type Key = keyof typeof SEQUENCES | keyof typeof ARROWS
+
+const isArrow = (key: Key): key is keyof typeof ARROWS => key in ARROWS
+
+/**
+ * What a terminal sends for the key. The arrows differ while the program has asked for
+ * application cursor keys.
+ */
+export function keySequence(key: Key, applicationCursorKeys: boolean): string {
+  if (isArrow(key)) {
+    return (applicationCursorKeys ? '\x1bO' : '\x1b[') + ARROWS[key]
+  }
+  return SEQUENCES[key]
+}
+
+/**
+ * The typed text with Ctrl held for its first character: that one's control character, followed by
+ * the rest, or the text as it is if there is no such combination.
+ */
+export function withCtrl(text: string): string {
+  // Those with a control character in ASCII: letters, space and `@ [ \ ] ^ _`.
+  if (!/^[ @-_a-z]/.test(text)) return text
+  return String.fromCharCode(text.charCodeAt(0) & 0x1f) + text.slice(1)
+}
+
 /**
  * Make the keys that a terminal in a browser would get wrong behave as expected. Every other key
  * is left to xterm.js.
@@ -14,9 +55,9 @@ export function handleKeys(terminal: Terminal) {
   terminal.attachCustomKeyEventHandler((event) => {
     const { keyCode, ctrlKey, shiftKey, altKey, metaKey } = event
     if (keyCode === ENTER && shiftKey && !ctrlKey && !altKey && !metaKey) {
-      // A newline in Claude Code is Escape then Enter. xterm.js would send a plain Enter.
+      // xterm.js would send a plain Enter.
       event.preventDefault() // no keypress, which would send that Enter after all
-      if (event.type === 'keydown') terminal.input('\x1b\r')
+      if (event.type === 'keydown') terminal.input(NEWLINE)
       return false
     }
     if (!ctrlKey || shiftKey || altKey || metaKey) return true

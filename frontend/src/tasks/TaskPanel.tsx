@@ -1,7 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { LAYERS } from '../layers'
+import { useNarrowScreen } from '../layout'
 import { useProjects } from '../projects/api'
 import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
 import { HandoffNoteSection } from './HandoffNote'
+import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
 import { SessionControls, type Opening } from './SessionControls'
 
@@ -9,15 +12,38 @@ type Props = {
   task: Task
   onClose: () => void
   opening: Opening
+  moving: Moving
   noteDrafts: NoteDrafts
+  /** Messages of the board that the panel would hide when it fills the window. */
+  alerts?: ReactNode
+}
+
+const BESIDE_BOARD: CSSProperties = {
+  width: '22rem',
+  flexShrink: 0,
+  borderLeft: '1px solid #8884',
+  paddingLeft: '1rem',
+}
+
+const FULL_SCREEN: CSSProperties = {
+  position: 'fixed',
+  inset: 0,
+  zIndex: LAYERS.taskPanel,
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
+  overflowWrap: 'anywhere',
+  background: 'Canvas',
+  padding: '1rem',
 }
 
 /**
  * Detail panel: edit a Local Task's title and body, or delete a Task after confirming. A Linked
  * Task's title and body come from its Issue, so they are read-only. It also shows the Task's
- * Session, or offers Start or Resume, and its Handoff note, which can be edited.
+ * Session, or offers Start or Resume, and its Handoff note, which can be edited. In the phone
+ * layout it fills the window and scrolls, and has **Move**.
  */
-export function TaskPanel({ task, onClose, opening, noteDrafts }: Props) {
+export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }: Props) {
+  const narrow = useNarrowScreen()
   const update = useUpdateTask(task.id)
   const remove = useDeleteTask(task.id)
   const [title, setTitle] = useState(task.title)
@@ -50,11 +76,18 @@ export function TaskPanel({ task, onClose, opening, noteDrafts }: Props) {
   return (
     <aside
       aria-label="Task details"
-      style={{ width: '22rem', flexShrink: 0, borderLeft: '1px solid #8884', paddingLeft: '1rem' }}
+      className={narrow ? 'fits-phone' : undefined}
+      style={narrow ? FULL_SCREEN : BESIDE_BOARD}
     >
       <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
         <SessionControls task={task} opening={opening} />
       </div>
+      {narrow && (
+        <div style={{ marginBottom: '0.75rem' }}>
+          <MoveButton task={task} moving={moving} />
+        </div>
+      )}
+      {alerts}
       <div style={{ marginBottom: '0.75rem' }}>
         <HandoffNoteSection task={task} drafts={noteDrafts} />
       </div>

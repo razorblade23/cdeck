@@ -17,6 +17,8 @@ import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
+import { useNarrowScreen } from './layout'
+import { HeaderMenu } from './HeaderMenu'
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox'
 
@@ -25,6 +27,7 @@ export default function App() {
   const [lastId, setLastId] = useState<number | null>(readLastProjectId)
   const [mode, setMode] = useState<Mode>('board')
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
+  const narrow = useNarrowScreen()
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
@@ -61,37 +64,64 @@ export default function App() {
 
   const firstRun = list.length === 0
 
+  const projectSwitcher = !firstRun && current && (
+    <select
+      aria-label="Project"
+      value={current.id}
+      onChange={(e) => select(Number(e.target.value))}
+      // In the phone layout it takes the room the other controls leave, however long the name.
+      style={narrow ? { flex: '1 1 0', minWidth: 0, textOverflow: 'ellipsis' } : undefined}
+    >
+      {list.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name}
+        </option>
+      ))}
+    </select>
+  )
+
+  // In the header itself, or in its menu in the phone layout.
+  const headerControls = (
+    <>
+      {!firstRun && <button onClick={() => setMode('create')}>New project</button>}
+      {current && <button onClick={() => setMode('edit')}>Edit project</button>}
+      <button onClick={() => setMode('archived')}>Archived projects</button>
+      <button onClick={() => setMode('inbox')}>Inbox</button>
+      <button onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
+    </>
+  )
+
   return (
     <>
       <header
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: '1rem',
-          padding: '0.75rem 2rem',
+          gap: narrow ? '0.5rem' : '1rem',
+          padding: narrow ? '0.5rem 0.75rem' : '0.75rem 2rem',
           borderBottom: '1px solid #8884',
         }}
       >
-        <strong>cdeck</strong>
-        {!firstRun && current && (
-          <select
-            aria-label="Project"
-            value={current.id}
-            onChange={(e) => select(Number(e.target.value))}
-          >
-            {list.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+        {narrow ? (
+          <>
+            {projectSwitcher || <strong style={{ marginRight: 'auto' }}>cdeck</strong>}
+            <button
+              onClick={() => setCapturing(true)}
+              style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+            >
+              Capture idea
+            </button>
+            <SessionsMenu />
+            <HeaderMenu>{headerControls}</HeaderMenu>
+          </>
+        ) : (
+          <>
+            <strong>cdeck</strong>
+            {projectSwitcher}
+            {headerControls}
+            <SessionsMenu />
+          </>
         )}
-        {!firstRun && <button onClick={() => setMode('create')}>New project</button>}
-        {current && <button onClick={() => setMode('edit')}>Edit project</button>}
-        <button onClick={() => setMode('archived')}>Archived projects</button>
-        <button onClick={() => setMode('inbox')}>Inbox</button>
-        <button onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
-        <SessionsMenu />
       </header>
       {capturing && (
         <QuickCapture
@@ -100,7 +130,10 @@ export default function App() {
           onClose={() => setCapturing(false)}
         />
       )}
-      <main style={{ padding: '2rem' }}>
+      <main
+        // In the phone layout long names and messages wrap rather than widen the page.
+        style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
+      >
         {mode === 'inbox' ? (
           // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
           <Inbox projects={list} />

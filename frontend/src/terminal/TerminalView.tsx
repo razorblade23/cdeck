@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { QuickCapture } from '../ideas/QuickCapture'
+import { useNarrowScreen } from '../layout'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
@@ -14,10 +15,13 @@ import { READ_ONLY_COLOUR, ReadOnlyToggle } from './ReadOnlyToggle'
 import { TerminalPane } from './TerminalPane'
 import { BACKGROUND, type ScreenHandle, type Status } from './TerminalScreen'
 import { useCloseConfirmation } from './useCloseConfirmation'
+import { useKeyboardOpen } from './useKeyboardOpen'
 
 /**
  * A Task's Terminal, filling the window, under a bar that says whose Session it is and offers what
- * can be done meanwhile. There are no keyboard shortcuts here: every key is Claude Code's.
+ * can be done meanwhile. There are no keyboard shortcuts here: every key is Claude Code's. While
+ * the on-screen keyboard is open, the bar slims to one line that only says whose Session it is,
+ * and that the Terminal is read-only if it is.
  */
 export function TerminalView({ taskId }: { taskId: number }) {
   const [status, setStatus] = useState<Status | null>(null)
@@ -40,6 +44,10 @@ export function TerminalView({ taskId }: { taskId: number }) {
   }, [])
   const { opening, dialogs, refusal } = useSessionOpening(showOpened)
   useCloseConfirmation(!hasNoSession(status))
+  const narrow = useNarrowScreen()
+  const slim = useKeyboardOpen()
+  // In the phone layout, unless slim, the controls get a line of their own.
+  const twoLines = narrow && !slim
 
   const withoutSession = existingTaskHasNoSession(status)
   // What was last heard of the Task may be from before its Session ended.
@@ -84,64 +92,86 @@ export function TerminalView({ taskId }: { taskId: number }) {
       <header
         style={{
           display: 'flex',
+          flexWrap: twoLines ? 'wrap' : undefined,
           alignItems: 'center',
-          gap: '1rem',
-          padding: '0.5rem 1rem',
+          gap: narrow || slim ? '0.5rem' : '1rem',
+          padding: slim ? '0.25rem 0.75rem' : narrow ? '0.5rem 0.75rem' : '0.5rem 1rem',
           borderBottom: `1px solid ${readOnly ? READ_ONLY_COLOUR : '#8884'}`,
           background: readOnly ? '#3a2a00' : undefined,
         }}
       >
-        <button onClick={backToBoard} style={{ flexShrink: 0 }}>
+        <button onClick={backToBoard} style={{ flexShrink: 0, display: slim ? 'none' : undefined }}>
           Back to board
         </button>
-        {task && (
-          <h1
-            title={task.title}
-            style={{
-              fontSize: '1rem',
-              margin: 0,
-              minWidth: '8rem',
-              flexShrink: 1000, // the title gives way before the controls wrap
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {project && <span style={{ fontWeight: 'normal' }}>{project.name} · </span>}
-            {task.title}
-          </h1>
-        )}
-        {task?.has_session && !hasNoSession(status) && (
-          <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
-            <SessionStateMarker session={task} />
-          </span>
-        )}
+        {/* Title over Session state on two lines. Otherwise each is on the bar itself. */}
+        <div style={twoLines ? { flex: '1 1 0', minWidth: 0 } : { display: 'contents' }}>
+          {task && (
+            <h1
+              title={task.title}
+              style={{
+                fontSize: '1rem',
+                margin: 0,
+                // Slim, it takes what is left. Otherwise it gives way before the controls wrap.
+                flex: slim ? '1 1 0' : undefined,
+                flexShrink: slim ? undefined : 1000,
+                minWidth: narrow || slim ? 0 : '8rem',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {project && <span style={{ fontWeight: 'normal' }}>{project.name} · </span>}
+              {task.title}
+            </h1>
+          )}
+          {task?.has_session && !hasNoSession(status) && (
+            <span
+              style={{
+                display: twoLines ? 'block' : undefined,
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+                fontSize: narrow || slim ? '0.85rem' : undefined,
+              }}
+            >
+              <SessionStateMarker session={task} />
+            </span>
+          )}
+        </div>
         <div
           style={{
             display: 'flex',
             flexWrap: 'wrap',
-            justifyContent: 'flex-end',
+            justifyContent: twoLines ? 'space-between' : 'flex-end',
             alignItems: 'center',
-            gap: '1rem',
+            gap: narrow ? '0.5rem' : '1rem',
             marginLeft: 'auto',
+            flexBasis: twoLines ? '100%' : undefined,
           }}
         >
-          <ReadOnlyToggle readOnly={readOnly} disabled={status !== null} onChange={setReadOnly} />
-          {task && !hasNoSession(status) && (
-            <StopSession taskId={taskId} title={task.title} onAnswered={focusScreen} />
-          )}
-          {/* Only once the Task's Project is known, as that is what capture starts from. */}
-          <button disabled={taskPending || projects.isPending} onClick={() => setCapturing(true)}>
-            Capture idea
-          </button>
-          <SessionsMenu
-            onClose={focusScreen}
-            onOpenTerminal={(openedId) => {
-              // This Task's Session, resumed elsewhere since it ended here.
-              if (openedId === taskId && withoutSession) showOpened()
-              else focusScreen()
-            }}
+          <ReadOnlyToggle
+            readOnly={readOnly}
+            disabled={status !== null}
+            onChange={setReadOnly}
+            warningOnly={slim}
           />
+          {/* Hidden rather than removed while slim, so that they keep what they show. */}
+          <div style={{ display: slim ? 'none' : 'contents' }}>
+            {task && !hasNoSession(status) && (
+              <StopSession taskId={taskId} title={task.title} onAnswered={focusScreen} />
+            )}
+            {/* Only once the Task's Project is known, as that is what capture starts from. */}
+            <button disabled={taskPending || projects.isPending} onClick={() => setCapturing(true)}>
+              Capture idea
+            </button>
+            <SessionsMenu
+              onClose={focusScreen}
+              onOpenTerminal={(openedId) => {
+                // This Task's Session, resumed elsewhere since it ended here.
+                if (openedId === taskId && withoutSession) showOpened()
+                else focusScreen()
+              }}
+            />
+          </div>
         </div>
       </header>
       <main style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

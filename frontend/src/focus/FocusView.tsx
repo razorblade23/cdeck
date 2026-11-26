@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import { QuickCapture } from '../ideas/QuickCapture'
+import { useNarrowScreen } from '../layout'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects, type Project } from '../projects/api'
 import { pickProject, readLastProjectId } from '../projects/lastProject'
@@ -17,6 +18,7 @@ import { useNoteDrafts } from '../tasks/noteDrafts'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { BACKGROUND, type ScreenHandle } from '../terminal/TerminalScreen'
+import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
 import { CurrentTask } from './CurrentTask'
 
 /**
@@ -25,7 +27,8 @@ import { CurrentTask } from './CurrentTask'
  * shows the top of Now again. With Now empty, it offers the top Next Task of the Project last
  * viewed. Its bar also captures Ideas and counts the other Sessions waiting on you. Of the
  * single-key shortcuts only `i`, for quick capture, applies here, and not while typing, as in the
- * Terminal.
+ * Terminal. While the on-screen keyboard is open for that Terminal, the bar and any messages
+ * about moves and Sessions are hidden.
  */
 export function FocusView() {
   const projects = useProjects()
@@ -89,6 +92,16 @@ export function FocusView() {
   const canCapture = !loading && projects.data !== undefined
   useShortcut('i', () => setCapturing(true), canCapture)
   const screen = useRef<ScreenHandle>(null)
+  const narrow = useNarrowScreen()
+  const keyboardOpen = useKeyboardOpen()
+  // Of the messages about moves and Sessions, above the current Task.
+  const alertStyle: CSSProperties = {
+    display: keyboardOpen ? 'none' : undefined,
+    color: 'crimson',
+    overflowWrap: 'anywhere',
+    margin: 0,
+    padding: '0 1rem',
+  }
   // After a visit to the bar or to capture, so that the next key goes to Claude Code again.
   const focusScreen = () => screen.current?.focus()
 
@@ -131,10 +144,12 @@ export function FocusView() {
     >
       <header
         style={{
-          display: 'flex',
+          display: keyboardOpen ? 'none' : 'flex',
+          // In the phone layout the switch between the Tasks takes a second line.
+          flexWrap: narrow ? 'wrap' : undefined,
           alignItems: 'center',
-          gap: '1rem',
-          padding: '0.5rem 1rem',
+          gap: narrow ? '0.5rem' : '1rem',
+          padding: narrow ? '0.5rem 0.75rem' : '0.5rem 1rem',
           borderBottom: '1px solid #8884',
         }}
       >
@@ -142,13 +157,18 @@ export function FocusView() {
           Back to board
         </button>
         {current && now.length > 1 && (
-          <TaskSwitcher tasks={now} currentId={current.id} onSwitch={switchTo} />
+          <TaskSwitcher
+            tasks={now}
+            currentId={current.id}
+            onSwitch={switchTo}
+            ownLine={narrow}
+          />
         )}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '1rem',
+            gap: narrow ? '0.5rem' : '1rem',
             marginLeft: 'auto',
             flexShrink: 0,
           }}
@@ -171,10 +191,7 @@ export function FocusView() {
         style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
       >
         {moveError && (
-          <p
-            role="alert"
-            style={{ color: 'crimson', overflowWrap: 'anywhere', margin: 0, padding: '0 1rem' }}
-          >
+          <p role="alert" style={alertStyle}>
             Could not move the Task: {moveError.message}
           </p>
         )}
@@ -189,10 +206,7 @@ export function FocusView() {
         ) : current ? (
           <>
             {board.data?.sessions_error && (
-              <p
-                role="alert"
-                style={{ color: 'crimson', overflowWrap: 'anywhere', margin: 0, padding: '0 1rem' }}
-              >
+              <p role="alert" style={alertStyle}>
                 Sessions are unavailable: {board.data.sessions_error}
               </p>
             )}
@@ -234,18 +248,30 @@ export function FocusView() {
   )
 }
 
-/** Switches between the Tasks in Now. */
+/** Switches between the Tasks in Now. With `ownLine`, across a line of its own, after the rest. */
 function TaskSwitcher({
   tasks,
   currentId,
   onSwitch,
+  ownLine,
 }: {
   tasks: NowTask[]
   currentId: number
   onSwitch: (taskId: number) => void
+  ownLine: boolean
 }) {
   return (
-    <div role="group" aria-label="Tasks in Now" style={{ display: 'flex', gap: 4, minWidth: 0 }}>
+    <div
+      role="group"
+      aria-label="Tasks in Now"
+      style={{
+        display: 'flex',
+        gap: 4,
+        minWidth: 0,
+        order: ownLine ? 1 : undefined,
+        flexBasis: ownLine ? '100%' : undefined,
+      }}
+    >
       {tasks.map((task) => (
         <button
           key={task.id}
@@ -253,7 +279,7 @@ function TaskSwitcher({
           title={`${task.project_name} · ${task.title}`}
           onClick={() => onSwitch(task.id)}
           style={{
-            maxWidth: '20rem',
+            ...(ownLine ? { flex: '1 1 0', minWidth: 0 } : { maxWidth: '20rem' }),
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',

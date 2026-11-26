@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client'
+import { useDialogProps } from '../dialogProps'
+import { useBackToClose } from '../navigation'
 import type { Project } from '../projects/api'
 import { COLUMNS, type ColumnName } from '../tasks/api'
 import { usePromoteIdea, type Idea } from './api'
@@ -11,6 +13,8 @@ type Row = { title: string; body: string; column: ColumnName }
 /** Promote an Idea into one or more Tasks. The first row is filled in from the Idea. */
 export function PromoteDialog({ idea, projects, onClose }: Props) {
   const promote = usePromoteIdea(idea.id)
+  const dialogProps = useDialogProps('10%')
+  useBackToClose(onClose)
   const [projectId, setProjectId] = useState<number | null>(
     idea.project_archived ? null : idea.project_id,
   )
@@ -48,7 +52,8 @@ export function PromoteDialog({ idea, projects, onClose }: Props) {
     <dialog
       open
       aria-label="Promote Idea"
-      style={{ position: 'fixed', top: '10%', zIndex: 10, padding: '1rem', maxWidth: '40rem' }}
+      className={dialogProps.className}
+      style={{ ...dialogProps.style, maxWidth: '40rem' }}
     >
       <form onSubmit={submit} style={{ display: 'grid', gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Promote Idea into Tasks</h2>

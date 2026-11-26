@@ -1,16 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   DndContext,
-  PointerSensor,
   closestCorners,
   useDroppable,
-  useSensor,
-  useSensors,
+  type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
+  BOTTOM,
   COLUMNS,
   useBoard,
   useCreateTask,
@@ -19,8 +18,13 @@ import {
   type CardTask,
   type ColumnName,
 } from './api'
-import { openTerminal } from '../navigation'
+import { noDrag, useCardSensors } from './cardDrag'
+import { ColumnTabs, type TabColumn } from './ColumnTabs'
+import { useNarrowScreen } from '../layout'
+import { openTerminal, useBackToClose } from '../navigation'
+import { useTouchInput } from '../touch'
 import { HandoffNotePreview } from './HandoffNote'
+import { MoveButton, type Moving } from './MoveButton'
 import { useNoteDrafts } from './noteDrafts'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
@@ -43,9 +47,34 @@ export function Board(props: {
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
   const move = useMoveTask(projectId, allDone)
   const { opening, askForSwap, dialogs, refusal } = useSessionOpening(openTerminal)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useCardSensors()
+  // What the Card now being dragged, if any, was picked up with.
+  const [draggedBy, setDraggedBy] = useState<'touch' | 'mouse' | null>(null)
+  const narrow = useNarrowScreen()
+  // The Column the phone layout shows below Now.
+  const [tab, setTab] = useState<TabColumn>('next')
+  const openedTask =
+    board.data && COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
+  // Here, not in the panel, which is remounted when its Task is linked.
+  useBackToClose(() => showPanel(null), openedTask !== undefined)
+
+  // In the phone layout a Card held by a finger is only reordered, as Move changes its Column: the
+  // Cards of its own Column are all that it can be dropped on.
+  const collisionDetection: CollisionDetection = (args) => {
+    if (!narrow || draggedBy !== 'touch' || !board.data) return closestCorners(args)
+    const own = COLUMNS.map((c) => board.data[c.name]).find((tasks) =>
+      tasks.some((t) => t.id === args.active.id),
+    )
+    return closestCorners({
+      ...args,
+      droppableContainers: args.droppableContainers.filter((container) =>
+        own?.some((t) => t.id === container.id),
+      ),
+    })
+  }
 
   function onDragEnd({ active, over }: DragEndEvent) {
+    setDraggedBy(null)
     if (!over || !board.data) return
     const taskId = Number(active.id)
     const overId = String(over.id)
@@ -64,9 +93,14 @@ export function Board(props: {
     }
     const current = board.data[column].findIndex((t) => t.id === taskId)
     if (current === position) return
-    const vars = { taskId, column, position, stop_session: false }
     const task = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === taskId)
-    if (column === 'done' && task?.column !== 'done' && task?.has_session) {
+    if (task) moveTask(task, column, position)
+  }
+
+  /** A move asked for here, by a drag or by **Move**. */
+  function moveTask(task: CardTask, column: ColumnName, position: number) {
+    const vars = { taskId: task.id, column, position, stop_session: false }
+    if (column === 'done' && task.column !== 'done' && task.has_session) {
       // Asked before the move is made, so that cancelling leaves the board alone.
       setPendingDone({
         title: task.title,
@@ -94,6 +128,12 @@ export function Board(props: {
     setOpenTaskId(taskId)
   }
 
+  const moving: Moving = {
+    pending: move.isPending,
+    // Done keeps its own order, newest finished first, wherever a Task is put in it.
+    onMove: (task, column) => moveTask(task, column, BOTTOM),
+  }
+
   function openTask(task: CardTask) {
     if (task.project_id === projectId) showPanel(task.id)
     else props.onOpenInProject(task.project_id, task.id)
@@ -103,22 +143,35 @@ export function Board(props: {
   // A failed refetch keeps the board last loaded, so an open panel and its drafts survive.
   if (!board.data) return <p role="alert">Could not load the board.</p>
 
-  const openedTask = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
+  const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
+  const alerts = (
+    <>
+      {move.isError && !wipRefusal(move.error) && (
+        <MoveError message={move.error.message} scrollTo={narrow} />
+      )}
+      {refusal && <SessionError {...refusal} />}
+      {board.data.sessions_error && (
+        <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
+          Sessions are unavailable: {board.data.sessions_error}
+        </p>
+      )}
+    </>
+  )
+  // The full-screen panel hides the top of the board, so it shows these itself.
+  const alertsInPanel = narrow && openedTask !== undefined
 
   return (
     <>
-    {move.isError && !wipRefusal(move.error) && (
-      <p role="alert" style={{ color: 'crimson' }}>
-        Could not move the task: {move.error.message}
-      </p>
-    )}
-    {refusal && <SessionError {...refusal} />}
-    {board.data.sessions_error && (
-      <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
-        Sessions are unavailable: {board.data.sessions_error}
-      </p>
-    )}
-    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}>
+    {!alertsInPanel && alerts}
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collisionDetection}
+      onDragStart={({ activatorEvent }) =>
+        setDraggedBy(activatorEvent.type === 'touchstart' ? 'touch' : 'mouse')
+      }
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setDraggedBy(null)}
+    >
     {dialogs}
     {pendingDone && (
       <StopOnDoneDialog
@@ -130,7 +183,14 @@ export function Board(props: {
         }}
       />
     )}
-    <div style={{ display: 'grid', gap: '1rem' }}>
+    <div
+      style={{
+        display: 'grid',
+        gap: '1rem',
+        // In the phone layout nothing may widen the page, a Card dragged sideways included.
+        ...(narrow && { gridTemplateColumns: 'minmax(0, 1fr)', overflowX: 'clip' }),
+      }}
+    >
       <Column
         projectId={projectId}
         name="now"
@@ -139,23 +199,42 @@ export function Board(props: {
         onOpen={openTask}
         onWipRefused={askForSwap}
         opening={opening}
+        moving={moving}
         wip={board.data.wip}
+        phone={narrow}
       />
-      <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
-        {COLUMNS.filter((c) => c.name !== 'now').map((column) => (
-          <Column
-            key={column.name}
-            projectId={projectId}
-            name={column.name}
-            label={column.label}
-            tasks={board.data[column.name]}
-            onOpen={openTask}
-            onWipRefused={askForSwap}
-            opening={opening}
-            allDone={allDone}
-            onToggleAllDone={() => setAllDone((value) => !value)}
-          />
-        ))}
+      <div
+        style={{
+          display: 'flex',
+          gap: '1rem',
+          ...(narrow ? { flexDirection: 'column' } : { alignItems: 'flex-start' }),
+        }}
+      >
+        <ColumnTabs
+          tabbed={narrow}
+          tabs={belowNow.map((c) => ({ ...c, count: board.data[c.name].length }))}
+          selected={tab}
+          onSelect={setTab}
+          cardDragged={draggedBy !== null}
+        >
+          {belowNow.map((column) => (
+            <Column
+              key={column.name}
+              projectId={projectId}
+              name={column.name}
+              label={column.label}
+              tasks={board.data[column.name]}
+              onOpen={openTask}
+              onWipRefused={askForSwap}
+              opening={opening}
+              moving={moving}
+              allDone={allDone}
+              onToggleAllDone={() => setAllDone((value) => !value)}
+              phone={narrow}
+              hidden={narrow && column.name !== tab}
+            />
+          ))}
+        </ColumnTabs>
         {openedTask && (
           <TaskPanel
             // Remounts if the Task gains or loses its Issue, so the fields start from its text.
@@ -163,13 +242,31 @@ export function Board(props: {
             task={openedTask}
             onClose={() => showPanel(null)}
             opening={opening}
+            moving={moving}
             noteDrafts={noteDrafts}
+            alerts={alertsInPanel && alerts}
           />
         )}
       </div>
     </div>
     </DndContext>
     </>
+  )
+}
+
+/**
+ * Why a move failed. With `scrollTo`, as in the phone layout, where the **Move** used may be far
+ * down the page or the panel, it scrolls into view.
+ */
+function MoveError({ message, scrollTo }: { message: string; scrollTo: boolean }) {
+  const alert = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (scrollTo) alert.current?.scrollIntoView({ block: 'nearest' })
+  }, [scrollTo])
+  return (
+    <p ref={alert} role="alert" style={{ color: 'crimson' }}>
+      Could not move the Task: {message}
+    </p>
   )
 }
 
@@ -181,17 +278,24 @@ function Column(props: {
   onOpen: (task: CardTask) => void
   onWipRefused: (swap: PendingSwap) => void
   opening: Opening
+  moving: Moving
   allDone?: boolean
   onToggleAllDone?: () => void
   /** Only the Now strip carries the WIP status. */
   wip?: { count: number; target: number; cap: number; over_target: boolean }
+  /** In the phone layout, where its controls are big enough to tap and its Cards have **Move**. */
+  phone: boolean
+  /** Kept mounted out of sight, so that a Task half written here stays. Nothing drops on it. */
+  hidden?: boolean
 }) {
   const [adding, setAdding] = useState(false)
-  const { setNodeRef } = useDroppable({ id: `column-${props.name}` })
+  const { setNodeRef } = useDroppable({ id: `column-${props.name}`, disabled: props.hidden })
   return (
     <section
       ref={setNodeRef}
       aria-label={props.label}
+      className={props.phone ? 'phone-column' : undefined}
+      hidden={props.hidden}
       style={{
         flex: 1,
         minWidth: 0,
@@ -238,6 +342,8 @@ function Column(props: {
               task={task}
               onOpen={props.onOpen}
               opening={props.opening}
+              moving={props.phone ? props.moving : undefined}
+              hidden={props.hidden}
             />
           ))}
         </ul>
@@ -258,14 +364,22 @@ function SortableCard({
   task,
   onOpen,
   opening,
+  moving,
+  hidden,
 }: {
   task: CardTask
   onOpen: (task: CardTask) => void
   opening: Opening
+  /** Given in the phone layout, for the Card's **Move**. */
+  moving?: Moving
+  /** Its Column is out of sight, so nothing is dragged to or from it. */
+  hidden?: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
+    disabled: hidden,
   })
+  const touch = useTouchInput()
   return (
     <li
       ref={setNodeRef}
@@ -276,6 +390,12 @@ function SortableCard({
         // Long unbroken titles and label names wrap rather than widen the column's Cards.
         minWidth: 0,
         overflowWrap: 'anywhere',
+        // Holding a Card picks it up, so it must not select text or open the browser's menu.
+        ...(touch && {
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }),
       }}
       {...attributes}
       {...listeners}
@@ -295,18 +415,22 @@ function SortableCard({
           task.handoff_note && <HandoffNotePreview note={task.handoff_note} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
-      <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid' }}>
+      <div {...noDrag} style={{ display: 'grid', gap: '0.4rem' }}>
         <SessionControls task={task} opening={opening} />
+        {moving && <MoveButton task={task} moving={moving} />}
       </div>
       {task.issue_url && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}>
+        <div
+          className="card-issue"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}
+        >
           {/* Outside the button: a link can't nest in it. Pressing it must not start a drag. */}
           <a
             href={task.issue_url}
             target="_blank"
             rel="noreferrer"
             aria-label={`Open issue #${task.issue_number} on GitHub`}
-            onPointerDown={(e) => e.stopPropagation()}
+            {...noDrag}
           >
             #{task.issue_number}
           </a>

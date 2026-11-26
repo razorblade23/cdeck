@@ -6,7 +6,8 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { copyToClipboard } from './clipboard'
-import { handleKeys } from './keys'
+import { handleKeys, keySequence, type Key } from './keys'
+import { scrollOnSwipe } from './swipeScroll'
 
 /** Why a Terminal is not showing its Session live. */
 export type Status =
@@ -22,9 +23,18 @@ type ControlMessage = { type: 'ended' } | { type: 'error'; reason: string; messa
 export type ScreenHandle = {
   /** Have what is typed go to the screen, and so to the Session. */
   focus: () => void
+  /** Send the key as typed input, leaving the focus where it is. */
+  press: (key: Key) => void
+  /** Paste the text, as the browser's own paste does, leaving the focus where it is. */
+  paste: (text: string) => void
+  /** The text now on the screen, a line to a row, without what has scrolled out of view. */
+  readText: () => string
 }
 
 export const BACKGROUND = '#111111'
+export const FONT_FAMILY =
+  'ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace'
+export const FONT_SIZE = 14
 
 const MAX_SIZE = 1000 // the most columns or rows the server accepts
 
@@ -48,7 +58,8 @@ const ALTERNATE_SCREEN = 1049
  * running. `onStatus` is told null while the Session is shown live, and must be stable, as a new
  * one would start over. So does changing `readOnly`, which is a property of the connection: on a
  * read-only one the server drops all typed but the mouse wheel. Each new screen takes the keys,
- * unless `shouldFocus` says otherwise as it appears.
+ * unless `shouldFocus` says otherwise as it appears. What goes to the Session as text, typed or
+ * not, goes as `rewriteInput` returns it.
  */
 export function TerminalScreen({
   ref,
@@ -56,20 +67,37 @@ export function TerminalScreen({
   readOnly,
   onStatus,
   shouldFocus,
+  rewriteInput,
 }: {
   ref?: Ref<ScreenHandle>
   taskId: number
   readOnly: boolean
   onStatus: (status: Status | null) => void
   shouldFocus?: () => boolean
+  rewriteInput?: (data: string) => string
 }) {
   const container = useRef<HTMLDivElement>(null)
   const shownTerminal = useRef<Terminal>(null)
-  useImperativeHandle(ref, () => ({ focus: () => shownTerminal.current?.focus() }), [])
-  // In a ref, as a new one must not start the screen over.
+  // The terminal itself drops input while there is no live Session to take it.
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => shownTerminal.current?.focus(),
+      press: (key) => {
+        const terminal = shownTerminal.current
+        terminal?.input(keySequence(key, terminal.modes.applicationCursorKeysMode))
+      },
+      paste: (text) => shownTerminal.current?.paste(text),
+      readText: () => (shownTerminal.current ? visibleText(shownTerminal.current) : ''),
+    }),
+    [],
+  )
+  // In refs, as new ones must not start the screen over.
   const asksForFocus = useRef(shouldFocus)
+  const rewrites = useRef(rewriteInput)
   useLayoutEffect(() => {
     asksForFocus.current = shouldFocus
+    rewrites.current = rewriteInput
   })
 
   useEffect(() => {
@@ -80,8 +108,8 @@ export function TerminalScreen({
       altClickMovesCursor: false,
       cursorBlink: true,
       disableStdin: true, // until there is a Session to type into
-      fontFamily: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace',
-      fontSize: 14,
+      fontFamily: FONT_FAMILY,
+      fontSize: FONT_SIZE,
       // With tmux taking the mouse, the way to select in the browser on macOS, as Shift-drag is
       // elsewhere.
       macOptionClickForcesSelection: true,
@@ -99,6 +127,7 @@ export function TerminalScreen({
     handleKeys(terminal)
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
+    const stopSwipeScroll = scrollOnSwipe(terminal)
     shownTerminal.current = terminal
     fit.fit()
 
@@ -174,7 +203,7 @@ export function TerminalScreen({
     }
 
     const encoder = new TextEncoder()
-    terminal.onData((data) => send(encoder.encode(data)))
+    terminal.onData((data) => send(encoder.encode(rewrites.current?.(data) ?? data)))
     // Some mouse reports are bytes rather than text, one to a character.
     terminal.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))))
     terminal.onResize(sendSize)
@@ -192,12 +221,34 @@ export function TerminalScreen({
       // Leaving is no news to anyone: the handlers go before the socket does.
       socket.onmessage = socket.onclose = null
       socket.close()
+      stopSwipeScroll()
       terminal.dispose()
     }
   }, [taskId, readOnly, onStatus])
 
   // The fit addon measures this element, so it must have no padding of its own.
   return <div ref={container} style={{ height: '100%', overflow: 'hidden' }} />
+}
+
+/**
+ * The text of the rows in view. A line xterm.js wrapped is joined up again. Blanks at the end of a
+ * line, and blank lines at the end of the screen, are left out.
+ */
+function visibleText(terminal: Terminal): string {
+  const buffer = terminal.buffer.active
+  const lines: string[] = []
+  for (let row = 0; row < terminal.rows; row++) {
+    const line = buffer.getLine(buffer.viewportY + row)
+    // A row that runs on into the next keeps its blanks, as they are inside the line.
+    const runsOn = buffer.getLine(buffer.viewportY + row + 1)?.isWrapped ?? false
+    const text = line?.translateToString(!runsOn) ?? ''
+    if (row > 0 && line?.isWrapped) lines[lines.length - 1] += text
+    else lines.push(text)
+  }
+  return lines
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trimEnd()
 }
 
 /**

@@ -1,14 +1,19 @@
 export const READ_ONLY_COLOUR = '#ffbf00'
 
-/** Switches a Terminal between interactive and read-only, and says when it is the latter. */
+/**
+ * Switches a Terminal between interactive and read-only, and says when it is the latter. With
+ * `warningOnly`, it only says so, with no switch.
+ */
 export function ReadOnlyToggle({
   readOnly,
   disabled,
   onChange,
+  warningOnly = false,
 }: {
   readOnly: boolean
   disabled: boolean
   onChange: (readOnly: boolean) => void
+  warningOnly?: boolean
 }) {
   return (
     <div
@@ -25,7 +30,7 @@ export function ReadOnlyToggle({
           Read-only: typing does nothing
         </strong>
       )}
-      <label>
+      <label style={{ display: warningOnly ? 'none' : undefined }}>
         <input
           type="checkbox"
           checked={readOnly}
