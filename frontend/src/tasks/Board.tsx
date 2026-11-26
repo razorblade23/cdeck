@@ -265,7 +265,7 @@ function MoveError({ message, scrollTo }: { message: string; scrollTo: boolean }
   }, [scrollTo])
   return (
     <p ref={alert} role="alert" style={{ color: 'crimson' }}>
-      Could not move the task: {message}
+      Could not move the Task: {message}
     </p>
   )
 }

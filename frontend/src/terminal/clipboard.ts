@@ -1,5 +1,16 @@
 import type { Terminal } from '@xterm/xterm'
 
+/** Why the user's **Paste** or **Copy all** did nothing, with no clipboard for the page. */
+export const noClipboard = (action: 'paste' | 'copy') =>
+  // Browsers have no clipboard API over plain HTTP to another machine.
+  `Can’t ${action}: the browser gives this page no clipboard. Use HTTPS or localhost.`
+
+/** The same, for a clipboard that is there: what the browser `refused`, as `error` may explain. */
+export function clipboardRefused(action: 'paste' | 'copy', refused: string, error: unknown) {
+  const detail = error instanceof Error ? ` (${error.message})` : ''
+  return `Can’t ${action}: the browser refused ${refused}${detail}`
+}
+
 /**
  * Put what the Session copies, as tmux sends it in an OSC 52 sequence, on the browser's
  * clipboard. Writing only: a request to read the clipboard gets no answer.

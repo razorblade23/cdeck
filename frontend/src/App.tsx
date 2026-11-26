@@ -100,8 +100,6 @@ export default function App() {
           gap: narrow ? '0.5rem' : '1rem',
           padding: narrow ? '0.5rem 0.75rem' : '0.75rem 2rem',
           borderBottom: '1px solid #8884',
-          // The phone layout's Sessions list is placed against the whole header.
-          position: narrow ? 'relative' : undefined,
         }}
       >
         {narrow ? (
@@ -113,7 +111,7 @@ export default function App() {
             >
               Capture idea
             </button>
-            <SessionsMenu compact />
+            <SessionsMenu />
             <HeaderMenu>{headerControls}</HeaderMenu>
           </>
         ) : (

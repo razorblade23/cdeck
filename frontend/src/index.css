@@ -72,6 +72,11 @@ form.fits-phone,
   align-items: center;
 }
 
+/* The Sessions list of the phone layout spans its header, wherever in it the button is. */
+header:has(.phone-sessions-menu) {
+  position: relative;
+}
+
 /* The Sessions list of the phone layout: controls as easy to tap as those on a Card. */
 .phone-sessions :is(button, a) {
   display: inline-flex;

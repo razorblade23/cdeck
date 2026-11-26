@@ -13,9 +13,10 @@ const SWIPE_MIN_SLOPE = 1.5
 /**
  * The phone layout's tabs: one for each Column but Now, with how many Tasks it holds, above the
  * Column shown. A tap on a tab selects it, and so does a swipe to it, left for the one after and
- * right for the one before. A touch that has picked up a Card is no swipe. `children` are those Columns, of which the caller hides all but the
- * selected one. Without `tabbed`, as in the wide layout, the children are laid out as if this
- * were not here, and they stay mounted when that changes.
+ * right for the one before. A touch that has picked up a Card is no swipe. `children` are those
+ * Columns, of which the caller hides all but the selected one. Without `tabbed`, as in the wide
+ * layout, the children are laid out as if this were not here, and they stay mounted when that
+ * changes.
  */
 export function ColumnTabs(props: {
   tabbed: boolean

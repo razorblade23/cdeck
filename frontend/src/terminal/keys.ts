@@ -23,12 +23,14 @@ const ARROWS = { up: 'A', down: 'B', right: 'C', left: 'D' }
 /** A key that can be sent to a Session without being typed. */
 export type Key = keyof typeof SEQUENCES | keyof typeof ARROWS
 
+const isArrow = (key: Key): key is keyof typeof ARROWS => key in ARROWS
+
 /**
  * What a terminal sends for the key. The arrows differ while the program has asked for
  * application cursor keys.
  */
 export function keySequence(key: Key, applicationCursorKeys: boolean): string {
-  if (key === 'up' || key === 'down' || key === 'right' || key === 'left') {
+  if (isArrow(key)) {
     return (applicationCursorKeys ? '\x1bO' : '\x1b[') + ARROWS[key]
   }
   return SEQUENCES[key]

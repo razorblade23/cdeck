@@ -13,22 +13,19 @@ import { SessionStateMarker } from './SessionStateMarker'
  * that over with `showInPlace`, as for a TerminalLink. The Session of the Task `shownTaskId`,
  * already on screen, is left out of the count of those waiting on you.
  *
- * With `compact`, for the phone layout's header, the button shows only the count of those waiting
- * on you, and the panel spans the width of the nearest positioned ancestor. Without it, the panel
- * in the phone layout spans the width of the window, under the button.
+ * In the phone layout the button shows only the count of those waiting on you, and the panel spans
+ * the width of the `<header>` this must then be in, under it.
  */
 export function SessionsMenu({
   onClose,
   onOpenTerminal,
   showInPlace,
   shownTaskId,
-  compact = false,
 }: {
   onClose?: () => void
   onOpenTerminal?: (taskId: number) => void
   showInPlace?: (taskId: number) => boolean
   shownTaskId?: number
-  compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const narrow = useNarrowScreen()
@@ -43,13 +40,17 @@ export function SessionsMenu({
   }
 
   return (
-    <div style={compact ? { flexShrink: 0 } : { position: 'relative', marginLeft: 'auto' }}>
+    <div
+      // Has the header positioned, for the panel to be placed against: see index.css.
+      className={narrow ? 'phone-sessions-menu' : undefined}
+      style={narrow ? { flexShrink: 0 } : { position: 'relative', marginLeft: 'auto' }}
+    >
       <button
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
-        style={compact ? { whiteSpace: 'nowrap' } : undefined}
+        style={narrow ? { whiteSpace: 'nowrap' } : undefined}
       >
-        {compact ? (
+        {narrow ? (
           // With no list there is no number waiting, and `count` says why: "…" or "?".
           `${waiting ?? count} waiting`
         ) : (
@@ -64,19 +65,9 @@ export function SessionsMenu({
           aria-label="Live Sessions"
           className={narrow ? 'phone-sessions' : undefined}
           style={{
-            ...(compact
-              ? { position: 'absolute', left: 8, right: 8, top: 'calc(100% + 4px)' }
-              : narrow
-                ? // The button may be anywhere along its bar. With no `top`, a fixed panel
-                  // stays at the height it has in the flow, which is under the button.
-                  { position: 'fixed', left: 8, right: 8, marginTop: 4 }
-                : {
-                    position: 'absolute',
-                    right: 0,
-                    width: '24rem',
-                    maxWidth: '90vw',
-                    top: 'calc(100% + 4px)',
-                  }),
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            ...(narrow ? { left: 8, right: 8 } : { right: 0, width: '24rem', maxWidth: '90vw' }),
             zIndex: LAYERS.sessionsMenu,
             maxHeight: '70vh',
             overflowY: 'auto',
