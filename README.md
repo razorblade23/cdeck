@@ -89,7 +89,7 @@ In the phone layout the board is one Column wide, with nothing to scroll sideway
 - **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project.
 - **+** adds a Task to Now or to the Column you are viewing. In **Done**, **Show all** brings in the Tasks finished more than 14 days ago, which the tab's count leaves out until then.
 
-Cards and what is on them work as on a wider window, with bigger controls to tap, and each Card also has [**Move**](#move). With a mouse, a Card drags between Now and the Column you are viewing, as only those show. Dragging a Card by touch may compete with scrolling and swiping.
+Cards and what is on them work as on a wider window, with bigger controls to tap, and each Card also has [**Move**](#move). With a mouse, a Card drags between Now and the Column you are viewing, as only those show. By touch, [hold a Card to drag it](#hold-to-drag) up or down its own Column.
 
 ### Move
 
@@ -100,7 +100,17 @@ In the [phone layout](#phone-layout), each Card and the [Task panel](#task-panel
 - Moving a Task with a live Session to **Done** first asks whether to **Stop** the Session, **Keep it running** or **Cancel**.
 - A move that fails says why, and the Task stays where it was.
 
-A wider window has no **Move**: drag its Cards.
+A wider window has no **Move**: drag its Cards, by touch [holding them first](#hold-to-drag).
+
+### Hold to drag
+
+By touch, press and hold a Card for a moment, until it fades, then drag it. A swipe that starts on a Card without that pause moves no Card: it scrolls, or in the phone layout changes tab. Holding a Card's Issue link, **Move**, or its Session state and controls picks nothing up.
+
+- In the [phone layout](#phone-layout), dragging reorders a Card within its Column, Now included. To change its Column, use [**Move**](#move).
+- In the wider layout, at any width that gets it, a held Card drags between Columns as with a mouse.
+- **Done** stays in the order its Tasks were finished, the newest first.
+
+A move made this way is like any other: moving into a full Now offers a Swap, and moving a Task with a live Session to Done asks whether to **Stop** it. This goes by what touches the Card, at any width: a mouse drags as soon as it moves, without holding, and in a narrow window too it drags between Columns.
 
 ### Task panel and dialogs
 
