@@ -4,6 +4,7 @@ export const LAYERS = {
   sessionsMenu: 20,
   headerMenu: 25,
   taskPanel: 26, // full screen, in the phone layout
+  selectText: 27, // fills the window, over the Terminal and its page's bar
   phoneDialog: 28, // above the Task panel, from which dialogs are opened
   quickCapture: 30,
 }

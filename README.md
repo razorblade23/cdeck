@@ -89,11 +89,32 @@ In the phone layout the board is one Column wide, with nothing to scroll sideway
 - **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project.
 - **+** adds a Task to Now or to the Column you are viewing. In **Done**, **Show all** brings in the Tasks finished more than 14 days ago, which the tab's count leaves out until then.
 
-Cards and what is on them work as on a wider window, with bigger controls to tap. With a mouse, a Card drags between Now and the Column you are viewing, as only those show. Dragging a Card by touch may compete with scrolling and swiping.
+Cards and what is on them work as on a wider window, with bigger controls to tap, and each Card also has [**Move**](#move). With a mouse, a Card drags between Now and the Column you are viewing, as only those show. By touch, [hold a Card to drag it](#hold-to-drag) up or down its own Column.
+
+### Move
+
+In the [phone layout](#phone-layout), each Card and the [Task panel](#task-panel-and-dialogs) have a **Move** button, which changes a Task's Column. Tap it, then **Now**, **Next**, **Later** or **Done**; the Task's own Column can't be picked, and tapping **Move** again leaves the Task where it is.
+
+- The Task goes to the bottom of the Column. In **Done** it goes to the top instead, as Done always lists the newest finished first.
+- Moving into a full **Now** asks for a **Swap**, so that the WIP limit holds: pick the Task that leaves and where it goes, or **Cancel**.
+- Moving a Task with a live Session to **Done** first asks whether to **Stop** the Session, **Keep it running** or **Cancel**.
+- A move that fails says why, and the Task stays where it was.
+
+A wider window has no **Move**: drag its Cards, by touch [holding them first](#hold-to-drag).
+
+### Hold to drag
+
+By touch, press and hold a Card for a moment, until it fades, then drag it. A swipe that starts on a Card without that pause moves no Card: it scrolls, or in the phone layout changes tab. Holding a Card's Issue link, **Move**, or its Session state and controls picks nothing up.
+
+- In the [phone layout](#phone-layout), dragging reorders a Card within its Column, Now included. To change its Column, use [**Move**](#move).
+- In the wider layout, at any width that gets it, a held Card drags between Columns as with a mouse.
+- **Done** stays in the order its Tasks were finished, the newest first.
+
+A move made this way is like any other: moving into a full Now offers a Swap, and moving a Task with a live Session to Done asks whether to **Stop** it. This goes by what touches the Card, at any width: a mouse drags as soon as it moves, without holding, and in a narrow window too it drags between Columns.
 
 ### Task panel and dialogs
 
-In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume and the Handoff note to **Close**, **Delete** and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
+In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume, [**Move**](#move) and the Handoff note to **Close**, **Delete** and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
 
 The dialogs, which ask for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
 
@@ -101,9 +122,21 @@ A wider window shows the panel beside the board, as before.
 
 ### Back button
 
-In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel or dialog instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, the Sessions list or the browser's own confirmation questions.
+In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel or dialog instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, the Sessions list, [Select text](#select-text) or the browser's own confirmation questions.
 
 In a wider window, a phone held sideways included, back moves between pages as before: close the panel and dialogs with their buttons.
+
+### Quick capture
+
+With touch input (the same `pointer: coarse` condition as the [key bar](#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, **Capture idea** in the header opens quick capture.
+
+### Ideas, Projects and Sessions
+
+You manage them in the phone layout as on a wider window, with each screen fitting its width:
+
+- **Ideas**: choose **Inbox** in the **Menu**, or tap **Ideas** beside the Project's name on its board. Filter by Project, and **Edit**, **Promote** or **Drop** an Idea.
+- **Projects**: **New project**, **Edit project** and **Archived projects**, where **Unarchive** is, are in the **Menu**. **Archive project** and **Sync now** are above the board.
+- **Sessions**: tap the waiting count in the header for the [Sessions](#sessions) list, with **Open terminal**, **Stop** and the attach command with its **Copy** button. Should copying fail, the command is left selected, to copy by hand.
 
 ### The Focus view and the Terminal page
 
@@ -186,7 +219,7 @@ With two Tasks in Now, the buttons in its bar switch to the other. The switch is
 
 It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. What you have typed there stays with its Task while another is shown, until you leave the Focus view. **Show details** reveals the Task's body and a link to its Issue.
 
-- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, the [key bar](#key-bar), copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
+- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, the [key bar](#key-bar), [Select text](#select-text), copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
 - Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
 
 Start, Resume and Stop keep you in the Focus view. A Session that ends, however it ends, gives way to the Handoff note; unlike on the Terminal page, its last screen is not kept. The Terminal connects when it is shown and disconnects when you leave or switch Task, which never ends the Session; on coming back, tmux redraws its screen. The page follows [changes](#live-updates) made elsewhere without reloading.
@@ -317,7 +350,7 @@ Links open in a new tab, leaving the Terminal open. For a link whose text may di
 
 A Terminal is interactive when it opens. Tick **Read-only** in its bar to look without touching, so that a stray keypress can't answer a permission prompt: the bar then says so, and cdeck passes nothing you type, paste or click to the Session. Dragging selects nothing in tmux there; Shift-drag (Option-drag on macOS) still selects in the browser, for copying. The mouse wheel still scrolls (leave tmux's copy mode by scrolling to the bottom), and the window still follows your screen's size. cdeck's server enforces this, one connection at a time, so changing the box reconnects, other viewers stay as they are, and a reload opens the Terminal interactive again. The box can't be changed while the Terminal isn't showing the Session live. It guards against slips, not against anyone who can reach cdeck.
 
-The mouse wheel scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
+The mouse wheel, or with touch input [a swipe](#swipe-to-scroll), scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
 
 The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.
 
@@ -337,7 +370,17 @@ With touch input, as on a phone, a row of keys that a phone's keyboard lacks sit
 | Newline | Inserts a newline, as Shift+Enter does. Enter still sends your prompt. |
 | Paste | Pastes your clipboard's text, as Ctrl+V does. The browser may ask your permission first. Where it withholds or refuses the clipboard, as over [plain HTTP](#over-tailscale-with-https) to another machine, a message says why. |
 
-Tapping a key leaves the on-screen keyboard as it was, open or closed. In browsers that support it, Chrome on Android among them, the keyboard shrinks the page, so that Claude Code's prompt and the key bar stay above it. The keys are disabled while the Terminal is **Read-only** or not showing the Session live.
+Tapping a key leaves the on-screen keyboard as it was, open or closed. In browsers that support it, Chrome on Android among them, the keyboard shrinks the page, so that Claude Code's prompt and the key bar stay above it. The keys are disabled while the Terminal is **Read-only** or not showing the Session live; [**Select text**](#select-text), at the start of the bar, still works then.
+
+#### Select text
+
+**Select text**, at the start of the [key bar](#key-bar) and so offered with touch input, shows what is on the Terminal's screen as ordinary text, filling the window. Press and hold to select part of it, and copy it with your phone's own handles, or tap **Copy all** to copy the whole of it. Where the browser withholds or refuses the clipboard, as over [plain HTTP](#over-tailscale-with-https) to another machine, **Copy all** says why, and the text stays there to copy by hand. **Close** returns you to the Terminal. Opening Select text puts the on-screen keyboard away; tap the Terminal to bring it back.
+
+It covers one screen: the text as it was when you tapped the button, which stays still while Claude Code writes on. There is no longer history to offer, so to copy earlier text, scroll to it first. It also works on a **Read-only** Terminal and, on the Terminal page, on the kept screen of an ended Session. In the [Focus view](#focus-view), a Session that ends takes its Terminal away, and Select text with it.
+
+#### Swipe to scroll
+
+With touch input, swipe on the Terminal to scroll it, on the Terminal page and in the Focus view: swipe down to go back through the conversation, and up to come forward again. It turns the mouse wheel, a notch for each line of text your finger travels, so it scrolls [as the wheel does](#keys-copy-and-paste-and-links), with either Claude Code renderer and in a **Read-only** Terminal too. With the classic renderer, swipe up to the bottom to leave tmux's copy mode. Swiping needs the Session shown live. Scrolling stops when your finger does: a flick does not carry on. A tap focuses the Terminal for typing, as before.
 
 ### Several viewers and your own tmux
 

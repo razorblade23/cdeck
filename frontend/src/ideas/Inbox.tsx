@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useNarrowScreen } from '../layout'
 import type { Project } from '../projects/api'
 import { PromoteDialog } from './PromoteDialog'
 import { useDropIdea, useInbox, useUpdateIdea, type Idea, type InboxFilter } from './api'
@@ -9,6 +10,7 @@ type Props = { projects: Project[] }
 export function Inbox({ projects }: Props) {
   const [filter, setFilter] = useState<InboxFilter>('all')
   const inbox = useInbox(filter)
+  const narrow = useNarrowScreen()
 
   return (
     <>
@@ -17,6 +19,7 @@ export function Inbox({ projects }: Props) {
         Show{' '}
         <select
           aria-label="Filter by project"
+          style={{ maxWidth: '100%' }}
           value={String(filter)}
           onChange={(e) => {
             const v = e.target.value
@@ -35,9 +38,20 @@ export function Inbox({ projects }: Props) {
       {inbox.isPending && <p>Loading…</p>}
       {inbox.isError && <p role="alert">Could not load the Inbox.</p>}
       {inbox.data && inbox.data.length === 0 && (
-        <p>Nothing to triage. Press i to capture an Idea.</p>
+        // The phone layout's header has a button for it, and a phone has no key to press.
+        <p>Nothing to triage. {narrow ? 'Tap Capture idea' : 'Press i'} to capture an Idea.</p>
       )}
-      <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 8, maxWidth: '40rem' }}>
+      <ul
+        style={{
+          listStyle: 'none',
+          padding: 0,
+          display: 'grid',
+          // Never wider than the screen, however long a Project's name.
+          gridTemplateColumns: 'minmax(0, 1fr)',
+          gap: 8,
+          maxWidth: '40rem',
+        }}
+      >
         {inbox.data?.map((idea) => (
           <IdeaRow key={idea.id} idea={idea} projects={projects} />
         ))}
@@ -90,6 +104,7 @@ function IdeaRow({ idea, projects }: { idea: Idea; projects: Project[] }) {
 
 function EditIdea(props: { idea: Idea; projects: Project[]; onDone: () => void }) {
   const update = useUpdateIdea(props.idea.id)
+  const narrow = useNarrowScreen()
   const [text, setText] = useState(props.idea.text)
   const [projectId, setProjectId] = useState<number | null>(props.idea.project_id)
 
@@ -103,7 +118,11 @@ function EditIdea(props: { idea: Idea; projects: Project[]; onDone: () => void }
   }
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: 6 }}>
+    <form
+      onSubmit={submit}
+      className={narrow ? 'fits-phone' : undefined}
+      style={{ display: 'grid', gap: 6 }}
+    >
       <textarea
         aria-label="Idea"
         value={text}
