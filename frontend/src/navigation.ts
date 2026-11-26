@@ -1,6 +1,7 @@
 /** The app's own routing: the board at any path but those of the Focus view and the Terminals. */
 
-import { useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
+import { isNarrowScreen, subscribeNarrowScreen } from './layout'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 const FOCUS_VIEW_PATH = /^\/focus\/?$/
@@ -11,11 +12,13 @@ export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 
 /**
  * Go to another of the app's paths, as a new entry in the browser's history. Going to the present
- * path does nothing.
+ * path does nothing. From a history entry that stands for something open over the page (see
+ * useBackToClose), the new path takes that entry's place, so that going back skips it.
  */
 export function navigate(path: string) {
   if (path === window.location.pathname) return
-  window.history.pushState(null, '', path)
+  if (historyDepth() > 0) window.history.replaceState(null, '', path)
+  else window.history.pushState(null, '', path)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
@@ -27,6 +30,70 @@ function subscribe(onChange: () => void) {
 }
 
 const usePath = () => useSyncExternalStore(subscribe, () => window.location.pathname)
+
+// What is open over the page, such as a panel or a dialog, as the way to close each, the one
+// opened last at the end. In the phone layout each gets a history entry of its own, of the same
+// path, for the browser's back button to leave. An entry's depth is how many are open at it.
+const openLayers: Array<() => void> = []
+// Whether a history.go() is under way: it takes effect later, with a popstate.
+let goingBack = false
+
+function historyDepth(): number {
+  return (window.history.state as { depth?: number } | null)?.depth ?? 0
+}
+
+/** Adds or leaves history entries until there is one for each layer, or none in the wide layout. */
+function matchHistory() {
+  if (goingBack) return
+  const wanted = isNarrowScreen() ? openLayers.length : 0
+  const surplus = historyDepth() - wanted
+  if (surplus > 0) {
+    goingBack = true
+    window.history.go(-surplus)
+    return
+  }
+  for (let depth = historyDepth() + 1; depth <= wanted; depth++) {
+    window.history.pushState({ depth }, '')
+  }
+}
+
+// A reload keeps its entry's depth, but nothing open.
+if (historyDepth() > 0) window.history.replaceState(null, '')
+subscribeNarrowScreen(matchHistory)
+window.addEventListener('popstate', (event) => {
+  if (!event.isTrusted) return // navigate()'s own
+  const closing = isNarrowScreen() ? openLayers.slice(historyDepth()) : []
+  if (goingBack || closing.length === 0) {
+    // Our own going back has arrived, or there is nothing to close. An entry left over from
+    // something no longer open is then left too.
+    goingBack = false
+    matchHistory()
+  } else {
+    closing.reverse().forEach((close) => close())
+  }
+})
+
+/**
+ * In the phone layout, has the browser's back button (Android's back) call `onClose` instead of
+ * leaving the page, while `open`. Of several open at once, back closes only the one opened last.
+ * `onClose` must end in `open` turning false or the caller being unmounted. In the wide layout
+ * the back button is left alone.
+ */
+export function useBackToClose(onClose: () => void, open = true) {
+  const close = useEffectEvent(onClose)
+  useEffect(() => {
+    if (!open) return
+    // Listed in the wide layout too, so that the order holds should the window narrow.
+    const layer = () => close()
+    openLayers.push(layer)
+    // Later, so that what opens and closes at once, or is mounted twice over, settles first.
+    queueMicrotask(matchHistory)
+    return () => {
+      openLayers.splice(openLayers.indexOf(layer), 1)
+      queueMicrotask(matchHistory)
+    }
+  }, [open])
+}
 
 /** The id of the Task whose Terminal the address asks for, or null for another page. */
 export function useTerminalTaskId(): number | null {

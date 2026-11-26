@@ -21,7 +21,7 @@ import {
 } from './api'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
-import { openTerminal } from '../navigation'
+import { openTerminal, useBackToClose } from '../navigation'
 import { HandoffNotePreview } from './HandoffNote'
 import { useNoteDrafts } from './noteDrafts'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
@@ -49,6 +49,10 @@ export function Board(props: {
   const narrow = useNarrowScreen()
   // The Column the phone layout shows below Now.
   const [tab, setTab] = useState<TabColumn>('next')
+  const openedTask =
+    board.data && COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
+  // Here, not in the panel, which is remounted when its Task is linked.
+  useBackToClose(() => showPanel(null), openedTask !== undefined)
 
   function onDragEnd({ active, over }: DragEndEvent) {
     if (!over || !board.data) return
@@ -108,22 +112,28 @@ export function Board(props: {
   // A failed refetch keeps the board last loaded, so an open panel and its drafts survive.
   if (!board.data) return <p role="alert">Could not load the board.</p>
 
-  const openedTask = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
   const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
+  const alerts = (
+    <>
+      {move.isError && !wipRefusal(move.error) && (
+        <p role="alert" style={{ color: 'crimson' }}>
+          Could not move the task: {move.error.message}
+        </p>
+      )}
+      {refusal && <SessionError {...refusal} />}
+      {board.data.sessions_error && (
+        <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
+          Sessions are unavailable: {board.data.sessions_error}
+        </p>
+      )}
+    </>
+  )
+  // The full-screen panel hides the top of the board, so it shows these itself.
+  const alertsInPanel = narrow && openedTask !== undefined
 
   return (
     <>
-    {move.isError && !wipRefusal(move.error) && (
-      <p role="alert" style={{ color: 'crimson' }}>
-        Could not move the task: {move.error.message}
-      </p>
-    )}
-    {refusal && <SessionError {...refusal} />}
-    {board.data.sessions_error && (
-      <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
-        Sessions are unavailable: {board.data.sessions_error}
-      </p>
-    )}
+    {!alertsInPanel && alerts}
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}>
     {dialogs}
     {pendingDone && (
@@ -193,6 +203,7 @@ export function Board(props: {
             onClose={() => showPanel(null)}
             opening={opening}
             noteDrafts={noteDrafts}
+            alerts={alertsInPanel && alerts}
           />
         )}
       </div>
