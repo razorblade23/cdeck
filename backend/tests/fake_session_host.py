@@ -3,9 +3,11 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import count
 
 from cdeck.session_host import (
     Conversation,
+    Exchange,
     LiveSession,
     ReportedState,
     SessionHostError,
@@ -75,6 +77,14 @@ class FakeSessionHost:
         self._live: dict[int, datetime] = {}
         self._reported: dict[int, ReportedState] = {}
         self._conversations: dict[int, str] = {}
+        # The exchange of each live Session's last finished turn, by Task id, and those of ended
+        # Sessions that have not been discarded.
+        self._exchanges: dict[int, Exchange] = {}
+        self._ended_exchanges: dict[str, Exchange] = {}
+        self._exchange_ids = count(1)
+        self.pickups = 0  # how often the exchanges of ended Sessions have been asked for
+        # The Tasks whose exchanges cannot be discarded.
+        self.undiscardable: set[int] = set()
         self.attachments: list[FakeAttachment] = []
         # Set to make every attach fail with this message.
         self.attach_failure: str | None = None
@@ -96,6 +106,8 @@ class FakeSessionHost:
         self.after_launch: Callable[[], object] | None = None
         self.during_listing: Callable[[], object] | None = None
         self.during_stop: Callable[[], object] | None = None
+        # Called once, as an exchange is about to be discarded.
+        self.during_discard: Callable[[], object] | None = None
 
     def launch(
         self,
@@ -115,7 +127,7 @@ class FakeSessionHost:
         if during_launch is not None:
             during_launch()
         if self.launch_failure is not None:
-            self._live.pop(task_id, None)
+            self._close(task_id)
             raise SessionHostError(self.launch_failure, output=self.launch_output)
         if task_id not in self._live:
             raise SessionHostError("The Session was stopped while Claude Code was starting.")
@@ -125,6 +137,7 @@ class FakeSessionHost:
 
     def open(self, task_id: int, started_at: datetime | None = None) -> None:
         """Have a live Session for the Task, as one launched earlier would be."""
+        self._close(task_id)  # a Task has one at a time
         self._live[task_id] = started_at or datetime.now(UTC)
         self._reported.pop(task_id, None)  # a new Session has reported nothing
         self._conversations.pop(task_id, None)
@@ -153,9 +166,41 @@ class FakeSessionHost:
         """When the Task's live Session started."""
         return self._live[task_id]
 
+    def finish_turn(
+        self, task_id: int, reply: str, prompt: str = "go on", finished_at: datetime | None = None
+    ) -> None:
+        """Have the main agent finish a turn in the Task's live Session, whose exchange takes the
+        place of the one before.
+        """
+        self._exchanges[task_id] = Exchange(
+            task_id=task_id,
+            prompt=prompt,
+            reply=reply,
+            finished_at=finished_at or datetime.now(UTC),
+            session_launched_at=self._live[task_id],
+            id=str(next(self._exchange_ids)),
+        )
+
+    def leave_exchange(self, task_id: int, reply: str, finished_at: datetime | None = None) -> None:
+        """Leave the exchange of a Session of the Task that has come and gone without ever being
+        listed as live.
+        """
+        now = datetime.now(UTC)
+        exchange_id = str(next(self._exchange_ids))
+        exchange = Exchange(task_id, "go on", reply, finished_at or now, now, exchange_id)
+        self._ended_exchanges[exchange_id] = exchange
+
     def end(self, task_id: int) -> None:
         """End the Task's Session, as Claude Code exiting would."""
-        del self._live[task_id]
+        assert task_id in self._live
+        self._close(task_id)
+
+    def _close(self, task_id: int) -> None:
+        """End the Task's Session, if it has one, leaving its exchange to be picked up."""
+        self._live.pop(task_id, None)
+        exchange = self._exchanges.pop(task_id, None)
+        if exchange is not None:
+            self._ended_exchanges[exchange.id] = exchange
         self._end_viewers(task_id)
 
     def _end_viewers(self, task_id: int) -> None:
@@ -182,8 +227,21 @@ class FakeSessionHost:
             hook()
         if self.stop_failure is not None:
             raise SessionHostError(self.stop_failure)
-        self._live.pop(task_id, None)
-        self._end_viewers(task_id)
+        self._close(task_id)
+
+    def ended_exchanges(self) -> list[Exchange]:
+        self.pickups += 1
+        if self.listing_failure is not None:
+            raise SessionHostError(self.listing_failure)
+        return list(self._ended_exchanges.values())
+
+    def discard_exchange(self, exchange: Exchange) -> None:
+        hook, self.during_discard = self.during_discard, None
+        if hook is not None:
+            hook()
+        if exchange.task_id in self.undiscardable:
+            raise SessionHostError("Could not remove the exchange.")
+        self._ended_exchanges.pop(exchange.id, None)
 
     def attach(self, task_id: int, columns: int, rows: int) -> FakeAttachment:
         if self.attach_failure is not None:

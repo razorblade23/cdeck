@@ -1,6 +1,6 @@
 """The part of the Session host adapter that runs inside a Session: the hook cdeck gives its
 `claude`, which records the Session state and the conversation on the Session's own tmux session
-(ADR-0005).
+(ADR-0005), and saves the exchange of the last finished turn in a file (ADR-0006).
 
 Claude Code runs this file as a program, with cdeck's interpreter, for each event it names, with
 the event as JSON on standard input and waits for it. So it imports only the standard library,
@@ -64,6 +64,35 @@ EVENTS = (
 PROMPT_NOTIFICATIONS = ("permission_prompt", "elicitation_dialog")  # its types that tell of one
 
 TMUX_TIMEOUT_SECONDS = 2
+
+# The files a Session saves, each named `<the Session's key><one of these>`: the exchange of the
+# last finished turn, as a `SavedExchange` in JSON, and the prompt sent last, as a JSON string,
+# which waits for its turn to finish.
+EXCHANGE_SUFFIX = ".json"
+PROMPT_SUFFIX = ".prompt"
+DRAFT_SUFFIX = ".tmp"  # of a file being written, after the id of the process writing it
+
+
+class SavedExchange(TypedDict):
+    task_id: int
+    launched_at: float  # Unix time; when the Session was launched
+    prompt: str
+    reply: str
+    finished_at: float  # Unix time; when the turn finished
+
+
+class ExchangeDestination(NamedTuple):
+    """Where a Session's hooks save its exchanges, and what they are to say of the Session. The
+    hook is given it as arguments, in this order.
+    """
+
+    directory: str
+    key: str  # the Session's own, which no other Session of any Task has
+    task_id: int
+    launched_at: float  # Unix time
+
+    def path(self, suffix: str) -> str:
+        return os.path.join(self.directory, self.key + suffix)
 
 
 class InputRequest(NamedTuple):
@@ -227,6 +256,52 @@ def _clear_prompts(record: Record, agent: str | None) -> None:
     record["prompts"] = [prompt for prompt in record["prompts"] if prompt["agent"] != agent]
 
 
+def save_exchange(destination: ExchangeDestination, event: dict) -> None:
+    """Save what the event tells of an exchange of the main agent: a prompt as it is sent, and the
+    exchange once its turn has finished with a reply, in place of the one before. Nothing else
+    touches what is saved, so a turn that fails or is interrupted leaves the exchange before it.
+    """
+    if event.get("agent_id") is not None:  # a subagent's
+        return
+    name = event.get("hook_event_name")
+    if name == PROMPT_SUBMITTED:
+        _write_private(destination, PROMPT_SUFFIX, event.get("prompt", ""))
+    elif name == TURN_ENDED:
+        finished_at = time.time()
+        reply = event.get("last_assistant_message")
+        if not reply or not reply.strip():
+            return
+        exchange = SavedExchange(
+            task_id=destination.task_id,
+            launched_at=destination.launched_at,
+            prompt=_pending_prompt(destination),
+            reply=reply,
+            finished_at=finished_at,
+        )
+        _write_private(destination, EXCHANGE_SUFFIX, exchange)
+
+
+def _pending_prompt(destination: ExchangeDestination) -> str:
+    """The prompt sent last; empty if none has been reported."""
+    try:
+        with open(destination.path(PROMPT_SUFFIX), encoding="ascii") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return ""
+
+
+def _write_private(destination: ExchangeDestination, suffix: str, content: object) -> None:
+    """Replace one of the Session's files, all at once, by one only the user can read."""
+    os.makedirs(destination.directory, mode=0o700, exist_ok=True)
+    os.chmod(destination.directory, 0o700)  # whatever the umask, or if it was there already
+    draft = destination.path(f".{os.getpid()}{DRAFT_SUFFIX}")
+    handle = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with open(handle, "w", encoding="ascii") as file:
+        os.fchmod(handle, 0o600)
+        json.dump(content, file)  # escapes everything that isn't ASCII
+    os.replace(draft, destination.path(suffix))
+
+
 def record_event(tmux: str, event: dict) -> None:
     """Bring the record on the tmux session this runs in up to date with the event, if it is one
     of cdeck's Sessions, and with it the Session state and the conversation. The state's time stays
@@ -277,5 +352,15 @@ def _run(tmux: str, *args: str) -> str:
     ).stdout
 
 
-if __name__ == "__main__":  # the argument is the path of tmux
-    record_event(sys.argv[1], json.load(sys.stdin))
+# The arguments are the path of tmux, then an `ExchangeDestination`. A Session launched by an
+# earlier version of cdeck was given only the first, and saves no exchange.
+if __name__ == "__main__":
+    tmux, *saving = sys.argv[1:]
+    event = json.load(sys.stdin)
+    try:
+        if saving:
+            directory, key, task_id, launched_at = saving
+            destination = ExchangeDestination(directory, key, int(task_id), float(launched_at))
+            save_exchange(destination, event)  # first: it is to be saved even if tmux has gone
+    finally:
+        record_event(tmux, event)
