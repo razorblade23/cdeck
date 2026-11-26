@@ -70,7 +70,64 @@ An open page keeps up with the board by itself, without reloading. A change made
 
 cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
-`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll.
+`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
+
+## Handoff notes
+
+A **Handoff note** is a short "where I left off" summary of a Task. cdeck writes it when a Session ends, however it ends, and you can edit, clear or write one in the Task panel or the [Focus view](#focus-view). A Card in Now or Next shows it, cut to two lines, while the Task has no live Session. A Task keeps only the latest. If it changes while you are editing it, the new note is shown beside your text before you save. There is nothing to set up.
+
+### Where a note comes from
+
+A note is made from one **exchange**: the last prompt and Claude's reply to it, from the last finished turn of the main agent. Nothing else of the conversation is used, and a turn that failed or that you interrupted is passed over. cdeck's [hooks](#session-state) save the exchange in a file in `$XDG_DATA_HOME/cdeck/exchanges`, or else `~/.local/share/cdeck/exchanges`, readable only by you, which is removed once cdeck has dealt with it.
+
+Once the Session has ended:
+
+1. The first 200 characters of the reply, on one line, appear at once as the note, marked **Excerpt**.
+2. cdeck has the exchange condensed into two short lines, where the work stands and then the next step, which replace the excerpt a few seconds later.
+
+If that model call fails, or takes longer than 60 seconds, the excerpt stays; the call is not retried, and cdeck's log says why it failed. An automatic note never replaces one from a later turn, and replaces your edit or clearing only if its turn finished after it. A Session with no finished turn leaves the note as it was, and so does one launched by an earlier version of cdeck that saves no exchange. An exchange that cdeck has not dealt with, because it was down or was shut down during the call, is picked up at the next start. Shutting cdeck down ends a call under way, and a call ended by SIGTERM, SIGINT or SIGHUP is likewise left for the next start.
+
+### The model call, its cost and how to turn it off
+
+Each ended Session with a finished turn costs at most one call, on Claude's cheaper Haiku model unless you choose another. It is sent the first 8,000 characters of the prompt and the last 8,000 of the reply, however long the conversation was. None is made for a Task that has been deleted, or whose note is already newer.
+
+cdeck runs `claude -p`, found on its `PATH`, apart from your Sessions, with `--safe-mode --no-session-persistence --tools ""`: it uses no tools, runs none of your hooks (those managed by an administrator still run), saves no session, adds nothing to the resume picker and changes none of your conversations. `CDECK_CLAUDE_ARGS` doesn't apply to it.
+
+It uses your Claude Code login, and counts against its usage. **If `ANTHROPIC_API_KEY` is set in cdeck's environment, Claude Code uses that key instead**, and the calls are billed to it; with an invalid key every call fails, which leaves excerpts.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `CDECK_HANDOFF_SUMMARY` | `true` | Whether the model call is made. With `false`, notes stay excerpts, which cost nothing. |
+| `CDECK_HANDOFF_MODEL` | `haiku` | The model it uses, as `claude --model` takes it. |
+
+Both apply to all Projects.
+
+### Known limits
+
+- A note can be thin when the final reply says little about the work.
+- Claude Code also sends a prompt when a background subagent or shell finishes (`UserPromptSubmit` fires then too), so the saved prompt is not always one you typed.
+- Whatever leaves a Session without a [Session state](#session-state), such as `disableAllHooks`, a managed hook policy or `--bare`, also leaves it without a note.
+
+## Focus view
+
+The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header, or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address still opens on the board.
+
+With two Tasks in Now, the buttons in its bar switch to the other. The switch is not kept: opening or reloading the Focus view shows the top of Now.
+
+It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. What you have typed there stays with its Task while another is shown, until you leave the Focus view. **Show details** reveals the Task's body and a link to its Issue.
+
+- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
+- Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
+
+Start, Resume and Stop keep you in the Focus view. A Session that ends, however it ends, gives way to the Handoff note; unlike on the Terminal page, its last screen is not kept. The Terminal connects when it is shown and disconnects when you leave or switch Task, which never ends the Session; on coming back, tmux redraws its screen. The page follows [changes](#live-updates) made elsewhere without reloading.
+
+**Done** moves the current Task to Done. For one with a live Session it first asks, as the board does, whether to **Stop** the Session, **Keep it running** or **Cancel**. Once the current Task leaves Now, by this button or by a change made elsewhere, the view moves to the other Now Task. With Now empty, it offers the top Next Task of the Project whose board you last viewed (the first Project if you have viewed none, or that one is archived), and **Pull into Now** makes it the current Task. With nothing in that Project's Next, the page says so and offers the way back to the board. Other moves are made on the board.
+
+**Capture idea** in its bar drops an Idea into the Inbox without leaving, with the current Task's Project preselected. So does `i` while neither the Terminal nor an input has the cursor. There is no shortcut for it from inside the Terminal.
+
+**Sessions** in its bar opens the same [list](#sessions) as elsewhere, but its count of those [waiting on you](#waiting-on-you) leaves out the current Task's own Session. **Open terminal** on the other Task in Now switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](#terminal) page.
+
+The cursor goes to the Terminal as you enter, switch Task, **Start** or **Resume**, and closing capture, the Sessions list or the question **Done** asks puts it back there. A Terminal that appears because of a change made elsewhere leaves the keyboard alone, as does any Terminal while you are typing in a field.
 
 ## Sessions
 
@@ -133,7 +190,7 @@ There is nothing to set up. cdeck passes its hooks to each Session it launches, 
 
 A Session in **Needs input** or **Ready** is waiting on you. cdeck shows how many are, across all Projects, so that you notice them from anywhere:
 
-- The header reads like **Sessions: 3 · 2 waiting**, in a Terminal's bar too. With none waiting it reads just **Sessions: 3**.
+- The header reads like **Sessions: 3 · 2 waiting**, in a Terminal's bar too. With none waiting it reads just **Sessions: 3**. In the [Focus view](#focus-view) the number waiting leaves out the current Task's Session.
 - The browser tab title reads like **(2) cdeck**, and has no count when none is waiting.
 
 A Session counts for as long as it is in either state, whether or not you have looked at it, in the browser or with `tmux attach`. The count drops once Claude Code gets going again, within the limits of what [Claude Code reports](#session-state).
@@ -146,7 +203,7 @@ All of this follows [changes](#live-updates) without reloading.
 
 The Terminal shows a Session in the browser: the real Claude Code interface, filling the window, which you type into as in your own terminal, answering prompts and using Escape and Ctrl combinations included.
 
-A successful **Start**, **Resume** or **Stop it and continue** opens the Task's Terminal by itself; one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project, always beside the attach command. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
+A successful **Start**, **Resume** or **Stop it and continue** on the board opens the Task's Terminal by itself (in the [Focus view](#focus-view) it shows there); one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project, always beside the attach command. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
 
 A bar shows the Project and Task title and, while the Session is live, its [Session state](#session-state), with these controls:
 

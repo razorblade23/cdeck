@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from typing import Literal, get_args
 
+from pydantic import BaseModel
 from sqlalchemy import JSON, Column, Index
 from sqlmodel import AutoString, Field, SQLModel
 
@@ -42,6 +43,16 @@ class Idea(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class HandoffNote(BaseModel):
+    """A Task's Handoff note."""
+
+    text: str
+    is_excerpt: bool  # the start of Claude's last reply, not a summary of the work
+    by_user: bool
+    # When the user's edit was made, or when the turn of an automatic note finished.
+    at: datetime
+
+
 class Task(SQLModel, table=True):
     __table_args__ = (Index("ix_task_project_issue", "project_id", "issue_number", unique=True),)
 
@@ -60,5 +71,33 @@ class Task(SQLModel, table=True):
     issue_url: str | None = None
     # The Claude Code conversation of the last Session that launched, which Resume continues.
     conversation_id: str | None = None
+    # The Handoff note. Its time is that of the user's edit, or of the turn of an automatic note,
+    # and tells what may replace it. A cleared note has no text, but keeps who cleared it and when.
+    handoff_text: str | None = None
+    handoff_is_excerpt: bool = False
+    handoff_by_user: bool = False
+    handoff_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+    def write_handoff_note(
+        self, text: str | None, *, is_excerpt: bool, by_user: bool, at: datetime
+    ) -> None:
+        """Replace the Handoff note, or clear it with no text."""
+        self.handoff_text = text
+        self.handoff_is_excerpt = is_excerpt
+        self.handoff_by_user = by_user
+        self.handoff_at = at
+        self.updated_at = utcnow()
+
+    @property
+    def handoff_note(self) -> HandoffNote | None:
+        """The Handoff note; None for a Task without one."""
+        if self.handoff_text is None:
+            return None
+        return HandoffNote(
+            text=self.handoff_text,
+            is_excerpt=self.handoff_is_excerpt,
+            by_user=self.handoff_by_user,
+            at=self.handoff_at,
+        )

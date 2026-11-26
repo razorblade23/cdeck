@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
-from cdeck.board import sync, watch
+from cdeck.board import handoff_pickup, sync, watch
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
@@ -96,6 +96,22 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
     return background_thread("session-watch", run)
 
 
+def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
+    """Write Handoff notes from the exchanges of ended Sessions while the app runs. It looks for
+    them as often as the watch looks at the Session host, but in a thread of its own, so as not to
+    hold the watch up, and with the watch turned off too.
+    """
+    run = partial(
+        handoff_pickup.run_pickup,
+        app.state.engine,
+        app.state.session_host,
+        app.state.changes.publish,
+        settings.session_watch_interval_seconds,
+        settings.handoff_model if settings.handoff_summary else None,
+    )
+    return background_thread("handoff-pickup", run)
+
+
 def create_app(
     settings: Settings | None = None,
     github: GitHub | None = None,
@@ -111,6 +127,7 @@ def create_app(
             closed_on_shutdown(app.state.changes),
             sync_timer(app, settings),
             session_watch(app, settings),
+            pickup_of_exchanges(app, settings),
         ):
             yield
 

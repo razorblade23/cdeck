@@ -57,6 +57,7 @@ def test_a_step_1_database_keeps_its_tasks_as_local_tasks(tmp_path: Path) -> Non
             ("second", None, None),
         ]
         assert [t["has_conversation"] for t in before] == [False, False]
+        assert [t["handoff_note"] for t in before] == [None, None]
 
         never_synced = {"last_synced_at": None, "last_error": None}
         assert client.get("/api/projects/1/board").json()["sync_status"] == never_synced
@@ -112,7 +113,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0005"]
+    assert _version(engine) == ["0006"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:

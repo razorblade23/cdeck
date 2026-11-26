@@ -20,6 +20,8 @@ import {
   type ColumnName,
 } from './api'
 import { openTerminal } from '../navigation'
+import { HandoffNotePreview } from './HandoffNote'
+import { useNoteDrafts } from './noteDrafts'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskPanel } from './TaskPanel'
@@ -37,6 +39,7 @@ export function Board(props: {
   const [allDone, setAllDone] = useState(false)
   const board = useBoard(projectId, allDone)
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
+  const noteDrafts = useNoteDrafts()
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
   const move = useMoveTask(projectId, allDone)
   const { opening, askForSwap, dialogs, refusal } = useSessionOpening(openTerminal)
@@ -85,8 +88,14 @@ export function Board(props: {
     })
   }
 
+  /** Closing the panel, or opening another Task's, gives up the draft of its Handoff note. */
+  function showPanel(taskId: number | null) {
+    if (openTaskId !== null && openTaskId !== taskId) noteDrafts.set(openTaskId, undefined)
+    setOpenTaskId(taskId)
+  }
+
   function openTask(task: CardTask) {
-    if (task.project_id === projectId) setOpenTaskId(task.id)
+    if (task.project_id === projectId) showPanel(task.id)
     else props.onOpenInProject(task.project_id, task.id)
   }
 
@@ -152,8 +161,9 @@ export function Board(props: {
             // Remounts if the Task gains or loses its Issue, so the fields start from its text.
             key={`${openedTask.id}:${openedTask.issue_number}`}
             task={openedTask}
-            onClose={() => setOpenTaskId(null)}
+            onClose={() => showPanel(null)}
             opening={opening}
+            noteDrafts={noteDrafts}
           />
         )}
       </div>
@@ -278,6 +288,11 @@ function SortableCard({
           <small style={{ display: 'block', opacity: 0.7 }}>{task.project_name}</small>
         )}
         {task.title}
+        {/* Only in Now and Next, and only while no Session is known to be live: a live one's
+            state shows instead, and an older note must never stand in for it. */}
+        {(task.column === 'now' || task.column === 'next') &&
+          task.has_session === false &&
+          task.handoff_note && <HandoffNotePreview note={task.handoff_note} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid' }}>

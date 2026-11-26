@@ -7,7 +7,8 @@ import {
   useUpdateProject,
   type Project,
 } from './projects/api'
-import { readLastProjectId, rememberProject } from './projects/lastProject'
+import { FOCUS_PATH, navigate } from './navigation'
+import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
@@ -15,12 +16,7 @@ import { SessionsMenu } from './tasks/SessionsMenu'
 import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
-
-/** True while the user is typing somewhere, so single-key shortcuts must not fire. */
-function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
-}
+import { useShortcut } from './shortcuts'
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox'
 
@@ -32,7 +28,7 @@ export default function App() {
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
-  const current = list.find((p) => p.id === lastId) ?? list[0] ?? null
+  const current = pickProject(list, lastId)
 
   useEffect(() => {
     if (current) rememberProject(current.id)
@@ -41,15 +37,11 @@ export default function App() {
   const [capturing, setCapturing] = useState(false)
 
   // `i` opens quick capture from anywhere, except while typing in an input.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'i' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
-      e.preventDefault()
-      setCapturing(true)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useShortcut('i', () => setCapturing(true))
+
+  // `f` enters the Focus view from the board, except while typing in an input. Not from the
+  // other screens here, whose drafts it would throw away.
+  useShortcut('f', () => navigate(FOCUS_PATH), mode === 'board' && !capturing)
 
   function select(id: number) {
     setLastId(id)
@@ -98,6 +90,7 @@ export default function App() {
         {current && <button onClick={() => setMode('edit')}>Edit project</button>}
         <button onClick={() => setMode('archived')}>Archived projects</button>
         <button onClick={() => setMode('inbox')}>Inbox</button>
+        <button onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
         <SessionsMenu />
       </header>
       {capturing && (

@@ -78,6 +78,11 @@ class Tmux:
     claude: Path
     config: Path
 
+    @property
+    def exchange_dir(self) -> Path:
+        """Where the hosts of this server keep the exchanges Sessions save."""
+        return self.config.parent / "exchanges"
+
     def host(self, **options: Any) -> TmuxSessionHost:
         return TmuxSessionHost(
             **{
@@ -85,6 +90,7 @@ class Tmux:
                 "config_file": str(self.config),
                 "claude_command": str(self.claude),
                 "watch_seconds": 0.2,
+                "exchange_dir": self.exchange_dir,
                 **options,
             }
         )

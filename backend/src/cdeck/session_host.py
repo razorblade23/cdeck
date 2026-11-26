@@ -1,5 +1,6 @@
-"""The Session host adapter: the only code that talks to tmux and `claude`, along with
-`cdeck.session_hook`, its part that runs inside a Session.
+"""The Session host adapter: the only code that talks to tmux and `claude`, along with its other
+parts: `cdeck.session_hook`, which runs inside a Session, `cdeck.exchange_files`, which holds the
+exchanges that Sessions save, and `cdeck.condensing`, which has `claude` condense one.
 
 A Session here is a Session of the glossary, one live run of Claude Code, not a database session.
 Each one is the tmux session named `task-<task id>`, for as long as Claude Code's own pane is in it.
@@ -21,18 +22,35 @@ import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from threading import Event
 from typing import Protocol
+from uuid import uuid4
 
-from cdeck import session_hook
-from cdeck.session_hook import CLAUDE_PANE, CONVERSATION, STATE, SessionState
+from cdeck import condensing, session_hook
+from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
+from cdeck.session_errors import CondensingUnfinished, SessionHostError
+from cdeck.session_hook import (
+    CLAUDE_PANE,
+    CONVERSATION,
+    STATE,
+    ExchangeDestination,
+    SessionState,
+)
 
-
-class SessionHostError(Exception):
-    """A Session could not be launched, listed or stopped. The message is meant for the user."""
-
-    def __init__(self, message: str, output: str | None = None) -> None:
-        super().__init__(message)
-        self.output = output  # what Claude Code printed, if it exited as soon as it started
+__all__ = [
+    "Attachment",
+    "CondensingUnfinished",
+    "Conversation",
+    "Exchange",
+    "LiveSession",
+    "NewConversation",
+    "ReportedState",
+    "ResumedConversation",
+    "SessionHost",
+    "SessionHostError",
+    "SessionState",
+    "TmuxSessionHost",
+]
 
 
 @dataclass(frozen=True)
@@ -127,6 +145,33 @@ class SessionHost(Protocol):
         """
         ...
 
+    def ended_exchanges(self) -> Collection[Exchange]:
+        """The saved exchange of every ended Session that has not been discarded, whether the
+        Session ended a moment ago or long before this host was made. None at all is an empty
+        answer.
+
+        Raises SessionHostError if the Sessions can't be queried, as it then can't tell which
+        have ended.
+        """
+        ...
+
+    def discard_exchange(self, exchange: Exchange) -> None:
+        """Remove an exchange that has been dealt with. One already gone is not an error.
+
+        Raises SessionHostError if it can't be removed.
+        """
+        ...
+
+    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
+        """Condense the exchange, with the model of this name, into the text of a Handoff note
+        of at most two short lines: where the work stands, then the next step. This takes a
+        while. Setting `stop` cuts it short, ending whatever it runs.
+
+        Raises SessionHostError if no note comes of it, as CondensingUnfinished if that is
+        because it was cut short, by `stop` or from outside.
+        """
+        ...
+
     def attach(self, task_id: int, columns: int, rows: int) -> Attachment:
         """Join a viewer, with a screen of this size, to the Task's live Session. The attachment
         of a Session that isn't there ends at once.
@@ -154,6 +199,9 @@ READ_BYTES = 65_536  # the most of a viewer's output taken at once
 CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is killed
 
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
+# A tmux pane option on Claude's pane holding the Session's key, under which its hooks save its
+# exchanges. A Session launched by an earlier version of cdeck has none.
+SESSION_KEY = "@cdeck_key"
 # How long Claude Code lets a hook run.
 HOOK_TIMEOUT_SECONDS = 5
 # The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
@@ -229,6 +277,18 @@ def _session_name(task_id: int) -> str:
     return f"task-{task_id}"
 
 
+@dataclass(frozen=True)
+class _ClaudePane:
+    """Claude's pane in a live Session, as tmux lists it."""
+
+    task_id: int
+    created: str  # when its tmux session was, in Unix time
+    # The values of the options `STATE`, `CONVERSATION` and `SESSION_KEY`, each empty unless set.
+    state: str
+    conversation: str
+    key: str
+
+
 class TmuxSessionHost:
     """Runs each Session as `claude` in a tmux session, which closes when `claude` exits, along
     with any panes and windows the user added to it.
@@ -239,6 +299,9 @@ class TmuxSessionHost:
     By default it uses the user's default tmux server, so a plain `tmux attach` works.
     `socket_name` (tmux's `-L`) and `config_file` (`-f`) point it elsewhere. `claude_args` is
     a string of extra `claude` arguments, split as a shell would split it but run by none.
+    `exchange_dir` is the directory, cdeck's own, where Sessions save their exchanges; by default
+    one in the user's data directory. An exchange is condensed by a `claude` of its own, run
+    there, which gets none of `claude_args` and is ended after `condense_timeout_seconds`.
     """
 
     def __init__(
@@ -249,12 +312,16 @@ class TmuxSessionHost:
         socket_name: str | None = None,
         config_file: str | None = None,
         watch_seconds: float = WATCH_SECONDS,
+        exchange_dir: str | os.PathLike[str] | None = None,
+        condense_timeout_seconds: float = condensing.TIMEOUT_SECONDS,
     ) -> None:
         self._claude_command = claude_command
         self._claude_args = shlex.split(claude_args)
         self._socket = [] if socket_name is None else ["-L", socket_name]
         self._config = [] if config_file is None else ["-f", config_file]
         self._watch_seconds = watch_seconds
+        self._condense_timeout_seconds = condense_timeout_seconds
+        self._exchanges = ExchangeFiles(exchange_dir)
 
     def launch(
         self,
@@ -268,14 +335,13 @@ class TmuxSessionHost:
             raise SessionHostError(f"The working directory {working_dir} does not exist.")
         if not os.access(working_dir, os.X_OK):
             raise SessionHostError(f"The working directory {working_dir} cannot be entered.")
-        claude = shutil.which(self._claude_command)
-        if claude is None:
-            raise SessionHostError(
-                f"{self._claude_command} is not installed or not on cdeck's PATH."
-            )
+        claude = self._find_claude()
+        destination = ExchangeDestination(
+            self._exchanges.directory, uuid4().hex, task_id, time.time()
+        )
         argv = [
-            os.path.abspath(claude),
-            *("--settings", _hook_settings()),
+            claude,
+            *("--settings", _hook_settings(destination)),
             *_conversation_args(conversation),
             *self._claude_args,
         ]
@@ -285,42 +351,49 @@ class TmuxSessionHost:
         name = _session_name(task_id)
         try:
             try:
-                pane = self._open(task_id, spec, working_dir)
+                pane = self._open(destination, spec, working_dir)
             except SessionHostError as error:
                 # Looked for only now, to ask tmux no more than needed before `on_open`.
                 if not (_is_duplicate(error) and self._remove_leftover(name)):
                     raise
-                pane = self._open(task_id, spec, working_dir)
+                pane = self._open(destination, spec, working_dir)
             on_open()
             self._watch(name, pane)
         except SessionHostError:
-            _remove(spec)
+            remove_if_there(spec)
             raise
 
     def live_sessions(self) -> list[LiveSession]:
-        # The name comes last, as it may hold spaces. A space is the delimiter because tmux
-        # prints a tab as `_` in a non-UTF-8 locale.
-        options = f"#{{{CLAUDE_PANE}}} #{{{STATE}}} #{{{CONVERSATION}}}"
-        fields = f"#{{pane_dead}} #{{session_created}} {options} #{{session_name}}"
-        result = self._tmux("list-panes", "-a", "-F", fields)
-        if result.returncode != 0:
-            if _no_server(result.stderr):
-                return []
-            raise _tmux_failure(result)
-        live: dict[int, LiveSession] = {}
-        for line in result.stdout.splitlines():
-            dead, created, marked, state, conversation, name = line.split(" ", 5)
-            match = SESSION_NAME.fullmatch(name)
-            if match and marked == match[1] and dead == "0":
-                task_id = int(match[1])
-                started_at = datetime.fromtimestamp(int(created), UTC)
-                reported = _reported_state(state)
-                live[task_id] = LiveSession(task_id, started_at, reported, conversation or None)
-        return list(live.values())
+        return [
+            LiveSession(
+                pane.task_id,
+                datetime.fromtimestamp(int(pane.created), UTC),
+                _reported_state(pane.state),
+                pane.conversation or None,
+            )
+            for pane in self._claude_panes()
+        ]
 
     def stop(self, task_id: int) -> None:
         # `=`: without it tmux would also take a session whose name only begins like this.
         self._kill(f"={_session_name(task_id)}")
+
+    def ended_exchanges(self) -> list[Exchange]:
+        return self._exchanges.ended(lambda: {pane.key for pane in self._claude_panes()})
+
+    def discard_exchange(self, exchange: Exchange) -> None:
+        self._exchanges.discard(exchange)
+
+    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
+        return condensing.condense(
+            self._find_claude(),
+            exchange,
+            model,
+            # Away from any Project, so that nothing of one is read.
+            directory=self._exchanges.directory,
+            timeout_seconds=self._condense_timeout_seconds,
+            stop=stop or Event(),
+        )
 
     def attach(self, task_id: int, columns: int, rows: int) -> Attachment:
         tmux = shutil.which("tmux")
@@ -361,8 +434,45 @@ class TmuxSessionHost:
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
         return f"tmux {socket}attach -t '={_session_name(task_id)}'"
 
-    def _open(self, task_id: int, spec: str, working_dir: str) -> str:
+    def _find_claude(self) -> str:
+        """The absolute path of `claude`.
+
+        Raises SessionHostError if there is none to run.
+        """
+        claude = shutil.which(self._claude_command)
+        if claude is None:
+            raise SessionHostError(
+                f"{self._claude_command} is not installed or not on cdeck's PATH."
+            )
+        return os.path.abspath(claude)
+
+    def _claude_panes(self) -> list[_ClaudePane]:
+        """Claude's pane in every live Session.
+
+        Raises SessionHostError if tmux can't be queried.
+        """
+        # The name comes last, as it may hold spaces. A space is the delimiter because tmux
+        # prints a tab as `_` in a non-UTF-8 locale.
+        names = (CLAUDE_PANE, STATE, CONVERSATION, SESSION_KEY)
+        options = " ".join(f"#{{{name}}}" for name in names)
+        fields = f"#{{pane_dead}} #{{session_created}} {options} #{{session_name}}"
+        result = self._tmux("list-panes", "-a", "-F", fields)
+        if result.returncode != 0:
+            if _no_server(result.stderr):
+                return []
+            raise _tmux_failure(result)
+        live: dict[int, _ClaudePane] = {}
+        for line in result.stdout.splitlines():
+            dead, created, marked, state, conversation, key, name = line.split(" ", 6)
+            match = SESSION_NAME.fullmatch(name)
+            if match and marked == match[1] and dead == "0":
+                task_id = int(match[1])
+                live[task_id] = _ClaudePane(task_id, created, state, conversation, key)
+        return list(live.values())
+
+    def _open(self, destination: ExchangeDestination, spec: str, working_dir: str) -> str:
         """Create the tmux session that runs the launcher, and return the id of its pane."""
+        task_id = destination.task_id
         name = _session_name(task_id)
         target = ("-t", f"={name}:")  # its one window and pane, as yet
         close = _close_if_claude_is_gone(task_id)
@@ -375,6 +485,7 @@ class TmuxSessionHost:
                 # line, and the user's config must not destroy a detached session. The hooks
                 # close the session if the user closes Claude's pane or its window.
                 *(";", "set-option", "-p", *target, CLAUDE_PANE, str(task_id)),
+                *(";", "set-option", "-p", *target, SESSION_KEY, destination.key),
                 *(";", "set-option", "-p", *target, "remain-on-exit", "on"),
                 *(";", "set-option", "-wq", *target, "remain-on-exit-format", ""),
                 *(";", "set-option", *target, "destroy-unattached", "off"),
@@ -700,7 +811,7 @@ def _conversation_args(conversation: Conversation) -> list[str]:
     return ["--session-id", conversation.id, conversation.prompt]
 
 
-def _hook_settings() -> str:
+def _hook_settings(destination: ExchangeDestination) -> str:
     """The settings, for `claude --settings`, that have Claude Code report to cdeck's hook. They
     add to the user's own settings, hooks included, and replace none.
     """
@@ -709,6 +820,7 @@ def _hook_settings() -> str:
     # with the interpreter, Claude Code sees success and is given no output, some of which it
     # would pass to Claude.
     run = [sys.executable, "-I", "-S", session_hook.__file__, os.path.abspath(tmux)]
+    run += map(str, destination)
     command = f"{shlex.join(run)} >/dev/null 2>&1 || :"
     hook = {"type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECONDS}
     return json.dumps({"hooks": {event: [{"hooks": [hook]}] for event in session_hook.EVENTS}})
@@ -745,8 +857,3 @@ def _write_spec(spec: dict[str, object]) -> str:
     except OSError as error:
         raise SessionHostError(f"Could not prepare the launch: {error}") from error
     return path
-
-
-def _remove(path: str) -> None:
-    with contextlib.suppress(FileNotFoundError):
-        os.unlink(path)

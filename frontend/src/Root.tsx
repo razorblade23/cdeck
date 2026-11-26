@@ -1,16 +1,19 @@
 import { useLiveUpdates } from './api/useLiveUpdates'
 import App from './App'
-import { useTerminalTaskId } from './navigation'
+import { FocusView } from './focus/FocusView'
+import { useIsFocusView, useTerminalTaskId } from './navigation'
 import { useWaitingTitle } from './tasks/useWaitingTitle'
 import { TerminalView } from './terminal/TerminalView'
 
 /**
- * The board or a Terminal, by the address. The board is unmounted while a Terminal is open, so
- * that none of its keyboard shortcuts take keys meant for Claude Code.
+ * The board, the Focus view or a Terminal, by the address. The board is unmounted while another
+ * is open, so that none of its keyboard shortcuts take keys meant for Claude Code.
  */
 export function Root() {
   useLiveUpdates() // here, which stays mounted, so that a page holds one stream throughout
-  useWaitingTitle() // here too, so that the title keeps its count on the board and in a Terminal
+  useWaitingTitle() // here too, so that the title keeps its count on every page
   const taskId = useTerminalTaskId()
-  return taskId === null ? <App /> : <TerminalView key={taskId} taskId={taskId} />
+  const focusView = useIsFocusView()
+  if (taskId !== null) return <TerminalView key={taskId} taskId={taskId} />
+  return focusView ? <FocusView /> : <App />
 }
