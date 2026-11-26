@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { LAYERS } from '../layers'
+import { useNarrowScreen } from '../layout'
 import { TerminalLink } from '../terminal/TerminalLink'
 import { useLiveSessions, useWaitingCount } from './api'
 import { AttachCommand, StopSession } from './SessionControls'
@@ -13,7 +14,8 @@ import { SessionStateMarker } from './SessionStateMarker'
  * already on screen, is left out of the count of those waiting on you.
  *
  * With `compact`, for the phone layout's header, the button shows only the count of those waiting
- * on you, and the panel spans the width of the nearest positioned ancestor.
+ * on you, and the panel spans the width of the nearest positioned ancestor. Without it, the panel
+ * in the phone layout spans the width of the window, under the button.
  */
 export function SessionsMenu({
   onClose,
@@ -29,6 +31,7 @@ export function SessionsMenu({
   compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const narrow = useNarrowScreen()
   const sessions = useLiveSessions().data
   // "?" rather than 0 when they can't be listed: that is not the same as nothing running.
   const count = sessions === undefined ? '…' : (sessions.list?.length ?? '?')
@@ -59,10 +62,21 @@ export function SessionsMenu({
       {open && (
         <section
           aria-label="Live Sessions"
+          className={narrow ? 'phone-sessions' : undefined}
           style={{
-            position: 'absolute',
-            ...(compact ? { left: 8, right: 8 } : { right: 0, width: '24rem', maxWidth: '90vw' }),
-            top: 'calc(100% + 4px)',
+            ...(compact
+              ? { position: 'absolute', left: 8, right: 8, top: 'calc(100% + 4px)' }
+              : narrow
+                ? // The button may be anywhere along its bar. With no `top`, a fixed panel
+                  // stays at the height it has in the flow, which is under the button.
+                  { position: 'fixed', left: 8, right: 8, marginTop: 4 }
+                : {
+                    position: 'absolute',
+                    right: 0,
+                    width: '24rem',
+                    maxWidth: '90vw',
+                    top: 'calc(100% + 4px)',
+                  }),
             zIndex: LAYERS.sessionsMenu,
             maxHeight: '70vh',
             overflowY: 'auto',

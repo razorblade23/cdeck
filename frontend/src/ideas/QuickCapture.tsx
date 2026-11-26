@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { LAYERS } from '../layers'
 import type { Project } from '../projects/api'
+import { useTouchInput } from '../touch'
 import { useCaptureIdea } from './api'
 
 type Props = {
@@ -12,6 +13,7 @@ type Props = {
 /** Quick capture: free text (several lines allowed) and an optional Project. */
 export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
   const capture = useCaptureIdea()
+  const touch = useTouchInput()
   const [text, setText] = useState('')
   const [projectId, setProjectId] = useState<number | null>(defaultProjectId)
 
@@ -29,9 +31,10 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
     capture.mutate({ text, project_id: projectId }, { onSuccess: onClose })
   }
 
-  // Enter saves, Shift+Enter adds a line.
+  // Enter saves, Shift+Enter adds a line. With touch input Enter adds a line too, as an
+  // on-screen keyboard has no easy Shift+Enter, so that only the Capture button saves.
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !touch) {
       event.preventDefault()
       event.currentTarget.form?.requestSubmit()
     }
@@ -59,12 +62,18 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
           borderRadius: 6,
           width: 'min(32rem, 90vw)',
           display: 'grid',
+          // Never wider than the form, however long a Project's name.
+          gridTemplateColumns: 'minmax(0, 1fr)',
           gap: 8,
         }}
       >
         <textarea
           aria-label="Idea"
-          placeholder="An idea… (Enter to save, Shift+Enter for a new line)"
+          placeholder={
+            touch
+              ? 'An idea… (Enter for a new line, Capture to save)'
+              : 'An idea… (Enter to save, Shift+Enter for a new line)'
+          }
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
@@ -74,6 +83,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
         <label>
           Project{' '}
           <select
+            style={{ maxWidth: '100%' }}
             value={projectId ?? ''}
             onChange={(e) => setProjectId(e.target.value === '' ? null : Number(e.target.value))}
           >

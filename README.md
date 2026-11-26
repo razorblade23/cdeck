@@ -91,6 +91,18 @@ In the phone layout the board is one Column wide, with nothing to scroll sideway
 
 Cards and what is on them work as on a wider window, with bigger controls to tap. With a mouse, a Card drags between Now and the Column you are viewing, as only those show. Dragging a Card by touch may compete with scrolling and swiping.
 
+### Quick capture
+
+With touch input (the same `pointer: coarse` condition as the [key bar](#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, **Capture idea** in the header opens quick capture.
+
+### Ideas, Projects and Sessions
+
+You manage them in the phone layout as on a wider window, with each screen fitting its width:
+
+- **Ideas**: choose **Inbox** in the **Menu**, or tap **Ideas** beside the Project's name on its board. Filter by Project, and **Edit**, **Promote** or **Drop** an Idea.
+- **Projects**: **New project**, **Edit project** and **Archived projects**, where **Unarchive** is, are in the **Menu**. **Archive project** and **Sync now** are above the board.
+- **Sessions**: tap the waiting count in the header for the [Sessions](#sessions) list, with **Open terminal**, **Stop** and the attach command with its **Copy** button. Should copying fail, the command is left selected, to copy by hand.
+
 ### Installing
 
 cdeck can be installed to your phone's home screen, with its own name and icon. It then opens like an app, full screen, on the board. Installing needs HTTPS, so set up [`tailscale serve`](#over-tailscale-with-https) first.

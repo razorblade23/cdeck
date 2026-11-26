@@ -54,3 +54,17 @@ body {
 .phone-column .card-issue {
   align-items: center;
 }
+
+/* The Sessions list of the phone layout: controls as easy to tap as those on a Card. */
+.phone-sessions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
+.phone-sessions li > * + * {
+  margin-top: 0.4rem;
+}
