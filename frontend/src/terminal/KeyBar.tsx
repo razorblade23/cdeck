@@ -34,8 +34,8 @@ const ARMED: CSSProperties = {
 const keepFocus = (event: SyntheticEvent) => event.preventDefault()
 
 /**
- * The keys a phone's keyboard lacks, in one row under a Terminal. Tapping one doesn't move the
- * focus. While `disabled`, none can be tapped.
+ * The keys a phone's keyboard lacks, in one row under a Terminal, after **Select text**. Tapping
+ * one doesn't move the focus. While `disabled`, no key can be tapped, but **Select text** can.
  */
 export function KeyBar({
   disabled,
@@ -43,6 +43,7 @@ export function KeyBar({
   onCtrl,
   onKey,
   onPaste,
+  onSelectText,
 }: {
   disabled: boolean
   ctrlArmed: boolean
@@ -50,6 +51,7 @@ export function KeyBar({
   onKey: (key: Key) => void
   /** Given the clipboard's text. */
   onPaste: (text: string) => void
+  onSelectText: () => void
 }) {
   const [problem, setProblem] = useState<string | null>(null) // why the last Paste did nothing
 
@@ -132,6 +134,9 @@ export function KeyBar({
           borderTop: '1px solid #8884',
         }}
       >
+        <button type="button" style={BUTTON} onClick={() => tap(onSelectText)}>
+          Select text
+        </button>
         {BEFORE_CTRL.map(button)}
         <button
           type="button"

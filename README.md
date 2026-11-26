@@ -101,7 +101,7 @@ A wider window shows the panel beside the board, as before.
 
 ### Back button
 
-In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel or dialog instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, the Sessions list or the browser's own confirmation questions.
+In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel or dialog instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, the Sessions list, [Select text](#select-text) or the browser's own confirmation questions.
 
 In a wider window, a phone held sideways included, back moves between pages as before: close the panel and dialogs with their buttons.
 
@@ -170,7 +170,7 @@ With two Tasks in Now, the buttons in its bar switch to the other. The switch is
 
 It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. What you have typed there stays with its Task while another is shown, until you leave the Focus view. **Show details** reveals the Task's body and a link to its Issue.
 
-- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, the [key bar](#key-bar), copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
+- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, the [key bar](#key-bar), [Select text](#select-text), copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
 - Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
 
 Start, Resume and Stop keep you in the Focus view. A Session that ends, however it ends, gives way to the Handoff note; unlike on the Terminal page, its last screen is not kept. The Terminal connects when it is shown and disconnects when you leave or switch Task, which never ends the Session; on coming back, tmux redraws its screen. The page follows [changes](#live-updates) made elsewhere without reloading.
@@ -321,7 +321,13 @@ With touch input, as on a phone, a row of keys that a phone's keyboard lacks sit
 | Newline | Inserts a newline, as Shift+Enter does. Enter still sends your prompt. |
 | Paste | Pastes your clipboard's text, as Ctrl+V does. The browser may ask your permission first. Where it withholds or refuses the clipboard, as over [plain HTTP](#over-tailscale-with-https) to another machine, a message says why. |
 
-Tapping a key leaves the on-screen keyboard as it was, open or closed. In browsers that support it, Chrome on Android among them, the keyboard shrinks the page, so that Claude Code's prompt and the key bar stay above it. The keys are disabled while the Terminal is **Read-only** or not showing the Session live.
+Tapping a key leaves the on-screen keyboard as it was, open or closed. In browsers that support it, Chrome on Android among them, the keyboard shrinks the page, so that Claude Code's prompt and the key bar stay above it. The keys are disabled while the Terminal is **Read-only** or not showing the Session live; [**Select text**](#select-text), at the start of the bar, still works then.
+
+#### Select text
+
+**Select text**, at the start of the [key bar](#key-bar) and so offered with touch input, shows what is on the Terminal's screen as ordinary text, filling the window. Press and hold to select part of it, and copy it with your phone's own handles, or tap **Copy all** to copy the whole of it. Where the browser withholds or refuses the clipboard, as over [plain HTTP](#over-tailscale-with-https) to another machine, **Copy all** says why, and the text stays there to copy by hand. **Close** returns you to the Terminal. Opening Select text puts the on-screen keyboard away; tap the Terminal to bring it back.
+
+It covers one screen: the text as it was when you tapped the button, which stays still while Claude Code writes on. There is no longer history to offer, so to copy earlier text, scroll to it first. It also works on a **Read-only** Terminal and, on the Terminal page, on the kept screen of an ended Session. In the [Focus view](#focus-view), a Session that ends takes its Terminal away, and Select text with it.
 
 ### Several viewers and your own tmux
 
