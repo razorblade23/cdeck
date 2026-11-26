@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { copyToClipboard } from './clipboard'
 import { handleKeys, keySequence, type Key } from './keys'
+import { scrollOnSwipe } from './swipeScroll'
 
 /** Why a Terminal is not showing its Session live. */
 export type Status =
@@ -26,9 +27,14 @@ export type ScreenHandle = {
   press: (key: Key) => void
   /** Paste the text, as the browser's own paste does, leaving the focus where it is. */
   paste: (text: string) => void
+  /** The text now on the screen, a line to a row, without what has scrolled out of view. */
+  readText: () => string
 }
 
 export const BACKGROUND = '#111111'
+export const FONT_FAMILY =
+  'ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace'
+export const FONT_SIZE = 14
 
 const MAX_SIZE = 1000 // the most columns or rows the server accepts
 
@@ -82,6 +88,7 @@ export function TerminalScreen({
         terminal?.input(keySequence(key, terminal.modes.applicationCursorKeysMode))
       },
       paste: (text) => shownTerminal.current?.paste(text),
+      readText: () => (shownTerminal.current ? visibleText(shownTerminal.current) : ''),
     }),
     [],
   )
@@ -101,8 +108,8 @@ export function TerminalScreen({
       altClickMovesCursor: false,
       cursorBlink: true,
       disableStdin: true, // until there is a Session to type into
-      fontFamily: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace',
-      fontSize: 14,
+      fontFamily: FONT_FAMILY,
+      fontSize: FONT_SIZE,
       // With tmux taking the mouse, the way to select in the browser on macOS, as Shift-drag is
       // elsewhere.
       macOptionClickForcesSelection: true,
@@ -120,6 +127,7 @@ export function TerminalScreen({
     handleKeys(terminal)
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
+    const stopSwipeScroll = scrollOnSwipe(terminal)
     shownTerminal.current = terminal
     fit.fit()
 
@@ -213,12 +221,34 @@ export function TerminalScreen({
       // Leaving is no news to anyone: the handlers go before the socket does.
       socket.onmessage = socket.onclose = null
       socket.close()
+      stopSwipeScroll()
       terminal.dispose()
     }
   }, [taskId, readOnly, onStatus])
 
   // The fit addon measures this element, so it must have no padding of its own.
   return <div ref={container} style={{ height: '100%', overflow: 'hidden' }} />
+}
+
+/**
+ * The text of the rows in view. A line xterm.js wrapped is joined up again. Blanks at the end of a
+ * line, and blank lines at the end of the screen, are left out.
+ */
+function visibleText(terminal: Terminal): string {
+  const buffer = terminal.buffer.active
+  const lines: string[] = []
+  for (let row = 0; row < terminal.rows; row++) {
+    const line = buffer.getLine(buffer.viewportY + row)
+    // A row that runs on into the next keeps its blanks, as they are inside the line.
+    const runsOn = buffer.getLine(buffer.viewportY + row + 1)?.isWrapped ?? false
+    const text = line?.translateToString(!runsOn) ?? ''
+    if (row > 0 && line?.isWrapped) lines[lines.length - 1] += text
+    else lines.push(text)
+  }
+  return lines
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trimEnd()
 }
 
 /**

@@ -20,8 +20,8 @@ body {
   margin: 0;
 }
 
-/* The Task panel and dialogs in the phone layout: nothing in them is wider than they are, and
-   text is typed into fields of their full width. */
+/* The Task panel, dialogs and forms in the phone layout: nothing in them is wider than they are,
+   and text is typed into fields of their full width. */
 form.fits-phone,
 .fits-phone :is(form, fieldset, section) {
   grid-template-columns: minmax(0, 1fr);
@@ -70,4 +70,18 @@ form.fits-phone,
 /* Keeps the labels beside the Issue link their own height. */
 .phone-column .card-issue {
   align-items: center;
+}
+
+/* The Sessions list of the phone layout: controls as easy to tap as those on a Card. */
+.phone-sessions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
+.phone-sessions li > * + * {
+  margin-top: 0.4rem;
 }
