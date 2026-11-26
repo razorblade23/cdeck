@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   DndContext,
-  closestCorners,
   useDroppable,
   type CollisionDetection,
   type DragEndEvent,
@@ -18,7 +17,7 @@ import {
   type CardTask,
   type ColumnName,
 } from './api'
-import { noDrag, useCardSensors } from './cardDrag'
+import { dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
@@ -30,6 +29,8 @@ import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskPanel } from './TaskPanel'
 import { useSessionOpening, type PendingSwap } from './useSessionOpening'
+
+const columnDropId = (column: ColumnName) => `column-${column}`
 
 /** A move to Done of a Task with a live Session, waiting to hear whether to Stop it. */
 type PendingDone = { title: string; confirm: (stopSession: boolean) => void }
@@ -58,19 +59,18 @@ export function Board(props: {
   // Here, not in the panel, which is remounted when its Task is linked.
   useBackToClose(() => showPanel(null), openedTask !== undefined)
 
-  // In the phone layout a Card held by a finger is only reordered, as Move changes its Column: the
-  // Cards of its own Column are all that it can be dropped on.
+  // In the phone layout a Card held by a finger is only reordered, as Move changes its Column: its
+  // own Column is all that it can be dropped on.
   const collisionDetection: CollisionDetection = (args) => {
-    if (!narrow || draggedBy !== 'touch' || !board.data) return closestCorners(args)
-    const own = COLUMNS.map((c) => board.data[c.name]).find((tasks) =>
-      tasks.some((t) => t.id === args.active.id),
-    )
-    return closestCorners({
-      ...args,
-      droppableContainers: args.droppableContainers.filter((container) =>
-        own?.some((t) => t.id === container.id),
-      ),
-    })
+    if (!board.data) return []
+    const columns = COLUMNS.map((c) => ({
+      id: columnDropId(c.name),
+      cardIds: board.data[c.name].map((t) => t.id),
+    }))
+    const reorderOnly = narrow && draggedBy === 'touch'
+    return dropUnderPointer(
+      reorderOnly ? columns.filter((c) => c.cardIds.includes(Number(args.active.id))) : columns,
+    )(args)
   }
 
   function onDragEnd({ active, over }: DragEndEvent) {
@@ -80,8 +80,9 @@ export function Board(props: {
     const overId = String(over.id)
     let column: ColumnName
     let position: number
-    if (overId.startsWith('column-')) {
-      column = overId.slice('column-'.length) as ColumnName
+    const overColumn = COLUMNS.find((c) => columnDropId(c.name) === overId)
+    if (overColumn) {
+      column = overColumn.name
       position = board.data[column].length
     } else {
       const overTask = COLUMNS.flatMap((c) => board.data[c.name]).find(
@@ -289,7 +290,7 @@ function Column(props: {
   hidden?: boolean
 }) {
   const [adding, setAdding] = useState(false)
-  const { setNodeRef } = useDroppable({ id: `column-${props.name}`, disabled: props.hidden })
+  const { setNodeRef } = useDroppable({ id: columnDropId(props.name), disabled: props.hidden })
   return (
     <section
       ref={setNodeRef}
