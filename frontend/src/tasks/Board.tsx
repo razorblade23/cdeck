@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   DndContext,
   PointerSensor,
@@ -11,6 +11,7 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
+  BOTTOM,
   COLUMNS,
   useBoard,
   useCreateTask,
@@ -23,6 +24,7 @@ import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
 import { HandoffNotePreview } from './HandoffNote'
+import { MoveButton, type Moving } from './MoveButton'
 import { useNoteDrafts } from './noteDrafts'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
@@ -73,9 +75,14 @@ export function Board(props: {
     }
     const current = board.data[column].findIndex((t) => t.id === taskId)
     if (current === position) return
-    const vars = { taskId, column, position, stop_session: false }
     const task = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === taskId)
-    if (column === 'done' && task?.column !== 'done' && task?.has_session) {
+    if (task) moveTask(task, column, position)
+  }
+
+  /** A move asked for here, by a drag or by **Move**. */
+  function moveTask(task: CardTask, column: ColumnName, position: number) {
+    const vars = { taskId: task.id, column, position, stop_session: false }
+    if (column === 'done' && task.column !== 'done' && task.has_session) {
       // Asked before the move is made, so that cancelling leaves the board alone.
       setPendingDone({
         title: task.title,
@@ -103,6 +110,12 @@ export function Board(props: {
     setOpenTaskId(taskId)
   }
 
+  const moving: Moving = {
+    pending: move.isPending,
+    // Done keeps its own order, newest finished first, wherever a Task is put in it.
+    onMove: (task, column) => moveTask(task, column, BOTTOM),
+  }
+
   function openTask(task: CardTask) {
     if (task.project_id === projectId) showPanel(task.id)
     else props.onOpenInProject(task.project_id, task.id)
@@ -116,9 +129,7 @@ export function Board(props: {
   const alerts = (
     <>
       {move.isError && !wipRefusal(move.error) && (
-        <p role="alert" style={{ color: 'crimson' }}>
-          Could not move the task: {move.error.message}
-        </p>
+        <MoveError message={move.error.message} scrollTo={narrow} />
       )}
       {refusal && <SessionError {...refusal} />}
       {board.data.sessions_error && (
@@ -162,6 +173,7 @@ export function Board(props: {
         onOpen={openTask}
         onWipRefused={askForSwap}
         opening={opening}
+        moving={moving}
         wip={board.data.wip}
         phone={narrow}
       />
@@ -188,6 +200,7 @@ export function Board(props: {
               onOpen={openTask}
               onWipRefused={askForSwap}
               opening={opening}
+              moving={moving}
               allDone={allDone}
               onToggleAllDone={() => setAllDone((value) => !value)}
               phone={narrow}
@@ -202,6 +215,7 @@ export function Board(props: {
             task={openedTask}
             onClose={() => showPanel(null)}
             opening={opening}
+            moving={moving}
             noteDrafts={noteDrafts}
             alerts={alertsInPanel && alerts}
           />
@@ -213,6 +227,22 @@ export function Board(props: {
   )
 }
 
+/**
+ * Why a move failed. With `scrollTo`, as in the phone layout, where the **Move** used may be far
+ * down the page or the panel, it scrolls into view.
+ */
+function MoveError({ message, scrollTo }: { message: string; scrollTo: boolean }) {
+  const alert = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (scrollTo) alert.current?.scrollIntoView({ block: 'nearest' })
+  }, [scrollTo])
+  return (
+    <p ref={alert} role="alert" style={{ color: 'crimson' }}>
+      Could not move the task: {message}
+    </p>
+  )
+}
+
 function Column(props: {
   projectId: number
   name: ColumnName
@@ -221,11 +251,12 @@ function Column(props: {
   onOpen: (task: CardTask) => void
   onWipRefused: (swap: PendingSwap) => void
   opening: Opening
+  moving: Moving
   allDone?: boolean
   onToggleAllDone?: () => void
   /** Only the Now strip carries the WIP status. */
   wip?: { count: number; target: number; cap: number; over_target: boolean }
-  /** In the phone layout, where its controls are big enough to tap. */
+  /** In the phone layout, where its controls are big enough to tap and its Cards have **Move**. */
   phone: boolean
   /** Kept mounted out of sight, so that a Task half written here stays. Nothing drops on it. */
   hidden?: boolean
@@ -284,6 +315,7 @@ function Column(props: {
               task={task}
               onOpen={props.onOpen}
               opening={props.opening}
+              moving={props.phone ? props.moving : undefined}
               hidden={props.hidden}
             />
           ))}
@@ -305,11 +337,14 @@ function SortableCard({
   task,
   onOpen,
   opening,
+  moving,
   hidden,
 }: {
   task: CardTask
   onOpen: (task: CardTask) => void
   opening: Opening
+  /** Given in the phone layout, for the Card's **Move**. */
+  moving?: Moving
   /** Its Column is out of sight, so nothing is dragged to or from it. */
   hidden?: boolean
 }) {
@@ -346,8 +381,9 @@ function SortableCard({
           task.handoff_note && <HandoffNotePreview note={task.handoff_note} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
-      <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid' }}>
+      <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid', gap: '0.4rem' }}>
         <SessionControls task={task} opening={opening} />
+        {moving && <MoveButton task={task} moving={moving} />}
       </div>
       {task.issue_url && (
         <div

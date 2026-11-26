@@ -1,0 +1,57 @@
+import { useState } from 'react'
+import { COLUMNS, type ColumnName, type Task } from './api'
+
+/** What a Card or panel needs to offer **Move**. */
+export type Moving = {
+  /** While a move is under way; no other can be asked for meanwhile. */
+  pending: boolean
+  /** Move the Task to the bottom of `column`. */
+  onMove: (task: Task, column: ColumnName) => void
+}
+
+// Big enough to tap, on a Card and in the Task panel alike.
+const TAPPABLE = { minHeight: '2.75rem', minWidth: '2.75rem', fontSize: '1rem' }
+
+/**
+ * The phone layout's way to change a Task's Column: **Move** shows the four Columns, and picking
+ * one moves the Task there. The one it is in can't be picked.
+ */
+export function MoveButton({ task, moving }: { task: Task; moving: Moving }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div style={{ display: 'grid', justifyItems: 'start', gap: '0.5rem' }}>
+      <button
+        type="button"
+        aria-expanded={open}
+        disabled={moving.pending}
+        onClick={() => setOpen(!open)}
+        style={TAPPABLE}
+      >
+        Move
+      </button>
+      {open && (
+        <div
+          role="group"
+          aria-label="Move to"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}
+        >
+          {COLUMNS.map((column) => (
+            <button
+              key={column.name}
+              type="button"
+              aria-current={column.name === task.column || undefined}
+              disabled={moving.pending || column.name === task.column}
+              onClick={() => {
+                setOpen(false)
+                moving.onMove(task, column.name)
+              }}
+              style={TAPPABLE}
+            >
+              {column.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
