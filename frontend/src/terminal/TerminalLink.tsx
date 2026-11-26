@@ -3,14 +3,23 @@ import { openTerminal, terminalPath } from '../navigation'
 
 /**
  * "Open terminal": a real link, so that it can also be opened in a new tab. `onOpen` is called
- * when it opens the Terminal here.
+ * when it is followed here. `showInPlace` is asked first: true says that the present page now
+ * shows the Session itself, so the Terminal page is not opened.
  */
-export function TerminalLink({ taskId, onOpen }: { taskId: number; onOpen?: () => void }) {
+export function TerminalLink({
+  taskId,
+  onOpen,
+  showInPlace,
+}: {
+  taskId: number
+  onOpen?: () => void
+  showInPlace?: (taskId: number) => boolean
+}) {
   function open(event: MouseEvent) {
     // A modified click is left to the browser, for a new tab or window.
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     event.preventDefault()
-    openTerminal(taskId)
+    if (!showInPlace?.(taskId)) openTerminal(taskId)
     onOpen?.()
   }
 
