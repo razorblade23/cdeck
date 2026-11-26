@@ -242,7 +242,10 @@ function visibleText(terminal: Terminal): string {
     if (row > 0 && line?.isWrapped) lines[lines.length - 1] += text
     else lines.push(text)
   }
-  return lines.join('\n').trimEnd()
+  return lines
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trimEnd()
 }
 
 /**
