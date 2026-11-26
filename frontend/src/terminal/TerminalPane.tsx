@@ -1,20 +1,25 @@
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { LAYERS } from '../layers'
+import { useTouchInput } from '../touch'
+import { KeyBar } from './KeyBar'
 import { TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
+import { useStickyCtrl } from './useStickyCtrl'
 
 /**
  * A Task's Terminal screen, filling the space left, and over it, while it is not showing the
- * Session live, why not, with `children` for what can be done about it. A new `screenKey` gets a
- * screen of its own. The other props are the screen's.
+ * Session live, why not, with `children` for what can be done about it. With touch input, the key
+ * bar is under it, disabled while the screen is read-only or not live. A new `screenKey` gets a
+ * screen of its own. `ref` is given the screen's handle. The other props are the screen's.
  */
 export function TerminalPane({
   screenKey,
+  ref,
   status,
   children,
   ...screen
 }: {
   screenKey?: number
-  ref?: Ref<ScreenHandle>
+  ref: RefObject<ScreenHandle | null>
   taskId: number
   readOnly: boolean
   status: Status | null
@@ -22,11 +27,32 @@ export function TerminalPane({
   shouldFocus?: () => boolean
   children?: ReactNode
 }) {
+  const touch = useTouchInput()
+  const keysDisabled = screen.readOnly || status !== null
+  const ctrl = useStickyCtrl(!touch || keysDisabled)
+
   return (
-    <div style={{ position: 'relative', flex: 1, minHeight: 0, padding: 4 }}>
-      <TerminalScreen key={screenKey} {...screen} />
-      {status && <Notice status={status}>{children}</Notice>}
-    </div>
+    <>
+      <div style={{ position: 'relative', flex: 1, minHeight: 0, padding: 4 }}>
+        <TerminalScreen key={screenKey} ref={ref} rewriteInput={ctrl.applyTo} {...screen} />
+        {status && <Notice status={status}>{children}</Notice>}
+      </div>
+      {touch && (
+        <KeyBar
+          disabled={keysDisabled}
+          ctrlArmed={ctrl.armed}
+          onCtrl={ctrl.toggle}
+          onKey={(key) => {
+            ctrl.disarm()
+            ref.current?.press(key)
+          }}
+          onPaste={(text) => {
+            ctrl.disarm()
+            ref.current?.paste(text)
+          }}
+        />
+      )}
+    </>
   )
 }
 
