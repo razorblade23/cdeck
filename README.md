@@ -80,10 +80,16 @@ With two Tasks in Now, the buttons in its bar switch to the other. The switch is
 
 It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. **Show details** reveals the Task's body and a link to its Issue.
 
-- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, copy and paste and reconnecting work as in the Terminal, and the board's single-key shortcuts are off: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
+- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
 - Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
 
 Start, Resume and Stop keep you in the Focus view. A Session that ends, however it ends, gives way to the Handoff note; unlike on the Terminal page, its last screen is not kept. The Terminal connects when it is shown and disconnects when you leave or switch Task, which never ends the Session; on coming back, tmux redraws its screen. The page follows [changes](#live-updates) made elsewhere without reloading.
+
+**Capture idea** in its bar drops an Idea into the Inbox without leaving, with the current Task's Project preselected. So does `i` while neither the Terminal nor an input has the cursor. There is no shortcut for it from inside the Terminal.
+
+**Sessions** in its bar opens the same [list](#sessions) as elsewhere, but its count of those [waiting on you](#waiting-on-you) leaves out the current Task's own Session. **Open terminal** on the other Task in Now switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](#terminal) page.
+
+Closing capture or the Sessions list puts the cursor back in the Terminal.
 
 ## Sessions
 
@@ -146,7 +152,7 @@ There is nothing to set up. cdeck passes its hooks to each Session it launches, 
 
 A Session in **Needs input** or **Ready** is waiting on you. cdeck shows how many are, across all Projects, so that you notice them from anywhere:
 
-- The header reads like **Sessions: 3 · 2 waiting**, in a Terminal's bar too. With none waiting it reads just **Sessions: 3**.
+- The header reads like **Sessions: 3 · 2 waiting**, in a Terminal's bar too. With none waiting it reads just **Sessions: 3**. In the [Focus view](#focus-view) the number waiting leaves out the current Task's Session.
 - The browser tab title reads like **(2) cdeck**, and has no count when none is waiting.
 
 A Session counts for as long as it is in either state, whether or not you have looked at it, in the browser or with `tmux attach`. The count drops once Claude Code gets going again, within the limits of what [Claude Code reports](#session-state).

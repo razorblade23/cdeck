@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type RefObject } from 'react'
 import { useRefetchBoards, type NowTask } from '../tasks/api'
+import type { ScreenHandle } from '../terminal/TerminalScreen'
 import { HandoffNoteSection } from '../tasks/HandoffNote'
 import { SessionControls, SessionError } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
@@ -12,9 +13,18 @@ const stayHere = () => {}
 /**
  * The current Task: its title and Project, its Session state, its Handoff note and, behind a
  * toggle, its body and Issue link. Below them is the live Session's Terminal, or else the buttons
- * that Start or Resume one. `readAt` is when `task` was read from the server.
+ * that Start or Resume one. `readAt` is when `task` was read from the server, and `screen` is
+ * given the Terminal's handle.
  */
-export function CurrentTask({ task, readAt }: { task: NowTask; readAt: number }) {
+export function CurrentTask({
+  task,
+  readAt,
+  screen,
+}: {
+  task: NowTask
+  readAt: number
+  screen: RefObject<ScreenHandle | null>
+}) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const { opening, dialogs, refusal } = useSessionOpening(stayHere)
   const { live, onOver } = useLiveSession(task.has_session, readAt)
@@ -60,7 +70,7 @@ export function CurrentTask({ task, readAt }: { task: NowTask; readAt: number })
         {detailsOpen && <Details task={task} />}
       </div>
       {live ? (
-        <FocusTerminal task={task} onOver={onOver} />
+        <FocusTerminal task={task} screen={screen} onOver={onOver} />
       ) : (
         <div style={{ padding: '0 1rem 1rem', justifyItems: 'start', display: 'grid' }}>
           {/* A Session known to be over is no longer offered, even before the board says so. */}
