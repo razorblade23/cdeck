@@ -10,9 +10,8 @@ from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
     end_session,
+    end_session_storing_conversation,
     live_task_ids,
-    readable_sessions,
-    store_conversations,
 )
 from cdeck.board.unlinking import issue_fields, linked_tasks
 from cdeck.db import lock_out_other_changes
@@ -390,9 +389,7 @@ def move_task(
         _make_room_in_now(session, task, swap_out_task_id, swap_destination)
     place_task(session, task, column, position)
     if stop_session and column == "done":
-        store_conversations(session, readable_sessions(host))  # while the Session can still tell
-        session.flush()  # nothing may be left to fail in the database once Claude is stopped
-        end_session(host, task.id)
+        end_session_storing_conversation(session, host, task.id)
     session.commit()
     session.refresh(task)
     return task

@@ -9,7 +9,13 @@ from threading import Event
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board.session_guards import keep_conversations
+from cdeck.board.session_guards import (
+    read_reported_conversations,
+    reported_conversations,
+    store_conversations,
+    tasks_behind,
+)
+from cdeck.db import lock_out_other_changes
 from cdeck.session_host import LiveSession, SessionHost, SessionHostError
 
 logger = logging.getLogger(__name__)
@@ -27,12 +33,12 @@ def run_watch(
     `changed` is called if the answer differs from the one before.
     """
     seen = _look(host)
-    _keep(engine, host, seen)
+    _catch_up_conversations(engine, host, seen)
     while not stop.wait(interval_seconds):
         found = _look(host)
         # Every time, so that what could not be stored, or was overwritten by a Start as it
         # finished, is stored by a later look.
-        _keep(engine, host, found)
+        _catch_up_conversations(engine, host, found)
         if found != seen:
             seen = found
             changed()
@@ -49,12 +55,24 @@ def _look(host: SessionHost) -> frozenset[LiveSession] | None:
         return None
 
 
-def _keep(engine: Engine, host: SessionHost, found: Collection[LiveSession] | None) -> None:
-    """Store the conversations the Sessions report, if the host could be queried."""
+def _catch_up_conversations(
+    engine: Engine, host: SessionHost, found: Collection[LiveSession] | None
+) -> None:
+    """Store the conversations the Sessions report that are not stored yet, if the host could be
+    queried. Never raises.
+
+    `found` is what the host said a moment ago, without the write lock. Only if it holds a
+    conversation that isn't stored is the lock taken, and the host asked again.
+    """
     if found is None:
         return
     try:
         with Session(engine) as db:
-            keep_conversations(db, host, found)
+            behind = tasks_behind(db, reported_conversations(found))
+            db.rollback()  # what was read is read again under the lock
+            if behind:
+                lock_out_other_changes(db)
+                store_conversations(db, read_reported_conversations(host))
+                db.commit()
     except Exception:  # the watch must go on
         logger.exception("Could not store the Sessions' conversations")

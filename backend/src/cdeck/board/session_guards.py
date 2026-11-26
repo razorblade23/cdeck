@@ -4,14 +4,13 @@ accident, and what the board keeps of a Session before it is gone.
 It sits apart from the rules for Sessions, which build on the rules for Tasks and Projects.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import UpstreamFailure
 from cdeck.board.models import Task
-from cdeck.db import lock_out_other_changes
 from cdeck.session_host import LiveSession, SessionHost, SessionHostError
 
 
@@ -46,49 +45,48 @@ def holder_data(holder: Task) -> dict[str, Any]:
     }
 
 
-def readable_sessions(host: SessionHost) -> Collection[LiveSession]:
-    """The live Sessions, or none if they can't be queried, for what can be done without them."""
-    try:
-        return host.live_sessions()
-    except SessionHostError:
-        return []
+def reported_conversations(live: Collection[LiveSession]) -> dict[int, str]:
+    """The prompted conversation each of these Sessions reports, by Task id."""
+    return {s.task_id: s.conversation_id for s in live if s.conversation_id is not None}
 
 
-def _unstored_conversations(db: Session, live: Collection[LiveSession]) -> list[tuple[Task, str]]:
-    """The Tasks whose live Session reports a prompted conversation other than the stored one,
-    each with the one reported.
+def read_reported_conversations(host: SessionHost) -> dict[int, str]:
+    """`reported_conversations` of what the host says now; none if it can't be queried, for what
+    is to be done all the same. Ask while holding the database's write lock, so that no newer
+    conversation is stored before these are.
     """
-    reported = {s.task_id: s.conversation_id for s in live if s.conversation_id is not None}
+    try:
+        return reported_conversations(host.live_sessions())
+    except SessionHostError:
+        return {}
+
+
+def tasks_behind(db: Session, reported: Mapping[int, str]) -> list[Task]:
+    """The Tasks whose stored conversation is not the one reported for them."""
     if not reported:
         return []
     tasks = db.exec(select(Task).where(col(Task.id).in_(reported)))
-    return [
-        (task, reported[task.id]) for task in tasks if task.conversation_id != reported[task.id]
-    ]
+    return [task for task in tasks if task.conversation_id != reported[task.id]]
 
 
-def store_conversations(db: Session, live: Collection[LiveSession]) -> None:
-    """Store on each Task the prompted conversation its live Session reports, which Resume is then
-    to continue. Take the database's write lock before asking the host for `live`, so that no
-    newer conversation is stored in between. The caller owns the transaction.
+def store_conversations(db: Session, reported: Mapping[int, str]) -> None:
+    """Store on each Task the conversation reported for it, which Resume is then to continue. The
+    caller holds the database's write lock and owns the transaction.
     """
-    for task, conversation_id in _unstored_conversations(db, live):
-        task.conversation_id = conversation_id
+    for task in tasks_behind(db, reported):
+        task.conversation_id = reported[task.id]
         db.add(task)
 
 
-def keep_conversations(db: Session, host: SessionHost, live: Collection[LiveSession]) -> None:
-    """Store the conversations as `store_conversations` does, in a transaction of its own.
+def end_session_storing_conversation(db: Session, host: SessionHost, task_id: int) -> None:
+    """Stop the Task's Session, having first stored the conversation it reports, while it can
+    still tell. The Session is stopped even if it can't be asked.
 
-    `live` is what the host said a moment ago, without the write lock. Only if it holds a
-    conversation that isn't stored is the lock taken, and the host asked again.
+    The caller holds the database's write lock, and commits once this returns.
     """
-    changed = bool(_unstored_conversations(db, live))
-    db.rollback()  # what was read is read again under the lock
-    if changed:
-        lock_out_other_changes(db)
-        store_conversations(db, readable_sessions(host))
-        db.commit()
+    store_conversations(db, read_reported_conversations(host))
+    db.flush()  # nothing may be left to fail in the database once Claude is stopped
+    end_session(host, task_id)
 
 
 def end_session(host: SessionHost, task_id: int) -> None:

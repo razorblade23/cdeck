@@ -106,6 +106,28 @@ def test_stop_it_and_continue_keeps_the_stopped_sessions_conversation(
     assert resumed_id(client, session_host, holder["id"]) == SWITCHED
 
 
+def test_stop_it_and_continue_keeps_a_switch_made_shortly_before_the_old_session_ends(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    holder = started(client, make_task(client, pid, "holder")["id"])
+    wanted = make_task(client, pid, "wanted")
+
+    def switch() -> None:
+        session_host.report_conversation(holder["id"], SWITCHED)
+
+    def switch_after_the_next_listing() -> None:
+        session_host.during_listing = switch
+
+    # Between the request's first look at the Sessions and its stopping the old one.
+    session_host.during_listing = switch_after_the_next_listing
+
+    started(client, wanted["id"], stop_other_session=True)
+
+    session_host.end(wanted["id"])
+    assert resumed_id(client, session_host, holder["id"]) == SWITCHED
+
+
 def watching_app(
     tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, **changes: object
 ) -> TestClient:
