@@ -8,20 +8,26 @@ import { SessionStateMarker } from './SessionStateMarker'
 /**
  * The header's count of live Sessions, and of those waiting on you, which opens a panel listing
  * them all. `onClose` is called when the user closes the panel, and `onOpenTerminal` when a
- * Terminal is opened from it, which closes it too.
+ * Terminal is opened from it, which closes it too. A page that shows Sessions itself can take
+ * that over with `showInPlace`, as for a TerminalLink. The Session of the Task `shownTaskId`,
+ * already on screen, is left out of the count of those waiting on you.
  */
 export function SessionsMenu({
   onClose,
   onOpenTerminal,
+  showInPlace,
+  shownTaskId,
 }: {
   onClose?: () => void
   onOpenTerminal?: (taskId: number) => void
+  showInPlace?: (taskId: number) => boolean
+  shownTaskId?: number
 }) {
   const [open, setOpen] = useState(false)
   const sessions = useLiveSessions().data
   // "?" rather than 0 when they can't be listed: that is not the same as nothing running.
   const count = sessions === undefined ? '…' : (sessions.list?.length ?? '?')
-  const waiting = useWaitingCount()
+  const waiting = useWaitingCount(shownTaskId)
 
   function close() {
     setOpen(false)
@@ -78,6 +84,7 @@ export function SessionsMenu({
                 </small>
                 <TerminalLink
                   taskId={session.task_id}
+                  showInPlace={showInPlace}
                   onOpen={() => {
                     setOpen(false)
                     onOpenTerminal?.(session.task_id)
