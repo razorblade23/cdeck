@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type TouchEvent } from 'react'
+import { useEffect, useRef, type ReactNode, type TouchEvent } from 'react'
 import { isTextField } from '../shortcuts'
 import type { SwapDestination } from './api'
 
@@ -13,7 +13,7 @@ const SWIPE_MIN_SLOPE = 1.5
 /**
  * The phone layout's tabs: one for each Column but Now, with how many Tasks it holds, above the
  * Column shown. A tap on a tab selects it, and so does a swipe to it, left for the one after and
- * right for the one before. `children` are those Columns, of which the caller hides all but the
+ * right for the one before. A touch that has picked up a Card is no swipe. `children` are those Columns, of which the caller hides all but the
  * selected one. Without `tabbed`, as in the wide layout, the children are laid out as if this
  * were not here, and they stay mounted when that changes.
  */
@@ -22,13 +22,15 @@ export function ColumnTabs(props: {
   tabs: { name: TabColumn; label: string; count: number }[]
   selected: TabColumn
   onSelect: (name: TabColumn) => void
+  /** Whether a Card is being dragged. */
+  cardDragged: boolean
   children: ReactNode
 }) {
   const swipe = useSwipe((step) => {
     const index = props.tabs.findIndex((t) => t.name === props.selected)
     const next = props.tabs[index + step]
     if (next) props.onSelect(next.name)
-  })
+  }, props.cardDragged)
 
   return (
     <div
@@ -75,10 +77,15 @@ export function ColumnTabs(props: {
 
 /**
  * Touch handlers that call `onSwipe` for a one-finger swipe: with 1 for one to the left, onwards,
- * and -1 for one to the right, back. One that starts in a text field is that field's.
+ * and -1 for one to the right, back. One that starts in a text field is that field's, and one
+ * under way when `taken` becomes true is dropped, as something else has claimed it.
  */
-function useSwipe(onSwipe: (step: 1 | -1) => void) {
+function useSwipe(onSwipe: (step: 1 | -1) => void, taken: boolean) {
   const start = useRef<{ x: number; y: number } | null>(null)
+  // Dropped here rather than checked as the finger lifts, by when the drag is already over.
+  useEffect(() => {
+    if (taken) start.current = null
+  }, [taken])
   return {
     onTouchStart(event: TouchEvent) {
       const touch = event.touches[0]

@@ -1,11 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import {
   DndContext,
-  PointerSensor,
   closestCorners,
   useDroppable,
-  useSensor,
-  useSensors,
+  type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -19,9 +17,11 @@ import {
   type CardTask,
   type ColumnName,
 } from './api'
+import { noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
+import { useTouchInput } from '../touch'
 import { HandoffNotePreview } from './HandoffNote'
 import { useNoteDrafts } from './noteDrafts'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
@@ -45,7 +45,9 @@ export function Board(props: {
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
   const move = useMoveTask(projectId, allDone)
   const { opening, askForSwap, dialogs, refusal } = useSessionOpening(openTerminal)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useCardSensors()
+  // What the Card now being dragged, if any, was picked up with.
+  const [draggedBy, setDraggedBy] = useState<'touch' | 'mouse' | null>(null)
   const narrow = useNarrowScreen()
   // The Column the phone layout shows below Now.
   const [tab, setTab] = useState<TabColumn>('next')
@@ -54,7 +56,23 @@ export function Board(props: {
   // Here, not in the panel, which is remounted when its Task is linked.
   useBackToClose(() => showPanel(null), openedTask !== undefined)
 
+  // In the phone layout a Card held by a finger is only reordered, as Move changes its Column: the
+  // Cards of its own Column are all that it can be dropped on.
+  const collisionDetection: CollisionDetection = (args) => {
+    if (!narrow || draggedBy !== 'touch' || !board.data) return closestCorners(args)
+    const own = COLUMNS.map((c) => board.data[c.name]).find((tasks) =>
+      tasks.some((t) => t.id === args.active.id),
+    )
+    return closestCorners({
+      ...args,
+      droppableContainers: args.droppableContainers.filter((container) =>
+        own?.some((t) => t.id === container.id),
+      ),
+    })
+  }
+
   function onDragEnd({ active, over }: DragEndEvent) {
+    setDraggedBy(null)
     if (!over || !board.data) return
     const taskId = Number(active.id)
     const overId = String(over.id)
@@ -134,7 +152,15 @@ export function Board(props: {
   return (
     <>
     {!alertsInPanel && alerts}
-    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collisionDetection}
+      onDragStart={({ activatorEvent }) =>
+        setDraggedBy(activatorEvent.type === 'touchstart' ? 'touch' : 'mouse')
+      }
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setDraggedBy(null)}
+    >
     {dialogs}
     {pendingDone && (
       <StopOnDoneDialog
@@ -177,6 +203,7 @@ export function Board(props: {
           tabs={belowNow.map((c) => ({ ...c, count: board.data[c.name].length }))}
           selected={tab}
           onSelect={setTab}
+          cardDragged={draggedBy !== null}
         >
           {belowNow.map((column) => (
             <Column
@@ -317,6 +344,7 @@ function SortableCard({
     id: task.id,
     disabled: hidden,
   })
+  const touch = useTouchInput()
   return (
     <li
       ref={setNodeRef}
@@ -327,6 +355,12 @@ function SortableCard({
         // Long unbroken titles and label names wrap rather than widen the column's Cards.
         minWidth: 0,
         overflowWrap: 'anywhere',
+        // Holding a Card picks it up, so it must not select text or open the browser's menu.
+        ...(touch && {
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }),
       }}
       {...attributes}
       {...listeners}
@@ -346,7 +380,7 @@ function SortableCard({
           task.handoff_note && <HandoffNotePreview note={task.handoff_note} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
-      <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid' }}>
+      <div {...noDrag} style={{ display: 'grid' }}>
         <SessionControls task={task} opening={opening} />
       </div>
       {task.issue_url && (
@@ -360,7 +394,7 @@ function SortableCard({
             target="_blank"
             rel="noreferrer"
             aria-label={`Open issue #${task.issue_number} on GitHub`}
-            onPointerDown={(e) => e.stopPropagation()}
+            {...noDrag}
           >
             #{task.issue_number}
           </a>
