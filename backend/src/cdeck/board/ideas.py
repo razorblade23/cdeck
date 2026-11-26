@@ -46,6 +46,7 @@ def capture_idea(session: Session, text: str, project_id: int | None = None) -> 
 
 def update_idea(session: Session, idea_id: int, changes: dict[str, Any]) -> Idea:
     """Apply only the fields present in `changes` (text, project_id; null clears the Project)."""
+    lock_out_other_changes(session)  # the Idea must not be promoted before the change is saved
     idea = get_idea(session, idea_id)
     if "text" in changes:
         idea.text = _clean_text(changes["text"])
@@ -61,6 +62,7 @@ def update_idea(session: Session, idea_id: int, changes: dict[str, Any]) -> Idea
 
 
 def drop_idea(session: Session, idea_id: int) -> Idea:
+    lock_out_other_changes(session)  # the Idea must not be promoted before it is dropped
     idea = get_idea(session, idea_id)
     _ensure_open(idea)
     idea.state = "dropped"

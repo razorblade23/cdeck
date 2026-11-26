@@ -69,8 +69,12 @@ export default function App() {
       aria-label="Project"
       value={current.id}
       onChange={(e) => select(Number(e.target.value))}
-      // In the phone layout it takes the room the other controls leave, however long the name.
-      style={narrow ? { flex: '1 1 0', minWidth: 0, textOverflow: 'ellipsis' } : undefined}
+      // However long the name, it is cut short: in the phone layout to the room the other controls
+      // leave, in the wide one to the width of the header.
+      style={{
+        textOverflow: 'ellipsis',
+        ...(narrow ? { flex: '1 1 0', minWidth: 0 } : { maxWidth: '100%' }),
+      }}
     >
       {list.map((p) => (
         <option key={p.id} value={p.id}>
@@ -97,6 +101,7 @@ export default function App() {
         style={{
           display: 'flex',
           alignItems: 'center',
+          flexWrap: narrow ? undefined : 'wrap',
           gap: narrow ? '0.5rem' : '1rem',
           padding: narrow ? '0.5rem 0.75rem' : '0.75rem 2rem',
           borderBottom: '1px solid #8884',
@@ -161,11 +166,11 @@ export default function App() {
         ) : (
           current && (
             <>
-              <h1>
+              <h1 style={{ overflowWrap: 'anywhere' }}>
                 {current.name}{' '}
                 <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
               </h1>
-              <ArchiveButton key={current.id} project={current} />
+              <ArchiveButton key={`archive-${current.id}`} project={current} />
               {current.github_repo && (
                 <SyncNow key={`sync-${current.id}`} projectId={current.id} />
               )}
@@ -219,7 +224,7 @@ function ArchivedProjects({ onClose }: { onClose: () => void }) {
 function ArchivedRow({ project }: { project: Project }) {
   const unarchive = useSetArchived(project.id)
   return (
-    <li>
+    <li style={{ overflowWrap: 'anywhere' }}>
       {project.name}{' '}
       <button disabled={unarchive.isPending} onClick={() => unarchive.mutate(false)}>
         Unarchive
@@ -252,7 +257,7 @@ function EditProject({ project, onDone }: { project: Project; onDone: () => void
   const update = useUpdateProject(project.id)
   return (
     <>
-      <h1>Edit {project.name}</h1>
+      <h1 style={{ overflowWrap: 'anywhere' }}>Edit {project.name}</h1>
       <ProjectForm
         project={project}
         submitLabel="Save"

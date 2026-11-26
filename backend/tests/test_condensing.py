@@ -195,7 +195,7 @@ def gone(pid: int) -> bool:
     """Whether the process has ended, if perhaps its parent has yet to hear of it."""
     try:
         return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # the latter if reaped once the file is open
         return True
 
 
