@@ -173,7 +173,8 @@ def test_the_tmux_session_closes_when_claude_exits(tmux: Tmux, tmp_path: Path, c
     tmux.let_claude_exit()
 
     wait_until(lambda: live_ids(host) == [])
-    assert "task-1" not in tmux.session_names()
+    # tmux closes the session from a hook, which may run after Claude's pane is listed as dead.
+    wait_until(lambda: "task-1" not in tmux.session_names())
 
 
 USER_CONFIGS = pytest.mark.parametrize(
