@@ -1,4 +1,5 @@
 import { useCallback, useState, type RefObject } from 'react'
+import { useNarrowScreen } from '../layout'
 import { useRefetchBoards, type NowTask } from '../tasks/api'
 import type { ScreenHandle } from '../terminal/TerminalScreen'
 import { HandoffNoteSection } from '../tasks/HandoffNote'
@@ -7,6 +8,7 @@ import { SessionControls, SessionError } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { StopOnDoneDialog } from '../tasks/StopOnDoneDialog'
 import { useSessionOpening } from '../tasks/useSessionOpening'
+import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
 import { FocusTerminal } from './FocusTerminal'
 
 type Props = {
@@ -29,6 +31,10 @@ type Props = {
  * toggle, its body and Issue link, with the Done button. Below them is the live Session's
  * Terminal, or else the buttons that Start or Resume one. A Terminal takes the keys if it comes
  * with this on the user's asking, or of a Start or Resume asked for here, and never otherwise.
+ *
+ * With a live Session, in the phone layout the title is cut to one line and the Handoff note is
+ * behind the toggle too. While the on-screen keyboard is open, only the title and Session state
+ * are left above the Terminal's own part.
  */
 export function CurrentTask({
   task,
@@ -53,6 +59,13 @@ export function CurrentTask({
     if (!live) setAskedFor(false)
   }
 
+  const narrow = useNarrowScreen()
+  const keyboardOpen = useKeyboardOpen()
+  const slim = live && keyboardOpen
+  // The title on one line, to leave the Terminal the room.
+  const oneLine = slim || (live && narrow)
+  const noteHidden = slim || (live && narrow && !detailsOpen)
+
   function cancelDone() {
     setAskingStop(false)
     screen.current?.focus() // so that the next key goes to Claude Code again
@@ -63,18 +76,40 @@ export function CurrentTask({
       <div
         style={{
           display: 'flex',
-          flexWrap: 'wrap',
+          flexWrap: slim ? undefined : 'wrap',
           alignItems: 'center',
-          gap: '0.5rem 1rem',
-          padding: '0.75rem 1rem',
+          gap: oneLine ? '0.5rem' : '0.5rem 1rem',
+          padding: slim ? '0.25rem 0.75rem' : oneLine ? '0.35rem 0.75rem' : '0.75rem 1rem',
+          whiteSpace: oneLine ? 'nowrap' : undefined,
         }}
       >
-        <h1 style={{ fontSize: '1.1rem', margin: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
+        <h1
+          title={oneLine ? task.title : undefined}
+          style={{
+            margin: 0,
+            minWidth: 0,
+            ...(oneLine
+              ? {
+                  // A line of its own, or, while slim, what the Session state leaves of one.
+                  flex: slim ? '1 1 0' : '0 0 100%',
+                  fontSize: '1rem',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }
+              : { fontSize: '1.1rem', overflowWrap: 'anywhere' }),
+          }}
+        >
           <span style={{ fontWeight: 'normal' }}>{task.project_name} · </span>
           {task.title}
         </h1>
         {live && task.has_session && <SessionStateMarker session={task} />}
-        <div style={{ display: 'flex', gap: '0.5rem', marginLeft: 'auto' }}>
+        <div
+          style={{
+            display: slim ? 'none' : 'flex',
+            gap: '0.5rem',
+            marginLeft: 'auto',
+          }}
+        >
           <button aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
             {detailsOpen ? 'Hide details' : 'Show details'}
           </button>
@@ -88,16 +123,18 @@ export function CurrentTask({
         </div>
       </div>
       {/* In the same place with and without a Terminal, so that a draft of the note outlives the
-          Session. Above a Terminal it takes only part of the window. */}
+          Session. Above a Terminal it takes only part of the window, and while it is not wanted
+          there it is hidden rather than removed. */}
       <div
         style={{
-          display: 'grid',
+          display: noteHidden ? 'none' : 'grid',
           alignContent: 'start',
           gap: '0.75rem',
           padding: '0 1rem 0.75rem',
           overflowY: 'auto',
           flexShrink: live ? 0 : 1,
-          maxHeight: live ? '35%' : undefined,
+          // More in the phone layout, where it shows only on asking.
+          maxHeight: live ? (narrow ? '50%' : '35%') : undefined,
         }}
       >
         <HandoffNoteSection task={task} drafts={noteDrafts} />
