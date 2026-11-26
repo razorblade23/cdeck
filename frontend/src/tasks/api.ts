@@ -246,6 +246,9 @@ export function useSyncProject(projectId: number) {
   })
 }
 
+/** The position that moves a Task to the bottom of a Column: past the end of any. */
+export const BOTTOM = Number.MAX_SAFE_INTEGER
+
 /** The board as it will look after a move; mirrors the server's rule (past the end means the bottom). */
 export function applyMove(
   board: Board,
@@ -272,11 +275,18 @@ export function applyMove(
   return { ...board, ...next } as Board
 }
 
-/** Move a Task. The board of `projectId`, if there is one, shows the move at once. */
+/**
+ * Move a Task. The board of `projectId`, if there is one, shows the move at once, and goes back
+ * should the move fail. A refusal's message says why.
+ */
 export function useMoveTask(projectId: number | null, allDone = false) {
   const queryClient = useQueryClient()
+  const refetchBoards = useRefetchBoardsWhenSettled()
   const key = boardViewKey(projectId, allDone)
   return useMutation({
+    // Tried while the browser reports itself offline too, so that it fails, rather than waits
+    // with the board showing a move not made.
+    networkMode: 'always',
     mutationFn: ({ taskId, ...body }: TaskMove & { taskId: number }) =>
       apiPost<Task>(`/tasks/${taskId}/move`, body),
     onMutate: async ({ taskId, column, position }) => {
@@ -290,6 +300,6 @@ export function useMoveTask(projectId: number | null, allDone = false) {
     onError: (_error, _vars, context) => {
       if (context?.previous) queryClient.setQueryData(key, context.previous)
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSettled: refetchBoards,
   })
 }

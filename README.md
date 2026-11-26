@@ -89,13 +89,24 @@ In the phone layout the board is one Column wide, with nothing to scroll sideway
 - **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project.
 - **+** adds a Task to Now or to the Column you are viewing. In **Done**, **Show all** brings in the Tasks finished more than 14 days ago, which the tab's count leaves out until then.
 
-Cards and what is on them work as on a wider window, with bigger controls to tap. With a mouse, a Card drags between Now and the Column you are viewing, as only those show. By touch, [hold a Card to drag it](#hold-to-drag) up or down its own Column.
+Cards and what is on them work as on a wider window, with bigger controls to tap, and each Card also has [**Move**](#move). With a mouse, a Card drags between Now and the Column you are viewing, as only those show. By touch, [hold a Card to drag it](#hold-to-drag) up or down its own Column.
+
+### Move
+
+In the [phone layout](#phone-layout), each Card and the [Task panel](#task-panel-and-dialogs) have a **Move** button, which changes a Task's Column. Tap it, then **Now**, **Next**, **Later** or **Done**; the Task's own Column can't be picked, and tapping **Move** again leaves the Task where it is.
+
+- The Task goes to the bottom of the Column. In **Done** it goes to the top instead, as Done always lists the newest finished first.
+- Moving into a full **Now** asks for a **Swap**, so that the WIP limit holds: pick the Task that leaves and where it goes, or **Cancel**.
+- Moving a Task with a live Session to **Done** first asks whether to **Stop** the Session, **Keep it running** or **Cancel**.
+- A move that fails says why, and the Task stays where it was.
+
+A wider window has no **Move**: drag its Cards, by touch [holding them first](#hold-to-drag).
 
 ### Hold to drag
 
-By touch, press and hold a Card for a moment, until it fades, then drag it. A swipe that starts on a Card without that pause moves no Card: it scrolls, or in the phone layout changes tab. Holding a Card's Issue link, or its Session state and controls, picks nothing up.
+By touch, press and hold a Card for a moment, until it fades, then drag it. A swipe that starts on a Card without that pause moves no Card: it scrolls, or in the phone layout changes tab. Holding a Card's Issue link, **Move**, or its Session state and controls picks nothing up.
 
-- In the [phone layout](#phone-layout), dragging reorders a Card within its Column, Now included. It can't be dragged to another Column.
+- In the [phone layout](#phone-layout), dragging reorders a Card within its Column, Now included. To change its Column, use [**Move**](#move).
 - In the wider layout, at any width that gets it, a held Card drags between Columns as with a mouse.
 - **Done** stays in the order its Tasks were finished, the newest first.
 
@@ -103,7 +114,7 @@ A move made this way is like any other: moving into a full Now offers a Swap, an
 
 ### Task panel and dialogs
 
-In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume and the Handoff note to **Close**, **Delete** and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
+In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume, [**Move**](#move) and the Handoff note to **Close**, **Delete** and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
 
 The dialogs, which ask for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
 
