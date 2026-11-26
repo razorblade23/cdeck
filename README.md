@@ -83,7 +83,7 @@ The Task's last conversation is the one in which a prompt was last sent, even if
 - You switched and sent a prompt, and the Session ended by itself, not by a Stop from the board, within about a second or while cdeck was down. With `CDECK_SESSION_WATCH_ENABLED=false` only a Stop from the board notices a switch.
 - The Session reports nothing, as when it was launched by an earlier version of cdeck or hooks are turned off (such as by `disableAllHooks`): Resume then continues the conversation cdeck launched it with.
 
-**Sessions** in the header counts the live Sessions of all Projects, and those [waiting on you](#waiting-on-you), and opens a list of them, each with **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+**Sessions** in the header counts the live Sessions of all Projects, and those [waiting on you](#waiting-on-you), and opens a list of them, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
 A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
 
@@ -92,7 +92,7 @@ A Project has at most one Session at a time. A Start or Resume in a busy Project
 
 ### Session state
 
-A running Card, in the Now strip too, and the Task panel show what the Session is doing and for how long, such as **Ready · 4 min**:
+A running Card, in the Now strip too, the Task panel and each entry of the **Sessions** list show what the Session is doing and for how long, such as **Ready · 4 min**:
 
 | State | Meaning |
 | --- | --- |

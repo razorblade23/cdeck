@@ -3,6 +3,7 @@ import { LAYERS } from '../layers'
 import { TerminalLink } from '../terminal/TerminalLink'
 import { useLiveSessions, useWaitingCount } from './api'
 import { AttachCommand, StopSession } from './SessionControls'
+import { SessionStateMarker } from './SessionStateMarker'
 
 /**
  * The header's count of live Sessions, and of those waiting on you, which opens a panel listing
@@ -68,6 +69,7 @@ export function SessionsMenu({
             {sessions?.list?.map((session) => (
               <li key={session.task_id} style={{ display: 'grid', gap: 4, marginTop: 12 }}>
                 <strong>{session.task_title}</strong>
+                <SessionStateMarker session={session} />
                 <small>
                   {session.project_name} · started{' '}
                   <time dateTime={session.started_at}>

@@ -113,7 +113,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
         )}
         {task?.has_session && !hasNoSession(status) && (
           <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
-            <SessionStateMarker task={task} />
+            <SessionStateMarker session={task} />
           </span>
         )}
         <div

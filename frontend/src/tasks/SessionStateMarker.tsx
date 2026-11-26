@@ -27,8 +27,13 @@ const TICK_MS = 5_000
  * What a live Session is doing: its Session state and how long that has lasted, or just that it is
  * running while it has reported nothing.
  */
-export function SessionStateMarker({ task }: { task: Task }) {
-  const { session_state: state, session_state_since: since } = task
+export function SessionStateMarker({
+  session,
+}: {
+  /** What reports the Session: its Task, or its entry in the list of live Sessions. */
+  session: Pick<Task, 'session_state' | 'session_state_since'>
+}) {
+  const { session_state: state, session_state_since: since } = session
   if (!state || !since) return <strong style={{ color: 'seagreen' }}>● Running</strong>
   const { label, style } = STATES[state]
   return (
