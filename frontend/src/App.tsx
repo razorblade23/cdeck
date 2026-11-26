@@ -7,7 +7,8 @@ import {
   useUpdateProject,
   type Project,
 } from './projects/api'
-import { readLastProjectId, rememberProject } from './projects/lastProject'
+import { FOCUS_PATH, navigate } from './navigation'
+import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
@@ -32,7 +33,7 @@ export default function App() {
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
-  const current = list.find((p) => p.id === lastId) ?? list[0] ?? null
+  const current = pickProject(list, lastId)
 
   useEffect(() => {
     if (current) rememberProject(current.id)
@@ -50,6 +51,20 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  // `f` enters the Focus view from the board, except while typing in an input. Not from the
+  // other screens here, whose drafts it would throw away.
+  const onBoard = mode === 'board' && !capturing
+  useEffect(() => {
+    if (!onBoard) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'f' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
+      e.preventDefault()
+      navigate(FOCUS_PATH)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onBoard])
 
   function select(id: number) {
     setLastId(id)
@@ -98,6 +113,7 @@ export default function App() {
         {current && <button onClick={() => setMode('edit')}>Edit project</button>}
         <button onClick={() => setMode('archived')}>Archived projects</button>
         <button onClick={() => setMode('inbox')}>Inbox</button>
+        <button onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
         <SessionsMenu />
       </header>
       {capturing && (

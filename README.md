@@ -72,6 +72,19 @@ cdeck checks tmux for Sessions once a second for as long as it runs, and each pa
 
 `CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll.
 
+## Focus view
+
+The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header, or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address still opens on the board.
+
+With two Tasks in Now, the buttons in its bar switch to the other. The switch is not kept: opening or reloading the Focus view shows the top of Now. With Now empty, the page says so and offers the way back to the board.
+
+It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. **Show details** reveals the Task's body and a link to its Issue.
+
+- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, copy and paste and reconnecting work as in the Terminal, and the board's single-key shortcuts are off: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
+- Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
+
+Start, Resume and Stop keep you in the Focus view. A Session that ends, however it ends, gives way to the Handoff note; unlike on the Terminal page, its last screen is not kept. The Terminal connects when it is shown and disconnects when you leave or switch Task, which never ends the Session; on coming back, tmux redraws its screen. The page follows [changes](#live-updates) made elsewhere without reloading.
+
 ## Sessions
 
 **Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
@@ -146,7 +159,7 @@ All of this follows [changes](#live-updates) without reloading.
 
 The Terminal shows a Session in the browser: the real Claude Code interface, filling the window, which you type into as in your own terminal, answering prompts and using Escape and Ctrl combinations included.
 
-A successful **Start**, **Resume** or **Stop it and continue** opens the Task's Terminal by itself; one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project, always beside the attach command. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
+A successful **Start**, **Resume** or **Stop it and continue** on the board opens the Task's Terminal by itself (in the [Focus view](#focus-view) it shows there); one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project, always beside the attach command. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
 
 A bar shows the Project and Task title and, while the Session is live, its [Session state](#session-state), with these controls:
 
