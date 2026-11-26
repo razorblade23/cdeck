@@ -70,6 +70,17 @@ _Avoid_: Capacity, quota
 **Swap**:
 Moving a Task into a full Now by moving another Task out in the same step.
 
+**Handoff note**:
+A short "where I left off" summary of a Task: where the work stands and what to do next. A Task keeps only the latest one. It is written for you when a Session ends, and you can edit it.
+_Avoid_: Summary, recap
+
+**Focus view**:
+The screen that hides the board and shows only the current Task.
+
+**Current Task**:
+The Task in Now that the Focus view shows: the top one, unless you switch to the other.
+_Avoid_: Focused Task, active Task
+
 ### Sessions
 
 **Session**:
