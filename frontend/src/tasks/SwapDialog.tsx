@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useDialogProps } from '../dialogProps'
+import { useBackToClose } from '../navigation'
 import type { NowTask, SwapDestination } from './api'
 
 type Props = {
@@ -11,13 +13,11 @@ type Props = {
 export function SwapDialog({ nowTasks, onConfirm, onCancel }: Props) {
   const [outId, setOutId] = useState<number | null>(nowTasks[0]?.id ?? null)
   const [destination, setDestination] = useState<SwapDestination>('next')
+  const dialogProps = useDialogProps()
+  useBackToClose(onCancel)
 
   return (
-    <dialog
-      open
-      aria-label="Swap"
-      style={{ position: 'fixed', top: '20%', zIndex: 10, padding: '1rem' }}
-    >
+    <dialog open aria-label="Swap" {...dialogProps}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
