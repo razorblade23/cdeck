@@ -43,8 +43,9 @@ def get_first_sync(
     request: Request, background: BackgroundTasks, github: GitHubDep, host: SessionHostDep
 ) -> Callable[[int], None]:
     """Schedules a Project's first Sync to run once the response is sent."""
-    engine = request.app.state.engine
-    return partial(background.add_task, sync.sync_in_background, engine, github, host)
+    state = request.app.state
+    syncing = sync.BackgroundSync(state.engine, github, host, state.changes.publish)
+    return partial(background.add_task, sync.sync_in_background, syncing)
 
 
 FirstSyncDep = Annotated[Callable[[int], None], Depends(get_first_sync)]

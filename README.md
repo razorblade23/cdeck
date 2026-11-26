@@ -18,7 +18,7 @@ Python 3.12+, uv, Node 24+, tmux. Sessions need [Claude Code](https://claude.com
 ```sh
 make install
 make dev-backend    # terminal 1: API on http://127.0.0.1:8420
-make dev-frontend   # terminal 2: UI on http://127.0.0.1:5173 (proxies /api, /ws, /hooks)
+make dev-frontend   # terminal 2: UI on http://127.0.0.1:5173 (proxies /api, /ws)
 ```
 
 After changing API endpoints, regenerate the frontend types while the backend is running:
@@ -64,18 +64,83 @@ This covers the whole app: API, pages and WebSockets. A request for any other ho
 
 Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale serve`, never `tailscale funnel`, which publishes it to the internet.
 
+## Live updates
+
+An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](#session-state), and a Session that appears or ends, however it ends, show within about a second.
+
+cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
+
+`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll.
+
 ## Sessions
 
 **Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
 
-Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh. Switching conversations inside a Session, such as with `/clear`, is not tracked: Resume continues the conversation cdeck started.
+Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds, or as soon as cdeck sees that a prompt has been sent in it: it then stays, even if the launch fails, as it is the one last prompted in. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh.
 
-**Sessions** in the header counts the live Sessions of all Projects and opens a list of them, each with **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+The Task's last conversation is the one in which a prompt was last sent, even if you switched inside the Session, such as with `/clear` or `/resume`. A conversation you switched to and sent nothing in doesn't count: after `/clear` and an exit, Resume continues the one before. A prompt need not be one you typed, as Claude Code also sends one when a background subagent or shell finishes. cdeck learns of the conversation from its [hooks](#session-state), looking about once a second while it runs, and again as you **Stop** a Session, also by moving its Task to Done or with **Stop it and continue**. So Resume continues an earlier conversation in these cases:
+
+- You switched and sent a prompt, and the Session ended by itself, not by a Stop from the board, within about a second or while cdeck was down. With `CDECK_SESSION_WATCH_ENABLED=false` only a Stop from the board notices a switch.
+- The Session reports nothing, as when it was launched by an earlier version of cdeck or hooks are turned off (such as by `disableAllHooks`): Resume then continues the conversation cdeck launched it with.
+
+**Sessions** in the header counts the live Sessions of all Projects, and those [waiting on you](#waiting-on-you), and opens a list of them, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
 A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
 
-- Claude Code starts with your own settings. cdeck adds no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text, which on a public repo someone else may have written, so choose the permission mode with that in mind.
+- Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
+
+### Session state
+
+A running Card, in the Now strip too, the Task panel and each entry of the **Sessions** list show what the Session is doing and for how long, such as **Ready · 4 min**:
+
+| State | Meaning |
+| --- | --- |
+| **Working** | Claude Code is busy with a prompt, with subagents it launched that are still running, or with a `/compact` of yours. |
+| **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. It is shown as a filled label, to stand out. |
+| **Ready** | A turn has ended with no subagent still running, a `/compact` of yours has finished, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
+
+A Session that has reported nothing has no Session state, and shows just **Running**, as cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other.
+
+The state is what Claude Code reports through its hooks. It says nothing about whether the Task is finished, never moves a Task between Columns, and goes when the Session ends.
+
+Subagents, background work and compaction count like this:
+
+- A subagent's prompt reads **Needs input** like any other, even after the main agent's turn has ended. One unanswered prompt is enough, however busy the other agents are.
+- A turn that leaves subagents running keeps the Session **Working**. As each finishes in the background, Claude Code takes another turn to hear of it, and the Session reads **Ready** once a turn ends with none still running.
+- Background shells, such as a dev server, and scheduled prompts don't count: a turn that leaves only those behind reads **Ready**.
+- The agents Claude Code runs for its own ends are ignored.
+- `/compact` reads **Working** until it has finished, then **Ready**. It clears a failed turn and the main agent's prompts, though not a subagent's, which keeps the Session in **Needs input**. Automatic compaction clears nothing and leaves the state as it is.
+
+**Needs input** lasts until nothing waits for you any more, and then the Session reads Working or Ready again:
+
+- A permission prompt, a question or a plan is cleared once you have approved or answered it and what it asked about has run.
+- An MCP server's request for input is cleared once you answer, decline or cancel it.
+- The end of the main agent's turn clears its prompts, and those of subagents no longer running, though not a failed turn.
+- The end of a subagent clears its prompts.
+- Your next prompt, or a `/compact` of yours, clears a failed turn and the main agent's prompts.
+- Starting, resuming or clearing a conversation clears everything, subagents' prompts included.
+
+Claude Code doesn't report everything, so a few cases mislead:
+
+- Answering **No** to a permission prompt, or dismissing a prompt or question with Escape, leaves **Needs input**, as Claude Code reports nothing then. If the turn stops there, your next prompt clears it. A subagent's stays until that subagent finishes its tool calls or ends, or a turn of the main agent's ends without it running.
+- After you approve a slow command, **Needs input** stays until the command has finished.
+- A sandboxed command's request to reach the network shows only after about six seconds without your typing, as Claude Code reports it no sooner.
+
+There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, or not follow a `/compact`.
+
+### Waiting on you
+
+A Session in **Needs input** or **Ready** is waiting on you. cdeck shows how many are, across all Projects, so that you notice them from anywhere:
+
+- The header reads like **Sessions: 3 · 2 waiting**, in a Terminal's bar too. With none waiting it reads just **Sessions: 3**.
+- The browser tab title reads like **(2) cdeck**, and has no count when none is waiting.
+
+A Session counts for as long as it is in either state, whether or not you have looked at it, in the browser or with `tmux attach`. The count drops once Claude Code gets going again, within the limits of what [Claude Code reports](#session-state).
+
+The **Sessions** list puts those in Needs input first, then Ready, then Working, then those that show only Running. Within each group the Session longest in that state comes first, and among the Running ones the one that started earliest, so the top entry is where to go next.
+
+All of this follows [changes](#live-updates) without reloading.
 
 ### Terminal
 
@@ -83,7 +148,7 @@ The Terminal shows a Session in the browser: the real Claude Code interface, fil
 
 A successful **Start**, **Resume** or **Stop it and continue** opens the Task's Terminal by itself; one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project, always beside the attach command. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
 
-A bar shows the Project and Task title, with these controls:
+A bar shows the Project and Task title and, while the Session is live, its [Session state](#session-state), with these controls:
 
 | Control | What it does |
 | --- | --- |

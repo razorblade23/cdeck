@@ -334,6 +334,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Events
+         * @description A message, carrying no data, whenever something changed. While there is nothing to say,
+         *     FastAPI sends a comment now and then, which keeps the connection alive.
+         */
+        get: operations["stream_events_api_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -426,6 +447,10 @@ export interface components {
             started_at: string;
             /** Attach Command */
             attach_command: string;
+            /** Session State */
+            session_state: ("working" | "ready" | "needs_input") | null;
+            /** Session State Since */
+            session_state_since: string | null;
         };
         /** NowTaskRead */
         NowTaskRead: {
@@ -470,6 +495,10 @@ export interface components {
             has_session: boolean | null;
             /** Attach Command */
             attach_command: string | null;
+            /** Session State */
+            session_state: ("working" | "ready" | "needs_input") | null;
+            /** Session State Since */
+            session_state_since: string | null;
             /** Project Name */
             project_name: string;
         };
@@ -641,6 +670,10 @@ export interface components {
             has_session: boolean | null;
             /** Attach Command */
             attach_command: string | null;
+            /** Session State */
+            session_state: ("working" | "ready" | "needs_input") | null;
+            /** Session State Since */
+            session_state_since: string | null;
         };
         /** TaskUpdate */
         TaskUpdate: {
@@ -1414,6 +1447,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveSessionRead"][];
+                };
+            };
+        };
+    };
+    stream_events_api_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
         };

@@ -10,8 +10,18 @@ export default defineConfig({
     proxy: {
       // The backend refuses an Origin for another host than the request's Host, so the proxy
       // must keep the browser's Host: no `changeOrigin`, which the string shorthand turns on.
-      '/api': { target: backend },
-      '/hooks': { target: backend },
+      '/api': {
+        target: backend,
+        // The proxy leaves the browser's side open when the backend's drops midway, as when it is
+        // killed. The browser's event stream would then never reconnect.
+        configure: (proxy) => {
+          proxy.on('proxyRes', (proxyRes, _request, response) => {
+            proxyRes.on('close', () => {
+              if (!proxyRes.complete) response.destroy()
+            })
+          })
+        },
+      },
       '/ws': { target: backend, ws: true },
     },
   },

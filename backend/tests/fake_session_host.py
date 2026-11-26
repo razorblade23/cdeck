@@ -4,7 +4,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from cdeck.session_host import Conversation, LiveSession, SessionHostError
+from cdeck.session_host import (
+    Conversation,
+    LiveSession,
+    ReportedState,
+    SessionHostError,
+    SessionState,
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +73,8 @@ class FakeSessionHost:
         # The Tasks with a live Session as each launch opened its own.
         self.live_at_launches: list[list[int]] = []
         self._live: dict[int, datetime] = {}
+        self._reported: dict[int, ReportedState] = {}
+        self._conversations: dict[int, str] = {}
         self.attachments: list[FakeAttachment] = []
         # Set to make every attach fail with this message.
         self.attach_failure: str | None = None
@@ -118,6 +126,28 @@ class FakeSessionHost:
     def open(self, task_id: int, started_at: datetime | None = None) -> None:
         """Have a live Session for the Task, as one launched earlier would be."""
         self._live[task_id] = started_at or datetime.now(UTC)
+        self._reported.pop(task_id, None)  # a new Session has reported nothing
+        self._conversations.pop(task_id, None)
+
+    def report(self, task_id: int, state: SessionState, since: datetime | None = None) -> None:
+        """Have the Task's live Session report its state. As with a real one, the time it began
+        stays while the state does, unless the test says when it began.
+        """
+        assert task_id in self._live
+        last = self._reported.get(task_id)
+        if since is None and last is not None and last.state == state:
+            return
+        self._reported[task_id] = ReportedState(state, since or datetime.now(UTC))
+
+    def report_conversation(self, task_id: int, conversation_id: str | None) -> None:
+        """Have the Task's live Session report the conversation it is in, once a prompt has been
+        sent in it; None as after a switch to one with no prompt yet.
+        """
+        assert task_id in self._live
+        if conversation_id is None:
+            self._conversations.pop(task_id, None)
+        else:
+            self._conversations[task_id] = conversation_id
 
     def started_at(self, task_id: int) -> datetime:
         """When the Task's live Session started."""
@@ -139,7 +169,12 @@ class FakeSessionHost:
             hook()
         if self.listing_failure is not None:
             raise SessionHostError(self.listing_failure)
-        return [LiveSession(task_id, started) for task_id, started in self._live.items()]
+        return [
+            LiveSession(
+                task_id, started, self._reported.get(task_id), self._conversations.get(task_id)
+            )
+            for task_id, started in self._live.items()
+        ]
 
     def stop(self, task_id: int) -> None:
         hook, self.during_stop = self.during_stop, None

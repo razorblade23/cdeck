@@ -1,6 +1,6 @@
 """Listing the live Sessions and stopping them."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -50,6 +50,8 @@ def test_the_live_sessions_of_all_projects_are_listed(
         "project_id": one,
         "project_name": "one",
         "attach_command": f"fake attach task-{a['id']}",
+        "session_state": None,
+        "session_state_since": None,
     }
     assert (second["task_title"], second["project_name"]) == ("b", "two")
     assert datetime.fromisoformat(first["started_at"]) == session_host.started_at(a["id"])
@@ -59,7 +61,44 @@ def test_nothing_is_listed_when_nothing_runs(client: TestClient) -> None:
     assert listed(client) == []
 
 
-def test_sessions_are_listed_oldest_first(
+def day(number: int) -> datetime:
+    return datetime(2026, 1, number, tzinfo=UTC)
+
+
+def test_sessions_waiting_on_you_are_listed_first(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    # Started, and in their state, in the opposite order to the one they are to be listed in.
+    for number, state in enumerate([None, "working", "ready", "needs_input"], start=1):
+        project = make_project(client, tmp_path, f"project {number}")["id"]
+        task = make_task(client, project, state or "running")
+        session_host.open(task["id"], day(number))
+        if state is not None:
+            session_host.report(task["id"], state, day(number))
+
+    assert [s["task_title"] for s in listed(client)] == [
+        "needs_input",
+        "ready",
+        "working",
+        "running",
+    ]
+
+
+@pytest.mark.parametrize("state", ["needs_input", "ready", "working"])
+def test_the_session_longest_in_a_state_is_listed_first_among_those_in_it(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path, state: str
+) -> None:
+    # The one longest in the state is the one that started last.
+    for title, started_on, since in [("shorter", 1, 4), ("longer", 2, 3)]:
+        project = make_project(client, tmp_path, title)["id"]
+        task = make_task(client, project, title)
+        session_host.open(task["id"], day(started_on))
+        session_host.report(task["id"], state, day(since))
+
+    assert [s["task_title"] for s in listed(client)] == ["longer", "shorter"]
+
+
+def test_sessions_that_have_reported_nothing_are_listed_oldest_first(
     client: TestClient, session_host: FakeSessionHost, tmp_path: Path
 ) -> None:
     older = make_task(client, make_project(client, tmp_path, "one")["id"], "older")

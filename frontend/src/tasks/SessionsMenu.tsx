@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { LAYERS } from '../layers'
 import { TerminalLink } from '../terminal/TerminalLink'
-import { useLiveSessions } from './api'
+import { useLiveSessions, useWaitingCount } from './api'
 import { AttachCommand, StopSession } from './SessionControls'
+import { SessionStateMarker } from './SessionStateMarker'
 
 /**
- * The header's count of live Sessions, which opens a panel listing them all. `onClose` is called
- * when the user closes the panel, and `onOpenTerminal` when a Terminal is opened from it, which
- * closes it too.
+ * The header's count of live Sessions, and of those waiting on you, which opens a panel listing
+ * them all. `onClose` is called when the user closes the panel, and `onOpenTerminal` when a
+ * Terminal is opened from it, which closes it too.
  */
 export function SessionsMenu({
   onClose,
@@ -20,6 +21,7 @@ export function SessionsMenu({
   const sessions = useLiveSessions().data
   // "?" rather than 0 when they can't be listed: that is not the same as nothing running.
   const count = sessions === undefined ? '…' : (sessions.list?.length ?? '?')
+  const waiting = useWaitingCount()
 
   function close() {
     setOpen(false)
@@ -30,6 +32,7 @@ export function SessionsMenu({
     <div style={{ position: 'relative', marginLeft: 'auto' }}>
       <button aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
         Sessions: {count}
+        {waiting ? ` · ${waiting} waiting` : null}
       </button>
       {open && (
         <section
@@ -66,6 +69,7 @@ export function SessionsMenu({
             {sessions?.list?.map((session) => (
               <li key={session.task_id} style={{ display: 'grid', gap: 4, marginTop: 12 }}>
                 <strong>{session.task_title}</strong>
+                <SessionStateMarker session={session} />
                 <small>
                   {session.project_name} · started{' '}
                   <time dateTime={session.started_at}>

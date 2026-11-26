@@ -2,8 +2,9 @@ import uvicorn
 
 from cdeck.config import get_settings
 
-# How long a shutdown waits for connections to close. An open Terminal closes at once, unless its
-# browser has stopped reading, which would otherwise hold the shutdown up for as long as it lasts.
+# How long a shutdown waits for connections to close. An open Terminal or event stream closes at
+# once, unless its browser has stopped reading, which would otherwise hold the shutdown up for as
+# long as it lasts.
 SHUTDOWN_TIMEOUT_SECONDS = 5
 
 

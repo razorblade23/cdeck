@@ -7,6 +7,7 @@ import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
 import { sessionOffer, useTask } from '../tasks/api'
 import { SessionError, StopSession } from '../tasks/SessionControls'
+import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { BACKGROUND, TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
@@ -109,6 +110,11 @@ export function TerminalView({ taskId }: { taskId: number }) {
             {project && <span style={{ fontWeight: 'normal' }}>{project.name} · </span>}
             {task.title}
           </h1>
+        )}
+        {task?.has_session && !hasNoSession(status) && (
+          <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+            <SessionStateMarker session={task} />
+          </span>
         )}
         <div
           style={{

@@ -88,20 +88,31 @@ def sync_project(
         return _apply(session, host, project_id, repo, snapshot, tracked)
 
 
-def sync_in_background(engine: Engine, github: GitHub, host: SessionHost, project_id: int) -> None:
+@dataclass(frozen=True)
+class BackgroundSync:
+    """What a Sync that no request waits for works with."""
+
+    engine: Engine
+    github: GitHub
+    host: SessionHost
+    changed: Callable[[], object]  # called once a Sync is over
+
+
+def sync_in_background(background: BackgroundSync, project_id: int) -> None:
     """Sync one Project with no request waiting for the result, as the timer and a first Sync do.
 
     Never raises: a failure of any kind is logged and shown in the Project's Sync status. An
-    archived Project, or one without a repo, is skipped.
+    archived Project, or one without a repo, is skipped. `background.changed` is called once a
+    Sync is over, whether or not it succeeded.
     """
     try:
-        with Session(engine) as session:
+        with Session(background.engine) as session:
             project = get_project(session, project_id)
             repo = project.github_repo
             if project.archived or repo is None:
                 return
             try:
-                sync_project(session, github, host, project_id)
+                sync_project(session, background.github, background.host, project_id)
             except Exception as error:
                 logger.exception("Sync of Project %s failed", project_id)
                 session.rollback()
@@ -114,21 +125,20 @@ def sync_in_background(engine: Engine, github: GitHub, host: SessionHost, projec
                 )
     except Exception:  # even the failure could not be saved
         logger.exception("Sync of Project %s failed", project_id)
+    background.changed()
 
 
-def run_timer(
-    engine: Engine, github: GitHub, host: SessionHost, interval_seconds: float, stop: Event
-) -> None:
+def run_timer(background: BackgroundSync, interval_seconds: float, stop: Event) -> None:
     """Sync every Project now and again `interval_seconds` after each round, until `stop` is set."""
     while not stop.is_set():
-        _sync_all(engine, github, host, stop)
+        _sync_all(background, stop)
         stop.wait(interval_seconds)
 
 
-def _sync_all(engine: Engine, github: GitHub, host: SessionHost, stop: Event) -> None:
+def _sync_all(background: BackgroundSync, stop: Event) -> None:
     """Sync the unarchived Projects one by one; those without a repo are skipped."""
     try:
-        with Session(engine) as session:
+        with Session(background.engine) as session:
             project_ids = [project.id for project in list_projects(session)]
     except Exception:  # try again next round
         logger.exception("Could not list the Projects to sync")
@@ -136,7 +146,7 @@ def _sync_all(engine: Engine, github: GitHub, host: SessionHost, stop: Event) ->
     for project_id in project_ids:
         if stop.is_set():
             return
-        sync_in_background(engine, github, host, project_id)
+        sync_in_background(background, project_id)
 
 
 def _outdated(project: Project, repo: str) -> bool:

@@ -4,10 +4,12 @@ Which Sessions are live is asked of the Session host every time; the database ho
 """
 
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from threading import Lock
+from typing import Any
 from uuid import uuid4
 
 from sqlmodel import Session, col, select
@@ -16,28 +18,48 @@ from cdeck.board import now_holds
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
-from cdeck.board.session_guards import end_session, holder_data, session_holders
+from cdeck.board.session_guards import (
+    end_session,
+    end_session_storing_conversation,
+    holder_data,
+    read_reported_conversations,
+    session_holders,
+    store_conversations,
+)
 from cdeck.board.tasks import get_task, move_into_now
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import (
     Attachment,
     Conversation,
+    LiveSession,
     NewConversation,
+    ReportedState,
     ResumedConversation,
     SessionHost,
     SessionHostError,
+    SessionState,
 )
 
 logger = logging.getLogger(__name__)
 
 
+def state_fields(reported: ReportedState | None) -> dict[str, Any]:
+    """The fields in which a response shows a Session state; both None where there is none."""
+    return {
+        "session_state": None if reported is None else reported.state,
+        "session_state_since": None if reported is None else reported.since,
+    }
+
+
 @dataclass(frozen=True)
 class SessionStates:
-    """Which Tasks have a live Session, as the Session host last said."""
+    """Which Tasks have a live Session, and what each reports, as the Session host last said."""
 
     host: SessionHost
     live_task_ids: frozenset[int]  # empty when `error` is set
     error: str | None = None  # why the Sessions could not be queried
+    # The Session state of each live Session that has reported one, by Task id.
+    reported: Mapping[int, ReportedState] = field(default_factory=dict)
 
     def has_session(self, task_id: int) -> bool | None:
         """Whether the Task has a live Session; None if that could not be found out."""
@@ -55,7 +77,8 @@ def read_states(host: SessionHost) -> SessionStates:
         live = host.live_sessions()
     except SessionHostError as error:
         return SessionStates(host, frozenset(), str(error))
-    return SessionStates(host, frozenset(s.task_id for s in live))
+    reported = {s.task_id: s.reported for s in live if s.reported is not None}
+    return SessionStates(host, frozenset(s.task_id for s in live), reported=reported)
 
 
 @dataclass(frozen=True)
@@ -68,6 +91,8 @@ class ListedSession:
     project_name: str
     started_at: datetime
     attach_command: str
+    session_state: SessionState | None
+    session_state_since: datetime | None
 
 
 def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
@@ -77,35 +102,57 @@ def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
     return UpstreamFailure("sessions_unreadable", f"Could not {undone}: {why}")
 
 
+# The order in which Sessions are listed by their Session state. Those with none come last.
+_LISTING_ORDER: tuple[SessionState, ...] = ("needs_input", "ready", "working")
+
+
+def _listing_rank(live: LiveSession) -> tuple[int, datetime]:
+    """Where a live Session comes in the listing: by its Session state, then by how long it has
+    been in that state, or, with none, by how long it has run.
+    """
+    if live.reported is None:
+        return len(_LISTING_ORDER), live.started_at
+    return _LISTING_ORDER.index(live.reported.state), live.reported.since
+
+
 def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
-    """The live Sessions of all Projects, oldest first.
+    """The live Sessions of all Projects: those in Needs input first, then Ready, then Working,
+    then those that have reported nothing. Within each, the one longest in its state comes first,
+    and of those that have reported nothing the one that started earliest.
 
     One the host reports for a Task that doesn't exist is not cdeck's, and is left out.
     """
     try:
-        live = {s.task_id: s.started_at for s in host.live_sessions()}
+        live = {s.task_id: s for s in host.live_sessions()}
     except SessionHostError as error:
         raise _sessions_unreadable("list the Sessions", str(error)) from error
     query = select(Task, Project).join(Project).where(col(Task.id).in_(live))
-    found = sorted(db.exec(query).all(), key=lambda row: (live[row[0].id], row[0].id))
+    found = sorted(
+        db.exec(query).all(), key=lambda row: (_listing_rank(live[row[0].id]), row[0].id)
+    )
     return [
         ListedSession(
             task_id=task.id,
             task_title=task.title,
             project_id=project.id,
             project_name=project.name,
-            started_at=live[task.id],
+            started_at=live[task.id].started_at,
             attach_command=host.attach_command(task.id),
+            **state_fields(live[task.id].reported),
         )
         for task, project in found
     ]
 
 
 def stop_session(db: Session, host: SessionHost, task_id: int) -> Task:
-    """End a Task's Session, if it still has one. The board is not changed."""
-    task = get_task(db, task_id)
-    end_session(host, task.id)
-    return task
+    """Stop: end a Task's Session, if it still has one, having stored the conversation Resume is
+    to continue. The board is not changed.
+    """
+    lock_out_other_changes(db)  # no newer conversation is stored while this one is
+    get_task(db, task_id)  # refuses a Task that doesn't exist
+    end_session_storing_conversation(db, host, task_id)
+    db.commit()
+    return get_task(db, task_id)
 
 
 def attach_viewer(
@@ -248,16 +295,20 @@ def _open_session(
     `choose_conversation` says what the Session is to hold, or refuses the Task.
 
     With `options.stop_other_session`, a Session that another Task of the Project has is stopped
-    first, and stays stopped if the launch then fails.
+    first, and stays stopped if the launch then fails. The conversation it reports is read just
+    before, under the write lock, and stored once that lock is first given up, whether or not the
+    launch succeeds.
 
-    Every check that can refuse comes before anything is stopped or launched, and neither the
-    board nor the stored id is changed unless the launch succeeds. The launch lasts a few
-    seconds, so the database's write lock is held only until the Session is listed as live. For
-    the rest of that time the Task's slot in Now, and the Swap, are held, so the WIP limit can't
-    refuse the request afterwards. A board change made meanwhile wins: a Task that has left its
-    Column stays where it was moved, with its Session, and the request moves and swaps nothing.
-    A Task that was deleted, or whose Project was archived, has its new Session stopped and the
-    request refused.
+    Every check that can refuse comes before anything is stopped or launched, and the request
+    changes neither the board nor the Task's own stored id unless the launch succeeds. (The watch
+    stores the id of any live Session in which a prompt has been sent, this one included, so a
+    conversation sent a prompt during a launch that then fails stays stored.)
+    The launch lasts a few seconds, so the database's write lock is held only until the Session is
+    listed as live. For the rest of that time the Task's slot in Now, and the Swap, are held, so
+    the WIP limit can't refuse the request afterwards. A board change made meanwhile wins: a Task
+    that has left its Column stays where it was moved, with its Session, and the request moves and
+    swaps nothing. A Task that was deleted, or whose Project was archived, has its new Session
+    stopped and the request refused.
     """
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
@@ -281,14 +332,21 @@ def _open_session(
         # Taken under the same write lock as the checks, so nothing comes between them.
         hold = now_holds.take(task_id, swapped_out) if enters_now else None
         try:
-            for other_task_id in to_stop:  # first: a Project never has two Sessions
-                end_session(host, other_task_id)
+            # Read while the Sessions to be stopped can still tell. Stored only as the lock is
+            # given up, since that rolls back the move into Now.
+            reported = read_reported_conversations(host) if to_stop else {}
+            unstored = {i: reported[i] for i in to_stop if i in reported}
+            give_up_lock = partial(_roll_back_and_store, db, unstored)
             try:
-                # Whoever takes the write lock next finds the Session live.
-                host.launch(task_id, working_dir, conversation, on_open=db.rollback)
-            except SessionHostError as error:
-                db.rollback()  # in case it never opened
-                raise _launch_failed(str(error), error.output) from error
+                for other_task_id in to_stop:  # first: a Project never has two Sessions
+                    end_session(host, other_task_id)
+                try:
+                    # Whoever takes the write lock next finds the Session live.
+                    host.launch(task_id, working_dir, conversation, on_open=give_up_lock)
+                except SessionHostError as error:
+                    raise _launch_failed(str(error), error.output) from error
+            finally:
+                give_up_lock()  # in case the Session never opened
 
             try:
                 lock_out_other_changes(db)
@@ -311,6 +369,25 @@ def _open_session(
                 now_holds.release(hold)
     db.refresh(task)
     return task
+
+
+def _roll_back_and_store(db: Session, unstored: dict[int, str]) -> None:
+    """Give up the write lock, undoing what is uncommitted, then store the conversations in a
+    transaction of their own. Those stored are taken out of `unstored`.
+
+    Never fails for want of storing them, as it is called in the middle of a launch.
+    """
+    db.rollback()
+    if not unstored:
+        return
+    try:
+        lock_out_other_changes(db)
+        store_conversations(db, unstored)
+        db.commit()
+        unstored.clear()
+    except Exception:
+        db.rollback()
+        logger.exception("Could not store the conversations of the stopped Sessions")
 
 
 def _stop_unwanted(host: SessionHost, task_id: int) -> None:
