@@ -3,11 +3,13 @@
 
 import type { Terminal } from '@xterm/xterm'
 import { hasTouchInput } from '../touch'
+import { isKeyboardOpen } from './useKeyboardOpen'
 
 /**
  * With touch input, have a swipe on the open terminal turn the mouse wheel on it, a notch for each
  * row the finger travels: swiping down turns it up, to what came before. So the wheel reaches
- * whatever takes it from a mouse, in the same way. A tap is left to the browser. Returns a function
+ * whatever takes it from a mouse, in the same way. While the on-screen keyboard is closed, a swipe
+ * that scrolls takes the focus off the terminal. A tap is left to the browser. Returns a function
  * that stops this.
  */
 export function scrollOnSwipe(terminal: Terminal): () => void {
@@ -33,6 +35,9 @@ export function scrollOnSwipe(terminal: Terminal): () => void {
     const rows = Math.trunc((clientY - from) / rowHeight)
     if (rows === 0) return
     from += rows * rowHeight
+    // The terminal may keep the focus with the keyboard closed, and a phone's browser would then
+    // open the keyboard as the finger lifts. So the focus must go before that.
+    if (!scrolled && !isKeyboardOpen()) terminal.blur()
     scrolled = true
     // One event to a row, as xterm.js reports at most one turn of the wheel for each.
     for (let row = 0; row < Math.abs(rows); row++) {

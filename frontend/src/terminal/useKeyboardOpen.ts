@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { useTouchInput } from '../touch'
+import { hasTouchInput, useTouchInput } from '../touch'
 
 // How much shorter than at its tallest, in px, the page must be for a keyboard to be taken to be
 // open: more than the browser's own bars take as they come and go, and less than a keyboard.
@@ -48,6 +48,9 @@ function subscribe(onChange: () => void) {
  * has been at the same width. The focus alone would not do, as Android's back button closes the
  * keyboard and leaves the focus.
  */
+export const isKeyboardOpen = () => hasTouchInput() && snapshot()
+
+/** The same for a component, which is rendered again when the answer changes. */
 export function useKeyboardOpen() {
   const touch = useTouchInput()
   const seemsOpen = useSyncExternalStore(subscribe, snapshot)
