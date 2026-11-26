@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from cdeck.board import claude_sessions, ideas, linking, sync, tasks
 from cdeck.board.claude_sessions import SessionStates
-from cdeck.board.models import ColumnName, Task
+from cdeck.board.models import ColumnName, HandoffNote, Task
 from cdeck.routers.deps import GitHubDep, SessionDep, SessionHostDep
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
@@ -35,6 +35,7 @@ class TaskRead(BaseModel):
     # What the live Session reports; None without one, or while it has reported nothing.
     session_state: SessionState | None
     session_state_since: datetime | None  # when that state began; None without one
+    handoff_note: HandoffNote | None  # None for a Task without one
 
 
 class NowTaskRead(TaskRead):
@@ -83,6 +84,10 @@ class TaskOpenSession(BaseModel):
     stop_other_session: bool = False  # stop the Session another Task of the Project has
 
 
+class HandoffNoteSet(BaseModel):
+    text: str
+
+
 class TaskLink(BaseModel):
     issue_number: int
 
@@ -111,6 +116,7 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
+            handoff_note=task.handoff_note,
             **_derived_fields(task.id, task.conversation_id, states),
         )
         for task in found
@@ -165,6 +171,11 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
     # title is required; an explicit null only means something for body.
     changes = {k: v for k, v in changes.items() if v is not None or k == "body"}
     return _read_task(tasks.update_task(session, task_id, changes), host)
+
+
+@router.put("/tasks/{task_id}/handoff-note", response_model=TaskRead)
+def set_handoff_note(task_id: int, body: HandoffNoteSet, session: SessionDep, host: SessionHostDep):
+    return _read_task(tasks.set_handoff_note(session, task_id, body.text), host)
 
 
 @router.delete("/tasks/{task_id}", status_code=204)

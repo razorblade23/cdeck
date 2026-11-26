@@ -19,6 +19,7 @@ from cdeck.github import Issue
 from cdeck.session_host import SessionHost
 
 DONE_WINDOW = timedelta(days=14)
+HANDOFF_NOTE_MAX_LENGTH = 500  # characters
 
 
 def _clean_title(title: str) -> str:
@@ -60,7 +61,12 @@ def _project_names(session: Session) -> dict[int, str]:
 
 
 def _strip_entry(task: Task, names: dict[int, str]) -> dict[str, Any]:
-    return {**task.model_dump(mode="json"), "project_name": names[task.project_id]}
+    note = task.handoff_note
+    return {
+        **task.model_dump(mode="json"),
+        "handoff_note": note and note.model_dump(mode="json"),
+        "project_name": names[task.project_id],
+    }
 
 
 def _now_strip(session: Session) -> list[dict[str, Any]]:
@@ -322,6 +328,34 @@ def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task
     if "body" in changes:
         task.body = changes["body"]
     task.updated_at = utcnow()
+    session.add(task)
+    session.commit()
+    session.refresh(task)
+    return task
+
+
+def set_handoff_note(session: Session, task_id: int, text: str) -> Task:
+    """Make the user's text the Task's Handoff note. Empty or blank text clears the note, which is
+    an edit too.
+    """
+    text = text.strip()
+    if len(text) > HANDOFF_NOTE_MAX_LENGTH:
+        raise InvalidInput(
+            "handoff_note_too_long",
+            f"A Handoff note takes at most {HANDOFF_NOTE_MAX_LENGTH} characters.",
+        )
+    lock_out_other_changes(session)  # the note must not change before this one is saved
+    task = get_task(session, task_id)
+    edited_at = utcnow()
+    task.sqlmodel_update(
+        {
+            "handoff_text": text or None,
+            "handoff_is_excerpt": False,
+            "handoff_by_user": True,
+            "handoff_at": edited_at,
+            "updated_at": edited_at,
+        }
+    )
     session.add(task)
     session.commit()
     session.refresh(task)

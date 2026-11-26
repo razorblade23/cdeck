@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '../api/client'
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
 
 export type Task = components['schemas']['TaskRead']
@@ -13,6 +13,7 @@ export type OpenSessionRequest = TaskOpenSession & { taskId: number; resume: boo
 export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
+export type HandoffNote = components['schemas']['HandoffNote']
 export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
 
@@ -128,6 +129,15 @@ export function useUpdateTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: TaskUpdate) => apiPatch<Task>(`/tasks/${taskId}`, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+/** Set the text of a Task's Handoff note; empty or blank text clears it. */
+export function useSetHandoffNote(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (text: string) => apiPut<Task>(`/tasks/${taskId}/handoff-note`, { text }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }

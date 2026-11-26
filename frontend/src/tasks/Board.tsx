@@ -20,6 +20,7 @@ import {
   type ColumnName,
 } from './api'
 import { openTerminal } from '../navigation'
+import { HandoffNotePreview } from './HandoffNote'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskPanel } from './TaskPanel'
@@ -278,6 +279,11 @@ function SortableCard({
           <small style={{ display: 'block', opacity: 0.7 }}>{task.project_name}</small>
         )}
         {task.title}
+        {/* Only in Now and Next, and only while no Session is known to be live: a live one's
+            state shows instead, and an older note must never stand in for it. */}
+        {(task.column === 'now' || task.column === 'next') &&
+          task.has_session === false &&
+          task.handoff_note && <HandoffNotePreview note={task.handoff_note} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'grid' }}>

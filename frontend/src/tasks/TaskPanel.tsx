@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useProjects } from '../projects/api'
 import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
+import { HandoffNoteSection } from './HandoffNote'
 import { SessionControls, type Opening } from './SessionControls'
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
 /**
  * Detail panel: edit a Local Task's title and body, or delete a Task after confirming. A Linked
  * Task's title and body come from its Issue, so they are read-only. It also shows the Task's
- * Session, or offers Start or Resume.
+ * Session, or offers Start or Resume, and its Handoff note, which can be edited.
  */
 export function TaskPanel({ task, onClose, opening }: Props) {
   const update = useUpdateTask(task.id)
@@ -51,6 +52,9 @@ export function TaskPanel({ task, onClose, opening }: Props) {
     >
       <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
         <SessionControls task={task} opening={opening} />
+      </div>
+      <div style={{ marginBottom: '0.75rem' }}>
+        <HandoffNoteSection task={task} />
       </div>
       <form onSubmit={save} style={{ display: 'grid', gap: '0.75rem' }}>
         {linked && (
