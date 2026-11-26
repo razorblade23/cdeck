@@ -171,7 +171,7 @@ function LinkToIssue({ taskId }: { taskId: number }) {
         The Issue's title and body will replace this Task's text.
       </p>
       {link.error && (
-        <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+        <p role="alert" style={{ color: 'crimson', margin: 0, overflowWrap: 'anywhere' }}>
           Could not link: {link.error.message}
         </p>
       )}
