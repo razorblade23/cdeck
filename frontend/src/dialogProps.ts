@@ -9,7 +9,9 @@ import { useNarrowScreen } from './layout'
  */
 export function useDialogProps(top = '20%'): { className?: string; style: CSSProperties } {
   const narrow = useNarrowScreen()
-  if (!narrow) return { style: { position: 'fixed', top, zIndex: 10, padding: '1rem' } }
+  if (!narrow) {
+    return { style: { position: 'fixed', top, zIndex: LAYERS.wideDialog, padding: '1rem' } }
+  }
   return {
     className: 'fits-phone',
     style: {

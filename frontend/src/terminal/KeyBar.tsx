@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type SyntheticEvent } from 'react'
 import { LAYERS } from '../layers'
+import { clipboardRefused, noClipboard } from './clipboard'
 import type { Key } from './keys'
 
 type KeyButton = { key: Key; label: string; name?: string }
@@ -56,17 +57,15 @@ export function KeyBar({
   const [problem, setProblem] = useState<string | null>(null) // why the last Paste did nothing
 
   async function paste() {
-    // Browsers have no clipboard API over plain HTTP to another machine.
     if (!navigator.clipboard?.readText) {
-      setProblem('Can’t paste: the browser gives this page no clipboard. Use HTTPS or localhost.')
+      setProblem(noClipboard('paste'))
       return
     }
     let text: string
     try {
       text = await navigator.clipboard.readText()
     } catch (error) {
-      const why = error instanceof Error ? ` (${error.message})` : ''
-      setProblem(`Can’t paste: the browser refused to give the clipboard${why}`)
+      setProblem(clipboardRefused('paste', 'to give the clipboard', error))
       return
     }
     onPaste(text)

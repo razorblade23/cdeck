@@ -98,8 +98,6 @@ export function TerminalView({ taskId }: { taskId: number }) {
           padding: slim ? '0.25rem 0.75rem' : narrow ? '0.5rem 0.75rem' : '0.5rem 1rem',
           borderBottom: `1px solid ${readOnly ? READ_ONLY_COLOUR : '#8884'}`,
           background: readOnly ? '#3a2a00' : undefined,
-          // The phone layout's Sessions list is placed against the whole header.
-          position: narrow ? 'relative' : undefined,
         }}
       >
         <button onClick={backToBoard} style={{ flexShrink: 0, display: slim ? 'none' : undefined }}>
@@ -166,7 +164,6 @@ export function TerminalView({ taskId }: { taskId: number }) {
               Capture idea
             </button>
             <SessionsMenu
-              compact={narrow}
               onClose={focusScreen}
               onOpenTerminal={(openedId) => {
                 // This Task's Session, resumed elsewhere since it ended here.

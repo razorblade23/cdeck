@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { LAYERS } from '../layers'
+import { clipboardRefused, noClipboard } from './clipboard'
 import { BACKGROUND, FONT_FAMILY, FONT_SIZE } from './TerminalScreen'
 
 type Outcome = { copied: true } | { copied: false; why: string }
@@ -13,18 +14,14 @@ export function SelectText({ text, onClose }: { text: string; onClose: () => voi
   const [outcome, setOutcome] = useState<Outcome | null>(null) // of the last Copy all
 
   async function copyAll() {
-    // Browsers have no clipboard API over plain HTTP to another machine.
     if (!navigator.clipboard?.writeText) {
-      const why = 'Can’t copy: the browser gives this page no clipboard. Use HTTPS or localhost.'
-      setOutcome({ copied: false, why })
+      setOutcome({ copied: false, why: noClipboard('copy') })
       return
     }
     try {
       await navigator.clipboard.writeText(text)
     } catch (error) {
-      const detail = error instanceof Error ? ` (${error.message})` : ''
-      const why = `Can’t copy: the browser refused to take the text${detail}`
-      setOutcome({ copied: false, why })
+      setOutcome({ copied: false, why: clipboardRefused('copy', 'to take the text', error) })
       return
     }
     setOutcome({ copied: true })

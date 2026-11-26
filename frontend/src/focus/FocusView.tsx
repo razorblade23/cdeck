@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import { QuickCapture } from '../ideas/QuickCapture'
 import { useNarrowScreen } from '../layout'
@@ -94,6 +94,14 @@ export function FocusView() {
   const screen = useRef<ScreenHandle>(null)
   const narrow = useNarrowScreen()
   const keyboardOpen = useKeyboardOpen()
+  // Of the messages about moves and Sessions, above the current Task.
+  const alertStyle: CSSProperties = {
+    display: keyboardOpen ? 'none' : undefined,
+    color: 'crimson',
+    overflowWrap: 'anywhere',
+    margin: 0,
+    padding: '0 1rem',
+  }
   // After a visit to the bar or to capture, so that the next key goes to Claude Code again.
   const focusScreen = () => screen.current?.focus()
 
@@ -143,8 +151,6 @@ export function FocusView() {
           gap: narrow ? '0.5rem' : '1rem',
           padding: narrow ? '0.5rem 0.75rem' : '0.5rem 1rem',
           borderBottom: '1px solid #8884',
-          // The phone layout's Sessions list is placed against the whole header.
-          position: narrow ? 'relative' : undefined,
         }}
       >
         <button onClick={() => navigate(BOARD_PATH)} style={{ flexShrink: 0 }}>
@@ -171,7 +177,6 @@ export function FocusView() {
             Capture idea
           </button>
           <SessionsMenu
-            compact={narrow}
             shownTaskId={current?.id}
             showInPlace={showInPlace}
             onClose={focusScreen}
@@ -186,16 +191,7 @@ export function FocusView() {
         style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
       >
         {moveError && (
-          <p
-            role="alert"
-            style={{
-              display: keyboardOpen ? 'none' : undefined,
-              color: 'crimson',
-              overflowWrap: 'anywhere',
-              margin: 0,
-              padding: '0 1rem',
-            }}
-          >
+          <p role="alert" style={alertStyle}>
             Could not move the Task: {moveError.message}
           </p>
         )}
@@ -210,16 +206,7 @@ export function FocusView() {
         ) : current ? (
           <>
             {board.data?.sessions_error && (
-              <p
-                role="alert"
-                style={{
-                  display: keyboardOpen ? 'none' : undefined,
-                  color: 'crimson',
-                  overflowWrap: 'anywhere',
-                  margin: 0,
-                  padding: '0 1rem',
-                }}
-              >
+              <p role="alert" style={alertStyle}>
                 Sessions are unavailable: {board.data.sessions_error}
               </p>
             )}
