@@ -76,7 +76,7 @@ cdeck checks tmux for Sessions once a second for as long as it runs, and each pa
 
 **Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
 
-Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh.
+Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds. If the launch fails after cdeck has seen a prompt sent in the new conversation, the new one has replaced the old one all the same, as it is the one last prompted in. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh.
 
 The Task's last conversation is the one in which a prompt was last sent, even if you switched inside the Session, such as with `/clear` or `/resume`. A conversation you switched to and sent nothing in doesn't count: after `/clear` and an exit, Resume continues the one before. A prompt need not be one you typed, as Claude Code also sends one when a background subagent or shell finishes. cdeck learns of the conversation from its [hooks](#session-state), looking about once a second while it runs, and again as you **Stop** a Session, also by moving its Task to Done or with **Stop it and continue**. So Resume continues an earlier conversation in these cases:
 
@@ -99,7 +99,8 @@ A running Card, in the Now strip too, and the Task panel show what the Session i
 | **Working** | Claude Code is busy with a prompt, with subagents it launched that are still running, or with a `/compact` of yours. |
 | **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. It is shown as a filled label, to stand out. |
 | **Ready** | A turn has ended with no subagent still running, a `/compact` of yours has finished, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
-| **Running** | The Session has reported nothing, so cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other. |
+
+A Session that has reported nothing has no Session state, and shows just **Running**, as cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other.
 
 The state is what Claude Code reports through its hooks. It says nothing about whether the Task is finished, never moves a Task between Columns, and goes when the Session ends.
 
@@ -109,7 +110,7 @@ Subagents, background work and compaction count like this:
 - A turn that leaves subagents running keeps the Session **Working**. As each finishes in the background, Claude Code takes another turn to hear of it, and the Session reads **Ready** once a turn ends with none still running.
 - Background shells, such as a dev server, and scheduled prompts don't count: a turn that leaves only those behind reads **Ready**.
 - The agents Claude Code runs for its own ends are ignored.
-- `/compact` reads **Working** until it has finished, then **Ready**. Automatic compaction leaves the state as it is. Neither clears a prompt or a failed turn, so a Session that needs input still reads so.
+- `/compact` reads **Working** until it has finished, then **Ready**. It clears a failed turn and the main agent's prompts, though not a subagent's, which keeps the Session in **Needs input**. Automatic compaction clears nothing and leaves the state as it is.
 
 **Needs input** lasts until nothing waits for you any more, and then the Session reads Working or Ready again:
 
@@ -117,7 +118,7 @@ Subagents, background work and compaction count like this:
 - An MCP server's request for input is cleared once you answer, decline or cancel it.
 - The end of the main agent's turn clears its prompts, and those of subagents no longer running, though not a failed turn.
 - The end of a subagent clears its prompts.
-- Your next prompt clears a failed turn and the main agent's prompts.
+- Your next prompt, or a `/compact` of yours, clears a failed turn and the main agent's prompts.
 - Starting, resuming or clearing a conversation clears everything, subagents' prompts included.
 
 Claude Code doesn't report everything, so a few cases mislead:

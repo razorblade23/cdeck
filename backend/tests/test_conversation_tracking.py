@@ -227,6 +227,24 @@ def test_a_switch_while_a_start_is_still_launching_is_kept(
     assert resumed_id(watching, session_host, task["id"]) == SWITCHED
 
 
+def test_a_conversation_sent_a_prompt_during_a_launch_that_then_fails_stays_stored(
+    watching: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    task = started_task(watching, tmp_path)
+    session_host.end(task["id"])
+
+    def prompt_the_new_conversation() -> None:
+        session_host.report_conversation(task["id"], SWITCHED)
+        watched(session_host)
+
+    session_host.during_launch = prompt_the_new_conversation
+    session_host.launch_failure = "Claude Code exited."
+    assert start(watching, task["id"]).status_code == 409  # Start fresh
+    session_host.launch_failure = None
+
+    assert resumed_id(watching, session_host, task["id"]) == SWITCHED
+
+
 def test_the_watch_stores_a_conversation_once_the_database_lets_it(
     tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
 ) -> None:

@@ -122,6 +122,9 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         # Automatic compaction happens in the middle of whatever Claude is doing.
         if event.get("trigger") == "manual":
             after["activity"] = "working" if name == COMPACTION_BEGAN else "ready"
+            if name == COMPACTION_BEGAN:  # the user is back, as with a prompt
+                after["failed"] = False
+                _clear_prompts(after, None)
     elif name == PERMISSION_ASKED:
         _ask(after, _tool_prompt(agent, event))
     elif name == INPUT_ASKED:

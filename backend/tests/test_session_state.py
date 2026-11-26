@@ -246,6 +246,31 @@ def test_a_manual_compaction_is_work_until_it_has_finished(
 
 
 @pytest.mark.parametrize(
+    "waiting",
+    [[turn_failed()], [permission_asked()], [input_asked()]],
+    ids=["failed-turn", "permission-prompt", "request-for-input"],
+)
+def test_a_manual_compaction_clears_a_failure_and_the_main_agents_prompts(
+    session: Session, waiting: list[dict[str, Any]]
+) -> None:
+    session.report(prompt_submitted(), *waiting)
+
+    session.report(pre_compact())
+    assert session.state() == "working"
+
+    session.report(session_start("compact"), post_compact())
+    assert session.state() == "ready"
+
+
+def test_a_manual_compaction_leaves_a_subagents_prompt(session: Session) -> None:
+    session.report(prompt_submitted(), permission_asked(**SUBAGENT))
+
+    for step in (pre_compact(), session_start("compact"), post_compact()):
+        session.report(step)
+        assert session.state() == "needs_input"
+
+
+@pytest.mark.parametrize(
     "before",
     [[], [prompt_submitted()], [turn_ended()], [prompt_submitted(), permission_asked()]],
     ids=["no-record", "working", "ready", "needs-input"],
