@@ -138,6 +138,22 @@ You manage them in the phone layout as on a wider window, with each screen fitti
 - **Projects**: **New project**, **Edit project** and **Archived projects**, where **Unarchive** is, are in the **Menu**. **Archive project** and **Sync now** are above the board.
 - **Sessions**: tap the waiting count in the header for the [Sessions](#sessions) list, with **Open terminal**, **Stop** and the attach command with its **Copy** button. Should copying fail, the command is left selected, to copy by hand.
 
+### The Focus view and the Terminal page
+
+In the phone layout both fit the width of the screen.
+
+The [Focus view](#focus-view)'s bar holds **Back to board**, **Capture idea** and the count of Sessions [waiting on you](#waiting-on-you), such as **1 waiting**, which opens the [Sessions](#sessions) list. As on a wider window, that count leaves out the current Task's Session. With two Tasks in Now, the buttons that switch between them take a line of their own.
+
+While the current Task has a live Session, its Terminal gets nearly the whole screen. The title is cut to one line, with the Session state, **Show details** and **Done** under it. **Show details** opens the Handoff note, to read or edit, with the Task's body and the link to its Issue, and **Hide details** puts them all away again. **Read-only** and **Stop** stay above the Terminal. Without a live Session, the Handoff note shows as on a wider window, with **Start**, or **Resume** and **Start fresh**.
+
+The [Terminal](#terminal) page's bar has two lines: **Back to board** beside the title and the Session state, then **Read-only**, **Stop**, **Capture idea** and the waiting count. On a very narrow screen, or with the read-only warning, the controls take more lines.
+
+### While the on-screen keyboard is open
+
+With touch input, at any width, typing into a Terminal leaves only a slim top bar, the Terminal and the [key bar](#key-bar), in the Focus view and on the Terminal page. The top bar shows the title and the Session state, and a read-only Terminal keeps its warning. Close the keyboard, such as with Android's back button, to bring the rest back.
+
+The browser doesn't say whether the keyboard is open, so cdeck guesses: a Terminal has the cursor, and the page is more than 150 px shorter than the tallest it has been at the same width. So if you turn the phone while the keyboard is open, close it and open it again should the bars stay.
+
 ### Installing
 
 cdeck can be installed to your phone's home screen, with its own name and icon. It then opens like an app, full screen, on the board. Installing needs HTTPS, so set up [`tailscale serve`](#over-tailscale-with-https) first.

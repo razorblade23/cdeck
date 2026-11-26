@@ -7,6 +7,7 @@ import { hasNoSession } from '../terminal/status'
 import { TerminalPane } from '../terminal/TerminalPane'
 import type { ScreenHandle, Status } from '../terminal/TerminalScreen'
 import { useCloseConfirmation } from '../terminal/useCloseConfirmation'
+import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
 
 /**
  * The Terminal of the current Task's Session, with Stop and the read-only switch, behaving as on
@@ -14,7 +15,8 @@ import { useCloseConfirmation } from '../terminal/useCloseConfirmation'
  * then, and must be stable. It connects when mounted and disconnects when unmounted. There are no
  * keyboard shortcuts here: every key is Claude Code's. It takes the keys as it appears only if
  * `takesKeys` says then that the user asked for it, and no text field has them. `screen` is given
- * the screen's handle.
+ * the screen's handle. While the on-screen keyboard is open, of Stop and the switch only the
+ * read-only warning is left.
  */
 export function FocusTerminal({
   task,
@@ -31,6 +33,7 @@ export function FocusTerminal({
   const [readOnly, setReadOnly] = useState(false) // not kept: a reload is interactive again
   const [askedFor, setAskedFor] = useState(takesKeys)
   useCloseConfirmation(true)
+  const keyboardOpen = useKeyboardOpen()
 
   const showStatus = useCallback(
     (next: Status | null) => {
@@ -50,7 +53,7 @@ export function FocusTerminal({
     <>
       <div
         style={{
-          display: 'flex',
+          display: keyboardOpen && !readOnly ? 'none' : 'flex',
           flexWrap: 'wrap',
           justifyContent: 'flex-end',
           alignItems: 'center',
@@ -59,13 +62,21 @@ export function FocusTerminal({
           borderTop: '1px solid #8884',
         }}
       >
-        <ReadOnlyToggle readOnly={readOnly} disabled={status !== null} onChange={switchReadOnly} />
-        {/* After the answer, the next key goes to Claude Code again. */}
-        <StopSession
-          taskId={task.id}
-          title={task.title}
-          onAnswered={() => screen.current?.focus()}
+        <ReadOnlyToggle
+          readOnly={readOnly}
+          disabled={status !== null}
+          onChange={switchReadOnly}
+          warningOnly={keyboardOpen}
         />
+        {/* Hidden rather than removed, so that a refusal to Stop stays said. */}
+        <div style={{ display: keyboardOpen ? 'none' : 'contents' }}>
+          {/* After the answer, the next key goes to Claude Code again. */}
+          <StopSession
+            taskId={task.id}
+            title={task.title}
+            onAnswered={() => screen.current?.focus()}
+          />
+        </div>
       </div>
       <TerminalPane
         ref={screen}
