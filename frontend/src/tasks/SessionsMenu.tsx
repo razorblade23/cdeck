@@ -11,17 +11,22 @@ import { SessionStateMarker } from './SessionStateMarker'
  * Terminal is opened from it, which closes it too. A page that shows Sessions itself can take
  * that over with `showInPlace`, as for a TerminalLink. The Session of the Task `shownTaskId`,
  * already on screen, is left out of the count of those waiting on you.
+ *
+ * With `compact`, for the phone layout's header, the button shows only the count of those waiting
+ * on you, and the panel spans the width of the nearest positioned ancestor.
  */
 export function SessionsMenu({
   onClose,
   onOpenTerminal,
   showInPlace,
   shownTaskId,
+  compact = false,
 }: {
   onClose?: () => void
   onOpenTerminal?: (taskId: number) => void
   showInPlace?: (taskId: number) => boolean
   shownTaskId?: number
+  compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const sessions = useLiveSessions().data
@@ -35,21 +40,30 @@ export function SessionsMenu({
   }
 
   return (
-    <div style={{ position: 'relative', marginLeft: 'auto' }}>
-      <button aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
-        Sessions: {count}
-        {waiting ? ` · ${waiting} waiting` : null}
+    <div style={compact ? { flexShrink: 0 } : { position: 'relative', marginLeft: 'auto' }}>
+      <button
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+        style={compact ? { whiteSpace: 'nowrap' } : undefined}
+      >
+        {compact ? (
+          // With no list there is no number waiting, and `count` says why: "…" or "?".
+          `${waiting ?? count} waiting`
+        ) : (
+          <>
+            Sessions: {count}
+            {waiting ? ` · ${waiting} waiting` : null}
+          </>
+        )}
       </button>
       {open && (
         <section
           aria-label="Live Sessions"
           style={{
             position: 'absolute',
-            right: 0,
+            ...(compact ? { left: 8, right: 8 } : { right: 0, width: '24rem', maxWidth: '90vw' }),
             top: 'calc(100% + 4px)',
             zIndex: LAYERS.sessionsMenu,
-            width: '24rem',
-            maxWidth: '90vw',
             maxHeight: '70vh',
             overflowY: 'auto',
             overflowWrap: 'anywhere',

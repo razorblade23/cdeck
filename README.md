@@ -66,6 +66,21 @@ Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale 
 
 ## Phone
 
+### Phone layout
+
+A window 600 px wide or narrower gets the **phone layout**: that takes in a phone held upright, and a narrow desktop window too. Only the width decides it, so a tablet or a phone held sideways gets whichever layout its width calls for, and widening or narrowing a window switches at once.
+
+In it the board's header fits on one line:
+
+| Control | What it does |
+| --- | --- |
+| The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
+| **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
+| **2 waiting** | Shows how many Sessions are [waiting on you](#waiting-on-you), and opens the [Sessions](#sessions) list, with none waiting too (**0 waiting**). It reads **? waiting** while the Sessions can't be listed. |
+| **Menu** | Holds **New project**, **Edit project**, **Archived projects**, **Inbox** and **Focus view**. Before the first Project it holds the last three. |
+
+A wider window has no **Menu**: those controls are in the header itself, with the **Sessions** list's usual button.
+
 ### Installing
 
 cdeck can be installed to your phone's home screen, with its own name and icon. It then opens like an app, full screen, on the board. Installing needs HTTPS, so set up [`tailscale serve`](#over-tailscale-with-https) first.
@@ -125,7 +140,7 @@ Both apply to all Projects.
 
 ## Focus view
 
-The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header, or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address still opens on the board.
+The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header (in its **Menu** in the [phone layout](#phone-layout)), or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address still opens on the board.
 
 With two Tasks in Now, the buttons in its bar switch to the other. The switch is not kept: opening or reloading the Focus view shows the top of Now.
 
