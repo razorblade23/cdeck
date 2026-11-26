@@ -76,7 +76,7 @@ cdeck checks tmux for Sessions once a second for as long as it runs, and each pa
 
 The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header, or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address still opens on the board.
 
-With two Tasks in Now, the buttons in its bar switch to the other. The switch is not kept: opening or reloading the Focus view shows the top of Now. With Now empty, the page says so and offers the way back to the board.
+With two Tasks in Now, the buttons in its bar switch to the other. The switch is not kept: opening or reloading the Focus view shows the top of Now.
 
 It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. **Show details** reveals the Task's body and a link to its Issue.
 
@@ -84,6 +84,8 @@ It shows the Task's title and Project, and its Handoff note with the note's age,
 - Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
 
 Start, Resume and Stop keep you in the Focus view. A Session that ends, however it ends, gives way to the Handoff note; unlike on the Terminal page, its last screen is not kept. The Terminal connects when it is shown and disconnects when you leave or switch Task, which never ends the Session; on coming back, tmux redraws its screen. The page follows [changes](#live-updates) made elsewhere without reloading.
+
+**Done** moves the current Task to Done. For one with a live Session it first asks, as the board does, whether to **Stop** the Session, **Keep it running** or **Cancel**. Once the current Task leaves Now, by this button or by a change made elsewhere, the view moves to the other Now Task. With Now empty, it offers the top Next Task of the Project whose board you last viewed (the first Project if you have viewed none, or that one is archived), and **Pull into Now** makes it the current Task. With nothing in that Project's Next, the page says so and offers the way back to the board. Other moves are made on the board.
 
 **Capture idea** in its bar drops an Idea into the Inbox without leaving, with the current Task's Project preselected. So does `i` while neither the Terminal nor an input has the cursor. There is no shortcut for it from inside the Terminal.
 
