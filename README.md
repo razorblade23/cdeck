@@ -81,6 +81,16 @@ In it the board's header fits on one line:
 
 A wider window has no **Menu**: those controls are in the header itself, with the **Sessions** list's usual button.
 
+### The board
+
+In the phone layout the board is one Column wide, with nothing to scroll sideways:
+
+- **Now** is pinned above the other Columns: it stays there whichever of them you view, with its WIP limit status, such as **1 of 1**.
+- **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project.
+- **+** adds a Task to Now or to the Column you are viewing. In **Done**, **Show all** brings in the Tasks finished more than 14 days ago, which the tab's count leaves out until then.
+
+Cards and what is on them work as on a wider window, with bigger controls to tap. With a mouse, a Card drags between Now and the Column you are viewing, as only those show. Dragging a Card by touch may compete with scrolling and swiping.
+
 ### Installing
 
 cdeck can be installed to your phone's home screen, with its own name and icon. It then opens like an app, full screen, on the board. Installing needs HTTPS, so set up [`tailscale serve`](#over-tailscale-with-https) first.
