@@ -1,8 +1,10 @@
 import {
   PointerSensor,
   TouchSensor,
+  pointerWithin,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type PointerSensorOptions,
   type TouchSensorOptions,
 } from '@dnd-kit/core'
@@ -55,3 +57,39 @@ export const useCardSensors = () =>
       activationConstraint: { delay: HOLD_MS, tolerance: HOLD_TOLERANCE_PX },
     }),
   )
+
+/** A Column as a Card can be dropped on it: its own drop target, and those of its Cards in order. */
+export type DropColumn = { id: string; cardIds: number[] }
+
+/**
+ * Picks the drop target by what is under the pointer or finger, so that neither the size of the
+ * dragged Card nor where it was grabbed matters: the Card there if any, else the Column there, else
+ * nothing. Between a Column's Cards it picks the nearest of them, so that a drop there does not go
+ * to the end. In the dragged Card's own Column the same goes for anywhere above the top Card, so
+ * that overshooting it does not either.
+ */
+export const dropUnderPointer =
+  (columns: DropColumn[]): CollisionDetection =>
+  (args) => {
+    const { active, pointerCoordinates: pointer, droppableRects } = args
+    if (!pointer) return []
+    const under = pointerWithin(args)
+    const column = columns.find((c) => under.some((hit) => hit.id === c.id))
+    if (!column) return []
+    const card = under.find((hit) => column.cardIds.includes(Number(hit.id)))
+    if (card) return [card]
+    const cards = column.cardIds.flatMap((id) => {
+      const rect = droppableRects.get(id)
+      return rect ? [{ id, rect }] : []
+    })
+    const own = column.cardIds.includes(Number(active.id))
+    const takesNearestCard =
+      cards.length > 0 &&
+      pointer.y < cards[cards.length - 1].rect.bottom &&
+      (own || pointer.y > cards[0].rect.top)
+    if (!takesNearestCard) return [{ id: column.id }]
+    const distance = ({ rect }: (typeof cards)[number]) =>
+      Math.max(rect.top - pointer.y, pointer.y - rect.bottom, 0)
+    const nearest = cards.reduce((a, b) => (distance(b) < distance(a) ? b : a))
+    return [{ id: nearest.id }]
+  }

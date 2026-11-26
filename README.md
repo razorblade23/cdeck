@@ -110,6 +110,8 @@ By touch, press and hold a Card for a moment, until it fades, then drag it. A sw
 - In the wider layout, at any width that gets it, a held Card drags between Columns as with a mouse.
 - **Done** stays in the order its Tasks were finished, the newest first.
 
+A dragged Card, by mouse or touch, drops where the pointer or finger is, wherever on the Card you picked it up: onto the Card there, taking its place, or else into the Column there, at its end. Between two Cards of a Column it takes the place of the nearer one, as it does above the top Card of its own Column. Released outside every Column, it stays where it was.
+
 A move made this way is like any other: moving into a full Now offers a Swap, and moving a Task with a live Session to Done asks whether to **Stop** it. This goes by what touches the Card, at any width: a mouse drags as soon as it moves, without holding, and in a narrow window too it drags between Columns.
 
 ### Task panel and dialogs
