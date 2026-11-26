@@ -6,6 +6,10 @@ os.environ.setdefault("CDECK_DATABASE_URL", "sqlite://")
 os.environ["CDECK_SYNC_TIMER_ENABLED"] = "false"
 # Nor watches the Session host, whose listings a test may be counting on for itself.
 os.environ["CDECK_SESSION_WATCH_ENABLED"] = "false"
+# Handoff notes are condensed as by default unless a test says otherwise, whatever the user's
+# `.env` says. Only the fake Session host and stand-ins for `claude` are ever asked to.
+os.environ["CDECK_HANDOFF_SUMMARY"] = "true"
+os.environ["CDECK_HANDOFF_MODEL"] = "haiku"
 # TestClient names itself "testserver" as the Host of its requests.
 os.environ["CDECK_ALLOWED_HOSTS"] = "testserver"
 # Every test passes the app a fake Session host. Should one forget, it still can't reach a

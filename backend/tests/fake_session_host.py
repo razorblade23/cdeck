@@ -65,6 +65,10 @@ class FakeAttachment:
         self.closed = True
 
 
+def _no_model(exchange: Exchange) -> str:
+    raise SessionHostError("There is no model to condense with.")
+
+
 class FakeSessionHost:
     """An in-memory Session host. A test Starts or Resumes over HTTP, then looks at what was
     launched.
@@ -108,6 +112,12 @@ class FakeSessionHost:
         self.during_stop: Callable[[], object] | None = None
         # Called once, as an exchange is about to be discarded.
         self.during_discard: Callable[[], object] | None = None
+        # What condensing an exchange does: it returns the note, or raises as a call that fails
+        # does. A test has it wait to keep a call in progress. Unless a test says otherwise,
+        # every call fails.
+        self.condensing: Callable[[Exchange], str] = _no_model
+        # Each exchange asked to be condensed, and the model asked for.
+        self.condense_calls: list[tuple[Exchange, str]] = []
 
     def launch(
         self,
@@ -242,6 +252,10 @@ class FakeSessionHost:
         if exchange.task_id in self.undiscardable:
             raise SessionHostError("Could not remove the exchange.")
         self._ended_exchanges.pop(exchange.id, None)
+
+    def condense(self, exchange: Exchange, model: str) -> str:
+        self.condense_calls.append((exchange, model))
+        return self.condensing(exchange)
 
     def attach(self, task_id: int, columns: int, rows: int) -> FakeAttachment:
         if self.attach_failure is not None:
