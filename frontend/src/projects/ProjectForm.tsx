@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useNarrowScreen } from '../layout'
 import type { Project } from './api'
 
 export type ProjectFormValues = { name: string; working_dir: string; github_repo: string | null }
@@ -17,6 +18,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [name, setName] = useState(project?.name ?? '')
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
+  const narrow = useNarrowScreen()
 
   // The repo being given up on save, if any. Capitalisation alone is not a change.
   const oldRepo = project?.github_repo
@@ -33,7 +35,11 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   }
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '0.75rem', maxWidth: '28rem' }}>
+    <form
+      onSubmit={handleSubmit}
+      className={narrow ? 'fits-phone' : undefined}
+      style={{ display: 'grid', gap: '0.75rem', maxWidth: '28rem' }}
+    >
       <label>
         Name
         <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
