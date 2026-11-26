@@ -272,13 +272,37 @@ def test_the_exchange_of_a_deleted_task_is_discarded_and_applied_to_no_other(
     assert read_note(client, kept["id"]) is None
 
 
+@pytest.mark.parametrize("when", ["at-startup", "while-running"])
+def test_exchanges_are_picked_up_with_the_watch_turned_off(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, when: str
+) -> None:
+    changes = {"session_watch_enabled": False, "session_watch_interval_seconds": 0.05}
+    with down(tmp_path, github, session_host) as client:
+        task = new_task(client, tmp_path)
+    if when == "at-startup":
+        session_host.leave_exchange(task["id"], "half way")
+
+    with watching_app(tmp_path, github, session_host, **changes) as client:
+        if when == "while-running":
+            looked_again(session_host)
+            session_host.leave_exchange(task["id"], "half way")
+
+        picked_up(session_host)
+
+        assert note_text(client, task["id"]) == "half way"
+
+
 @contextmanager
 def down(tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost) -> Iterator[TestClient]:
     """The app on the same database, but picking nothing up: what is done through it happens as
     far as pickup goes while cdeck is down.
     """
-    with watching_app(tmp_path, github, session_host, session_watch_enabled=False) as client:
-        yield client
+    session_host.exchanges_withheld = True
+    try:
+        with watching_app(tmp_path, github, session_host, session_watch_enabled=False) as client:
+            yield client
+    finally:
+        session_host.exchanges_withheld = False
 
 
 def test_a_session_that_ended_while_cdeck_was_down_leaves_its_excerpt_at_startup(

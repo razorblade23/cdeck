@@ -70,7 +70,7 @@ An open page keeps up with the board by itself, without reloading. A change made
 
 cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
-`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll, and no Handoff note is written from an ended Session while they are off.
+`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
 
 ## Handoff notes
 
@@ -85,9 +85,7 @@ Once the Session has ended:
 1. The first 200 characters of the reply, on one line, appear at once as the note, marked **Excerpt**.
 2. cdeck has the exchange condensed into two short lines, where the work stands and then the next step, which replace the excerpt a few seconds later.
 
-If that model call fails, or takes longer than 60 seconds, the excerpt stays; the call is not retried, and cdeck's log says why it failed. An automatic note never replaces one from a later turn, and replaces your edit or clearing only if its turn finished after it. A Session with no finished turn leaves the note as it was, and so does one launched by an earlier version of cdeck that saves no exchange. An exchange that cdeck has not dealt with, because it was down or was shut down during the call, is picked up at the next start.
-
-Saving exchanges and picking them up go together with the watch of tmux, so `CDECK_SESSION_WATCH_ENABLED=false` pauses notes: the hooks keep saving, and the notes are written once cdeck runs with it on again.
+If that model call fails, or takes longer than 60 seconds, the excerpt stays; the call is not retried, and cdeck's log says why it failed. An automatic note never replaces one from a later turn, and replaces your edit or clearing only if its turn finished after it. A Session with no finished turn leaves the note as it was, and so does one launched by an earlier version of cdeck that saves no exchange. An exchange that cdeck has not dealt with, because it was down or was shut down during the call, is picked up at the next start. Shutting cdeck down ends a call under way, and a call ended by SIGTERM, SIGINT or SIGHUP is likewise left for the next start.
 
 ### The model call, its cost and how to turn it off
 

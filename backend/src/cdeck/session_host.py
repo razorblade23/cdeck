@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from threading import Event
 from typing import Protocol
 from uuid import uuid4
 
@@ -49,6 +51,12 @@ class SessionHostError(Exception):
     def __init__(self, message: str, output: str | None = None) -> None:
         super().__init__(message)
         self.output = output  # what Claude Code printed, if it exited as soon as it started
+
+
+class CondensingUnfinished(SessionHostError):
+    """The call to condense an exchange was cut short before it could succeed or fail, as when
+    cdeck shuts down, so the exchange is still to be condensed.
+    """
 
 
 @dataclass(frozen=True)
@@ -175,12 +183,13 @@ class SessionHost(Protocol):
         """
         ...
 
-    def condense(self, exchange: Exchange, model: str) -> str:
+    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
         """Condense the exchange, with the model of this name, into the text of a Handoff note
         of at most two short lines: where the work stands, then the next step. This takes a
-        while.
+        while. Setting `stop` cuts it short, ending whatever it runs.
 
-        Raises SessionHostError if no note comes of it.
+        Raises SessionHostError if no note comes of it, as CondensingUnfinished if that is
+        because it was cut short, by `stop` or from outside.
         """
         ...
 
@@ -211,6 +220,12 @@ READ_BYTES = 65_536  # the most of a viewer's output taken at once
 CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is killed
 
 CONDENSE_TIMEOUT_SECONDS = 60.0
+CONDENSE_STOP_SECONDS = 1.0  # for a condensing call told to stop to end, before it is killed
+CONDENSE_CHECK_SECONDS = 0.05  # how often a condensing call looks whether it is to stop
+# The exit statuses of a condensing call that something else ended, as when the system tells cdeck
+# and all it started to stop: ended by one of these signals, or exited as a shell reports that.
+_TERMINATIONS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+INTERRUPTED_STATUSES = frozenset(status for n in _TERMINATIONS for status in (-n, 128 + n))
 # The most of an exchange that is condensed: the start of the prompt and the end of the reply.
 CONDENSE_CHARACTERS = 8000
 NOTE_LINES = 2
@@ -434,7 +449,8 @@ class TmuxSessionHost:
     def discard_exchange(self, exchange: Exchange) -> None:
         self._remove_saved(exchange.id + EXCHANGE_SUFFIX)
 
-    def condense(self, exchange: Exchange, model: str) -> str:
+    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
+        stop = stop or Event()
         command = [
             self._find_claude(),
             *CONDENSE_OPTIONS,
@@ -444,24 +460,19 @@ class TmuxSessionHost:
         try:
             # Away from any Project, so that nothing of one is read.
             os.makedirs(self._exchange_dir, mode=0o700, exist_ok=True)
-            # On standard input, as other users can read the arguments of a program.
-            result = subprocess.run(
+            result = _run_condensing(
                 command,
-                input=_material(exchange),
-                cwd=self._exchange_dir,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=self._condense_timeout_seconds,
-                start_new_session=True,  # a Ctrl+C meant for cdeck is not to fail the call
+                _material(exchange),
+                self._exchange_dir,
+                self._condense_timeout_seconds,
+                stop,
             )
-        except subprocess.TimeoutExpired as error:
-            raise SessionHostError(
-                f"Claude Code did not answer within {self._condense_timeout_seconds} s."
-            ) from error
         except OSError as error:
             raise SessionHostError(f"Could not run Claude Code: {error}") from error
+        if result.returncode in INTERRUPTED_STATUSES:
+            raise CondensingUnfinished(
+                f"The call to Claude Code was ended, with status {result.returncode}."
+            )
         if result.returncode != 0:
             # Why is on either stream, so what it printed is never taken for a note.
             why = " ".join(f"{result.stderr} {result.stdout}".split())[:MAX_ERROR_CHARACTERS]
@@ -958,6 +969,63 @@ def _material(exchange: Exchange) -> str:
     prompt = exchange.prompt[:CONDENSE_CHARACTERS]
     reply = exchange.reply[-CONDENSE_CHARACTERS:]
     return f"<prompt>\n{prompt}\n</prompt>\n<reply>\n{reply}\n</reply>\n"
+
+
+def _run_condensing(
+    command: list[str], material: str, directory: str, timeout_seconds: float, stop: Event
+) -> subprocess.CompletedProcess[str]:
+    """Run the command in the directory, giving it the material, and wait for it to end. Whatever
+    it started is ended with it if it takes too long or `stop` is set.
+
+    Raises SessionHostError in those two cases, and OSError if it can't be run.
+    """
+    unfinished = CondensingUnfinished("The call to Claude Code was told to stop.")
+    if stop.is_set():
+        raise unfinished
+    process = subprocess.Popen(
+        command,
+        # On standard input, as other users can read the arguments of a program.
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=directory,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        # A Ctrl+C meant for cdeck is not to fail the call. It also gives the call a process
+        # group of its own, by which all it starts can be ended.
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + timeout_seconds
+    given: str | None = material  # `communicate` takes it only the first time
+    try:
+        while True:
+            try:
+                out, err = process.communicate(given, timeout=CONDENSE_CHECK_SECONDS)
+                return subprocess.CompletedProcess(command, process.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                given = None
+            if stop.is_set():
+                _signal_group(process, signal.SIGTERM)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(CONDENSE_STOP_SECONDS)
+                raise unfinished
+            if time.monotonic() >= deadline:
+                raise SessionHostError(f"Claude Code did not answer within {timeout_seconds} s.")
+    finally:
+        if process.returncode is None or stop.is_set():
+            _signal_group(process, signal.SIGKILL)
+        for stream in (process.stdin, process.stdout, process.stderr):
+            assert stream is not None
+            with contextlib.suppress(OSError):  # input it never read cannot be flushed
+                stream.close()
+        process.wait()
+
+
+def _signal_group(process: subprocess.Popen[str], number: signal.Signals) -> None:
+    """Send the signal to the process group that the process leads, if any of it is left."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, number)
 
 
 def _short_note(answer: str) -> str:

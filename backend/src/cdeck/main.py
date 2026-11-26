@@ -97,12 +97,10 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
 
 
 def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
-    """Write Handoff notes from the exchanges of ended Sessions while the app runs, unless
-    watching the Session host is turned off. It has a thread of its own, so as not to hold up the
-    watch.
+    """Write Handoff notes from the exchanges of ended Sessions while the app runs. It looks for
+    them as often as the watch looks at the Session host, but in a thread of its own, so as not to
+    hold the watch up, and with the watch turned off too.
     """
-    if not settings.session_watch_enabled:
-        return nullcontext()
     run = partial(
         handoff_pickup.run_pickup,
         app.state.engine,

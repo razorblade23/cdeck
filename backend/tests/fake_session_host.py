@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import count
+from threading import Event
 
 from cdeck.session_host import (
     Conversation,
@@ -87,6 +88,8 @@ class FakeSessionHost:
         self._ended_exchanges: dict[str, Exchange] = {}
         self._exchange_ids = count(1)
         self.pickups = 0  # how often the exchanges of ended Sessions have been asked for
+        # Set to have no ended exchange be handed out, as to an app that is down.
+        self.exchanges_withheld = False
         # The Tasks whose exchanges cannot be discarded.
         self.undiscardable: set[int] = set()
         self.attachments: list[FakeAttachment] = []
@@ -118,6 +121,8 @@ class FakeSessionHost:
         self.condensing: Callable[[Exchange], str] = _no_model
         # Each exchange asked to be condensed, and the model asked for.
         self.condense_calls: list[tuple[Exchange, str]] = []
+        # What the latest call was given to be cut short with.
+        self.condense_stop: Event | None = None
 
     def launch(
         self,
@@ -243,6 +248,8 @@ class FakeSessionHost:
         self.pickups += 1
         if self.listing_failure is not None:
             raise SessionHostError(self.listing_failure)
+        if self.exchanges_withheld:
+            return []
         return list(self._ended_exchanges.values())
 
     def discard_exchange(self, exchange: Exchange) -> None:
@@ -253,7 +260,8 @@ class FakeSessionHost:
             raise SessionHostError("Could not remove the exchange.")
         self._ended_exchanges.pop(exchange.id, None)
 
-    def condense(self, exchange: Exchange, model: str) -> str:
+    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
+        self.condense_stop = stop
         self.condense_calls.append((exchange, model))
         return self.condensing(exchange)
 
