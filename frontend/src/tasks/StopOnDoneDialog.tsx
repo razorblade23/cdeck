@@ -1,3 +1,6 @@
+import { useDialogProps } from '../dialogProps'
+import { useBackToClose } from '../navigation'
+
 type Props = {
   title: string
   /** Make the move to Done, stopping the Task's Session or leaving it running. */
@@ -8,12 +11,11 @@ type Props = {
 
 /** A Task with a live Session is moving to Done: Stop is the default, keeping it open the choice. */
 export function StopOnDoneDialog({ title, onConfirm, onCancel }: Props) {
+  const dialogProps = useDialogProps()
+  useBackToClose(onCancel)
+
   return (
-    <dialog
-      open
-      aria-label="Stop the Session"
-      style={{ position: 'fixed', top: '20%', zIndex: 10, padding: '1rem' }}
-    >
+    <dialog open aria-label="Stop the Session" {...dialogProps}>
       <form
         onSubmit={(e) => {
           e.preventDefault()

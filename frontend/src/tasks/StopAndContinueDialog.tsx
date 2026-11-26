@@ -1,3 +1,6 @@
+import { useDialogProps } from '../dialogProps'
+import { useBackToClose } from '../navigation'
+
 type Props = {
   /** The Task whose Session keeps the Project busy. */
   holdingTitle: string
@@ -9,12 +12,11 @@ type Props = {
 
 /** The Project is busy: offers to stop the Session holding it and continue, once confirmed. */
 export function StopAndContinueDialog({ holdingTitle, onConfirm, onCancel }: Props) {
+  const dialogProps = useDialogProps()
+  useBackToClose(onCancel)
+
   return (
-    <dialog
-      open
-      aria-label="Project busy"
-      style={{ position: 'fixed', top: '20%', zIndex: 10, padding: '1rem' }}
-    >
+    <dialog open aria-label="Project busy" {...dialogProps}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
