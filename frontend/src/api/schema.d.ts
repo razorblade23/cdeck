@@ -163,6 +163,23 @@ export interface paths {
         patch: operations["update_task_api_tasks__task_id__patch"];
         trace?: never;
     };
+    "/api/tasks/{task_id}/handoff-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Handoff Note */
+        put: operations["set_handoff_note_api_tasks__task_id__handoff_note_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/link": {
         parameters: {
             query?: never;
@@ -381,6 +398,28 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HandoffNote
+         * @description A Task's Handoff note.
+         */
+        HandoffNote: {
+            /** Text */
+            text: string;
+            /** Is Excerpt */
+            is_excerpt: boolean;
+            /** By User */
+            by_user: boolean;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /** HandoffNoteSet */
+        HandoffNoteSet: {
+            /** Text */
+            text: string;
+        };
         /** IdeaCreate */
         IdeaCreate: {
             /** Text */
@@ -499,6 +538,7 @@ export interface components {
             session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */
             session_state_since: string | null;
+            handoff_note: components["schemas"]["HandoffNote"] | null;
             /** Project Name */
             project_name: string;
         };
@@ -674,6 +714,7 @@ export interface components {
             session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */
             session_state_since: string | null;
+            handoff_note: components["schemas"]["HandoffNote"] | null;
         };
         /** TaskUpdate */
         TaskUpdate: {
@@ -1071,6 +1112,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_handoff_note_api_tasks__task_id__handoff_note_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoffNoteSet"];
             };
         };
         responses: {

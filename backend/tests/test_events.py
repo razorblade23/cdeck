@@ -267,6 +267,24 @@ def test_changes_made_through_the_api_are_announced(unwatched: int, tmp_path: Pa
         announced("POST", "/ideas", json={"text": "an Idea"})
 
 
+def test_saving_a_handoff_note_is_announced(unwatched: int, tmp_path: Path) -> None:
+    with api(unwatched) as client:
+        body = {"name": "p", "working_dir": str(tmp_path)}
+        project = client.post("/projects", json=body).json()
+        task = client.post(f"/projects/{project['id']}/tasks", json={"title": "a"}).json()
+        note = f"/tasks/{task['id']}/handoff-note"
+
+        with event_stream(unwatched) as events:
+            for text in ("written", "edited", ""):  # the last clears it
+                assert client.put(note, json={"text": text}).is_success
+
+                events.expect_message()
+
+            assert client.put(note, json={"text": "x" * 501}).status_code == 422
+
+            events.expect_quiet()
+
+
 def test_reading_and_refused_requests_are_not_announced(unwatched: int) -> None:
     with api(unwatched) as client, event_stream(unwatched) as events:
         assert client.get("/projects").is_success
