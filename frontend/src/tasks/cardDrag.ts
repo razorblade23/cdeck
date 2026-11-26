@@ -65,7 +65,8 @@ export type DropColumn = { id: string; cardIds: number[] }
  * Picks the drop target by what is under the pointer or finger, so that neither the size of the
  * dragged Card nor where it was grabbed matters: the Card there if any, else the Column there, else
  * nothing. Between a Column's Cards it picks the nearest of them, so that a drop there does not go
- * to the end, and so it does from above the Cards of the dragged Card's own Column.
+ * to the end. In the dragged Card's own Column the same goes for anywhere above the top Card, so
+ * that overshooting it does not either.
  */
 export const dropUnderPointer =
   (columns: DropColumn[]): CollisionDetection =>
@@ -82,11 +83,11 @@ export const dropUnderPointer =
       return rect ? [{ id, rect }] : []
     })
     const own = column.cardIds.includes(Number(active.id))
-    const amongCards =
+    const takesNearestCard =
       cards.length > 0 &&
       pointer.y < cards[cards.length - 1].rect.bottom &&
       (own || pointer.y > cards[0].rect.top)
-    if (!amongCards) return [{ id: column.id }]
+    if (!takesNearestCard) return [{ id: column.id }]
     const distance = ({ rect }: (typeof cards)[number]) =>
       Math.max(rect.top - pointer.y, pointer.y - rect.bottom, 0)
     const nearest = cards.reduce((a, b) => (distance(b) < distance(a) ? b : a))
