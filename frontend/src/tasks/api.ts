@@ -132,12 +132,13 @@ export function useLiveSessions() {
 }
 
 /**
- * How many Sessions of all Projects are waiting on you, in Needs input or Ready; undefined while
- * the Sessions can't be listed.
+ * How many Sessions of all Projects are waiting on you, in Needs input or Ready, leaving out that
+ * of the Task `exceptTaskId`; undefined while the Sessions can't be listed.
  */
-export function useWaitingCount(): number | undefined {
+export function useWaitingCount(exceptTaskId?: number): number | undefined {
   return useLiveSessions().data?.list?.filter(
-    ({ session_state: state }) => state === 'needs_input' || state === 'ready',
+    ({ task_id: taskId, session_state: state }) =>
+      taskId !== exceptTaskId && (state === 'needs_input' || state === 'ready'),
   ).length
 }
 

@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type RefObject } from 'react'
 import { useRefetchBoards, type NowTask } from '../tasks/api'
+import type { ScreenHandle } from '../terminal/TerminalScreen'
 import { HandoffNoteSection } from '../tasks/HandoffNote'
 import { SessionControls, SessionError } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
@@ -18,6 +19,8 @@ type Props = {
   onFinish: (stopSession: boolean) => void
   /** While a move to Done is under way. */
   finishDisabled: boolean
+  /** Given the Terminal's handle. */
+  screen: RefObject<ScreenHandle | null>
 }
 
 /**
@@ -25,7 +28,7 @@ type Props = {
  * toggle, its body and Issue link, with the Done button. Below them is the live Session's
  * Terminal, or else the buttons that Start or Resume one.
  */
-export function CurrentTask({ task, readAt, onFinish, finishDisabled }: Props) {
+export function CurrentTask({ task, readAt, screen, onFinish, finishDisabled }: Props) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [askingStop, setAskingStop] = useState(false)
   const { opening, dialogs, refusal } = useSessionOpening(stayHere)
@@ -77,7 +80,7 @@ export function CurrentTask({ task, readAt, onFinish, finishDisabled }: Props) {
         {detailsOpen && <Details task={task} />}
       </div>
       {live ? (
-        <FocusTerminal task={task} onOver={onOver} />
+        <FocusTerminal task={task} screen={screen} onOver={onOver} />
       ) : (
         <div style={{ padding: '0 1rem 1rem', justifyItems: 'start', display: 'grid' }}>
           {/* A Session known to be over is no longer offered, even before the board says so. */}

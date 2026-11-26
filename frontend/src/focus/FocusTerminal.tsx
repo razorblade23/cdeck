@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState, type RefObject } from 'react'
 import type { Task } from '../tasks/api'
 import { StopSession } from '../tasks/SessionControls'
 import { hasNoSession } from '../terminal/status'
@@ -10,12 +10,19 @@ import { useCloseConfirmation } from '../terminal/useCloseConfirmation'
  * The Terminal of the current Task's Session, with Stop and the read-only switch, behaving as on
  * the Terminal page, except that it keeps no screen of a Session that is over: `onOver` is called
  * then, and must be stable. It connects when mounted and disconnects when unmounted. There are no
- * keyboard shortcuts here: every key is Claude Code's.
+ * keyboard shortcuts here: every key is Claude Code's. `screen` is given the screen's handle.
  */
-export function FocusTerminal({ task, onOver }: { task: Task; onOver: () => void }) {
+export function FocusTerminal({
+  task,
+  screen,
+  onOver,
+}: {
+  task: Task
+  screen: RefObject<ScreenHandle | null>
+  onOver: () => void
+}) {
   const [status, setStatus] = useState<Status | null>(null)
   const [readOnly, setReadOnly] = useState(false) // not kept: a reload is interactive again
-  const screen = useRef<ScreenHandle>(null)
   useCloseConfirmation(true)
 
   const showStatus = useCallback(
