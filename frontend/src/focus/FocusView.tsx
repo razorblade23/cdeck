@@ -13,13 +13,11 @@ import {
   type Task,
   type TaskMove,
 } from '../tasks/api'
+import { useNoteDrafts } from '../tasks/noteDrafts'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { BACKGROUND, type ScreenHandle } from '../terminal/TerminalScreen'
 import { CurrentTask } from './CurrentTask'
-
-/** For the view's own use of the opening flow, which only asks for Swaps and opens no Session. */
-const stayHere = () => {}
 
 /**
  * The Focus view, filling the window: only the current Task, which is the top one in Now unless you
@@ -37,9 +35,13 @@ export function FocusView() {
   const board = useFocusBoard(project?.id ?? null)
   const [switchedToId, setSwitchedToId] = useState<number | null>(null)
   // Here, not with the buttons: the Task moves on screen at once, which unmounts them.
-  const finish = useMoveTask(project?.id ?? 0)
-  const pull = useMoveTask(project?.id ?? 0)
-  const { askForSwap, dialogs } = useSessionOpening(stayHere)
+  const finish = useMoveTask(project?.id ?? null)
+  const pull = useMoveTask(project?.id ?? null)
+  // Only for its asking for Swaps: it opens no Session.
+  const { askForSwap, dialogs } = useSessionOpening()
+  const noteDrafts = useNoteDrafts()
+  // The Task the user has asked to see and not yet been shown: on entering, whichever comes first.
+  const [askedFor, setAskedFor] = useState<number | 'first' | null>('first')
 
   // Without a Project there is no board to read, and nothing can be in Now.
   const now = project ? (board.data?.now ?? []) : []
@@ -54,12 +56,26 @@ export function FocusView() {
   const loading = projects.isPending || (project !== null && board.isPending)
   // A failed refetch, as while cdeck restarts, keeps what was last loaded, and any open drafts.
   const unloaded = !projects.data || (project !== null && !board.data)
+  const currentId = current?.id
+  // What is on screen, and whether the user asked for it, in which case its Terminal takes the
+  // keys. A Task that arrives by a change made elsewhere does not.
+  const [shown, setShown] = useState<{ id: number | undefined | null; takesKeys: boolean }>({
+    id: null, // nothing yet
+    takesKeys: false,
+  })
+  if (!loading && !unloaded && !pulling && currentId !== shown.id) {
+    const takesKeys = askedFor === 'first' || (askedFor !== null && askedFor === currentId)
+    setShown({ id: currentId, takesKeys })
+    setAskedFor(null)
+  }
   // A full Now is not shown as an error: it asks for a Swap instead.
   const moveError = [finish.error, pull.error].find((error) => error && !wipRefusal(error))
 
   function pullIntoNow(move: TaskMove & { taskId: number }) {
+    setAskedFor(move.taskId)
     pull.mutate(move, {
       onError: (error) => {
+        setAskedFor(null)
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
           askForSwap({ nowTasks, retry: (swap) => pullIntoNow({ ...move, ...swap }) })
@@ -82,11 +98,22 @@ export function FocusView() {
     focusScreen()
   }
 
+  function switchTo(taskId: number) {
+    if (taskId !== currentId) setAskedFor(taskId)
+    setSwitchedToId(taskId)
+  }
+
+  function finishCurrent(taskId: number, stopSession: boolean) {
+    // The Task that takes its place is one the user has asked for.
+    setAskedFor(now.find((t) => t.id !== taskId)?.id ?? null)
+    finish.mutate({ taskId, column: 'done', position: 0, stop_session: stopSession })
+  }
+
   /** The Session of a Task in Now is shown here, switching to that Task if need be. */
   function showInPlace(taskId: number) {
     if (!now.some((t) => t.id === taskId)) return false
     // Picking the current Task is no switch: the top of Now is still what is followed.
-    if (taskId !== current?.id) setSwitchedToId(taskId)
+    if (taskId !== current?.id) switchTo(taskId)
     return true
   }
 
@@ -115,7 +142,7 @@ export function FocusView() {
           Back to board
         </button>
         {current && now.length > 1 && (
-          <TaskSwitcher tasks={now} currentId={current.id} onSwitch={setSwitchedToId} />
+          <TaskSwitcher tasks={now} currentId={current.id} onSwitch={switchTo} />
         )}
         <div
           style={{
@@ -169,21 +196,16 @@ export function FocusView() {
                 Sessions are unavailable: {board.data.sessions_error}
               </p>
             )}
-            {/* Its own for each Task: a draft, a refusal or a Terminal never carries over. */}
+            {/* Its own for each Task: a refusal or a Terminal never carries over. */}
             <CurrentTask
               key={current.id}
               task={current}
               readAt={board.dataUpdatedAt}
               screen={screen}
+              takesKeys={shown.takesKeys}
+              noteDrafts={noteDrafts}
               finishDisabled={finish.isPending}
-              onFinish={(stopSession) =>
-                finish.mutate({
-                  taskId: current.id,
-                  column: 'done',
-                  position: 0,
-                  stop_session: stopSession,
-                })
-              }
+              onFinish={(stopSession) => finishCurrent(current.id, stopSession)}
             />
           </>
         ) : board.isPlaceholderData ? (

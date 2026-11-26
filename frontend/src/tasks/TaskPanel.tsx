@@ -2,12 +2,14 @@ import { useState, type FormEvent } from 'react'
 import { useProjects } from '../projects/api'
 import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
 import { HandoffNoteSection } from './HandoffNote'
+import type { NoteDrafts } from './noteDrafts'
 import { SessionControls, type Opening } from './SessionControls'
 
 type Props = {
   task: Task
   onClose: () => void
   opening: Opening
+  noteDrafts: NoteDrafts
 }
 
 /**
@@ -15,7 +17,7 @@ type Props = {
  * Task's title and body come from its Issue, so they are read-only. It also shows the Task's
  * Session, or offers Start or Resume, and its Handoff note, which can be edited.
  */
-export function TaskPanel({ task, onClose, opening }: Props) {
+export function TaskPanel({ task, onClose, opening, noteDrafts }: Props) {
   const update = useUpdateTask(task.id)
   const remove = useDeleteTask(task.id)
   const [title, setTitle] = useState(task.title)
@@ -54,7 +56,7 @@ export function TaskPanel({ task, onClose, opening }: Props) {
         <SessionControls task={task} opening={opening} />
       </div>
       <div style={{ marginBottom: '0.75rem' }}>
-        <HandoffNoteSection task={task} />
+        <HandoffNoteSection task={task} drafts={noteDrafts} />
       </div>
       <form onSubmit={save} style={{ display: 'grid', gap: '0.75rem' }}>
         {linked && (

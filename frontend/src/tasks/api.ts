@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
@@ -71,8 +77,8 @@ export const COLUMNS: { name: ColumnName; label: string }[] = [
 ]
 
 // Prefix of every cached board of a Project (the "all Done" and "last 14 days" views).
-const boardKey = (projectId: number) => ['board', projectId]
-const boardViewKey = (projectId: number, allDone: boolean) => [...boardKey(projectId), { allDone }]
+const boardKey = (projectId: number | null) => ['board', projectId]
+const boardViewKey = (projectId: number | null, allDone: boolean) => [...boardKey(projectId), { allDone }]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
 const boardQuery = (projectId: number, allDone: boolean) => ({
@@ -91,8 +97,8 @@ export function useBoard(projectId: number, allDone = false) {
  */
 export function useFocusBoard(projectId: number | null) {
   return useQuery({
-    ...boardQuery(projectId ?? 0, false),
-    enabled: projectId !== null,
+    queryKey: boardViewKey(projectId, false),
+    queryFn: projectId === null ? skipToken : boardQuery(projectId, false).queryFn,
     placeholderData: keepPreviousData,
   })
 }
@@ -159,11 +165,18 @@ export function useUpdateTask(taskId: number) {
 }
 
 /** Set the text of a Task's Handoff note; empty or blank text clears it. */
-export function useSetHandoffNote(taskId: number) {
+export function useSetHandoffNote(
+  taskId: number,
+  /** Called once the boards show what was saved, even if the caller has been unmounted. */
+  onSaved: (task: Task, text: string) => void,
+) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (text: string) => apiPut<Task>(`/tasks/${taskId}/handoff-note`, { text }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: async (task, text) => {
+      await queryClient.invalidateQueries({ queryKey: allBoards })
+      onSaved(task, text)
+    },
   })
 }
 
@@ -259,7 +272,8 @@ export function applyMove(
   return { ...board, ...next } as Board
 }
 
-export function useMoveTask(projectId: number, allDone = false) {
+/** Move a Task. The board of `projectId`, if there is one, shows the move at once. */
+export function useMoveTask(projectId: number | null, allDone = false) {
   const queryClient = useQueryClient()
   const key = boardViewKey(projectId, allDone)
   return useMutation({
@@ -268,7 +282,9 @@ export function useMoveTask(projectId: number, allDone = false) {
     onMutate: async ({ taskId, column, position }) => {
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueryData<Board>(key)
-      if (previous) queryClient.setQueryData(key, applyMove(previous, projectId, taskId, column, position))
+      if (previous && projectId !== null) {
+        queryClient.setQueryData(key, applyMove(previous, projectId, taskId, column, position))
+      }
       return { previous }
     },
     onError: (_error, _vars, context) => {

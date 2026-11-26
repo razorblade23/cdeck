@@ -74,7 +74,7 @@ cdeck checks tmux for Sessions once a second for as long as it runs, and each pa
 
 ## Handoff notes
 
-A **Handoff note** is a short "where I left off" summary of a Task. cdeck writes it when a Session ends, however it ends, and you can edit, clear or write one in the Task panel or the [Focus view](#focus-view). A Card in Now or Next shows it, cut to two lines, while the Task has no live Session. A Task keeps only the latest. There is nothing to set up.
+A **Handoff note** is a short "where I left off" summary of a Task. cdeck writes it when a Session ends, however it ends, and you can edit, clear or write one in the Task panel or the [Focus view](#focus-view). A Card in Now or Next shows it, cut to two lines, while the Task has no live Session. A Task keeps only the latest. If it changes while you are editing it, the new note is shown beside your text before you save. There is nothing to set up.
 
 ### Where a note comes from
 
@@ -114,7 +114,7 @@ The Focus view hides the board and shows only the **current Task**, the top one 
 
 With two Tasks in Now, the buttons in its bar switch to the other. The switch is not kept: opening or reloading the Focus view shows the top of Now.
 
-It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. **Show details** reveals the Task's body and a link to its Issue.
+It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. What you have typed there stays with its Task while another is shown, until you leave the Focus view. **Show details** reveals the Task's body and a link to its Issue.
 
 - With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
 - Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
@@ -127,7 +127,7 @@ Start, Resume and Stop keep you in the Focus view. A Session that ends, however 
 
 **Sessions** in its bar opens the same [list](#sessions) as elsewhere, but its count of those [waiting on you](#waiting-on-you) leaves out the current Task's own Session. **Open terminal** on the other Task in Now switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](#terminal) page.
 
-Closing capture or the Sessions list puts the cursor back in the Terminal.
+The cursor goes to the Terminal as you enter, switch Task, **Start** or **Resume**, and closing capture, the Sessions list or the question **Done** asks puts it back there. A Terminal that appears because of a change made elsewhere leaves the keyboard alone, as does any Terminal while you are typing in a field.
 
 ## Sessions
 
