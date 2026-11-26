@@ -156,7 +156,7 @@ With two Tasks in Now, the buttons in its bar switch to the other. The switch is
 
 It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. What you have typed there stays with its Task while another is shown, until you leave the Focus view. **Show details** reveals the Task's body and a link to its Issue.
 
-- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
+- With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, the [key bar](#key-bar), copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
 - Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
 
 Start, Resume and Stop keep you in the Focus view. A Session that ends, however it ends, gives way to the Handoff note; unlike on the Terminal page, its last screen is not kept. The Terminal connects when it is shown and disconnects when you leave or switch Task, which never ends the Session; on coming back, tmux redraws its screen. The page follows [changes](#live-updates) made elsewhere without reloading.
@@ -292,6 +292,22 @@ The mouse wheel scrolls back through the conversation with either Claude Code re
 The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.
 
 A Terminal is a `tmux attach` of its own, so tmux's key bindings work in it. It is not confined to its Task: those keys and Claude Code's shell mode reach the rest of this machine.
+
+#### Key bar
+
+With touch input, as on a phone, a row of keys that a phone's keyboard lacks sits under the Terminal, on the Terminal page and in the [Focus view](#focus-view). It shows at any screen width when the browser's main pointer is a finger (the `pointer: coarse` media query), so not with a mouse, a touchscreen laptop's included. Swipe the row sideways to reach all of it. It can't be configured.
+
+| Key | What it does |
+| --- | --- |
+| Esc | Sends Escape, as to interrupt Claude or dismiss a prompt. |
+| Tab, Shift+Tab | Send those keys, as to complete input or switch Claude Code's mode. |
+| ← ↑ ↓ → | Send the arrow keys. |
+| Ctrl | Tap it, then type a letter on your keyboard, to send that combination, such as Ctrl+R. It stays lit while armed; tap it again to cancel. A key of the bar, or a typed character with no Ctrl combination, is sent plain and switches it off. There are no Ctrl+arrow combinations. |
+| Ctrl+C | Interrupts, even with text selected. |
+| Newline | Inserts a newline, as Shift+Enter does. Enter still sends your prompt. |
+| Paste | Pastes your clipboard's text, as Ctrl+V does. The browser may ask your permission first. Where it withholds or refuses the clipboard, as over [plain HTTP](#over-tailscale-with-https) to another machine, a message says why. |
+
+Tapping a key leaves the on-screen keyboard as it was, open or closed. In browsers that support it, Chrome on Android among them, the keyboard shrinks the page, so that Claude Code's prompt and the key bar stay above it. The keys are disabled while the Terminal is **Read-only** or not showing the Session live.
 
 ### Several viewers and your own tmux
 
