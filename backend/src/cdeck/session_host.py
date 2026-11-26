@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import errno
 import json
+import logging
 import os
 import re
 import shlex
@@ -22,9 +23,22 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
+from uuid import uuid4
 
 from cdeck import session_hook
-from cdeck.session_hook import CLAUDE_PANE, CONVERSATION, STATE, SessionState
+from cdeck.session_hook import (
+    CLAUDE_PANE,
+    CONVERSATION,
+    DRAFT_SUFFIX,
+    EXCHANGE_SUFFIX,
+    PROMPT_SUFFIX,
+    STATE,
+    ExchangeDestination,
+    SavedExchange,
+    SessionState,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class SessionHostError(Exception):
@@ -68,6 +82,21 @@ class LiveSession:
     reported: ReportedState | None = None  # None while the Session has reported nothing
     # The id of the conversation Claude Code is in, once a prompt has been sent in it.
     conversation_id: str | None = None
+
+
+@dataclass(frozen=True)
+class Exchange:
+    """One prompt and Claude's reply to it, from the last finished turn of the main agent in a
+    Session that has ended.
+    """
+
+    task_id: int
+    prompt: str  # empty if the Session reported none
+    reply: str  # never blank
+    finished_at: datetime  # UTC; when the turn finished
+    # UTC. A Task created after this is not the Session's, though it has the same id.
+    session_launched_at: datetime
+    id: str  # the Session host's name for it
 
 
 class Attachment(Protocol):
@@ -127,6 +156,23 @@ class SessionHost(Protocol):
         """
         ...
 
+    def ended_exchanges(self) -> Collection[Exchange]:
+        """The saved exchange of every ended Session that has not been discarded, whether the
+        Session ended a moment ago or long before this host was made. None at all is an empty
+        answer.
+
+        Raises SessionHostError if the Sessions can't be queried, as it then can't tell which
+        have ended.
+        """
+        ...
+
+    def discard_exchange(self, exchange: Exchange) -> None:
+        """Remove an exchange that has been dealt with. One already gone is not an error.
+
+        Raises SessionHostError if it can't be removed.
+        """
+        ...
+
     def attach(self, task_id: int, columns: int, rows: int) -> Attachment:
         """Join a viewer, with a screen of this size, to the Task's live Session. The attachment
         of a Session that isn't there ends at once.
@@ -154,6 +200,14 @@ READ_BYTES = 65_536  # the most of a viewer's output taken at once
 CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is killed
 
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
+# A tmux pane option on Claude's pane holding the Session's key, under which its hooks save its
+# exchanges. A Session launched by an earlier version of cdeck has none.
+SESSION_KEY = "@cdeck_key"
+# The name of a file a Session saves: its key, then what the file is.
+SAVED_NAME = re.compile(
+    rf"([0-9a-f]{{32}})({re.escape(EXCHANGE_SUFFIX)}|{re.escape(PROMPT_SUFFIX)}"
+    rf"|\.[0-9]+{re.escape(DRAFT_SUFFIX)})"
+)
 # How long Claude Code lets a hook run.
 HOOK_TIMEOUT_SECONDS = 5
 # The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
@@ -229,6 +283,18 @@ def _session_name(task_id: int) -> str:
     return f"task-{task_id}"
 
 
+@dataclass(frozen=True)
+class _ClaudePane:
+    """Claude's pane in a live Session, as tmux lists it."""
+
+    task_id: int
+    created: str  # when its tmux session was, in Unix time
+    # The values of the options `STATE`, `CONVERSATION` and `SESSION_KEY`, each empty unless set.
+    state: str
+    conversation: str
+    key: str
+
+
 class TmuxSessionHost:
     """Runs each Session as `claude` in a tmux session, which closes when `claude` exits, along
     with any panes and windows the user added to it.
@@ -239,6 +305,8 @@ class TmuxSessionHost:
     By default it uses the user's default tmux server, so a plain `tmux attach` works.
     `socket_name` (tmux's `-L`) and `config_file` (`-f`) point it elsewhere. `claude_args` is
     a string of extra `claude` arguments, split as a shell would split it but run by none.
+    `exchange_dir` is the directory, cdeck's own, where Sessions save their exchanges; by default
+    one in the user's data directory.
     """
 
     def __init__(
@@ -249,12 +317,15 @@ class TmuxSessionHost:
         socket_name: str | None = None,
         config_file: str | None = None,
         watch_seconds: float = WATCH_SECONDS,
+        exchange_dir: str | os.PathLike[str] | None = None,
     ) -> None:
         self._claude_command = claude_command
         self._claude_args = shlex.split(claude_args)
         self._socket = [] if socket_name is None else ["-L", socket_name]
         self._config = [] if config_file is None else ["-f", config_file]
         self._watch_seconds = watch_seconds
+        # Absolute, as the hooks run in the Projects' directories.
+        self._exchange_dir = os.path.abspath(exchange_dir or _default_exchange_dir())
 
     def launch(
         self,
@@ -273,9 +344,10 @@ class TmuxSessionHost:
             raise SessionHostError(
                 f"{self._claude_command} is not installed or not on cdeck's PATH."
             )
+        destination = ExchangeDestination(self._exchange_dir, uuid4().hex, task_id, time.time())
         argv = [
             os.path.abspath(claude),
-            *("--settings", _hook_settings()),
+            *("--settings", _hook_settings(destination)),
             *_conversation_args(conversation),
             *self._claude_args,
         ]
@@ -285,12 +357,12 @@ class TmuxSessionHost:
         name = _session_name(task_id)
         try:
             try:
-                pane = self._open(task_id, spec, working_dir)
+                pane = self._open(destination, spec, working_dir)
             except SessionHostError as error:
                 # Looked for only now, to ask tmux no more than needed before `on_open`.
                 if not (_is_duplicate(error) and self._remove_leftover(name)):
                     raise
-                pane = self._open(task_id, spec, working_dir)
+                pane = self._open(destination, spec, working_dir)
             on_open()
             self._watch(name, pane)
         except SessionHostError:
@@ -298,29 +370,39 @@ class TmuxSessionHost:
             raise
 
     def live_sessions(self) -> list[LiveSession]:
-        # The name comes last, as it may hold spaces. A space is the delimiter because tmux
-        # prints a tab as `_` in a non-UTF-8 locale.
-        options = f"#{{{CLAUDE_PANE}}} #{{{STATE}}} #{{{CONVERSATION}}}"
-        fields = f"#{{pane_dead}} #{{session_created}} {options} #{{session_name}}"
-        result = self._tmux("list-panes", "-a", "-F", fields)
-        if result.returncode != 0:
-            if _no_server(result.stderr):
-                return []
-            raise _tmux_failure(result)
-        live: dict[int, LiveSession] = {}
-        for line in result.stdout.splitlines():
-            dead, created, marked, state, conversation, name = line.split(" ", 5)
-            match = SESSION_NAME.fullmatch(name)
-            if match and marked == match[1] and dead == "0":
-                task_id = int(match[1])
-                started_at = datetime.fromtimestamp(int(created), UTC)
-                reported = _reported_state(state)
-                live[task_id] = LiveSession(task_id, started_at, reported, conversation or None)
-        return list(live.values())
+        return [
+            LiveSession(
+                pane.task_id,
+                datetime.fromtimestamp(int(pane.created), UTC),
+                _reported_state(pane.state),
+                pane.conversation or None,
+            )
+            for pane in self._claude_panes()
+        ]
 
     def stop(self, task_id: int) -> None:
         # `=`: without it tmux would also take a session whose name only begins like this.
         self._kill(f"={_session_name(task_id)}")
+
+    def ended_exchanges(self) -> list[Exchange]:
+        # Listed before tmux is asked, so a Session found to have saved something and not to be
+        # live has ended: one launched meanwhile is not among them.
+        saved = self._saved_files()
+        if not saved:
+            return []
+        live = {pane.key for pane in self._claude_panes()}
+        ended = []
+        for key in saved.keys() - live:
+            for name in saved[key]:
+                if name != key + EXCHANGE_SUFFIX:
+                    # A prompt whose turn never finished, or a file never finished writing.
+                    self._remove_saved(name)
+                elif exchange := self._read_exchange(key):
+                    ended.append(exchange)
+        return ended
+
+    def discard_exchange(self, exchange: Exchange) -> None:
+        self._remove_saved(exchange.id + EXCHANGE_SUFFIX)
 
     def attach(self, task_id: int, columns: int, rows: int) -> Attachment:
         tmux = shutil.which("tmux")
@@ -361,8 +443,82 @@ class TmuxSessionHost:
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
         return f"tmux {socket}attach -t '={_session_name(task_id)}'"
 
-    def _open(self, task_id: int, spec: str, working_dir: str) -> str:
+    def _claude_panes(self) -> list[_ClaudePane]:
+        """Claude's pane in every live Session.
+
+        Raises SessionHostError if tmux can't be queried.
+        """
+        # The name comes last, as it may hold spaces. A space is the delimiter because tmux
+        # prints a tab as `_` in a non-UTF-8 locale.
+        names = (CLAUDE_PANE, STATE, CONVERSATION, SESSION_KEY)
+        options = " ".join(f"#{{{name}}}" for name in names)
+        fields = f"#{{pane_dead}} #{{session_created}} {options} #{{session_name}}"
+        result = self._tmux("list-panes", "-a", "-F", fields)
+        if result.returncode != 0:
+            if _no_server(result.stderr):
+                return []
+            raise _tmux_failure(result)
+        live: dict[int, _ClaudePane] = {}
+        for line in result.stdout.splitlines():
+            dead, created, marked, state, conversation, key, name = line.split(" ", 6)
+            match = SESSION_NAME.fullmatch(name)
+            if match and marked == match[1] and dead == "0":
+                task_id = int(match[1])
+                live[task_id] = _ClaudePane(task_id, created, state, conversation, key)
+        return list(live.values())
+
+    def _saved_files(self) -> dict[str, list[str]]:
+        """The names of the files Sessions have saved, by the Session's key."""
+        try:
+            names = os.listdir(self._exchange_dir)
+        except (FileNotFoundError, NotADirectoryError):  # nothing has been saved there
+            return {}
+        except OSError as error:
+            raise SessionHostError(f"Could not read the saved exchanges: {error}") from error
+        saved: dict[str, list[str]] = {}
+        for name in names:
+            if match := SAVED_NAME.fullmatch(name):
+                saved.setdefault(match[1], []).append(name)
+        return saved
+
+    def _read_exchange(self, key: str) -> Exchange | None:
+        """The exchange saved under the key; None if there is none to be had. A damaged one is
+        removed.
+        """
+        name = key + EXCHANGE_SUFFIX
+        try:
+            with open(os.path.join(self._exchange_dir, name), "rb") as file:
+                content = file.read()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            logger.exception("Could not read the saved exchange %s", name)
+            return None
+        try:
+            saved: SavedExchange = json.loads(content)
+            return Exchange(
+                task_id=saved["task_id"],
+                prompt=_valid_text(saved["prompt"]),
+                reply=_valid_text(saved["reply"]),
+                finished_at=datetime.fromtimestamp(saved["finished_at"], UTC),
+                session_launched_at=datetime.fromtimestamp(saved["launched_at"], UTC),
+                id=key,
+            )
+        except (ValueError, KeyError, TypeError, AttributeError):
+            logger.warning("Removing the damaged saved exchange %s", name)
+            self._remove_saved(name)
+            return None
+
+    def _remove_saved(self, name: str) -> None:
+        """Remove a saved file, if it is still there."""
+        try:
+            _remove(os.path.join(self._exchange_dir, name))
+        except OSError as error:
+            raise SessionHostError(f"Could not remove a saved exchange: {error}") from error
+
+    def _open(self, destination: ExchangeDestination, spec: str, working_dir: str) -> str:
         """Create the tmux session that runs the launcher, and return the id of its pane."""
+        task_id = destination.task_id
         name = _session_name(task_id)
         target = ("-t", f"={name}:")  # its one window and pane, as yet
         close = _close_if_claude_is_gone(task_id)
@@ -375,6 +531,7 @@ class TmuxSessionHost:
                 # line, and the user's config must not destroy a detached session. The hooks
                 # close the session if the user closes Claude's pane or its window.
                 *(";", "set-option", "-p", *target, CLAUDE_PANE, str(task_id)),
+                *(";", "set-option", "-p", *target, SESSION_KEY, destination.key),
                 *(";", "set-option", "-p", *target, "remain-on-exit", "on"),
                 *(";", "set-option", "-wq", *target, "remain-on-exit-format", ""),
                 *(";", "set-option", *target, "destroy-unattached", "off"),
@@ -700,7 +857,22 @@ def _conversation_args(conversation: Conversation) -> list[str]:
     return ["--session-id", conversation.id, conversation.prompt]
 
 
-def _hook_settings() -> str:
+def _default_exchange_dir() -> str:
+    """Where exchanges are saved unless the host is told otherwise: in the directory the XDG Base
+    Directory Specification names for an application's data, which outlives a reboot.
+    """
+    data = os.environ.get("XDG_DATA_HOME", "")
+    if not os.path.isabs(data):  # unset, or a value the specification says to ignore
+        data = os.path.expanduser("~/.local/share")
+    return os.path.join(data, "cdeck", "exchanges")
+
+
+def _valid_text(text: str) -> str:
+    """The text with whatever no encoding takes, a lone surrogate, replaced."""
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
+def _hook_settings(destination: ExchangeDestination) -> str:
     """The settings, for `claude --settings`, that have Claude Code report to cdeck's hook. They
     add to the user's own settings, hooks included, and replace none.
     """
@@ -709,6 +881,7 @@ def _hook_settings() -> str:
     # with the interpreter, Claude Code sees success and is given no output, some of which it
     # would pass to Claude.
     run = [sys.executable, "-I", "-S", session_hook.__file__, os.path.abspath(tmux)]
+    run += map(str, destination)
     command = f"{shlex.join(run)} >/dev/null 2>&1 || :"
     hook = {"type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECONDS}
     return json.dumps({"hooks": {event: [{"hooks": [hook]}] for event in session_hook.EVENTS}})

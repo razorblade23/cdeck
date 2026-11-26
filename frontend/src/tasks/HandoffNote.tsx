@@ -5,6 +5,15 @@ import { Elapsed } from './Elapsed'
 // The server refuses a longer note.
 const MAX_LENGTH = 500
 
+// Marks a note that is only the start of Claude's last reply.
+function ExcerptMark() {
+  return (
+    <em title="The start of Claude's last reply, not a summary" style={{ marginRight: 6 }}>
+      Excerpt
+    </em>
+  )
+}
+
 /**
  * A Task's Handoff note and its age, to edit or clear, or to write where there is none. A draft
  * stays with the component, so give it the Task's id as `key` wherever the Task shown can change.
@@ -39,6 +48,7 @@ export function HandoffNoteSection({ task }: { task: Pick<Task, 'id' | 'handoff_
         Handoff note
         {note && (
           <small style={{ marginLeft: 8, fontWeight: 'normal', opacity: 0.7 }}>
+            {note.is_excerpt && <ExcerptMark />}
             <Elapsed since={note.at} /> ago
           </small>
         )}
@@ -106,6 +116,7 @@ export function HandoffNotePreview({ note }: { note: HandoffNote }) {
         opacity: 0.8,
       }}
     >
+      {note.is_excerpt && <ExcerptMark />}
       {note.text}
     </span>
   )

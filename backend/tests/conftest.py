@@ -12,6 +12,8 @@ os.environ["CDECK_ALLOWED_HOSTS"] = "testserver"
 # tmux server of the user's.
 os.environ.pop("TMUX", None)
 os.environ["TMUX_TMPDIR"] = os.devnull  # no directory, so tmux can make no socket in it
+# Nor the user's data directory, where the real Session host keeps the exchanges Sessions save.
+os.environ["XDG_DATA_HOME"] = os.devnull
 
 import shutil
 import tempfile
