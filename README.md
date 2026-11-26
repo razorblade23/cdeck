@@ -382,7 +382,7 @@ It covers one screen: the text as it was when you tapped the button, which stays
 
 #### Swipe to scroll
 
-With touch input, swipe on the Terminal to scroll it, on the Terminal page and in the Focus view: swipe down to go back through the conversation, and up to come forward again. It turns the mouse wheel, a notch for each line of text your finger travels, so it scrolls [as the wheel does](#keys-copy-and-paste-and-links), with either Claude Code renderer and in a **Read-only** Terminal too. With the classic renderer, swipe up to the bottom to leave tmux's copy mode. Swiping needs the Session shown live. Scrolling stops when your finger does: a flick does not carry on. A tap focuses the Terminal for typing, as before.
+With touch input, swipe on the Terminal to scroll it, on the Terminal page and in the Focus view: swipe down to go back through the conversation, and up to come forward again. It turns the mouse wheel, a notch for each line of text your finger travels, so it scrolls [as the wheel does](#keys-copy-and-paste-and-links), with either Claude Code renderer and in a **Read-only** Terminal too. With the classic renderer, swipe up to the bottom to leave tmux's copy mode. Swiping needs the Session shown live. Scrolling stops when your finger does: a flick does not carry on. A tap focuses the Terminal for typing, as before. A swipe leaves the on-screen keyboard open or closed, as it was. With it [closed](#while-the-on-screen-keyboard-is-open), a swipe that scrolls also takes the cursor off the Terminal, so with a hardware keyboard, tap the Terminal before typing again.
 
 ### Several viewers and your own tmux
 
