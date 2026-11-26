@@ -72,6 +72,21 @@ cdeck checks tmux for Sessions once a second for as long as it runs, and each pa
 
 `CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
 
+## Phone layout
+
+A window 600 px wide or narrower gets the **phone layout**: that takes in a phone held upright, and a narrow desktop window too. Only the width decides it, so a tablet or a phone held sideways gets whichever layout its width calls for, and widening or narrowing a window switches at once.
+
+In it the board's header fits on one line:
+
+| Control | What it does |
+| --- | --- |
+| The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
+| **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
+| **2 waiting** | Shows how many Sessions are [waiting on you](#waiting-on-you), and opens the [Sessions](#sessions) list, with none waiting too (**0 waiting**). It reads **? waiting** while the Sessions can't be listed. |
+| **Menu** | Holds **New project**, **Edit project**, **Archived projects**, **Inbox** and **Focus view**. Before the first Project it holds the last three. |
+
+A wider window has no **Menu**: those controls are in the header itself, with the **Sessions** list's usual button.
+
 ## Handoff notes
 
 A **Handoff note** is a short "where I left off" summary of a Task. cdeck writes it when a Session ends, however it ends, and you can edit, clear or write one in the Task panel or the [Focus view](#focus-view). A Card in Now or Next shows it, cut to two lines, while the Task has no live Session. A Task keeps only the latest. If it changes while you are editing it, the new note is shown beside your text before you save. There is nothing to set up.
@@ -110,7 +125,7 @@ Both apply to all Projects.
 
 ## Focus view
 
-The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header, or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address still opens on the board.
+The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header (in its **Menu** in the [phone layout](#phone-layout)), or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address still opens on the board.
 
 With two Tasks in Now, the buttons in its bar switch to the other. The switch is not kept: opening or reloading the Focus view shows the top of Now.
 
