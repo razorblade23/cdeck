@@ -3,19 +3,31 @@ import { useRefetchBoards, type NowTask } from '../tasks/api'
 import { HandoffNoteSection } from '../tasks/HandoffNote'
 import { SessionControls, SessionError } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
+import { StopOnDoneDialog } from '../tasks/StopOnDoneDialog'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { FocusTerminal } from './FocusTerminal'
 
 /** A Session opened from here shows by itself, once the board says it is live. */
 const stayHere = () => {}
 
+type Props = {
+  task: NowTask
+  /** When `task` was read from the server. */
+  readAt: number
+  /** Move the Task to Done, stopping its Session or leaving it running. */
+  onFinish: (stopSession: boolean) => void
+  /** While a move to Done is under way. */
+  finishDisabled: boolean
+}
+
 /**
  * The current Task: its title and Project, its Session state, its Handoff note and, behind a
- * toggle, its body and Issue link. Below them is the live Session's Terminal, or else the buttons
- * that Start or Resume one. `readAt` is when `task` was read from the server.
+ * toggle, its body and Issue link, with the Done button. Below them is the live Session's
+ * Terminal, or else the buttons that Start or Resume one.
  */
-export function CurrentTask({ task, readAt }: { task: NowTask; readAt: number }) {
+export function CurrentTask({ task, readAt, onFinish, finishDisabled }: Props) {
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [askingStop, setAskingStop] = useState(false)
   const { opening, dialogs, refusal } = useSessionOpening(stayHere)
   const { live, onOver } = useLiveSession(task.has_session, readAt)
 
@@ -35,13 +47,18 @@ export function CurrentTask({ task, readAt }: { task: NowTask; readAt: number })
           {task.title}
         </h1>
         {live && task.has_session && <SessionStateMarker session={task} />}
-        <button
-          aria-expanded={detailsOpen}
-          onClick={() => setDetailsOpen((open) => !open)}
-          style={{ marginLeft: 'auto' }}
-        >
-          {detailsOpen ? 'Hide details' : 'Show details'}
-        </button>
+        <div style={{ display: 'flex', gap: '0.5rem', marginLeft: 'auto' }}>
+          <button aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
+            {detailsOpen ? 'Hide details' : 'Show details'}
+          </button>
+          {/* With a live Session, asked before the move is made, as on the board. */}
+          <button
+            disabled={finishDisabled}
+            onClick={() => (task.has_session ? setAskingStop(true) : onFinish(false))}
+          >
+            Done
+          </button>
+        </div>
       </div>
       {/* In the same place with and without a Terminal, so that a draft of the note outlives the
           Session. Above a Terminal it takes only part of the window. */}
@@ -69,6 +86,16 @@ export function CurrentTask({ task, readAt }: { task: NowTask; readAt: number })
         </div>
       )}
       {dialogs}
+      {askingStop && (
+        <StopOnDoneDialog
+          title={task.title}
+          onCancel={() => setAskingStop(false)}
+          onConfirm={(stopSession) => {
+            setAskingStop(false)
+            onFinish(stopSession)
+          }}
+        />
+      )}
     </>
   )
 }
