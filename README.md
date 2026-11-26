@@ -91,6 +91,20 @@ In the phone layout the board is one Column wide, with nothing to scroll sideway
 
 Cards and what is on them work as on a wider window, with bigger controls to tap. With a mouse, a Card drags between Now and the Column you are viewing, as only those show. Dragging a Card by touch may compete with scrolling and swiping.
 
+### Task panel and dialogs
+
+In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume and the Handoff note to **Close**, **Delete** and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
+
+The dialogs, which ask for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
+
+A wider window shows the panel beside the board, as before.
+
+### Back button
+
+In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel or dialog instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, the Sessions list or the browser's own confirmation questions.
+
+In a wider window, a phone held sideways included, back moves between pages as before: close the panel and dialogs with their buttons.
+
 ### Quick capture
 
 With touch input (the same `pointer: coarse` condition as the [key bar](#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, **Capture idea** in the header opens quick capture.

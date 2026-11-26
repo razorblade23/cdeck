@@ -18,10 +18,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [name, setName] = useState(project?.name ?? '')
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
-  // In the phone layout each field takes the full width, under its label.
   const narrow = useNarrowScreen()
-  const labelStyle = narrow ? ({ display: 'grid' } as const) : undefined
-  const inputStyle = narrow ? { width: '100%' } : undefined
 
   // The repo being given up on save, if any. Capitalisation alone is not a change.
   const oldRepo = project?.github_repo
@@ -38,34 +35,30 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   }
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '0.75rem', maxWidth: '28rem' }}>
-      <label style={labelStyle}>
+    <form
+      onSubmit={handleSubmit}
+      className={narrow ? 'fits-phone' : undefined}
+      style={{ display: 'grid', gap: '0.75rem', maxWidth: '28rem' }}
+    >
+      <label>
         Name
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          style={inputStyle}
-          required
-          autoFocus
-        />
+        <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
       </label>
-      <label style={labelStyle}>
+      <label>
         Working directory (absolute path)
         <input
           value={workingDir}
           onChange={(e) => setWorkingDir(e.target.value)}
           placeholder="/home/me/code/my-repo"
-          style={inputStyle}
           required
         />
       </label>
-      <label style={labelStyle}>
+      <label>
         GitHub repo (optional, owner/name)
         <input
           value={githubRepo}
           onChange={(e) => setGithubRepo(e.target.value)}
           placeholder="owner/name"
-          style={inputStyle}
         />
       </label>
       {droppedRepo && (

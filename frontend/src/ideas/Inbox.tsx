@@ -104,6 +104,7 @@ function IdeaRow({ idea, projects }: { idea: Idea; projects: Project[] }) {
 
 function EditIdea(props: { idea: Idea; projects: Project[]; onDone: () => void }) {
   const update = useUpdateIdea(props.idea.id)
+  const narrow = useNarrowScreen()
   const [text, setText] = useState(props.idea.text)
   const [projectId, setProjectId] = useState<number | null>(props.idea.project_id)
 
@@ -119,7 +120,8 @@ function EditIdea(props: { idea: Idea; projects: Project[]; onDone: () => void }
   return (
     <form
       onSubmit={submit}
-      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 6 }}
+      className={narrow ? 'fits-phone' : undefined}
+      style={{ display: 'grid', gap: 6 }}
     >
       <textarea
         aria-label="Idea"
@@ -131,7 +133,6 @@ function EditIdea(props: { idea: Idea; projects: Project[]; onDone: () => void }
       <label>
         Project{' '}
         <select
-          style={{ maxWidth: '100%' }}
           value={projectId ?? ''}
           onChange={(e) => setProjectId(e.target.value === '' ? null : Number(e.target.value))}
         >
