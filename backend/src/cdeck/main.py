@@ -75,14 +75,10 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
     """Run the Sync timer, unless it is turned off, while the app runs."""
     if not settings.sync_timer_enabled:
         return nullcontext()
-    run = partial(
-        sync.run_timer,
-        app.state.engine,
-        app.state.github,
-        app.state.session_host,
-        app.state.changes.publish,
-        settings.sync_interval_seconds,
+    background = sync.BackgroundSync(
+        app.state.engine, app.state.github, app.state.session_host, app.state.changes.publish
     )
+    run = partial(sync.run_timer, background, settings.sync_interval_seconds)
     return background_thread("sync-timer", run)
 
 
@@ -94,8 +90,8 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
         watch.run_watch,
         app.state.engine,
         app.state.session_host,
-        settings.session_watch_interval_seconds,
         app.state.changes.publish,
+        settings.session_watch_interval_seconds,
     )
     return background_thread("session-watch", run)
 

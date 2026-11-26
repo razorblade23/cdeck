@@ -13,6 +13,9 @@ os.environ["CDECK_ALLOWED_HOSTS"] = "testserver"
 os.environ.pop("TMUX", None)
 os.environ["TMUX_TMPDIR"] = os.devnull  # no directory, so tmux can make no socket in it
 
+import shutil
+import tempfile
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,7 +23,9 @@ import pytest
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
+from hook_events import Session
 from test_sync import make_synced_project
+from tmux_server import STAND_IN, Tmux, project_dir
 
 from cdeck.config import Settings
 from cdeck.main import create_app
@@ -54,3 +59,34 @@ def client(
 def project(client: TestClient, tmp_path: Path) -> dict:
     """A Project with a repo, not yet holding any Issue."""
     return make_synced_project(client, tmp_path)
+
+
+@pytest.fixture
+def tmux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tmux]:
+    # A short directory of its own for the socket: a socket path has a low length limit.
+    sockets = tempfile.mkdtemp(prefix="cdeck-tmux-")
+    # A launch the teardown cuts short leaves its file here rather than in the temp directory.
+    launches = tmp_path / "launches"
+    launches.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(launches))
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.delenv("TMUX_PANE", raising=False)
+    monkeypatch.setenv("TMUX_TMPDIR", sockets)
+    claude = tmp_path / "bin" / "claude"
+    claude.parent.mkdir()
+    claude.write_text(STAND_IN)
+    claude.chmod(0o755)
+    config = tmp_path / "tmux.conf"
+    config.write_text("")
+    server = Tmux(f"cdeck-test-{uuid.uuid4().hex[:12]}", claude, config)
+    try:
+        yield server
+    finally:
+        server.let_claude_exit()
+        server.run("kill-server")
+        shutil.rmtree(sockets, ignore_errors=True)
+
+
+@pytest.fixture
+def session(tmux: Tmux, tmp_path: Path) -> Session:
+    return Session(tmux, project_dir(tmp_path))

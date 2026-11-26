@@ -24,8 +24,8 @@ logger = logging.getLogger(__name__)
 def run_watch(
     engine: Engine,
     host: SessionHost,
-    interval_seconds: float,
     changed: Callable[[], object],
+    interval_seconds: float,
     stop: Event,
 ) -> None:
     """Ask the host about its Sessions now and again `interval_seconds` after each answer, until
