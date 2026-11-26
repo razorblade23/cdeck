@@ -66,6 +66,21 @@ Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale 
 
 ## Phone
 
+### Phone layout
+
+A window 600 px wide or narrower gets the **phone layout**: that takes in a phone held upright, and a narrow desktop window too. Only the width decides it, so a tablet or a phone held sideways gets whichever layout its width calls for, and widening or narrowing a window switches at once.
+
+In it the board's header fits on one line:
+
+| Control | What it does |
+| --- | --- |
+| The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
+| **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
+| **2 waiting** | Shows how many Sessions are [waiting on you](#waiting-on-you), and opens the [Sessions](#sessions) list, with none waiting too (**0 waiting**). It reads **? waiting** while the Sessions can't be listed. |
+| **Menu** | Holds **New project**, **Edit project**, **Archived projects**, **Inbox** and **Focus view**. Before the first Project it holds the last three. |
+
+A wider window has no **Menu**: those controls are in the header itself, with the **Sessions** list's usual button.
+
 ### Installing
 
 cdeck can be installed to your phone's home screen, with its own name and icon. It then opens like an app, full screen, on the board. Installing needs HTTPS, so set up [`tailscale serve`](#over-tailscale-with-https) first.
@@ -86,21 +101,6 @@ An open page keeps up with the board by itself, without reloading. A change made
 cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
 `CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
-
-## Phone layout
-
-A window 600 px wide or narrower gets the **phone layout**: that takes in a phone held upright, and a narrow desktop window too. Only the width decides it, so a tablet or a phone held sideways gets whichever layout its width calls for, and widening or narrowing a window switches at once.
-
-In it the board's header fits on one line:
-
-| Control | What it does |
-| --- | --- |
-| The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
-| **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
-| **2 waiting** | Shows how many Sessions are [waiting on you](#waiting-on-you), and opens the [Sessions](#sessions) list, with none waiting too (**0 waiting**). It reads **? waiting** while the Sessions can't be listed. |
-| **Menu** | Holds **New project**, **Edit project**, **Archived projects**, **Inbox** and **Focus view**. Before the first Project it holds the last three. |
-
-A wider window has no **Menu**: those controls are in the header itself, with the **Sessions** list's usual button.
 
 ## Handoff notes
 
