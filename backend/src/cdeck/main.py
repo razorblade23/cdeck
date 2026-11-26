@@ -109,6 +109,7 @@ def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextMana
         app.state.session_host,
         app.state.changes.publish,
         settings.session_watch_interval_seconds,
+        settings.handoff_model if settings.handoff_summary else None,
     )
     return background_thread("handoff-pickup", run)
 

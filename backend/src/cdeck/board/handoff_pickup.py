@@ -1,8 +1,12 @@
-"""Picking up the exchanges of ended Sessions, from which Handoff notes are written."""
+"""Picking up the exchanges of ended Sessions, from which Handoff notes are written.
+
+Each leaves an excerpt of its reply at once. It is then condensed into the written note that
+replaces the excerpt, which takes a while, so a thread of its own does that.
+"""
 
 import logging
 from collections.abc import Callable
-from threading import Event
+from threading import Event, Thread
 
 from sqlalchemy import Engine
 from sqlmodel import Session
@@ -21,35 +25,108 @@ def run_pickup(
     host: SessionHost,
     changed: Callable[[], object],
     interval_seconds: float,
+    model: str | None,
     stop: Event,
 ) -> None:
     """Pick up the exchanges of ended Sessions now and again `interval_seconds` after each time,
-    until `stop` is set. `changed` is called after each Handoff note saved.
+    until `stop` is set. They are condensed with the model of this name, or not at all if it is
+    None. `changed` is called after each Handoff note saved.
+
+    This does not wait for the exchanges still being condensed. One whose call fails once `stop`
+    is set is left to be picked up at the next start.
     """
+    pickup = _Pickup(engine, host, changed, model, stop)
     while True:
-        _pick_up(engine, host, changed)
+        pickup.pick_up()
         if stop.wait(interval_seconds):
             return
 
 
-def _pick_up(engine: Engine, host: SessionHost, changed: Callable[[], object]) -> None:
-    """Deal with every exchange of an ended Session: save its excerpt, where precedence allows,
-    and discard it. One that fails is tried again at the next pickup. Never raises.
-    """
-    try:
-        ended = host.ended_exchanges()
-    except SessionHostError:
-        return
-    except Exception:  # pickup must go on
-        logger.exception("Could not read the exchanges of ended Sessions")
-        return
-    for exchange in ended:
+class _Pickup:
+    """The pickups of one run of the app."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        host: SessionHost,
+        changed: Callable[[], object],
+        model: str | None,
+        stop: Event,
+    ) -> None:
+        self._engine = engine
+        self._host = host
+        self._changed = changed
+        self._model = model
+        self._stop = stop
+        # The ids of the exchanges ever given to a thread to condense, none of which is to be
+        # condensed again, and of those whose thread is not done with them.
+        self._taken: set[str] = set()
+        self._in_progress: set[str] = set()
+
+    def pick_up(self) -> None:
+        """Deal with every exchange of an ended Session that no thread is busy with: save its
+        excerpt, where precedence allows, then have it condensed, or else discard it. One that
+        fails is tried again at the next pickup. Never raises.
+        """
         try:
-            if _save_excerpt(engine, exchange):
-                changed()
-            host.discard_exchange(exchange)
-        except Exception:  # nor may one exchange keep the others waiting
-            logger.exception("Could not pick up an exchange of Task %s", exchange.task_id)
+            ended = self._host.ended_exchanges()
+        except SessionHostError:
+            return
+        except Exception:  # pickup must go on
+            logger.exception("Could not read the exchanges of ended Sessions")
+            return
+        for exchange in ended:
+            if exchange.id in self._in_progress:
+                continue
+            try:
+                self._deal_with(exchange)
+            except Exception:  # nor may one exchange keep the others waiting
+                logger.exception("Could not pick up an exchange of Task %s", exchange.task_id)
+
+    def _deal_with(self, exchange: Exchange) -> None:
+        # One already taken is only left to discard, which failed when its thread tried.
+        if exchange.id not in self._taken:
+            if _save_note(self._engine, exchange, _excerpt(exchange.reply), is_excerpt=True):
+                self._changed()
+            # Asked even if no excerpt was saved, as one saved before a restart is still to be
+            # replaced.
+            if self._model is not None and _may_be_written(self._engine, exchange):
+                self._taken.add(exchange.id)
+                self._in_progress.add(exchange.id)
+                Thread(
+                    target=self._condense,
+                    args=(exchange, self._model),
+                    name="handoff-note",
+                    daemon=True,  # a call under way must not keep the process alive
+                ).start()
+                return
+        self._host.discard_exchange(exchange)
+
+    def _condense(self, exchange: Exchange, model: str) -> None:
+        """Replace the excerpt with the written note, if the call for it succeeds, and discard
+        the exchange. Never raises.
+        """
+        try:
+            try:
+                note = self._host.condense(exchange, model)
+            except Exception as error:
+                if self._stop.is_set():  # which may be why it failed
+                    return
+                logger.warning(
+                    "No Handoff note was written for Task %s, which keeps what it had: %s",
+                    exchange.task_id,
+                    error,
+                    # What the Session host did not foresee is worth a traceback.
+                    exc_info=not isinstance(error, SessionHostError),
+                )
+            else:
+                if _save_note(self._engine, exchange, note, is_excerpt=False):
+                    self._changed()
+            self._host.discard_exchange(exchange)
+        except Exception:
+            logger.exception("Could not deal with an exchange of Task %s", exchange.task_id)
+        finally:
+            self._in_progress.discard(exchange.id)
 
 
 def _excerpt(reply: str) -> str:
@@ -58,24 +135,44 @@ def _excerpt(reply: str) -> str:
     return one_line[:EXCERPT_LENGTH].rstrip()
 
 
-def _save_excerpt(engine: Engine, exchange: Exchange) -> bool:
-    """Make an excerpt of the reply the Task's Handoff note, unless the Task is gone or its note
-    is as new as the exchange's turn. Returns whether it was saved.
+def _task_to_note(db: Session, exchange: Exchange, *, is_excerpt: bool) -> Task | None:
+    """The exchange's Task, if a note made from the exchange may become its Handoff note; None if
+    the Task is gone or its note is to stay.
+    """
+    task = db.get(Task, exchange.task_id)
+    # A Task created after the Session was launched has only been given the id of its Task.
+    if task is None or task.created_at > exchange.session_launched_at:
+        return None
+    # The time of the note is that of the user's edit, a clearing included, or of the turn an
+    # automatic note was made from.
+    if task.handoff_at is None or exchange.finished_at > task.handoff_at:
+        return task
+    # A written note also replaces an automatic note of its own turn, such as the excerpt.
+    own_turn = exchange.finished_at == task.handoff_at and not task.handoff_by_user
+    return task if own_turn and not is_excerpt else None
+
+
+def _may_be_written(engine: Engine, exchange: Exchange) -> bool:
+    """Whether a written note of the exchange could be saved as things are. If not, it never can
+    be, so there is nothing to condense.
+    """
+    with Session(engine) as db:
+        return _task_to_note(db, exchange, is_excerpt=False) is not None
+
+
+def _save_note(engine: Engine, exchange: Exchange, text: str, *, is_excerpt: bool) -> bool:
+    """Make the text, made from the exchange, its Task's Handoff note, where precedence allows.
+    Returns whether it was saved.
     """
     with Session(engine) as db:
         lock_out_other_changes(db)  # the note must not change before this one is saved
-        task = db.get(Task, exchange.task_id)
-        # A Task created after the Session was launched has only been given the id of its Task.
-        if task is None or task.created_at > exchange.session_launched_at:
-            return False
-        # The time of the note is that of the user's edit, a clearing included, or of the turn an
-        # automatic note was made from.
-        if task.handoff_at is not None and exchange.finished_at <= task.handoff_at:
+        task = _task_to_note(db, exchange, is_excerpt=is_excerpt)
+        if task is None:
             return False
         task.sqlmodel_update(
             {
-                "handoff_text": _excerpt(exchange.reply),
-                "handoff_is_excerpt": True,
+                "handoff_text": text,
+                "handoff_is_excerpt": is_excerpt,
                 "handoff_by_user": False,
                 "handoff_at": exchange.finished_at,
                 "updated_at": utcnow(),
