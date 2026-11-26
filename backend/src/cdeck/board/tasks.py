@@ -346,16 +346,7 @@ def set_handoff_note(session: Session, task_id: int, text: str) -> Task:
         )
     lock_out_other_changes(session)  # the note must not change before this one is saved
     task = get_task(session, task_id)
-    edited_at = utcnow()
-    task.sqlmodel_update(
-        {
-            "handoff_text": text or None,
-            "handoff_is_excerpt": False,
-            "handoff_by_user": True,
-            "handoff_at": edited_at,
-            "updated_at": edited_at,
-        }
-    )
+    task.write_handoff_note(text or None, is_excerpt=False, by_user=True, at=utcnow())
     session.add(task)
     session.commit()
     session.refresh(task)

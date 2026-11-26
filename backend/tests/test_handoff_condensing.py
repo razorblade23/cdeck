@@ -2,6 +2,8 @@
 the excerpt.
 """
 
+# ruff: noqa: F811 (the fixtures imported from another test module are named as parameters)
+
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -14,15 +16,17 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from test_conversation_tracking import watching_app
-from test_events import QUIET_SECONDS, api, event_stream, make_settings, served
+from test_events import QUIET_SECONDS, api, event_stream
 from test_handoff_notes import noted, read_note
 from test_handoff_pickup import (
+    client,  # noqa: F401 (a fixture)
     ended_with,
     looked_again,
     minutes_from_now,
     new_task,
     note_text,
     picked_up,
+    port,  # noqa: F401 (a fixture)
     served_task,
 )
 from test_projects import make_project
@@ -30,19 +34,9 @@ from test_sync_timer import wait_until
 from test_tasks import make_task
 
 from cdeck.config import Settings
-from cdeck.main import create_app
 from cdeck.session_host import CondensingUnfinished, Exchange, SessionHostError
 
 WRITTEN = "The parser is done.\nNext: wire it up."
-
-
-@pytest.fixture
-def client(
-    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
-) -> Iterator[TestClient]:
-    """The app, watching the Session host closely."""
-    with watching_app(tmp_path, github, session_host) as client:
-        yield client
 
 
 def test_the_written_note_replaces_the_excerpt(
@@ -390,14 +384,6 @@ def test_shutting_down_tells_a_call_to_stop_and_waits_for_it_to_end(
 
     assert ended.is_set()
     assert [e.reply for e in session_host.ended_exchanges()] == ["half way"]
-
-
-@pytest.fixture
-def port(tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost) -> Iterator[int]:
-    """The port of the app, watching the Session host closely."""
-    app = create_app(make_settings(tmp_path), github=github, session_host=session_host)
-    with served(app) as (_, port):
-        yield port
 
 
 def test_a_call_in_progress_holds_up_neither_requests_nor_the_watch(

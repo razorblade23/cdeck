@@ -12,7 +12,7 @@ from time import monotonic
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board.models import Task, utcnow
+from cdeck.board.models import Task
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import (
     CondensingUnfinished,
@@ -195,15 +195,7 @@ def _save_note(engine: Engine, exchange: Exchange, text: str, *, is_excerpt: boo
         task = _task_to_note(db, exchange, is_excerpt=is_excerpt)
         if task is None:
             return False
-        task.sqlmodel_update(
-            {
-                "handoff_text": text,
-                "handoff_is_excerpt": is_excerpt,
-                "handoff_by_user": False,
-                "handoff_at": exchange.finished_at,
-                "updated_at": utcnow(),
-            }
-        )
+        task.write_handoff_note(text, is_excerpt=is_excerpt, by_user=False, at=exchange.finished_at)
         db.add(task)
         db.commit()
     return True

@@ -80,6 +80,16 @@ class Task(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
+    def write_handoff_note(
+        self, text: str | None, *, is_excerpt: bool, by_user: bool, at: datetime
+    ) -> None:
+        """Replace the Handoff note, or clear it with no text."""
+        self.handoff_text = text
+        self.handoff_is_excerpt = is_excerpt
+        self.handoff_by_user = by_user
+        self.handoff_at = at
+        self.updated_at = utcnow()
+
     @property
     def handoff_note(self) -> HandoffNote | None:
         """The Handoff note; None for a Task without one."""
