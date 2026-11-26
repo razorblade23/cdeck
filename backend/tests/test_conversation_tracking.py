@@ -106,6 +106,28 @@ def test_stop_it_and_continue_keeps_the_stopped_sessions_conversation(
     assert resumed_id(client, session_host, holder["id"]) == SWITCHED
 
 
+def test_stop_it_and_continue_keeps_a_switch_made_shortly_before_the_old_session_ends(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    holder = started(client, make_task(client, pid, "holder")["id"])
+    wanted = make_task(client, pid, "wanted")
+
+    def switch() -> None:
+        session_host.report_conversation(holder["id"], SWITCHED)
+
+    def switch_after_the_next_listing() -> None:
+        session_host.during_listing = switch
+
+    # Between the request's first look at the Sessions and its stopping the old one.
+    session_host.during_listing = switch_after_the_next_listing
+
+    started(client, wanted["id"], stop_other_session=True)
+
+    session_host.end(wanted["id"])
+    assert resumed_id(client, session_host, holder["id"]) == SWITCHED
+
+
 def watching_app(
     tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, **changes: object
 ) -> TestClient:
@@ -201,6 +223,24 @@ def test_a_switch_while_a_start_is_still_launching_is_kept(
     started(watching, task["id"])  # which stores the conversation it began, once the launch is over
     watched(session_host)
     session_host.end(task["id"])
+
+    assert resumed_id(watching, session_host, task["id"]) == SWITCHED
+
+
+def test_a_conversation_sent_a_prompt_during_a_launch_that_then_fails_stays_stored(
+    watching: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    task = started_task(watching, tmp_path)
+    session_host.end(task["id"])
+
+    def prompt_the_new_conversation() -> None:
+        session_host.report_conversation(task["id"], SWITCHED)
+        watched(session_host)
+
+    session_host.during_launch = prompt_the_new_conversation
+    session_host.launch_failure = "Claude Code exited."
+    assert start(watching, task["id"]).status_code == 409  # Start fresh
+    session_host.launch_failure = None
 
     assert resumed_id(watching, session_host, task["id"]) == SWITCHED
 

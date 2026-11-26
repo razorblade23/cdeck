@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol, get_args
+from typing import Protocol
 
 from cdeck import session_hook
 from cdeck.session_hook import CLAUDE_PANE, CONVERSATION, STATE, SessionState
@@ -716,10 +716,11 @@ def _hook_settings() -> str:
 
 def _reported_state(recorded: str) -> ReportedState | None:
     """The Session state a hook recorded; None if none has."""
-    state, _, since = recorded.partition(":")
-    if state not in get_args(SessionState):
+    found = session_hook.decode_state(recorded)
+    if found is None:
         return None
-    return ReportedState(state, datetime.fromtimestamp(float(since), UTC))
+    state, since = found
+    return ReportedState(state, datetime.fromtimestamp(since, UTC))
 
 
 def _check_arguments(argv: list[str]) -> None:

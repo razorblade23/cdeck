@@ -26,7 +26,7 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
   if (task.has_session) {
     return (
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
-        <SessionStateMarker task={task} />
+        <SessionStateMarker session={task} />
         <TerminalLink taskId={task.id} />
         {task.attach_command && <AttachCommand command={task.attach_command} />}
         <StopSession taskId={task.id} title={task.title} />

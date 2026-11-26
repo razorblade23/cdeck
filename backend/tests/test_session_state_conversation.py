@@ -8,19 +8,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_session_host import Tmux, project_dir, tmux
-from test_session_state import (
+from hook_events import (
     Session,
     batch_ended,
     permission_asked,
     prompt_submitted,
-    session,
     session_start,
     tool_ended,
     turn_ended,
 )
-
-__all__ = ["session", "tmux"]  # fixtures, shared with the Session host's other tests
+from tmux_server import Tmux, project_dir
 
 FIRST = "11111111-1111-4111-8111-111111111111"
 SECOND = "22222222-2222-4222-8222-222222222222"
