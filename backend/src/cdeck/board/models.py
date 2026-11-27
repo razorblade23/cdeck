@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal, get_args
 
 from pydantic import BaseModel
-from sqlalchemy import JSON, Column, Index
+from sqlalchemy import JSON, Column, Index, text
 from sqlmodel import AutoString, Field, SQLModel
 
 ColumnName = Literal["now", "next", "later", "done"]
@@ -32,6 +32,25 @@ class Dismissal(SQLModel, table=True):
 
     project_id: int = Field(foreign_key="project.id", primary_key=True)
     issue_number: int = Field(primary_key=True)
+
+
+class StarterSkill(SQLModel, table=True):
+    """A skill switched on as a Starter skill: for one Project, or with none, globally."""
+
+    __table_args__ = (
+        # Two indexes, as SQLite takes no two empty `project_id`s for the same.
+        Index(
+            "ix_starterskill_global_name",
+            "name",
+            unique=True,
+            sqlite_where=text("project_id IS NULL"),
+        ),
+        Index("ix_starterskill_project_name", "project_id", "name", unique=True),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int | None = Field(default=None, foreign_key="project.id")
+    name: str
 
 
 class Idea(SQLModel, table=True):

@@ -389,6 +389,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List Global Skills
+         * @description The skills Claude Code lists regardless of Project, asked of it now.
+         */
+        post: operations["list_global_skills_api_skills_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List Project Skills
+         * @description The skills Claude Code lists only in the Project's directory, asked of it now.
+         */
+        post: operations["list_project_skills_api_projects__project_id__skills_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/starter-skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Starter Skills
+         * @description The Starter skills as saved; Claude Code is not asked.
+         */
+        get: operations["list_starter_skills_api_starter_skills_get"];
+        /** Set Starter Skill */
+        put: operations["set_starter_skill_api_starter_skills_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -640,6 +701,29 @@ export interface components {
             /** Position */
             position?: number | null;
         };
+        /** SkillRead */
+        SkillRead: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+        };
+        /** StarterSkillRead */
+        StarterSkillRead: {
+            /** Project Id */
+            project_id: number | null;
+            /** Name */
+            name: string;
+        };
+        /** StarterSkillSet */
+        StarterSkillSet: {
+            /** Project Id */
+            project_id: number | null;
+            /** Name */
+            name: string;
+            /** On */
+            on: boolean;
+        };
         /** SyncStatusRead */
         SyncStatusRead: {
             /** Last Synced At */
@@ -751,6 +835,23 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             handoff_note: components["schemas"]["HandoffNote"] | null;
+        };
+        /**
+         * TaskStart
+         * @description What a Start accepts.
+         */
+        TaskStart: {
+            /** Swap Out Task Id */
+            swap_out_task_id?: number | null;
+            /** Swap Destination */
+            swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /**
+             * Stop Other Session
+             * @default false
+             */
+            stop_other_session: boolean;
+            /** Starter Skill */
+            starter_skill?: string | null;
         };
         /** TaskUpdate */
         TaskUpdate: {
@@ -1349,7 +1450,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaskOpenSession"];
+                "application/json": components["schemas"]["TaskStart"];
             };
         };
         responses: {
@@ -1610,6 +1711,108 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+        };
+    };
+    list_global_skills_api_skills_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillRead"][];
+                };
+            };
+        };
+    };
+    list_project_skills_api_projects__project_id__skills_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_starter_skills_api_starter_skills_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarterSkillRead"][];
+                };
+            };
+        };
+    };
+    set_starter_skill_api_starter_skills_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StarterSkillSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

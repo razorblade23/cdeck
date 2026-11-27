@@ -14,9 +14,16 @@ export type Board = components['schemas']['BoardRead']
 export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
-export type TaskOpenSession = components['schemas']['TaskOpenSession']
-/** A request to open a Session for a Task: Resume its last conversation, or else Start. */
-export type OpenSessionRequest = TaskOpenSession & { taskId: number; resume: boolean }
+export type TaskStart = components['schemas']['TaskStart']
+/**
+ * A request to open a Session for a Task: Resume its last conversation, or else Start, which alone
+ * takes a Starter skill.
+ */
+export type OpenSessionRequest = TaskStart & {
+  taskId: number
+  projectId: number // the Task's, whose Starter skills a Start offers
+  resume: boolean
+}
 export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
@@ -245,7 +252,10 @@ export function useOpenSession() {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
     mutationFn: ({ taskId, resume, ...body }: OpenSessionRequest) =>
-      apiPost<Task>(`/tasks/${taskId}/${resume ? 'resume' : 'start'}`, body),
+      apiPost<Task>(`/tasks/${taskId}/${resume ? 'resume' : 'start'}`, {
+        ...body,
+        projectId: undefined, // not the server's to be told, and so left out of the JSON
+      }),
     onSettled: refetchBoards,
   })
 }

@@ -193,7 +193,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
             {resumable && (
               <button
                 disabled={opening.pending !== null}
-                onClick={() => opening.onOpenSession(taskId, true)}
+                onClick={() => opening.onOpenSession(task, true)}
               >
                 {resuming ? 'Resuming…' : 'Resume'}
               </button>

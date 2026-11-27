@@ -14,7 +14,7 @@ from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
 from cdeck.errors import register_error_handlers
 from cdeck.github import GhCli, GitHub
-from cdeck.routers import claude_sessions, events, ideas, projects, tasks, terminal
+from cdeck.routers import claude_sessions, events, ideas, projects, skills, tasks, terminal
 from cdeck.session_host import SessionHost, TmuxSessionHost
 
 api = APIRouter(prefix="/api")
@@ -32,6 +32,7 @@ api.include_router(tasks.router)
 api.include_router(ideas.router)
 api.include_router(claude_sessions.router)
 api.include_router(events.router)
+api.include_router(skills.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -123,8 +124,9 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         run_migrations(app.state.engine)
         app.state.changes = Changes()
+        app.state.stopping = Event()  # set once the app is to stop
         with (
-            closed_on_shutdown(app.state.changes),
+            closed_on_shutdown(app.state.changes, app.state.stopping),
             sync_timer(app, settings),
             session_watch(app, settings),
             pickup_of_exchanges(app, settings),

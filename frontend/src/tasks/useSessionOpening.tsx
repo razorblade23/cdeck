@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useStarterSkills } from '../settings/api'
 import {
   busyRefusal,
   launchFailed,
@@ -9,6 +10,7 @@ import {
   type SwapDestination,
 } from './api'
 import type { Opening } from './SessionControls'
+import { StarterSkillDialog } from './StarterSkillDialog'
 import { StopAndContinueDialog } from './StopAndContinueDialog'
 import { SwapDialog } from './SwapDialog'
 
@@ -20,13 +22,20 @@ export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
  * it.
  */
 type PendingStop = { holdingTitle: string; confirm: () => void }
+/**
+ * A Start waiting to hear which of these Starter skills, if any, is to open it. `turn` tells one
+ * asking from the next.
+ */
+type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: number }
 
 /**
- * The Start and Resume flow of every page: a full Now asks for a Swap, and a busy Project whether
- * to stop its Session and continue.
+ * The Start and Resume flow of every page: a Start in a Project with Starter skills first asks
+ * which to use, if any. Then a full Now asks for a Swap, and a busy Project whether to stop its
+ * Session and continue.
  *
  * `dialogs` is to be rendered, and asks those questions; `askForSwap` has it ask for a Swap on
- * behalf of another request too. `refusal` is why the last Start or Resume was otherwise refused,
+ * behalf of another request too, which gives up a Start still to be asked about its skill.
+ * `refusal` is why the last Start or Resume was otherwise refused,
  * with `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
  * Session is open, unless the caller has been unmounted meanwhile.
  */
@@ -38,6 +47,16 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
 } {
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
+  const [pendingChoice, setPendingChoice] = useState<PendingChoice | null>(null)
+  // A Start that came before the Starter skills had been read, waiting for them.
+  const [reading, setReading] = useState<OpenSessionRequest | null>(null)
+  // Why that read failed, and for which Task.
+  const [unread, setUnread] = useState<{ taskId: number; error: Error | null } | null>(null)
+  // Counts what has been asked for here, so that a Start that waited can tell whether it still is.
+  const asked = useRef(0)
+  // Nothing is, once the caller has been unmounted.
+  useEffect(() => () => void asked.current++, [])
+  const starterSkills = useStarterSkills()
   const session = useOpenSession()
 
   /** Each retry after a refusal keeps what the user chose for the ones before it. */
@@ -60,30 +79,103 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     })
   }
 
+  /**
+   * Start, asking first which Starter skill to use if the Task's Project has any: those saved by
+   * cdeck, so that Claude Code is not asked. If they have to be read first, nothing comes of it
+   * once something else has been asked for, or the caller has been unmounted.
+   */
+  async function start(request: OpenSessionRequest) {
+    const turn = asked.current
+    let saved = starterSkills.data
+    if (!saved) {
+      setReading(request)
+      const read = await starterSkills.refetch()
+      if (turn !== asked.current) return
+      setReading(null)
+      if (!read.data) {
+        setUnread({ taskId: request.taskId, error: read.error })
+        return
+      }
+      saved = read.data
+    }
+    // A name can be both global and the Project's.
+    const offered = saved.filter(
+      (s) => s.project_id === null || s.project_id === request.projectId,
+    )
+    const skills = [...new Set(offered.map((s) => s.name))]
+    if (skills.length === 0) openSession(request)
+    else setPendingChoice({ skills, request, turn })
+  }
+
+  /** Give up a Start that has not been sent: one still reading, or asking for its skill. */
+  function abandonStart() {
+    asked.current++
+    setReading(null)
+    setPendingChoice(null)
+  }
+
+  function askForSwap(swap: PendingSwap) {
+    abandonStart() // so that one question is asked at a time
+    setPendingSwap(swap)
+  }
+
   const opening: Opening = {
-    pending: session.isPending ? session.variables : null,
-    onOpenSession: (taskId, resume) => {
-      // What an earlier refusal asked no longer stands: its holding Task may not hold any more.
+    pending: session.isPending ? session.variables : reading,
+    onOpenSession: (task, resume) => {
+      // What was asked before no longer stands: a holding Task, say, may not hold any more.
+      abandonStart()
       setPendingSwap(null)
       setPendingStop(null)
-      openSession({ taskId, resume, stop_other_session: false })
+      setUnread(null)
+      const request = {
+        taskId: task.id,
+        projectId: task.project_id,
+        resume,
+        stop_other_session: false,
+      }
+      if (resume) openSession(request)
+      else void start(request)
     },
   }
 
-  const refusal =
-    session.isError && !wipRefusal(session.error) && busyRefusal(session.error) === null
-      ? {
-          error: session.error,
-          // A conversation that can't be resumed, as once Claude has deleted it, leaves Start fresh.
-          onStartFresh:
-            session.variables.resume && launchFailed(session.error)
-              ? () => opening.onOpenSession(session.variables.taskId, false)
-              : undefined,
-        }
+  // A conversation that can't be resumed, as once Claude has deleted it, leaves Start fresh.
+  const unresumed =
+    session.isError && session.variables.resume && launchFailed(session.error)
+      ? session.variables
+      : null
+  const startFresh = unresumed
+    ? () => {
+        const { taskId, projectId } = unresumed
+        opening.onOpenSession({ id: taskId, project_id: projectId }, false)
+      }
+    : undefined
+  // A failed read of the Starter skills takes the place of an earlier refusal, and keeps the Start
+  // fresh that one offered for the same Task.
+  const refusal = unread
+    ? {
+        error: new Error(
+          // A read can end with neither the skills nor an error, if something cancels it.
+          `Could not read the Starter skills${unread.error ? `: ${unread.error.message}` : '.'}`,
+        ),
+        onStartFresh: unread.taskId === unresumed?.taskId ? startFresh : undefined,
+      }
+    : session.isError && !wipRefusal(session.error) && busyRefusal(session.error) === null
+      ? { error: session.error, onStartFresh: startFresh }
       : null
 
   const dialogs = (
     <>
+      {pendingChoice && (
+        <StarterSkillDialog
+          key={pendingChoice.turn} // each asking anew, with Cancel focused
+          skills={pendingChoice.skills}
+          onCancel={() => setPendingChoice(null)}
+          onChoose={(skill) => {
+            openSession({ ...pendingChoice.request, starter_skill: skill })
+            setPendingChoice(null)
+          }}
+        />
+      )}
       {pendingSwap && (
         <SwapDialog
           nowTasks={pendingSwap.nowTasks}
@@ -107,5 +199,5 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     </>
   )
 
-  return { opening, askForSwap: setPendingSwap, dialogs, refusal }
+  return { opening, askForSwap, dialogs, refusal }
 }
