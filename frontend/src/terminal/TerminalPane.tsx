@@ -1,17 +1,20 @@
 import { useState, type ReactNode, type RefObject } from 'react'
 import { LAYERS } from '../layers'
 import { useTouchInput } from '../touch'
+import { ImageNotice } from './ImageNotice'
 import { KeyBar } from './KeyBar'
 import { SelectText } from './SelectText'
 import { TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
+import { useImagePaste } from './useImagePaste'
 import { useStickyCtrl } from './useStickyCtrl'
 
 /**
  * A Task's Terminal screen, filling the space left, and over it, while it is not showing the
- * Session live, why not, with `children` for what can be done about it. With touch input, the key
- * bar is under it, its keys disabled while the screen is read-only or not live, and its **Select
- * text** shows what is on the screen as ordinary text. A new `screenKey` gets a screen of its own.
- * `ref` is given the screen's handle. The other props are the screen's.
+ * Session live, why not, with `children` for what can be done about it. Images pasted or picked go
+ * to the Session, and how that goes shows over it too. With touch input, the key bar is under it,
+ * its keys disabled while the screen is read-only or not live, and its **Select text** shows what
+ * is on the screen as ordinary text. A new `screenKey` gets a screen of its own. `ref` is given
+ * the screen's handle. The other props are the screen's.
  */
 export function TerminalPane({
   screenKey,
@@ -32,14 +35,29 @@ export function TerminalPane({
   const touch = useTouchInput()
   const keysDisabled = screen.readOnly || status !== null
   const ctrl = useStickyCtrl(!touch || keysDisabled)
+  const images = useImagePaste(ref, screen.taskId, screen.readOnly)
   // What was on the screen as Select text was tapped, while that is shown.
   const [selectable, setSelectable] = useState<string | null>(null)
 
   return (
     <>
       <div style={{ position: 'relative', flex: 1, minHeight: 0, padding: 4 }}>
-        <TerminalScreen key={screenKey} ref={ref} rewriteInput={ctrl.applyTo} {...screen} />
+        <TerminalScreen
+          key={screenKey}
+          ref={ref}
+          rewriteInput={ctrl.applyTo}
+          onPasteFiles={(files) => {
+            ctrl.disarm()
+            images.paste(files)
+          }}
+          {...screen}
+        />
         {status && <Notice status={status}>{children}</Notice>}
+        <ImageNotice
+          uploading={images.uploading}
+          failures={images.failures}
+          onDismiss={images.dismiss}
+        />
       </div>
       {touch && (
         <KeyBar
@@ -53,6 +71,10 @@ export function TerminalPane({
           onPaste={(text) => {
             ctrl.disarm()
             ref.current?.paste(text)
+          }}
+          onImages={(files) => {
+            ctrl.disarm()
+            images.paste(files)
           }}
           onSelectText={() => {
             ctrl.disarm()

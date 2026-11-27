@@ -1,6 +1,6 @@
-import { useState, type CSSProperties, type SyntheticEvent } from 'react'
+import { useRef, useState, type CSSProperties, type SyntheticEvent } from 'react'
 import { LAYERS } from '../layers'
-import { clipboardRefused, noClipboard } from './clipboard'
+import { clipboardRefused, noClipboard, readClipboard, type Pasted } from './clipboard'
 import type { Key } from './keys'
 
 type KeyButton = { key: Key; label: string; name?: string }
@@ -34,9 +34,13 @@ const ARMED: CSSProperties = {
 // events are left alone, so that the row still scrolls.
 const keepFocus = (event: SyntheticEvent) => event.preventDefault()
 
+// The accepted types, by name, so that a device that can may hand over another as one of them.
+const IMAGE_TYPES = 'image/png,image/jpeg,image/webp'
+
 /**
- * The keys a phone's keyboard lacks, in one row under a Terminal, after **Select text**. Tapping
- * one doesn't move the focus. While `disabled`, no key can be tapped, but **Select text** can.
+ * The keys a phone's keyboard lacks, in one row under a Terminal, after **Select text**, and
+ * **Image**, which opens the device's picker. Tapping one doesn't move the focus. While
+ * `disabled`, no key can be tapped, but **Select text** can.
  */
 export function KeyBar({
   disabled,
@@ -44,6 +48,7 @@ export function KeyBar({
   onCtrl,
   onKey,
   onPaste,
+  onImages,
   onSelectText,
 }: {
   disabled: boolean
@@ -52,23 +57,27 @@ export function KeyBar({
   onKey: (key: Key) => void
   /** Given the clipboard's text. */
   onPaste: (text: string) => void
+  /** Given the images of a clipboard without text, or the files chosen with **Image**. */
+  onImages: (files: File[]) => void
   onSelectText: () => void
 }) {
   const [problem, setProblem] = useState<string | null>(null) // why the last Paste did nothing
+  const picker = useRef<HTMLInputElement>(null)
 
   async function paste() {
     if (!navigator.clipboard?.readText) {
       setProblem(noClipboard('paste'))
       return
     }
-    let text: string
+    let pasted: Pasted
     try {
-      text = await navigator.clipboard.readText()
+      pasted = await readClipboard(navigator.clipboard)
     } catch (error) {
       setProblem(clipboardRefused('paste', 'to give the clipboard', error))
       return
     }
-    onPaste(text)
+    if ('text' in pasted) onPaste(pasted.text)
+    else onImages(pasted.images)
   }
 
   /** Any key tapped puts an earlier message away. */
@@ -155,6 +164,26 @@ export function KeyBar({
         >
           Paste
         </button>
+        <button
+          type="button"
+          disabled={disabled}
+          style={BUTTON}
+          onClick={() => tap(() => picker.current?.click())}
+        >
+          Image
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          accept={IMAGE_TYPES}
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? [])
+            event.target.value = '' // or choosing the same files again would change nothing
+            if (files.length > 0) onImages(files)
+          }}
+        />
       </div>
     </div>
   )

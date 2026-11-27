@@ -1,7 +1,8 @@
 """The Session host adapter: the only code that talks to tmux and `claude`, along with its other
 parts: `cdeck.session_hook`, which runs inside a Session, `cdeck.exchange_files`, which holds the
-exchanges that Sessions save, `cdeck.condensing`, which has `claude` condense one, and
-`cdeck.skill_listing`, which has `claude` list its skills.
+exchanges that Sessions save, `cdeck.image_files`, which holds the images pasted into them,
+`cdeck.condensing`, which has `claude` condense an exchange, and `cdeck.skill_listing`, which has
+`claude` list its skills.
 
 A Session here is a Session of the glossary, one live run of Claude Code, not a database session.
 Each one is the tmux session named `task-<task id>`, for as long as Claude Code's own pane is in it.
@@ -29,6 +30,7 @@ from uuid import uuid4
 
 from cdeck import condensing, session_hook, skill_listing
 from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
+from cdeck.image_files import ImageFiles
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
 from cdeck.session_hook import (
     CLAUDE_PANE,
@@ -195,6 +197,25 @@ class SessionHost(Protocol):
         """
         ...
 
+    def paste_image(self, task_id: int, name: str, content: bytes) -> None:
+        """Save the image for the Task's live Session, under `name`, a plain file name, or one
+        made from it that no other image of the Session has. Then paste its path into the
+        Session, as one paste, without Enter. The image is kept while the Session is live.
+
+        Raises SessionHostError if there is no live Session, or the image can't be saved or its
+        path pasted.
+        """
+        ...
+
+    def remove_ended_images(self) -> None:
+        """Remove the images of every ended Session, whether it ended a moment ago or long before
+        this host was made.
+
+        Raises SessionHostError if the Sessions can't be queried, as it then can't tell which
+        have ended, or the images can't be removed.
+        """
+        ...
+
     def attach_command(self, task_id: int) -> str:
         """The shell command that joins the Task's Session from a terminal."""
         ...
@@ -215,7 +236,8 @@ CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is kill
 
 SESSION_NAME = re.compile(r"task-([1-9][0-9]*)")
 # A tmux pane option on Claude's pane holding the Session's key, under which its hooks save its
-# exchanges. A Session launched by an earlier version of cdeck has none.
+# exchanges and its images are kept. A Session launched by an earlier version of cdeck has none,
+# until an image is pasted into it.
 SESSION_KEY = "@cdeck_key"
 # How long Claude Code lets a hook run.
 HOOK_TIMEOUT_SECONDS = 5
@@ -297,6 +319,7 @@ class _ClaudePane:
     """Claude's pane in a live Session, as tmux lists it."""
 
     task_id: int
+    id: str  # tmux's, such as `%3`
     created: str  # when its tmux session was, in Unix time
     # The values of the options `STATE`, `CONVERSATION` and `SESSION_KEY`, each empty unless set.
     state: str
@@ -315,7 +338,8 @@ class TmuxSessionHost:
     `socket_name` (tmux's `-L`) and `config_file` (`-f`) point it elsewhere. `claude_args` is
     a string of extra `claude` arguments, split as a shell would split it but run by none.
     `exchange_dir` is the directory, cdeck's own, where Sessions save their exchanges; by default
-    one in the user's data directory. An exchange is condensed by a `claude` of its own, run
+    one in the user's data directory. The images pasted into Sessions are kept in `images`, next to
+    it. An exchange is condensed by a `claude` of its own, run
     there, which gets none of `claude_args` and is ended after `condense_timeout_seconds`.
     Skills are listed by another, which gets none of `claude_args` either and is ended after
     `listing_timeout_seconds`; the global ones in an empty directory next to `exchange_dir`.
@@ -341,10 +365,10 @@ class TmuxSessionHost:
         self._condense_timeout_seconds = condense_timeout_seconds
         self._listing_timeout_seconds = listing_timeout_seconds
         self._exchanges = ExchangeFiles(exchange_dir)
+        data_dir = os.path.dirname(self._exchanges.directory)
+        self._images = ImageFiles(os.path.join(data_dir, "images"))
         # Nothing is ever put in it, so that no Project's skills are listed there.
-        self._global_listing_dir = os.path.join(
-            os.path.dirname(self._exchanges.directory), "global-skills"
-        )
+        self._global_listing_dir = os.path.join(data_dir, "global-skills")
 
     def launch(
         self,
@@ -467,6 +491,17 @@ class TmuxSessionHost:
             raise SessionHostError(f"Could not run a tmux client: {error}") from error
         return _TmuxAttachment(ours, client)
 
+    def paste_image(self, task_id: int, name: str, content: bytes) -> None:
+        pane = next((p for p in self._claude_panes() if p.task_id == task_id), None)
+        if pane is None:
+            raise SessionHostError("The Session is no longer live.")
+        # The key is on the pane before anything is saved under it, or that would be removed.
+        key = pane.key or self._give_key(pane.id)
+        self._paste(pane.id, self._images.save(key, name, content))
+
+    def remove_ended_images(self) -> None:
+        self._images.remove_ended(lambda: {pane.key for pane in self._claude_panes()})
+
     def attach_command(self, task_id: int) -> str:
         # `=` makes tmux match the name exactly; unquoted, zsh would expand it.
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
@@ -493,7 +528,7 @@ class TmuxSessionHost:
         # prints a tab as `_` in a non-UTF-8 locale.
         names = (CLAUDE_PANE, STATE, CONVERSATION, SESSION_KEY)
         options = " ".join(f"#{{{name}}}" for name in names)
-        fields = f"#{{pane_dead}} #{{session_created}} {options} #{{session_name}}"
+        fields = f"#{{pane_dead}} #{{pane_id}} #{{session_created}} {options} #{{session_name}}"
         result = self._tmux("list-panes", "-a", "-F", fields)
         if result.returncode != 0:
             if _no_server(result.stderr):
@@ -501,12 +536,46 @@ class TmuxSessionHost:
             raise _tmux_failure(result)
         live: dict[int, _ClaudePane] = {}
         for line in result.stdout.splitlines():
-            dead, created, marked, state, conversation, key, name = line.split(" ", 6)
+            dead, pane, created, marked, state, conversation, key, name = line.split(" ", 7)
             match = SESSION_NAME.fullmatch(name)
             if match and marked == match[1] and dead == "0":
                 task_id = int(match[1])
-                live[task_id] = _ClaudePane(task_id, created, state, conversation, key)
+                live[task_id] = _ClaudePane(task_id, pane, created, state, conversation, key)
         return list(live.values())
+
+    def _give_key(self, pane: str) -> str:
+        """Give the pane of a Session without a key one, and return the key it then has.
+
+        Raises SessionHostError if tmux can't be told.
+        """
+        result = self._tmux(
+            # `-o` leaves a key set meanwhile, and `-q` keeps that from being an error.
+            *("set-option", "-poq", "-t", pane, SESSION_KEY, uuid4().hex),
+            *(";", "display-message", "-p", "-t", pane, f"#{{{SESSION_KEY}}}"),
+        )
+        key = result.stdout.strip()
+        if result.returncode != 0 or not key:
+            raise _tmux_failure(result)
+        return key
+
+    def _paste(self, pane: str, text: str) -> None:
+        """Paste the text into the pane, bracketed if the program there asks for that. Nothing
+        is added to it. A pane in a mode, as after scrolling back, leaves it.
+
+        Raises SessionHostError if tmux can't.
+        """
+        buffer = f"cdeck-{uuid4().hex}"  # of its own, as pastes may overlap
+        result = self._tmux(
+            *("set-buffer", "-b", buffer, "--", text),
+            # In a mode, such as copy mode, tmux would not know that the program asks for
+            # brackets. In one command with the paste, so that nothing comes between them.
+            *(";", "copy-mode", "-q", "-t", pane),
+            *(";", "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane),
+        )
+        if result.returncode != 0:
+            with contextlib.suppress(SessionHostError):
+                self._tmux("delete-buffer", "-b", buffer)
+            raise _tmux_failure(result)
 
     def _open(self, destination: ExchangeDestination, spec: str, working_dir: str) -> str:
         """Create the tmux session that runs the launcher, and return the id of its pane."""

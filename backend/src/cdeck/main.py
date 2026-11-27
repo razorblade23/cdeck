@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
-from cdeck.board import handoff_pickup, sync, watch
+from cdeck.board import handoff_pickup, image_cleanup, sync, watch
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
@@ -33,6 +33,7 @@ api.include_router(ideas.router)
 api.include_router(claude_sessions.router)
 api.include_router(events.router)
 api.include_router(skills.router)
+api.include_router(terminal.uploads)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -113,6 +114,18 @@ def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextMana
     return background_thread("handoff-pickup", run)
 
 
+def cleanup_of_images(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
+    """Remove the images of ended Sessions while the app runs, looking as often as the watch looks
+    at the Session host, and with the watch turned off too.
+    """
+    run = partial(
+        image_cleanup.run_cleanup,
+        app.state.session_host,
+        settings.session_watch_interval_seconds,
+    )
+    return background_thread("image-cleanup", run)
+
+
 def create_app(
     settings: Settings | None = None,
     github: GitHub | None = None,
@@ -130,6 +143,7 @@ def create_app(
             sync_timer(app, settings),
             session_watch(app, settings),
             pickup_of_exchanges(app, settings),
+            cleanup_of_images(app, settings),
         ):
             yield
 
@@ -137,6 +151,7 @@ def create_app(
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.session_host = session_host or TmuxSessionHost(claude_args=settings.claude_args)
+    app.state.terminals = terminal.Terminals()
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.
     app.add_middleware(AccessMiddleware, allowed_hosts=settings.allowed_hosts.split(","))

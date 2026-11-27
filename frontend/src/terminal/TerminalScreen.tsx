@@ -29,6 +29,8 @@ export type ScreenHandle = {
   paste: (text: string) => void
   /** The text now on the screen, a line to a row, without what has scrolled out of view. */
   readText: () => string
+  /** The name of the connection showing the Session live; null while none does. */
+  liveConnection: () => string | null
 }
 
 export const BACKGROUND = '#111111'
@@ -59,7 +61,8 @@ const ALTERNATE_SCREEN = 1049
  * one would start over. So does changing `readOnly`, which is a property of the connection: on a
  * read-only one the server drops all typed but the mouse wheel. Each new screen takes the keys,
  * unless `shouldFocus` says otherwise as it appears. What goes to the Session as text, typed or
- * not, goes as `rewriteInput` returns it.
+ * not, goes as `rewriteInput` returns it. Files pasted without any text, as an image is, are given
+ * to `onPasteFiles` instead, whether or not the Session is shown live.
  */
 export function TerminalScreen({
   ref,
@@ -68,6 +71,7 @@ export function TerminalScreen({
   onStatus,
   shouldFocus,
   rewriteInput,
+  onPasteFiles,
 }: {
   ref?: Ref<ScreenHandle>
   taskId: number
@@ -75,9 +79,11 @@ export function TerminalScreen({
   onStatus: (status: Status | null) => void
   shouldFocus?: () => boolean
   rewriteInput?: (data: string) => string
+  onPasteFiles: (files: File[]) => void
 }) {
   const container = useRef<HTMLDivElement>(null)
   const shownTerminal = useRef<Terminal>(null)
+  const shownConnection = useRef<string>(null)
   // The terminal itself drops input while there is no live Session to take it.
   useImperativeHandle(
     ref,
@@ -89,15 +95,18 @@ export function TerminalScreen({
       },
       paste: (text) => shownTerminal.current?.paste(text),
       readText: () => (shownTerminal.current ? visibleText(shownTerminal.current) : ''),
+      liveConnection: () => shownConnection.current,
     }),
     [],
   )
   // In refs, as new ones must not start the screen over.
   const asksForFocus = useRef(shouldFocus)
   const rewrites = useRef(rewriteInput)
+  const takesFiles = useRef(onPasteFiles)
   useLayoutEffect(() => {
     asksForFocus.current = shouldFocus
     rewrites.current = rewriteInput
+    takesFiles.current = onPasteFiles
   })
 
   useEffect(() => {
@@ -128,6 +137,7 @@ export function TerminalScreen({
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
     const stopSwipeScroll = scrollOnSwipe(terminal)
+    const stopFilePaste = takeFilePastes(element, (files) => takesFiles.current(files))
     shownTerminal.current = terminal
     fit.fit()
 
@@ -150,6 +160,9 @@ export function TerminalScreen({
     function connect() {
       const url = new URL(`/ws/tasks/${taskId}/terminal`, window.location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      // A new name for each connection, which an image uploaded meanwhile gives.
+      const name = connectionName()
+      url.searchParams.set('connection', name)
       // The size the screen is to have. It takes it only once there is output to draw.
       const size = clamp(fit.proposeDimensions() ?? terminal)
       for (const [name, value] of Object.entries(size)) url.searchParams.set(name, String(value))
@@ -174,6 +187,7 @@ export function TerminalScreen({
           if (drawing || !shown) terminal.write(RESET)
           if (drawing) {
             shown = live = true
+            shownConnection.current = name
             liveSince = performance.now()
             terminal.options.disableStdin = false
             fit.fit() // the window may have changed size meanwhile
@@ -188,6 +202,7 @@ export function TerminalScreen({
 
       socket.onclose = () => {
         live = false
+        shownConnection.current = null
         terminal.options.disableStdin = true
         restoreLastScreen()
         const status = statusAfter(message, shown)
@@ -221,13 +236,40 @@ export function TerminalScreen({
       // Leaving is no news to anyone: the handlers go before the socket does.
       socket.onmessage = socket.onclose = null
       socket.close()
+      shownConnection.current = null
       stopSwipeScroll()
+      stopFilePaste()
       terminal.dispose()
     }
   }, [taskId, readOnly, onStatus])
 
   // The fit addon measures this element, so it must have no padding of its own.
   return <div ref={container} style={{ height: '100%', overflow: 'hidden' }} />
+}
+
+/** A name for a connection that no other has: 128 random bits in hex. */
+function connectionName(): string {
+  // Not `randomUUID`, which browsers withhold over plain HTTP to another machine.
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Give `take` the files of every paste in `element` that has files and no text. Any other paste is
+ * left to xterm.js, which pastes the text. Returns a function that stops this.
+ */
+function takeFilePastes(element: HTMLElement, take: (files: File[]) => void): () => void {
+  function paste(event: ClipboardEvent) {
+    const data = event.clipboardData
+    if (!data || data.getData('text/plain') !== '' || data.files.length === 0) return
+    // xterm.js would paste the empty text.
+    event.preventDefault()
+    event.stopPropagation()
+    take(Array.from(data.files))
+  }
+  // As the event goes down, before it reaches xterm.js.
+  element.addEventListener('paste', paste, true)
+  return () => element.removeEventListener('paste', paste, true)
 }
 
 /**

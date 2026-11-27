@@ -1,4 +1,5 @@
-"""The Terminal connection: one WebSocket per Terminal, joined to a Task's live Session.
+"""The Terminal connection: one WebSocket per Terminal, joined to a Task's live Session, and the
+upload of images pasted there.
 
 Terminal bytes travel as binary messages both ways, and control messages as JSON text messages:
 `resize` from the browser; `ended` and `error` from the server.
@@ -6,23 +7,31 @@ Terminal bytes travel as binary messages both ways, and control messages as JSON
 A Terminal is interactive unless its connection asks to be read-only, which it stays for as long
 as it lasts. Of what a read-only one sends to be typed, only turns of the mouse wheel reach the
 Session. tmux's own read-only attach would drop those too.
+
+An image is uploaded by a request of its own, which names the connection of the Terminal it was
+pasted into: the browser chooses that name, of its own for each connection. The upload is refused
+unless a connection of that name is joined to the Task's Session and is not read-only.
 """
 
 import asyncio
 import contextlib
 import re
-from typing import Annotated, Literal
+from collections.abc import Iterator
+from typing import Annotated, Literal, NamedTuple
 
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
-from cdeck.board import claude_sessions
-from cdeck.board.errors import DomainError
+from cdeck.board import claude_sessions, images
+from cdeck.board.errors import DomainError, RuleViolation
+from cdeck.changes import publishes_itself
 from cdeck.session_host import Attachment
 
 router = APIRouter()
+uploads = APIRouter(tags=["terminal"])  # the HTTP part, which belongs under the API
 
 # The codes the server closes with, which tell the browser what happened.
 ENDED = 1000  # the Session ended, as an `ended` message has said
@@ -40,6 +49,53 @@ WHEEL_BUTTONS = (64, 65)  # up and down
 MODIFIERS = 4 | 8 | 16  # Shift, Alt and Ctrl, added to a button
 
 
+# What a browser names a connection by: 128 random bits in hex.
+ConnectionName = Annotated[str, Query(pattern="^[0-9a-f]{32}$")]
+
+
+class Connection(NamedTuple):
+    task_id: int
+    read_only: bool
+
+
+class Terminals:
+    """The Terminal connections now joined to a Session, of those the browser has named. Used from
+    the app's event loop only.
+    """
+
+    def __init__(self) -> None:
+        self._joined: dict[str, Connection] = {}
+
+    @contextlib.contextmanager
+    def joined(self, name: str | None, connection: Connection) -> Iterator[None]:
+        """Count the connection as joined under this name, if it has one, while the context
+        lasts.
+        """
+        if name is None:
+            yield
+            return
+        self._joined[name] = connection
+        try:
+            yield
+        finally:
+            if self._joined.get(name) is connection:
+                del self._joined[name]
+
+    def ensure_takes_images(self, name: str, task_id: int) -> None:
+        """Refuse an image unless the connection of this name shows the Task's Session and is
+        not read-only.
+        """
+        found = self._joined.get(name)
+        if found is None or found.task_id != task_id:
+            raise RuleViolation(
+                "terminal_not_live", "This Terminal is not showing the Session live."
+            )
+        if found.read_only:
+            raise RuleViolation(
+                "read_only", "This Terminal is read-only, so no image can be pasted into it."
+            )
+
+
 class Resize(BaseModel):
     type: Literal["resize"]
     columns: Size
@@ -53,6 +109,7 @@ async def terminal(
     columns: Annotated[Size, Query()],
     rows: Annotated[Size, Query()],
     read_only: Annotated[bool, Query()] = False,
+    connection: ConnectionName | None = None,
 ) -> None:
     # The access middleware refuses a foreign Origin but lets a request without one pass. A
     # browser always sends one here, and this connection types into a Session.
@@ -71,8 +128,10 @@ async def terminal(
             )
             await websocket.close(REFUSED)
             return
+        terminals: Terminals = websocket.app.state.terminals
         try:
-            client_ended = await _relay(websocket, attachment, read_only)
+            with terminals.joined(connection, Connection(task_id, read_only)):
+                client_ended = await _relay(websocket, attachment, read_only)
         finally:
             await attachment.close()
         if not client_ended:
@@ -85,6 +144,54 @@ async def terminal(
             await websocket.close(ENDED)
         else:
             await websocket.close(LOST)
+
+
+@uploads.post(
+    "/tasks/{task_id}/terminal/images",
+    status_code=204,
+    dependencies=[Depends(publishes_itself)],  # nothing of the board changes
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                media_type: {"schema": {"type": "string", "format": "binary"}}
+                for media_type in ("image/png", "image/jpeg", "image/webp")
+            },
+        }
+    },
+)
+async def paste_image(
+    request: Request,
+    task_id: int,
+    connection: ConnectionName,
+    name: Annotated[str, Query()] = "",
+) -> None:
+    """Paste the image that is the request's body into the Session that the Terminal of this
+    connection shows. `name` is the uploaded file's.
+    """
+    terminals: Terminals = request.app.state.terminals
+    try:
+        content = await _read_image(request)
+    except ClientDisconnect:
+        return  # the browser gave up on the upload, so nobody is left to answer
+    # Only now, as the Terminal may have gone while the image was on its way.
+    terminals.ensure_takes_images(connection, task_id)
+    await run_in_threadpool(
+        images.paste_image, request.app.state.session_host, task_id, name, content
+    )
+
+
+async def _read_image(request: Request) -> bytes:
+    """The request's body, refusing one larger than an image may be."""
+    content = bytearray()
+    size = 0
+    # Taken to its end even when too large, as a browser still sending may miss the answer.
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size <= images.MAX_IMAGE_BYTES:
+            content += chunk
+    images.ensure_size(size)
+    return bytes(content)
 
 
 def _attach(websocket: WebSocket, task_id: int, columns: int, rows: int) -> Attachment:
