@@ -13,7 +13,7 @@ import { SessionStateMarker } from './SessionStateMarker'
 export type Opening = {
   /** The Start or Resume under way, if any; no other can be asked for meanwhile. */
   pending: OpenSessionRequest | null
-  onOpenSession: (taskId: number, resume: boolean) => void
+  onOpenSession: (task: Pick<Task, 'id' | 'project_id'>, resume: boolean) => void
 }
 
 /**
@@ -43,7 +43,7 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
       <button
         type="button"
         disabled={pending !== null}
-        onClick={() => onOpenSession(task.id, resume)}
+        onClick={() => onOpenSession(task, resume)}
         style={{ fontSize: '0.85rem' }}
       >
         {underWay?.resume === resume ? busyLabel : label}

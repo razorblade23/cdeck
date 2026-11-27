@@ -3,6 +3,7 @@
 TestClient waits for a response to finish, so here the app is served on a local port.
 """
 
+import asyncio
 import http.client
 import json
 import os
@@ -26,6 +27,7 @@ from fake_session_host import FakeSessionHost
 from fastapi import FastAPI
 from test_sync_timer import wait_until
 
+from cdeck.changes import Changes, closed_on_shutdown
 from cdeck.config import Settings
 from cdeck.main import create_app
 
@@ -466,3 +468,46 @@ def test_the_session_host_is_watched_every_second_unless_set_otherwise(monkeypat
 
     assert settings.session_watch_enabled is True
     assert settings.session_watch_interval_seconds == 1
+
+
+class SignalledWhileSetting(threading.Event):
+    """An event during whose setting a signal arrives. It notes whether that had it set again
+    before it was done, for which a real one's lock would wait for ever.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setting = False
+        self.set_again_meanwhile = False
+
+    def set(self) -> None:
+        if self.setting:
+            self.set_again_meanwhile = True
+            return
+        self.setting = True
+        signal.raise_signal(signal.SIGINT)
+        super().set()
+        self.setting = False
+
+
+@pytest.mark.parametrize("signalled_before", [False, True], ids=["as it ends", "after a signal"])
+def test_a_further_signal_never_interrupts_the_telling_to_stop(signalled_before: bool) -> None:
+    handled: list[int] = []
+    stopping = SignalledWhileSetting()
+
+    async def serve() -> None:
+        with closed_on_shutdown(Changes(), stopping):
+            if signalled_before:
+                signal.raise_signal(signal.SIGINT)
+                await asyncio.sleep(0.01)
+                assert stopping.is_set()
+
+    before = signal.signal(signal.SIGINT, lambda number, frame: handled.append(number))
+    try:
+        asyncio.run(serve())
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+    assert stopping.is_set()
+    assert not stopping.set_again_meanwhile
+    assert handled  # the signals still reached whoever handled them before

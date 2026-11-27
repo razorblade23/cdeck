@@ -28,6 +28,7 @@ from cdeck.board.session_guards import (
     session_holders,
     store_conversations,
 )
+from cdeck.board.starter_skills import is_offered
 from cdeck.board.tasks import get_task, move_into_now
 from cdeck.db import lock_out_other_changes
 from cdeck.github import Comment, Comments, GitHub
@@ -193,13 +194,18 @@ _COMMENTS_UNREAD = (
 )
 
 
-def starting_prompt(task: Task, comments: Comments | None = None) -> str:
+def starting_prompt(
+    task: Task, comments: Comments | None = None, starter_skill: str | None = None
+) -> str:
     """What Claude is first told about a Task. `comments` are those of a Linked Task's Issue, None
-    if they could not be read; a Local Task has none.
+    if they could not be read; a Local Task has none. With a `starter_skill`, the prompt invokes
+    it, with all the rest as what the skill is given.
 
-    It opens with fixed text, so a title is never read as a `claude` flag or subcommand.
+    It opens with fixed text or the skill's `/`, so a title is never read as a `claude` flag or
+    subcommand.
     """
-    parts = [f"Task: {task.title}"]
+    invocation = "" if starter_skill is None else f"/{starter_skill} "
+    parts = [f"{invocation}Task: {task.title}"]
     if task.issue_number is not None:
         parts.append(f"GitHub Issue #{task.issue_number}: {task.issue_url}")
     if task.body:
@@ -365,14 +371,29 @@ class OpenOptions:
     stop_other_session: bool = False  # stop the Session another Task of the Project has
 
 
+def _ensure_offered(db: Session, task: Task, starter_skill: str) -> None:
+    """Refuse a skill that is not a Starter skill for the Task's Project."""
+    if not is_offered(db, task.project_id, starter_skill):
+        raise RuleViolation(
+            "not_starter_skill",
+            f"The skill {starter_skill!r} is not switched on as a Starter skill for this Project.",
+            starter_skill=starter_skill,
+        )
+
+
 def start_session(
     db: Session,
     github: GitHub,
     host: SessionHost,
     task_id: int,
     options: OpenOptions = OpenOptions(),
+    starter_skill: str | None = None,
 ) -> Task:
-    """Start: open a Session with a new conversation for a Task. See `_open_session`.
+    """Start: open a Session with a new conversation for a Task, which `starter_skill`, if given,
+    opens. See `_open_session`.
+
+    The skill must be a Starter skill for the Task's Project. Whether Claude Code still has it is
+    not checked.
 
     The Comments of a Linked Task's Issue are read from GitHub first, which can take a while.
     """
@@ -388,9 +409,11 @@ def start_session(
             comments = read_comments_for_start(db, github, task_id)
 
         def new_conversation(task: Task) -> Conversation:
+            if starter_skill is not None:
+                _ensure_offered(db, task, starter_skill)
             # The Task may have been linked or unlinked while GitHub was read.
             found = comments if task.issue_url == issue_url else None
-            return NewConversation(str(uuid4()), starting_prompt(task, found))
+            return NewConversation(str(uuid4()), starting_prompt(task, found, starter_skill))
 
         return _Prepared(new_conversation, as_requested)
 

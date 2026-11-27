@@ -95,6 +95,13 @@ class TaskOpenSession(BaseModel):
     stop_other_session: bool = False  # stop the Session another Task of the Project has
 
 
+class TaskStart(TaskOpenSession):
+    """What a Start accepts."""
+
+    # The Starter skill that opens the conversation, by name; None for none.
+    starter_skill: str | None = None
+
+
 class HandoffNoteSet(BaseModel):
     text: str
 
@@ -240,13 +247,15 @@ def stop_session(task_id: int, session: SessionDep, host: SessionHostDep):
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)
 def start_session(
     task_id: int,
-    body: TaskOpenSession,
+    body: TaskStart,
     session: SessionDep,
     github: GitHubDep,
     host: SessionHostDep,
 ):
-    options = claude_sessions.OpenOptions(**body.model_dump())
-    task = claude_sessions.start_session(session, github, host, task_id, options)
+    options = claude_sessions.OpenOptions(**body.model_dump(exclude={"starter_skill"}))
+    task = claude_sessions.start_session(
+        session, github, host, task_id, options, body.starter_skill
+    )
     return _read_task(task, host)
 
 

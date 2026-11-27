@@ -19,8 +19,9 @@ import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
 import { useNarrowScreen } from './layout'
 import { HeaderMenu } from './HeaderMenu'
+import { Settings } from './settings/Settings'
 
-type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox'
+type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
 
 export default function App() {
   const projects = useProjects()
@@ -91,6 +92,7 @@ export default function App() {
       {current && <button onClick={() => setMode('edit')}>Edit project</button>}
       <button onClick={() => setMode('archived')}>Archived projects</button>
       <button onClick={() => setMode('inbox')}>Inbox</button>
+      <button onClick={() => setMode('settings')}>Settings</button>
       <button onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
     </>
   )
@@ -142,6 +144,9 @@ export default function App() {
         {mode === 'inbox' ? (
           // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
           <Inbox projects={list} />
+        ) : mode === 'settings' ? (
+          // Global skills need no Project, so it is reachable on first run too.
+          <Settings projects={list} onClose={() => setMode('board')} />
         ) : mode === 'archived' ? (
           <ArchivedProjects onClose={() => setMode('board')} />
 

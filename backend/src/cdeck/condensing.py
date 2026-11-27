@@ -57,7 +57,7 @@ def condense(
     command = [claude, *OPTIONS, "--model", model, "--system-prompt", INSTRUCTIONS]
     try:
         os.makedirs(directory, mode=0o700, exist_ok=True)
-        result = _run(command, _material(exchange), directory, timeout_seconds, stop)
+        result = run_claude(command, _material(exchange), directory, timeout_seconds, stop)
     except OSError as error:
         raise SessionHostError(f"Could not run Claude Code: {error}") from error
     if result.returncode in INTERRUPTED_STATUSES:
@@ -83,11 +83,12 @@ def _material(exchange: Exchange) -> str:
     return f"<prompt>\n{prompt}\n</prompt>\n<reply>\n{reply}\n</reply>\n"
 
 
-def _run(
+def run_claude(
     command: list[str], material: str, directory: str, timeout_seconds: float, stop: Event
 ) -> subprocess.CompletedProcess[str]:
-    """Run the command in the directory, giving it the material, and wait for it to end. Whatever
-    it started is ended with it if it takes too long or `stop` is set.
+    """Run the command, a call to `claude` apart from the Sessions, in the directory, giving it
+    the material, and wait for it to end. Whatever it started is ended with it if it takes too
+    long or `stop` is set.
 
     Raises SessionHostError in those two cases, and OSError if it can't be run.
     """
