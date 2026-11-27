@@ -110,6 +110,10 @@ _Avoid_: Done, finished, idle
 **Waiting on you**:
 Said of a Session that is in Needs input or Ready.
 
+**Notification**:
+A message cdeck sends to your device, even with no cdeck page open, saying that a Session has become Needs input or Ready. It cannot be answered, only followed back to cdeck.
+_Avoid_: Alert, push
+
 **Terminal**:
 The view of a live Session in the browser. Closing a Terminal never ends its Session.
 _Avoid_: Console, shell
