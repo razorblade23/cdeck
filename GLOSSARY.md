@@ -117,6 +117,10 @@ _Avoid_: Console, shell
 **Start**:
 To open a Session with a new conversation for a Task, moving the Task into Now.
 
+**Starter skill**:
+A Claude Code skill you have switched on to be offered at Start, which then opens the new conversation.
+_Avoid_: Template, preset
+
 **Resume**:
 To open a Session that continues the Task's last conversation, moving the Task into Now.
 _Avoid_: Restart, reopen
