@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
+from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from hook_events import Session
@@ -48,8 +49,16 @@ def session_host() -> FakeSessionHost:
 
 
 @pytest.fixture
+def push_sender() -> FakePushSender:
+    return FakePushSender()
+
+
+@pytest.fixture
 def client(
-    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+    tmp_path: Path,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    push_sender: FakePushSender,
 ) -> Iterator[TestClient]:
     """The real app over HTTP, on a fresh in-memory database built by the startup migrations.
 
@@ -57,7 +66,8 @@ def client(
     a catch-all route that shadows routes the tests register.
     """
     settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
-    with TestClient(create_app(settings, github=github, session_host=session_host)) as client:
+    app = create_app(settings, github=github, session_host=session_host, push_sender=push_sender)
+    with TestClient(app) as client:
         yield client
 
 

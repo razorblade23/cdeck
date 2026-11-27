@@ -53,6 +53,22 @@ class StarterSkill(SQLModel, table=True):
     name: str
 
 
+class VapidKeyPair(SQLModel, table=True):
+    """cdeck's VAPID key pair, with which it signs what it sends by web push. There is one."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    private_key: str
+    public_key: str
+
+
+class PushSubscription(SQLModel, table=True):
+    """A browser enabled for Notifications: where to reach it by web push, and its keys."""
+
+    endpoint: str = Field(primary_key=True)  # the push address, a secret: never logged in full
+    p256dh: str
+    auth: str
+
+
 class Idea(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     text: str

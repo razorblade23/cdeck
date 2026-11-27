@@ -16,8 +16,11 @@ def make_engine(database_url: str) -> Engine:
 
     In-memory SQLite gets one shared connection: every new in-memory connection is a separate,
     empty database, so a pool of several would lose the schema.
+
+    The values of a failed statement are left out of its error, and so of the log: some are
+    secrets, such as push addresses.
     """
-    kwargs: dict = {"connect_args": {"check_same_thread": False}}
+    kwargs: dict = {"connect_args": {"check_same_thread": False}, "hide_parameters": True}
     if database_url in ("sqlite://", "sqlite:///:memory:"):
         kwargs["poolclass"] = StaticPool
     return create_engine(database_url, **kwargs)

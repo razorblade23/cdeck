@@ -77,7 +77,7 @@ In it the board's header fits on one line:
 | The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
 | **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
 | **2 waiting** | Shows how many Sessions are [waiting on you](#waiting-on-you), and opens the [Sessions](#sessions) list, with none waiting too (**0 waiting**). It reads **? waiting** while the Sessions can't be listed. |
-| **Menu** | Holds **New project**, **Edit project**, **Archived projects**, **Inbox**, [**Settings**](#settings) and **Focus view**. Before the first Project it holds the last four. |
+| **Menu** | Holds **New project**, **Edit project**, **Archived projects**, **Inbox**, [**Settings**](#settings), **Focus view** and the [**Notifications**](#notifications) controls. Before the first Project it holds the last five. |
 
 A wider window has no **Menu**: those controls are in the header itself, with the **Sessions** list's usual button.
 
@@ -163,11 +163,47 @@ cdeck can be installed to your phone's home screen, with its own name and icon. 
 1. In Chrome on Android, open `https://machine.tailnet-name.ts.net`.
 2. Open the browser's menu (⋮), choose **Add to Home screen**, then **Install**.
 
-The installed app is the same cdeck: it needs to reach your machine over your tailnet, as there is no offline use, and it sends no push notifications.
+The installed app is the same cdeck: it needs to reach your machine over your tailnet, as there is no offline use. [Notifications](#notifications) can be enabled in it.
 
 ### Pull-to-reload
 
 Pulling down never reloads the page, on any screen at any width, so that scrolling and dragging can't reload it by accident. The page [keeps up by itself](#live-updates). To reload it anyway, use the browser's reload button, or close the installed app and open it again.
+
+## Notifications
+
+cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. So far the only one it sends is a test, to check that a browser can be reached: nothing notifies about Sessions yet.
+
+### Enabling
+
+Notifications are off until you enable them, in each browser you want them in. There are no keys, accounts or settings to set up.
+
+1. Open cdeck at `localhost` on its own machine, or over HTTPS, such as through [`tailscale serve`](#over-tailscale-with-https). Browsers allow no web push over plain HTTP to another machine.
+2. Press **Notifications: off** in the header (in the [phone layout](#phone-layout), open **Menu**), then **Enable notifications**, and allow them when the browser asks.
+3. Press **Send test notification**. It shows even though you are looking at cdeck.
+
+**Disable notifications**, in the same place, turns them off for that browser. If enabling is unavailable or fails, the same place says why.
+
+"Each browser" means each browser profile and address: `localhost` and the Tailscale address count as two, and so do two browsers on one machine.
+
+### Supported browsers
+
+| Browser | Support |
+| --- | --- |
+| Firefox and Brave on the desktop, Chrome and Brave on Android | Supported |
+| Firefox on Android, and every other browser | Best effort |
+
+- **Brave on the desktop** needs **Use Google services for push messaging** switched on in `brave://settings/privacy`. Without it, enabling fails.
+- A **desktop browser that is fully closed** should be expected to receive nothing.
+- **Brave on Android** relies on Google Play Services, and delivery with it closed is unconfirmed. Android may delay messages to save battery, and a force-stopped browser probably receives nothing.
+- Private windows may not support web push.
+
+### What turns them off
+
+Besides **Disable notifications**: blocking notifications for the site in the browser's settings or resetting that permission, or clearing the site's data. Allowing them again does not turn them back on: enable them again in cdeck. A push service that says a browser's subscription is gone has cdeck forget it, at the next send. An enabled browser registers itself again each time cdeck loads in it, so a changed subscription is picked up then.
+
+### What leaves your machine
+
+Messages go through the push service of the browser's vendor, so cdeck needs outbound internet access to send them. They are encrypted for your browser: the service sees when a message goes and to which browser, not what it says. cdeck gives push services the placeholder contact `mailto:notifications@example.com`, nothing about you. It keeps its own signing key pair and the subscriptions in its database.
 
 ## Live updates
 

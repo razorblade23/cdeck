@@ -20,6 +20,7 @@ import { useShortcut } from './shortcuts'
 import { useNarrowScreen } from './layout'
 import { HeaderMenu } from './HeaderMenu'
 import { Settings } from './settings/Settings'
+import { NotificationsMenu } from './webPush/NotificationsMenu'
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
 
@@ -94,6 +95,7 @@ export default function App() {
       <button onClick={() => setMode('inbox')}>Inbox</button>
       <button onClick={() => setMode('settings')}>Settings</button>
       <button onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
+      <NotificationsMenu />
     </>
   )
 

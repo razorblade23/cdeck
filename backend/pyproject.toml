@@ -5,8 +5,12 @@ description = "Personal dev dashboard: kanban board with a Claude Code session b
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "cryptography>=50.0.2",
     "fastapi>=0.165.0",
+    "py-vapid>=1.9.6",
     "pydantic-settings>=2.16.3",
+    "pywebpush>=2.5.0",
+    "requests>=2.34.2",
     "sqlmodel>=0.0.50",
     "uvicorn[standard]>=0.54.0",
 ]
