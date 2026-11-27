@@ -22,6 +22,10 @@ How a Task appears on the board. "Moving a card" means moving its Task.
 **Issue**:
 A GitHub issue in a Project's repo. Every open Issue is backed onto the board as one Task, and a Task is linked to at most one Issue. An Issue is not itself a Task.
 
+**Comment**:
+A message on an Issue, which its Linked Task shows read-only, apart from its body.
+_Avoid_: Reply, note
+
 **Sync**:
 Bringing the board up to date with a Project's Issues. It only reads from GitHub, and acts on a Task's Column only when its Issue closes or reopens.
 _Avoid_: Import, pull, refresh
