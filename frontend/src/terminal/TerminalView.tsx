@@ -10,6 +10,7 @@ import { SessionError, StopSession } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
+import { useNotificationTap } from '../webPush/shownNotifications'
 import { hasNoSession } from './status'
 import { READ_ONLY_COLOUR, ReadOnlyToggle } from './ReadOnlyToggle'
 import { TerminalPane } from './TerminalPane'
@@ -54,6 +55,13 @@ export function TerminalView({ taskId }: { taskId: number }) {
   useEffect(() => {
     if (withoutSession) void refetchTask()
   }, [withoutSession, refetchTask])
+
+  // Whether the Task is this one, with no Session shown or waited for here. Asked to open its
+  // Terminal then, it has been resumed elsewhere since, as far as whoever asks knows.
+  const endedHere = (id: number) => id === taskId && withoutSession
+  useNotificationTap((tappedId) => {
+    if (endedHere(tappedId)) showOpened()
+  })
 
   // The server's rules for opening a Session, as a Card follows them. A deleted Task leaves the
   // data last read of it.
@@ -166,8 +174,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
             <SessionsMenu
               onClose={focusScreen}
               onOpenTerminal={(openedId) => {
-                // This Task's Session, resumed elsewhere since it ended here.
-                if (openedId === taskId && withoutSession) showOpened()
+                if (endedHere(openedId)) showOpened()
                 else focusScreen()
               }}
             />
@@ -182,6 +189,8 @@ export function TerminalView({ taskId }: { taskId: number }) {
           readOnly={readOnly}
           status={status}
           onStatus={setStatus}
+          // A tapped Notification can bring a new screen during capture, which keeps the keys.
+          shouldFocus={() => !capturing}
         >
           {refusal && (
             <SessionError
