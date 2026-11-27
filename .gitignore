@@ -12,6 +12,7 @@ frontend/dist/
 
 # App data
 *.db
+*.db.bak
 *.db-journal
 .env
 

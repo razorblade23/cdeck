@@ -67,9 +67,12 @@ def generate_vapid_keys() -> VapidKeys:
 
 
 class PushSender(Protocol):
-    def send(self, target: PushTarget, private_key: str, payload: bytes) -> None:
+    def send(
+        self, target: PushTarget, private_key: str, payload: bytes, topic: str | None = None
+    ) -> None:
         """Have the push service deliver the payload to the target, signed with the VAPID
-        private key.
+        private key. A message with a topic replaces one of the same topic that the service is
+        still holding for the target. A topic is at most 32 characters of URL-safe base64.
 
         Raises SubscriptionGone if the service says there is no such subscription any more, and
         PushError if the message was otherwise not accepted. It is not tried again.
@@ -83,7 +86,12 @@ class WebPushSender:
     def __init__(self, timeout_seconds: float = TIMEOUT_SECONDS) -> None:
         self.timeout_seconds = timeout_seconds
 
-    def send(self, target: PushTarget, private_key: str, payload: bytes) -> None:
+    def send(
+        self, target: PushTarget, private_key: str, payload: bytes, topic: str | None = None
+    ) -> None:
+        headers = {"Urgency": URGENCY}
+        if topic is not None:
+            headers["Topic"] = topic
         service = "the push service"
         # No error is chained to what is raised: those of the libraries hold the push address.
         try:
@@ -98,7 +106,7 @@ class WebPushSender:
                     vapid_private_key=Vapid.from_string(private_key),
                     vapid_claims={"sub": VAPID_CONTACT},  # the library adds to what it is given
                     ttl=TIME_TO_LIVE_SECONDS,
-                    headers={"Urgency": URGENCY},
+                    headers=headers,
                     timeout=self.timeout_seconds,
                     requests_session=connection,
                 )

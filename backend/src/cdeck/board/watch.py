@@ -25,17 +25,23 @@ def run_watch(
     engine: Engine,
     host: SessionHost,
     changed: Callable[[], object],
+    looked: Callable[[frozenset[LiveSession] | None], object],
     interval_seconds: float,
     stop: Event,
 ) -> None:
     """Ask the host about its Sessions now and again `interval_seconds` after each answer, until
     `stop` is set. The conversations an answer reports are stored on their Tasks, and then
     `changed` is called if the answer differs from the one before.
+
+    `looked` is given every answer as soon as it comes, while it still holds, the same as the one
+    before or not, and None if the host couldn't be queried. It must not raise, nor take long.
     """
     seen = _look(host)
+    looked(seen)
     _catch_up_conversations(engine, host, seen)
     while not stop.wait(interval_seconds):
         found = _look(host)
+        looked(found)  # first, as what follows can take a while
         # Every time, so that what could not be stored, or was overwritten by a Start as it
         # finished, is stored by a later look.
         _catch_up_conversations(engine, host, found)

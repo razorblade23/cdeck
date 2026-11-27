@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # two looks.
     session_watch_enabled: bool = True
     session_watch_interval_seconds: float = Field(default=1, gt=0)
+    # How long a Session must have been Needs input or Ready before a Notification says so. The
+    # watch sends them, so there are none with it turned off.
+    notification_delay_seconds: float = Field(default=10, gt=0, le=3600, allow_inf_nan=False)
     # Extra arguments for the `claude` of every Session, split as a shell would split them.
     claude_args: str = ""
     # Whether the last exchange of an ended Session is condensed into its Task's Handoff note, by

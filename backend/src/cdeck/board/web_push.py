@@ -7,10 +7,12 @@ more of it than its host is ever logged.
 
 import json
 import logging
+from threading import Lock, Thread
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlmodel import Session, col, delete
+from sqlalchemy import Engine
+from sqlmodel import Session, col, delete, select
 
 from cdeck.board.errors import InvalidInput, NotFound, UpstreamFailure
 from cdeck.board.models import PushSubscription, VapidKeyPair
@@ -59,17 +61,93 @@ def send_test(session: Session, sender: PushSender, endpoint: str) -> None:
     subscription = session.get(PushSubscription, endpoint)
     if subscription is None:
         raise NotFound("push_subscription_unknown", "cdeck does not know this browser.")
-    target = PushTarget(subscription.endpoint, subscription.p256dh, subscription.auth)
     try:
-        _deliver(session, sender, target, TEST_MESSAGE)
+        _deliver(session, sender, _target(subscription), TEST_MESSAGE)
     except SubscriptionGone as error:
         raise UpstreamFailure("push_subscription_gone", str(error)) from error
     except PushError as error:
         raise UpstreamFailure("push_failed", str(error)) from error
 
 
+class Outbox:
+    """Sends messages to every enabled browser without anyone waiting for a push service.
+
+    Each browser and topic has at most one send under way, in a thread of its own, so that none
+    waits for another browser or topic. Behind it only the newest message waits, taking the place
+    of any other: a push service must not get an older one after a newer one, which it would
+    replace.
+    """
+
+    def __init__(self, engine: Engine, sender: PushSender) -> None:
+        self._engine = engine
+        self._sender = sender
+        self._lock = Lock()  # held to use what follows, never while sending
+        # By push address and topic: the number of the newest message ever given, the one waiting
+        # to be sent, and those with a thread sending.
+        self._newest: dict[tuple[str, str], int] = {}
+        self._waiting: dict[tuple[str, str], tuple[PushTarget, dict[str, Any]]] = {}
+        self._sending: set[tuple[str, str]] = set()
+
+    def send_to_all(self, message: dict[str, Any], topic: str, number: int) -> None:
+        """Send one message to every enabled browser. `number` is higher the newer the message
+        is among those of its topic: one older than another already given is dropped. This
+        returns without waiting for any send. A failure is logged, and the message is not sent
+        again.
+        """
+        with Session(self._engine) as session:
+            targets = [_target(found) for found in session.exec(select(PushSubscription))]
+        for target in targets:
+            key = (target.endpoint, topic)
+            with self._lock:
+                if number < self._newest.get(key, number):
+                    continue
+                self._newest[key] = number
+                self._waiting[key] = (target, message)
+                if key not in self._sending:
+                    Thread(
+                        target=self._send_waiting,
+                        args=(key,),
+                        name="web-push-send",
+                        daemon=True,  # a send still waiting must not keep the process alive
+                    ).start()
+                    self._sending.add(key)
+
+    def _send_waiting(self, key: tuple[str, str]) -> None:
+        """Send what waits for this browser and topic, one at a time, until nothing does."""
+        topic = key[1]
+        while True:
+            with self._lock:
+                waiting = self._waiting.pop(key, None)
+                if waiting is None:
+                    self._sending.remove(key)
+                    return
+            target, message = waiting
+            _deliver_on_its_own(self._engine, self._sender, target, message, topic)
+
+
+def _deliver_on_its_own(
+    engine: Engine, sender: PushSender, target: PushTarget, message: dict[str, Any], topic: str
+) -> None:
+    """`_deliver` with a database session of its own, for a thread. Never raises."""
+    try:
+        with Session(engine) as session:
+            _deliver(session, sender, target, message, topic)
+    except PushError:
+        pass  # logged as it happened
+    except Exception:
+        logger.exception("Could not send a web push")
+
+
+def _target(subscription: PushSubscription) -> PushTarget:
+    return PushTarget(subscription.endpoint, subscription.p256dh, subscription.auth)
+
+
 def _deliver(
-    session: Session, sender: PushSender, target: PushTarget, message: dict[str, Any]
+    session: Session,
+    sender: PushSender,
+    target: PushTarget,
+    message: dict[str, Any],
+    topic: str | None = None,
 ) -> None:
     """Send one message to one browser. A subscription that is gone is removed. A failure is
     logged and raised, and not tried again.
@@ -79,7 +157,7 @@ def _deliver(
     private_key = _vapid_key_pair(session).private_key
     session.commit()
     try:
-        sender.send(target, private_key, json.dumps(message).encode())
+        sender.send(target, private_key, json.dumps(message).encode(), topic)
     except SubscriptionGone as error:
         # Not one registered again meanwhile with other keys.
         session.exec(

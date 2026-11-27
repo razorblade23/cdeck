@@ -171,7 +171,7 @@ Pulling down never reloads the page, on any screen at any width, so that scrolli
 
 ## Notifications
 
-cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. So far the only one it sends is a test, to check that a browser can be reached: nothing notifies about Sessions yet.
+cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. It sends one when a Session starts [waiting on you](#waiting-on-you), and a test one when you ask.
 
 ### Enabling
 
@@ -184,6 +184,20 @@ Notifications are off until you enable them, in each browser you want them in. T
 **Disable notifications**, in the same place, turns them off for that browser. If enabling is unavailable or fails, the same place says why.
 
 "Each browser" means each browser profile and address: `localhost` and the Tailscale address count as two, and so do two browsers on one machine.
+
+### What notifies
+
+Each enabled browser gets a Notification when a Session of any Project becomes **Needs input** or **Ready** and stays so for 10 seconds. It reads like **Needs input · Fix login redirect**, with the Project's name beneath. The message holds the state, the Task's id and title and the Project's name, with a very long title or name shortened, and nothing else of the work: no question and no reply.
+
+- Each wait is told of once. A move between Needs input and Ready notifies again; a further prompt while the Session still reads Needs input doesn't, and neither does going back to **Working**.
+- A Session that ends, or moves on, within the 10 seconds sends nothing.
+- It is sent even while you are looking at cdeck, or at the Session with `tmux attach`.
+- Sessions already waiting when cdeck starts send nothing, nor do changes made while it was down. After tmux has been unqueryable for a while, nothing is sent a second time.
+- A push service keeps a message for an hour for a browser it can't reach, then drops it. A newer message about a Task replaces one still undelivered. While one is still being sent to a browser, only the newest of those that follow it about that Task is sent after it.
+- A send that fails is logged and not retried.
+- A Notification follows the [Session state](#session-state), so it can be missing or out of date where that misleads, and a Session that reports nothing sends none.
+
+`CDECK_NOTIFICATION_DELAY_SECONDS` changes the 10 seconds, to anything above 0 and up to 3600.
 
 ### Supported browsers
 
@@ -201,6 +215,8 @@ Notifications are off until you enable them, in each browser you want them in. T
 
 Besides **Disable notifications**: blocking notifications for the site in the browser's settings or resetting that permission, or clearing the site's data. Allowing them again does not turn them back on: enable them again in cdeck. A push service that says a browser's subscription is gone has cdeck forget it, at the next send. An enabled browser registers itself again each time cdeck loads in it, so a changed subscription is picked up then.
 
+For every browser at once, `CDECK_SESSION_WATCH_ENABLED=false` turns off the Notifications about Sessions, as it stops the [checks of tmux](#live-updates) they come from. The test one still works.
+
 ### What leaves your machine
 
 Messages go through the push service of the browser's vendor, so cdeck needs outbound internet access to send them. They are encrypted for your browser: the service sees when a message goes and to which browser, not what it says. cdeck gives push services the placeholder contact `mailto:notifications@example.com`, nothing about you. It keeps its own signing key pair and the subscriptions in its database.
@@ -211,7 +227,7 @@ An open page keeps up with the board by itself, without reloading. A change made
 
 cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again, [Comments](#comments) and [listings of skills](#how-skills-are-listed) excepted. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
-`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
+`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll and stops the [Notifications](#notifications) about Sessions. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
 
 ## Handoff notes
 
