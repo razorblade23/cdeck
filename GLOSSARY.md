@@ -88,8 +88,16 @@ _Avoid_: Focused Task, active Task
 ### Sessions
 
 **Session**:
-One live run of Claude Code working on a Task, which ends when Claude Code exits. A Task has at most one at a time, and so does a Project.
+One live run of Claude Code working on a Task, which ends when Claude Code exits. A Task has at most one at a time, and so does a Project unless it has Parallel Sessions on.
 _Avoid_: Run, terminal, agent
+
+**Parallel Sessions**:
+A switch on a Project, off by default and only for one in a git repository, that gives each of its Tasks a Worktree, so several can have a Session at once.
+_Avoid_: Worktree mode
+
+**Worktree**:
+A Task's own checkout of its Project's repository, which all of that Task's Sessions run in.
+_Avoid_: Workspace, sandbox
 
 **Session state**:
 What a live Session is doing, above all whether it is waiting on you. It ends with the Session and says nothing about whether the Task is finished.
