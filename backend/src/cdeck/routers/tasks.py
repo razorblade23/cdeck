@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 
-from cdeck.board import claude_sessions, ideas, linking, sync, tasks
+from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks
 from cdeck.board.claude_sessions import SessionStates
 from cdeck.board.models import ColumnName, HandoffNote, Task
 from cdeck.routers.deps import GitHubDep, SessionDep, SessionHostDep
@@ -58,6 +58,17 @@ class BoardRead(BaseModel):
     open_idea_count: int
     sync_status: SyncStatusRead
     sessions_error: str | None  # why the Sessions can't be queried
+
+
+class CommentRead(BaseModel):
+    author: str | None  # the GitHub login; None once the account has been deleted
+    created_at: datetime
+    text: str
+
+
+class CommentsRead(BaseModel):
+    comments: list[CommentRead]  # those not hidden on GitHub, oldest first
+    hidden_count: int
 
 
 class TaskCreate(BaseModel):
@@ -165,6 +176,18 @@ def get_task(task_id: int, session: SessionDep, host: SessionHostDep):
     return _read_task(tasks.read_task(session, task_id), host)
 
 
+@router.get("/tasks/{task_id}/comments", response_model=CommentsRead)
+def get_comments(task_id: int, session: SessionDep, github: GitHubDep):
+    found = comments.read_comments(session, github, task_id)
+    return CommentsRead(
+        comments=[
+            CommentRead(author=c.author, created_at=c.created_at, text=c.body)
+            for c in found.visible
+        ],
+        hidden_count=found.hidden_count,
+    )
+
+
 @router.patch("/tasks/{task_id}", response_model=TaskRead)
 def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: SessionHostDep):
     changes = body.model_dump(exclude_unset=True)
@@ -215,9 +238,15 @@ def stop_session(task_id: int, session: SessionDep, host: SessionHostDep):
 
 
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)
-def start_session(task_id: int, body: TaskOpenSession, session: SessionDep, host: SessionHostDep):
+def start_session(
+    task_id: int,
+    body: TaskOpenSession,
+    session: SessionDep,
+    github: GitHubDep,
+    host: SessionHostDep,
+):
     options = claude_sessions.OpenOptions(**body.model_dump())
-    task = claude_sessions.start_session(session, host, task_id, options)
+    task = claude_sessions.start_session(session, github, host, task_id, options)
     return _read_task(task, host)
 
 

@@ -21,6 +21,7 @@ export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
 export type HandoffNote = components['schemas']['HandoffNote']
+export type Comments = components['schemas']['CommentsRead']
 export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
 
@@ -118,6 +119,27 @@ export function useTask(taskId: number) {
     queryKey: [...allBoards, 'task', taskId],
     queryFn: () => apiGet<Task>(`/tasks/${taskId}`),
     retry: false, // a Task that doesn't exist will not turn up
+  })
+}
+
+/**
+ * The first part of the key of every Task's Comments. It is not under the boards' key, and the
+ * live updates pass it over: Comments are read from GitHub only when opened or asked for again.
+ */
+export const COMMENTS_KEY = 'comments'
+
+/** The Comments of a Linked Task's Issue, read each time this comes into use, and on `refetch`. */
+export function useComments(taskId: number, issueNumber: number) {
+  return useQuery({
+    queryKey: [COMMENTS_KEY, taskId, issueNumber],
+    queryFn: () => apiGet<Comments>(`/tasks/${taskId}/comments`),
+    gcTime: 0, // forgotten once out of use, so that the next opening starts afresh
+    // Tried while the browser reports itself offline too: cdeck may well be reachable.
+    networkMode: 'always',
+    retry: false, // a failure shows at once, with the button to try again
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 }
 

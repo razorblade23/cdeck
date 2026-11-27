@@ -4,7 +4,8 @@ Which Sessions are live is asked of the Session host every time; the database ho
 """
 
 import logging
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
@@ -15,6 +16,7 @@ from uuid import uuid4
 from sqlmodel import Session, col, select
 
 from cdeck.board import now_holds
+from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -28,7 +30,9 @@ from cdeck.board.session_guards import (
 )
 from cdeck.board.tasks import get_task, move_into_now
 from cdeck.db import lock_out_other_changes
+from cdeck.github import Comment, Comments, GitHub
 from cdeck.session_host import (
+    MAX_ARGUMENT_BYTES,
     Attachment,
     Conversation,
     LiveSession,
@@ -178,8 +182,20 @@ def _launch_failed(why: str, output: str | None = None) -> RuleViolation:
     )
 
 
-def starting_prompt(task: Task) -> str:
-    """What Claude is first told about a Task.
+PROMPT_COMMENTS = 3  # the oldest visible ones of an Issue, which its starting prompt may hold
+# That those take of the prompt, all together, quoting and the line introducing them included.
+MAX_PROMPT_COMMENT_BYTES = 50 * 1024
+_QUOTE_INTRO = 'In the Comments below, the lines quoted with "> " are what commenters wrote.'
+# What can end a line, as `str.splitlines` has it. CR LF is one such end, not two.
+_LINE_END = re.compile("\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
+_COMMENTS_UNREAD = (
+    "The Comments on this Issue could not be read from GitHub. Read them there before implementing."
+)
+
+
+def starting_prompt(task: Task, comments: Comments | None = None) -> str:
+    """What Claude is first told about a Task. `comments` are those of a Linked Task's Issue, None
+    if they could not be read; a Local Task has none.
 
     It opens with fixed text, so a title is never read as a `claude` flag or subcommand.
     """
@@ -188,16 +204,95 @@ def starting_prompt(task: Task) -> str:
         parts.append(f"GitHub Issue #{task.issue_number}: {task.issue_url}")
     if task.body:
         parts.append(task.body)
+    if task.issue_number is not None:
+        # A title or body that can't be passed to `claude` is for the launch to refuse.
+        taken = len("\n\n".join(parts).encode("utf-8", "surrogatepass"))
+        parts += _comment_parts(comments, MAX_ARGUMENT_BYTES - taken)
     return "\n\n".join(parts)
 
 
+def _comment_parts(comments: Comments | None, room: int) -> list[str]:
+    """What the starting prompt says of an Issue's Comments, in at most `room` more bytes, so that
+    they never make a launch fail.
+    """
+    if comments is None:
+        return [_COMMENTS_UNREAD] if _bytes_added(_COMMENTS_UNREAD, room) else []
+    oldest = comments.visible[:PROMPT_COMMENTS]
+    parts = _fitting_comment_parts(oldest, min(MAX_PROMPT_COMMENT_BYTES, room))
+    if len(parts) == len(comments.visible):
+        return _introduced(parts)
+    # Some are left out, so room is needed for the line saying so, here at its longest.
+    kept_back = _bytes_added(_more_line(len(comments.visible)), room)
+    if kept_back is None:  # not even that line can be added
+        return []
+    parts = _fitting_comment_parts(oldest, min(MAX_PROMPT_COMMENT_BYTES, room - kept_back))
+    return [*_introduced(parts), _more_line(len(comments.visible) - len(parts))]
+
+
+def _fitting_comment_parts(comments: Sequence[Comment], room: int) -> list[str]:
+    """The parts for those of these Comments that can be added in `room` bytes, taken in order,
+    along with the line introducing them.
+    """
+    room -= len(f"\n\n{_QUOTE_INTRO}".encode())
+    parts: list[str] = []
+    for comment in comments:
+        part = _comment_part(comment)
+        if added := _bytes_added(part, room):
+            parts.append(part)
+            room -= added
+    return parts
+
+
+def _introduced(comment_parts: list[str]) -> list[str]:
+    return [_QUOTE_INTRO, *comment_parts] if comment_parts else []
+
+
+def _comment_part(comment: Comment) -> str:
+    """A Comment under its header, every line of it quoted, so that nothing a commenter writes can
+    pass for a header or for what cdeck says.
+    """
+    author = comment.author or "a deleted account"
+    quoted = "> " + _LINE_END.sub(lambda end: f"{end[0]}> ", comment.body)
+    return f"Comment by {author} on {comment.created_at:%Y-%m-%d}:\n{quoted}"
+
+
+def _more_line(count: int) -> str:
+    noun, them = ("comment", "it") if count == 1 else ("comments", "them")
+    return f"{count} more {noun} on this Issue on GitHub. Read {them} before implementing."
+
+
+def _bytes_added(part: str, room: int) -> int | None:
+    """How many bytes a further part adds to the starting prompt, or None if it can't be added:
+    it takes more than `room`, or holds what can't be passed to `claude`.
+    """
+    try:
+        added = len(f"\n\n{part}".encode())
+    except UnicodeEncodeError:
+        return None
+    return added if added <= room and "\0" not in part else None
+
+
+@dataclass(frozen=True)
+class _AsRequested:
+    """How things stood when the user asked for a Session, before something slow was done."""
+
+    column: str  # the Task's
+    session_task_ids: frozenset[int]  # of the Project's Tasks that had a live Session
+
+
 def _sessions_to_stop(
-    db: Session, states: SessionStates, task: Task, project: Project, stop_other_session: bool
+    db: Session,
+    states: SessionStates,
+    task: Task,
+    project: Project,
+    stop_other_session: bool,
+    as_requested: _AsRequested | None,
 ) -> list[int]:
     """The ids of the Tasks whose Sessions must be stopped before the Task can have one.
 
     Refuses a second Session for the Task, and one for its Project unless `stop_other_session`
-    says to stop the one it has.
+    says to stop the one it has. That doesn't cover a Session that was not there `as_requested`,
+    which the user was never asked about.
     """
     if states.has_session(task.id):
         raise RuleViolation(
@@ -207,8 +302,14 @@ def _sessions_to_stop(
             attach_command=states.attach_command(task.id),
         )
     holders = session_holders(db, project.id, states.live_task_ids)
-    if holders and not stop_other_session:
-        holder = holders[0]
+    unconfirmed = [
+        holder
+        for holder in holders
+        if not stop_other_session
+        or (as_requested is not None and holder.id not in as_requested.session_task_ids)
+    ]
+    if unconfirmed:
+        holder = unconfirmed[0]
         raise RuleViolation(
             "project_busy",
             f"Project {project.name!r} already has a Session, on the Task {holder.title!r}.",
@@ -246,6 +347,16 @@ def _ensure_same_task(task: Task, identity: tuple[int, datetime]) -> None:
 
 
 @dataclass(frozen=True)
+class _Prepared:
+    """What was made ready for a Session before any turn or lock was taken."""
+
+    # Says, under the write lock, what the Session is to hold, or refuses the Task.
+    choose_conversation: Callable[[Task], Conversation]
+    # Given if making ready was slow, so that what changed meanwhile can be told apart.
+    as_requested: _AsRequested | None = None
+
+
+@dataclass(frozen=True)
 class OpenOptions:
     """What the user chose for opening a Session, should the board or the Project be full."""
 
@@ -255,21 +366,42 @@ class OpenOptions:
 
 
 def start_session(
-    db: Session, host: SessionHost, task_id: int, options: OpenOptions = OpenOptions()
+    db: Session,
+    github: GitHub,
+    host: SessionHost,
+    task_id: int,
+    options: OpenOptions = OpenOptions(),
 ) -> Task:
-    """Start: open a Session with a new conversation for a Task. See `_open_session`."""
+    """Start: open a Session with a new conversation for a Task. See `_open_session`.
 
-    def new_conversation(task: Task) -> Conversation:
-        return NewConversation(str(uuid4()), starting_prompt(task))
+    The Comments of a Linked Task's Issue are read from GitHub first, which can take a while.
+    """
 
-    return _open_session(db, host, task_id, new_conversation, options)
+    def prepare(asked_for: Task) -> _Prepared:
+        issue_url = asked_for.issue_url
+        comments = as_requested = None
+        if asked_for.issue_number is not None:
+            column, project_id = asked_for.column, asked_for.project_id
+            live = read_states(host).live_task_ids
+            holders = session_holders(db, project_id, live)
+            as_requested = _AsRequested(column, frozenset(holder.id for holder in holders))
+            comments = read_comments_for_start(db, github, task_id)
+
+        def new_conversation(task: Task) -> Conversation:
+            # The Task may have been linked or unlinked while GitHub was read.
+            found = comments if task.issue_url == issue_url else None
+            return NewConversation(str(uuid4()), starting_prompt(task, found))
+
+        return _Prepared(new_conversation, as_requested)
+
+    return _open_session(db, host, task_id, prepare, options)
 
 
 def resume_session(
     db: Session, host: SessionHost, task_id: int, options: OpenOptions = OpenOptions()
 ) -> Task:
     """Resume: open a Session that continues a Task's last conversation. See `_open_session`."""
-    return _open_session(db, host, task_id, _last_conversation, options)
+    return _open_session(db, host, task_id, lambda _: _Prepared(_last_conversation), options)
 
 
 def _last_conversation(task: Task) -> Conversation:
@@ -287,12 +419,16 @@ def _open_session(
     db: Session,
     host: SessionHost,
     task_id: int,
-    choose_conversation: Callable[[Task], Conversation],
+    prepare: Callable[[Task], _Prepared],
     options: OpenOptions,
 ) -> Task:
     """Open a Session for a Task, moving the Task into Now and storing its conversation's id.
 
-    `choose_conversation` says what the Session is to hold, or refuses the Task.
+    `prepare` is given the Task as first read, before any turn or lock is taken, so it is the place
+    for what takes long. It returns what then says what the Session is to hold, and, if it was
+    slow, how things stood before. A Task moved to another Column since then stays there, as one
+    moved during the launch does, and a Session that another Task of the Project got since then is
+    never stopped: the request is refused.
 
     With `options.stop_other_session`, a Session that another Task of the Project has is stopped
     first, and stays stopped if the launch then fails. The conversation it reports is read just
@@ -313,6 +449,7 @@ def _open_session(
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
     identity = (project_id, asked_for.created_at)  # a deleted Task's id is given out again
+    prepared = prepare(asked_for)
     db.rollback()  # no transaction stays open while waiting for a turn
     with _turn_to_open(project_id):
         states = read_states(host)  # before the write lock, as the host may be slow to answer
@@ -320,14 +457,22 @@ def _open_session(
         # The same Task still, or the turn taken might be another Project's.
         _ensure_same_task(get_task(db, task_id), identity)
         task, project = _openable_task(db, task_id)
-        conversation = choose_conversation(task)
+        conversation = prepared.choose_conversation(task)
         if states.error is not None:
             raise _launch_failed(states.error)
-        to_stop = _sessions_to_stop(db, states, task, project, options.stop_other_session)
+        as_requested = prepared.as_requested
+        to_stop = _sessions_to_stop(
+            db, states, task, project, options.stop_other_session, as_requested
+        )
         working_dir = project.working_dir
-        enters_now = task.column != "now"
-        # Moved only to find out whether it can be, and rolled back once the Session is open.
-        swapped_out = move_into_now(db, task, options.swap_out_task_id, options.swap_destination)
+        moved_since = as_requested is not None and task.column != as_requested.column
+        enters_now = not moved_since and task.column != "now"
+        swapped_out = None
+        if enters_now:
+            # Moved only to find out whether it can be, and rolled back once the Session is open.
+            swapped_out = move_into_now(
+                db, task, options.swap_out_task_id, options.swap_destination
+            )
         db.flush()
         # Taken under the same write lock as the checks, so nothing comes between them.
         hold = now_holds.take(task_id, swapped_out) if enters_now else None

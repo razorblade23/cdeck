@@ -163,6 +163,23 @@ export interface paths {
         patch: operations["update_task_api_tasks__task_id__patch"];
         trace?: never;
     };
+    "/api/tasks/{task_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Comments */
+        get: operations["get_comments_api_tasks__task_id__comments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/handoff-note": {
         parameters: {
             query?: never;
@@ -392,6 +409,25 @@ export interface components {
             sync_status: components["schemas"]["SyncStatusRead"];
             /** Sessions Error */
             sessions_error: string | null;
+        };
+        /** CommentRead */
+        CommentRead: {
+            /** Author */
+            author: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Text */
+            text: string;
+        };
+        /** CommentsRead */
+        CommentsRead: {
+            /** Comments */
+            comments: components["schemas"]["CommentRead"][];
+            /** Hidden Count */
+            hidden_count: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1122,6 +1158,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_comments_api_tasks__task_id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentsRead"];
                 };
             };
             /** @description Validation Error */
