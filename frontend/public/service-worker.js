@@ -18,6 +18,9 @@ function readMessage(data) {
   }
 }
 
+/** What the title of a Session's Notification calls each state it can be about. */
+const SESSION_STATE_LABELS = { needs_input: 'Needs input', ready: 'Ready' }
+
 /** Every push must end in something shown: browsers allow no silent ones. */
 function show(message) {
   const options = { icon: '/icon-192.png' }
@@ -27,6 +30,12 @@ function show(message) {
       ...options,
       body: 'Notifications from cdeck reach this browser.',
     })
+  }
+  if (message?.kind === 'session' && Object.hasOwn(SESSION_STATE_LABELS, message.state)) {
+    return self.registration.showNotification(
+      `${SESSION_STATE_LABELS[message.state]} · ${message.task_title}`,
+      { ...options, body: message.project_name },
+    )
   }
   // From a newer cdeck than this worker knows.
   return self.registration.showNotification('cdeck', {

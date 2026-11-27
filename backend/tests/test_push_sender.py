@@ -86,6 +86,18 @@ def test_only_the_browser_can_read_the_message(
     assert browser.decrypt(received.body) == PAYLOAD
 
 
+def test_a_message_as_large_as_a_push_service_takes_is_one_record(
+    service: PushService, browser: Browser, keys: VapidKeys, target: PushTarget
+) -> None:
+    payload = b"x" * 3993
+
+    WebPushSender().send(target, keys.private_key, payload)
+
+    [received] = service.received
+    assert len(received.body) <= 4096
+    assert browser.decrypt(received.body) == payload
+
+
 def test_each_message_is_encrypted_afresh(
     service: PushService, keys: VapidKeys, target: PushTarget
 ) -> None:
@@ -103,6 +115,19 @@ def test_the_headers_ask_for_prompt_delivery_within_an_hour(
 
     [received] = service.received
     assert received.headers["content-encoding"] == "aes128gcm"
+    assert received.headers["ttl"] == "3600"
+    assert received.headers["urgency"] == "high"
+    assert "topic" not in received.headers
+
+
+def test_a_topic_is_passed_on_for_the_service_to_replace_what_it_still_holds(
+    service: PushService, keys: VapidKeys, target: PushTarget
+) -> None:
+    WebPushSender().send(target, keys.private_key, PAYLOAD, "task000000000042")
+
+    [received] = service.received
+    assert received.headers["topic"] == "task000000000042"
+    # Besides what every message asks for.
     assert received.headers["ttl"] == "3600"
     assert received.headers["urgency"] == "high"
 
