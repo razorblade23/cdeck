@@ -11,7 +11,7 @@ In production FastAPI serves the built frontend, so the whole app is one process
 
 ## Requirements
 
-Python 3.12+, uv, Node 24+, tmux. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
+Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](#parallel-sessions) needs git 2.31 or newer. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
 
 ## Development
 
@@ -322,9 +322,9 @@ cdeck runs `claude -p`, found on its `PATH`, apart from your Sessions: in the Pr
 
 ## Sessions
 
-**Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start of a Linked Task first reads its Issue's [Comments](#comments-in-the-starting-prompt), for which it waits at most 10 seconds; nothing is held for the Task yet, so a refusal, such as for a full Now, can also take that long to appear. If you move the Task to another Column during that read, it stays where you put it, with its Session, and nothing is swapped; a move to Done refuses the Start. **Stop it and continue** doesn't stop a Session that appeared on another Task meanwhile: the Start is refused, naming that Task. The launch then takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
+**Start** on a Card runs `claude` in the Project's working directory, or in the Task's [Worktree](#parallel-sessions), in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start of a Linked Task first reads its Issue's [Comments](#comments-in-the-starting-prompt), for which it waits at most 10 seconds; nothing is held for the Task yet, so a refusal, such as for a full Now, can also take that long to appear. If you move the Task to another Column during that read, it stays where you put it, with its Session, and nothing is swapped; a move to Done refuses the Start. **Stop it and continue** doesn't stop a Session that appeared on another Task meanwhile: the Start is refused, naming that Task. The launch then takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
 
-Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds, or as soon as cdeck sees that a prompt has been sent in it: it then stays, even if the launch fails, as it is the one last prompted in. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh.
+Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` where a Start would run, in the Project's current working directory or the Task's [Worktree](#parallel-sessions), which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds, or as soon as cdeck sees that a prompt has been sent in it: it then stays, even if the launch fails, as it is the one last prompted in. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh.
 
 The Task's last conversation is the one in which a prompt was last sent, even if you switched inside the Session, such as with `/clear` or `/resume`. A conversation you switched to and sent nothing in doesn't count: after `/clear` and an exit, Resume continues the one before. A prompt need not be one you typed, as Claude Code also sends one when a background subagent or shell finishes. cdeck learns of the conversation from its [hooks](#session-state), looking about once a second while it runs, and again as you **Stop** a Session, also by moving its Task to Done or with **Stop it and continue**. So Resume continues an earlier conversation in these cases:
 
@@ -337,6 +337,36 @@ A Project has at most one Session at a time. A Start or Resume in a busy Project
 
 - Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text and some of its Comments, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
+
+### Parallel Sessions
+
+**Parallel Sessions** is a switch on a Project, off by default, that gives each of its Tasks a **Worktree**: a checkout of its own, on its own branch, which the Task's Sessions run in. Several Sessions of one Project can't be live at once yet: the limit of one still applies, with the switch on too.
+
+#### The switch
+
+Turn it on under **Edit project**; a new Project has it off. It needs a working directory in the checkout of a git repository, and is shown as unavailable, with git's reason, for the saved working directory of any other Project, so save a new directory before switching it on. While it is on, changing the working directory to one that is not in a git repository is refused: switch it off first, which can be saved together with the new directory. You can change the switch at any time, and live Sessions keep running where they are.
+
+With it on, the first **Start** or **Resume** of a Task makes its Worktree. With it off, no Worktree is made, but a Task that has one keeps using it. A Task without one runs in the Project's working directory.
+
+#### Where Worktrees and branches are made
+
+cdeck makes a Worktree with `git worktree add`, in a directory of its own in `$XDG_DATA_HOME/cdeck/worktrees`, or else `~/.local/share/cdeck/worktrees`, outside your repository. Its branch is named `cdeck/<task id>-<title>`, the title cut short and reduced to lowercase ASCII letters, digits and hyphens, with a number added if that name is taken, as it may be when a deleted Task's id is used again. The branch starts from the commit at `HEAD` of the Project's working directory. No existing branch, directory or Worktree is taken over. Your repository's git hooks run as for any `git worktree add`.
+
+A Worktree holds only what is committed: uncommitted changes, untracked files and ignored files, such as `.env` or installed dependencies, stay in your main checkout and are not copied. cdeck runs no setup commands. If the working directory is a subfolder of the repository, Sessions run in the same subfolder of the Worktree, and are refused if the Worktree has none, as when nothing in it is committed. [Starter skills](#settings) are still listed from the Project's working directory, so a skill that is not committed there may be offered and be unknown in a Worktree.
+
+#### Reuse and Resume
+
+A Task has one Worktree, and every later Session of it runs there, with the uncommitted changes the last one left. Its branch is fixed when it is made: renaming the Task changes nothing, and if you switch branches inside the Worktree, cdeck leaves it so.
+
+**Resume** of a conversation begun in the main checkout makes a Worktree and continues the conversation there. Uncommitted changes in the main checkout stay there.
+
+cdeck does not yet remove Worktrees, not even when a Task is Done or deleted; remove one you no longer need with `git worktree remove`. Keep it while you want to open Sessions for its Task: a Task whose Worktree is missing or broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+
+#### When a Start or Resume fails
+
+If the Worktree can't be made or used, the Start or Resume is refused with the reason: the board and the Task stay as they were, and **Stop it and continue** has stopped nothing. Making one happens after every other check, and can take a while in a large repository; it is given up after 2 minutes. Changes you make to the board meanwhile win, as during a launch.
+
+If making the Worktree or launching Claude Code fails, cdeck removes what that attempt made: the new Worktree, with anything written in it meanwhile, and its new branch, unless a commit was added to it. A Worktree and branch that were there before are not touched. If a request fails during or after the launch and the new Session can't be stopped, its new Worktree and branch are left, as the Session may still be running there; cdeck's log names them. Should the removal fail, or cdeck be killed in the middle of an attempt, a directory and branch may be left behind, which cdeck's log names after a failed removal; the next attempt makes new ones.
 
 ### Starter skills at Start
 

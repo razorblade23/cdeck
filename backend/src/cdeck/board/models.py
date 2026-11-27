@@ -20,6 +20,7 @@ class Project(SQLModel, table=True):
     working_dir: str
     github_repo: str | None = None
     archived: bool = False
+    parallel_sessions: bool = False  # the Parallel Sessions switch
     # Sync status: the last Sync that succeeded, and the latest one's error if it failed.
     last_synced_at: datetime | None = None
     last_sync_error: str | None = None
@@ -106,6 +107,9 @@ class Task(SQLModel, table=True):
     issue_url: str | None = None
     # The Claude Code conversation of the last Session that launched, which Resume continues.
     conversation_id: str | None = None
+    # The Task's Worktree, its top directory, and the branch made for it; both empty without one.
+    worktree_path: str | None = None
+    worktree_branch: str | None = None
     # The Handoff note. Its time is that of the user's edit, or of the turn of an automatic note,
     # and tells what may replace it. A cleared note has no text, but keeps who cleared it and when.
     handoff_text: str | None = None

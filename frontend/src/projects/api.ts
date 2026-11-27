@@ -19,6 +19,15 @@ export function useArchivedProjects() {
   })
 }
 
+/** Whether the Project's Parallel Sessions switch can be turned on, which the server asks git. */
+export function useParallelSessionsAvailability(id: number) {
+  return useQuery({
+    queryKey: [...PROJECTS_KEY, id, 'parallel-sessions'],
+    queryFn: () =>
+      apiGet<components['schemas']['ParallelSessionsRead']>(`/projects/${id}/parallel-sessions`),
+  })
+}
+
 /** Archive or unarchive; both lists change either way (the key prefix covers both). */
 export function useSetArchived(id: number) {
   const queryClient = useQueryClient()

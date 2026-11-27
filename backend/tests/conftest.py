@@ -26,6 +26,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
@@ -44,6 +45,11 @@ def github() -> FakeGitHub:
 
 
 @pytest.fixture
+def git(tmp_path: Path) -> FakeGit:
+    return FakeGit(tmp_path / "data" / "worktrees")
+
+
+@pytest.fixture
 def session_host() -> FakeSessionHost:
     return FakeSessionHost()
 
@@ -59,6 +65,7 @@ def client(
     github: FakeGitHub,
     session_host: FakeSessionHost,
     push_sender: FakePushSender,
+    git: FakeGit,
 ) -> Iterator[TestClient]:
     """The real app over HTTP, on a fresh in-memory database built by the startup migrations.
 
@@ -66,7 +73,9 @@ def client(
     a catch-all route that shadows routes the tests register.
     """
     settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
-    app = create_app(settings, github=github, session_host=session_host, push_sender=push_sender)
+    app = create_app(
+        settings, github=github, session_host=session_host, push_sender=push_sender, git=git
+    )
     with TestClient(app) as client:
         yield client
 

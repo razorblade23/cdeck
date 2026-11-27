@@ -30,7 +30,14 @@ from cdeck.board.session_guards import (
 )
 from cdeck.board.starter_skills import is_offered
 from cdeck.board.tasks import get_task, move_into_now
+from cdeck.board.worktrees import (
+    add_worktree,
+    branch_name,
+    needs_new_worktree,
+    session_directory,
+)
 from cdeck.db import lock_out_other_changes
+from cdeck.git import Git, NewWorktree
 from cdeck.github import Comment, Comments, GitHub
 from cdeck.session_host import (
     MAX_ARGUMENT_BYTES,
@@ -385,6 +392,7 @@ def start_session(
     db: Session,
     github: GitHub,
     host: SessionHost,
+    git: Git,
     task_id: int,
     options: OpenOptions = OpenOptions(),
     starter_skill: str | None = None,
@@ -417,14 +425,14 @@ def start_session(
 
         return _Prepared(new_conversation, as_requested)
 
-    return _open_session(db, host, task_id, prepare, options)
+    return _open_session(db, host, git, task_id, prepare, options)
 
 
 def resume_session(
-    db: Session, host: SessionHost, task_id: int, options: OpenOptions = OpenOptions()
+    db: Session, host: SessionHost, git: Git, task_id: int, options: OpenOptions = OpenOptions()
 ) -> Task:
     """Resume: open a Session that continues a Task's last conversation. See `_open_session`."""
-    return _open_session(db, host, task_id, lambda _: _Prepared(_last_conversation), options)
+    return _open_session(db, host, git, task_id, lambda _: _Prepared(_last_conversation), options)
 
 
 def _last_conversation(task: Task) -> Conversation:
@@ -441,6 +449,7 @@ def _last_conversation(task: Task) -> Conversation:
 def _open_session(
     db: Session,
     host: SessionHost,
+    git: Git,
     task_id: int,
     prepare: Callable[[Task], _Prepared],
     options: OpenOptions,
@@ -452,6 +461,10 @@ def _open_session(
     slow, how things stood before. A Task moved to another Column since then stays there, as one
     moved during the launch does, and a Session that another Task of the Project got since then is
     never stopped: the request is refused.
+
+    The Session runs where `session_directory` says. A Worktree the Task needs and lacks is made
+    in the request's turn, but with no lock held, once no check refuses the request; then they are
+    all made again. It becomes the Task's only if the request succeeds, and is removed otherwise.
 
     With `options.stop_other_session`, a Session that another Task of the Project has is stopped
     first, and stays stopped if the launch then fails. The conversation it reports is read just
@@ -475,66 +488,106 @@ def _open_session(
     prepared = prepare(asked_for)
     db.rollback()  # no transaction stays open while waiting for a turn
     with _turn_to_open(project_id):
-        states = read_states(host)  # before the write lock, as the host may be slow to answer
-        lock_out_other_changes(db)
-        # The same Task still, or the turn taken might be another Project's.
-        _ensure_same_task(get_task(db, task_id), identity)
-        task, project = _openable_task(db, task_id)
-        conversation = prepared.choose_conversation(task)
-        if states.error is not None:
-            raise _launch_failed(states.error)
         as_requested = prepared.as_requested
-        to_stop = _sessions_to_stop(
-            db, states, task, project, options.stop_other_session, as_requested
-        )
-        working_dir = project.working_dir
-        moved_since = as_requested is not None and task.column != as_requested.column
-        enters_now = not moved_since and task.column != "now"
-        swapped_out = None
-        if enters_now:
-            # Moved only to find out whether it can be, and rolled back once the Session is open.
-            swapped_out = move_into_now(
-                db, task, options.swap_out_task_id, options.swap_destination
-            )
-        db.flush()
-        # Taken under the same write lock as the checks, so nothing comes between them.
-        hold = now_holds.take(task_id, swapped_out) if enters_now else None
+        new_worktree: NewWorktree | None = None  # made by this request, and not yet the Task's
         try:
-            # Read while the Sessions to be stopped can still tell. Stored only as the lock is
-            # given up, since that rolls back the move into Now.
-            reported = read_reported_conversations(host) if to_stop else {}
-            unstored = {i: reported[i] for i in to_stop if i in reported}
-            give_up_lock = partial(_roll_back_and_store, db, unstored)
-            try:
-                for other_task_id in to_stop:  # first: a Project never has two Sessions
-                    end_session(host, other_task_id)
-                try:
-                    # Whoever takes the write lock next finds the Session live.
-                    host.launch(task_id, working_dir, conversation, on_open=give_up_lock)
-                except SessionHostError as error:
-                    raise _launch_failed(str(error), error.output) from error
-            finally:
-                give_up_lock()  # in case the Session never opened
-
-            try:
+            # Round again once a Worktree has been made, as anything may have changed meanwhile.
+            while True:
+                states = read_states(host)  # before the write lock, as the host may be slow
                 lock_out_other_changes(db)
-                task = get_task(db, task_id)
-                _ensure_same_task(task, identity)
-                ensure_not_archived(get_project(db, task.project_id))
-                # A hold that is gone means the Task was moved meanwhile, and that move wins.
-                if hold is not None and now_holds.release(hold):
-                    move_into_now(db, task, hold.swap_out_task_id, options.swap_destination)
-                task.conversation_id = conversation.id
-                db.add(task)
-                db.commit()
-            except Exception:
-                # Under the write lock still, so no other request can be opening a Session.
-                _stop_unwanted(host, task_id)
+                # The same Task still, or the turn taken might be another Project's.
+                _ensure_same_task(get_task(db, task_id), identity)
+                task, project = _openable_task(db, task_id)
+                conversation = prepared.choose_conversation(task)
+                if states.error is not None:
+                    raise _launch_failed(states.error)
+                to_stop = _sessions_to_stop(
+                    db, states, task, project, options.stop_other_session, as_requested
+                )
+                column = task.column
+                moved_since = as_requested is not None and column != as_requested.column
+                enters_now = not moved_since and column != "now"
+                swapped_out = None
+                if enters_now:
+                    # Moved only to find out whether it can be, and rolled back once the Session
+                    # is open.
+                    swapped_out = move_into_now(
+                        db, task, options.swap_out_task_id, options.swap_destination
+                    )
+                db.flush()
+                made_here = new_worktree is not None and (
+                    new_worktree.directory == project.working_dir
+                )
+                if not needs_new_worktree(project, task) or made_here:
+                    break
+                as_requested = as_requested or _AsRequested(column, frozenset(to_stop))
+                wanted = project.working_dir, branch_name(task)
+                # Making a Worktree is slow, so no lock is held for it, and no transaction is
+                # open: nothing of the database may be read between here and the next turn round.
                 db.rollback()
-                raise
+                if new_worktree is not None:  # of a working directory the Project has no more
+                    git.discard_worktree(new_worktree)
+                    new_worktree = None
+                new_worktree = add_worktree(git, task_id, *wanted)
+
+            working_dir = session_directory(git, project, task, new_worktree)
+            uses_new = needs_new_worktree(project, task)
+            # Taken under the same write lock as the checks, so nothing comes between them.
+            hold = now_holds.take(task_id, swapped_out) if enters_now else None
+            try:
+                # Read while the Sessions to be stopped can still tell. Stored only as the lock
+                # is given up, since that rolls back the move into Now.
+                reported = read_reported_conversations(host) if to_stop else {}
+                unstored = {i: reported[i] for i in to_stop if i in reported}
+                give_up_lock = partial(_roll_back_and_store, db, unstored)
+                try:
+                    for other_task_id in to_stop:  # first: a Project never has two Sessions
+                        end_session(host, other_task_id)
+                    try:
+                        # Whoever takes the write lock next finds the Session live.
+                        host.launch(task_id, working_dir, conversation, on_open=give_up_lock)
+                    except SessionHostError as error:  # which leaves no Session behind
+                        raise _launch_failed(str(error), error.output) from error
+                    except BaseException:  # anything else may leave one
+                        give_up_lock()  # if the Session never opened, to take the lock anew
+                        stopped = _stop_after_broken_launch(db, host, task_id, identity)
+                        if not stopped and new_worktree is not None:
+                            _log_left_worktree(new_worktree)
+                            new_worktree = None
+                        raise
+                finally:
+                    give_up_lock()  # in case the Session never opened
+
+                try:
+                    lock_out_other_changes(db)
+                    task = get_task(db, task_id)
+                    _ensure_same_task(task, identity)
+                    ensure_not_archived(get_project(db, task.project_id))
+                    # A hold that is gone means the Task was moved meanwhile, and that move wins.
+                    if hold is not None and now_holds.release(hold):
+                        move_into_now(db, task, hold.swap_out_task_id, options.swap_destination)
+                    task.conversation_id = conversation.id
+                    if uses_new:
+                        task.worktree_path = new_worktree.path
+                        task.worktree_branch = new_worktree.branch
+                    db.add(task)
+                    db.commit()
+                    if uses_new:
+                        new_worktree = None  # the Task's now
+                except BaseException:  # an interrupt too must not leave the Session running
+                    # Under the write lock still, so no other request can be opening a Session.
+                    if not _stop_unwanted(host, task_id) and new_worktree is not None:
+                        _log_left_worktree(new_worktree)
+                        new_worktree = None
+                    db.rollback()
+                    raise
+            finally:
+                if hold is not None:
+                    now_holds.release(hold)
         finally:
-            if hold is not None:
-                now_holds.release(hold)
+            if new_worktree is not None:
+                db.rollback()  # nor is it removed under a lock
+                git.discard_worktree(new_worktree)
     db.refresh(task)
     return task
 
@@ -558,11 +611,48 @@ def _roll_back_and_store(db: Session, unstored: dict[int, str]) -> None:
         logger.exception("Could not store the conversations of the stopped Sessions")
 
 
-def _stop_unwanted(host: SessionHost, task_id: int) -> None:
-    """Stop the Session of a request that failed after the launch, whose own failure is to be
-    reported.
+def _stop_after_broken_launch(
+    db: Session, host: SessionHost, task_id: int, identity: tuple[int, datetime]
+) -> bool:
+    """Stop whatever Session a launch left that ended in a way the Session host doesn't answer
+    for. Returns False if it may still be running. Never raises an `Exception`, as what ended the
+    launch is to be reported.
+
+    The caller has the Project's turn, so no other request can have opened a Session for the Task.
+    If its id has passed to a new Task, the Task was deleted, which ended this Session, and one
+    there is now is the new Task's, and is left.
+    """
+    try:
+        lock_out_other_changes(db)  # no Task can get the id, and so a Session, meanwhile
+        task = db.get(Task, task_id)
+        if task is not None and (task.project_id, task.created_at) != identity:
+            return True
+        return _stop_unwanted(host, task_id)
+    except Exception:
+        logger.exception(
+            "Could not stop the Session of Task %s after its launch broke off", task_id
+        )
+        return False
+    finally:
+        db.rollback()
+
+
+def _log_left_worktree(worktree: NewWorktree) -> None:
+    logger.warning(
+        "The Worktree %s on the branch %s is left, though no Task has it, as a Session may "
+        "still be running in it",
+        worktree.path,
+        worktree.branch,
+    )
+
+
+def _stop_unwanted(host: SessionHost, task_id: int) -> bool:
+    """Stop the Session of a request that failed once it may have opened one, whose own failure
+    is to be reported. Returns whether it could be.
     """
     try:
         host.stop(task_id)
     except SessionHostError:
-        logger.exception("Could not stop the Session of Task %s after it was refused", task_id)
+        logger.exception("Could not stop the Session of Task %s after its request failed", task_id)
+        return False
+    return True

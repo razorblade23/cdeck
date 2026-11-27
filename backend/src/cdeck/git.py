@@ -1,0 +1,351 @@
+"""The git adapter: the only code that runs `git`."""
+
+import contextlib
+import logging
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from typing import Protocol
+from uuid import uuid4
+
+from cdeck.data_dir import data_directory
+
+logger = logging.getLogger(__name__)
+
+
+class GitError(Exception):
+    """git could not do what it was asked. The message is meant for the user."""
+
+
+@dataclass(frozen=True)
+class NewWorktree:
+    """A Worktree just made, with what it takes to undo that."""
+
+    path: str  # its top directory
+    branch: str  # made for it
+    base: str  # the commit the branch began at
+    directory: str  # of the checkout it was made from
+
+
+class Git(Protocol):
+    def check_repository(self, directory: str) -> None:
+        """Raise GitError, saying why, unless the directory is in the checkout of a git
+        repository.
+        """
+        ...
+
+    def add_worktree(self, directory: str, branch: str) -> NewWorktree:
+        """Make a new branch at the HEAD of the checkout holding the directory, and a Worktree
+        of that repository with it checked out, in a new directory outside the repository. The
+        branch is named `branch`, with a number added if that name is taken. No branch,
+        directory or Worktree that was there before is used or changed. This takes a while.
+
+        Raises GitError if it can't, having removed whatever it made.
+        """
+        ...
+
+    def directory_in_worktree(self, directory: str, worktree: str) -> str:
+        """The directory of the Worktree, given its top directory, that corresponds to
+        `directory` in a checkout of the same repository.
+
+        Raises GitError if the Worktree is missing or broken, is not one of that repository, or
+        has no such directory.
+        """
+        ...
+
+    def discard_worktree(self, worktree: NewWorktree) -> None:
+        """Remove a Worktree made by `add_worktree` that is not wanted after all, whatever it
+        holds, and its branch if no commit has been added to it. Never raises: what can't be
+        removed is left, and logged.
+        """
+        ...
+
+
+class _Refused(GitError):
+    """git ran to its end and failed."""
+
+
+# For asking where a directory stands, which is done under the database's write lock: two of these
+# in a row, and a tmux command after them, must give up before SQLite's 5 s busy timeout.
+LOCKED_TIMEOUT_SECONDS = 1.0
+# For the other commands that only ask or change a ref.
+QUERY_TIMEOUT_SECONDS = 10.0
+# For making or removing a Worktree, which writes out or deletes every file of a checkout.
+WORKTREE_TIMEOUT_SECONDS = 120.0
+KILL_SECONDS = 1.0  # for a git told to stop to clean up after itself, before it is killed
+MAX_ERROR_CHARACTERS = 500  # of what a failed git printed, for the user
+
+
+class GitCli:
+    """Runs the `git` on cdeck's `PATH`.
+
+    It makes each Worktree in a directory of its own in `worktrees_dir`, by default one in the
+    user's data directory, under a name that is never used twice.
+    """
+
+    def __init__(
+        self,
+        worktrees_dir: str | os.PathLike[str] | None = None,
+        *,
+        add_timeout_seconds: float = WORKTREE_TIMEOUT_SECONDS,
+        ref_timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
+    ) -> None:
+        default = os.path.join(data_directory(), "worktrees")
+        self._worktrees_dir = os.path.abspath(worktrees_dir or default)
+        self._add_timeout_seconds = add_timeout_seconds
+        self._ref_timeout_seconds = ref_timeout_seconds  # for making or deleting a branch
+
+    def check_repository(self, directory: str) -> None:
+        _places(directory)
+
+    def add_worktree(self, directory: str, branch: str) -> NewWorktree:
+        base = _head(directory)
+        name = _make_branch(directory, branch, base, self._ref_timeout_seconds)
+        path = None
+        try:
+            path = self._make_directory(name.rsplit("/", 1)[-1])
+            _run(
+                directory,
+                *("worktree", "add", "--quiet", "--", path, name),
+                timeout_seconds=self._add_timeout_seconds,
+            )
+        except BaseException:
+            # Forced twice: a git that was killed leaves its half-made Worktree locked.
+            unwanted = NewWorktree(path or "", name, base, directory)
+            _remove(unwanted, force=2, ref_timeout_seconds=self._ref_timeout_seconds)
+            raise
+        return NewWorktree(path, name, base, directory)
+
+    def directory_in_worktree(self, directory: str, worktree: str) -> str:
+        ours = _places(directory)
+        if not os.path.isdir(worktree):
+            raise GitError(f"The directory {worktree} does not exist.")
+        try:
+            theirs = _places(worktree)
+        except GitError as error:
+            raise GitError(f"{worktree} is not a working Worktree: {error}") from error
+        # git looks upwards, so a directory that is no Worktree may be inside another checkout.
+        if not _same_path(theirs.top, worktree):
+            raise GitError(f"{worktree} is not a working Worktree.")
+        if not _same_path(theirs.repository, ours.repository):
+            raise GitError(f"{worktree} is not a Worktree of the repository at {directory}.")
+        if not ours.folder:
+            return worktree
+        found = os.path.join(worktree, ours.folder)
+        inside = os.path.join(os.path.realpath(worktree), "")
+        # A link in the Worktree must not lead the Session elsewhere, as to the main checkout.
+        if not os.path.isdir(found) or not os.path.realpath(found).startswith(inside):
+            raise GitError(f"The Worktree {worktree} has no folder {ours.folder}.")
+        return found
+
+    def discard_worktree(self, worktree: NewWorktree) -> None:
+        _remove(worktree, force=1, ref_timeout_seconds=self._ref_timeout_seconds)
+
+    def _make_directory(self, name: str) -> str:
+        """A new, empty directory for a Worktree, which no other call can be given."""
+        try:
+            os.makedirs(self._worktrees_dir, mode=0o700, exist_ok=True)
+            os.chmod(self._worktrees_dir, 0o700)  # whatever the umask, or if it was there
+            # Random, so that no Worktree gets the path of an earlier one, which a repository
+            # may still have registered though its directory is gone.
+            path = os.path.join(os.path.realpath(self._worktrees_dir), f"{name}-{uuid4().hex[:8]}")
+            os.mkdir(path)
+        except OSError as error:
+            raise GitError(f"Could not make a directory for the Worktree: {error}") from error
+        return path
+
+
+@dataclass(frozen=True)
+class _Places:
+    """Where a directory stands in the checkout holding it."""
+
+    top: str  # the checkout's top directory
+    repository: str  # the git directory that all checkouts of the repository share
+    folder: str  # the directory, relative to `top`; empty if it is that
+
+
+def _places(directory: str) -> _Places:
+    """Raises GitError unless the directory is in the checkout of a repository."""
+    output = _run(
+        directory,
+        # The folder first: it is the only one not to be made absolute.
+        *("rev-parse", "--show-prefix", "--path-format=absolute"),
+        *("--show-toplevel", "--git-common-dir"),
+        timeout_seconds=LOCKED_TIMEOUT_SECONDS,
+    )
+    folder, top, repository = output.split("\n")[:3]
+    return _Places(top, repository, folder.rstrip("/"))
+
+
+def _same_path(one: str, other: str) -> bool:
+    return os.path.realpath(one) == os.path.realpath(other)
+
+
+def _head(directory: str) -> str:
+    """The commit at the HEAD of the checkout holding the directory."""
+    try:
+        output = _query(directory, "rev-parse", "--verify", "HEAD^{commit}")
+    except GitError as error:
+        raise GitError(f"Could not find a commit at HEAD in {directory}: {error}") from error
+    return output.strip()
+
+
+def _make_branch(directory: str, branch: str, base: str, timeout_seconds: float) -> str:
+    """Make a new branch at the commit, named `branch`, with a number added if that is taken,
+    and return its name. Should git not get to its end, as when it takes too long or cdeck is
+    interrupted, the branch is removed if it was made, and no other name is tried.
+    """
+    name, number = branch, 1
+    while True:
+        if not _is_taken(directory, name):
+            try:
+                # The empty old value: only if there is no such branch, even as of this moment.
+                ref = f"refs/heads/{name}"
+                _run(directory, "update-ref", ref, base, "", timeout_seconds=timeout_seconds)
+                return name
+            except _Refused:
+                if not _is_taken(directory, name):  # it failed for another reason
+                    raise
+            except BaseException:
+                # It may have made the branch, which was not there when just looked for.
+                try:
+                    _delete_unused_branch(directory, name, base, timeout_seconds)
+                except GitError:
+                    logger.exception("Could not make sure that no branch %s is left", name)
+                raise
+        number += 1
+        name = f"{branch}-{number}"
+
+
+def _is_taken(directory: str, branch: str) -> bool:
+    """Whether there is a branch of this name, or one under it, or a Worktree still has such a
+    branch checked out.
+    """
+    return bool(_branch_commits(directory, branch)) or _is_checked_out(directory, branch)
+
+
+def _is_checked_out(directory: str, branch: str) -> bool:
+    """Whether a checkout registered with the repository has the branch checked out."""
+    return any(found == branch for _, found in _registered(directory))
+
+
+def _delete_unused_branch(directory: str, branch: str, base: str, timeout_seconds: float) -> None:
+    """Delete the branch if it is there, still where it began and checked out nowhere."""
+    if _branch_commits(directory, branch) == [base] and not _is_checked_out(directory, branch):
+        # Naming the commit: only if the branch is there still, even as of this moment.
+        ref = f"refs/heads/{branch}"
+        _run(directory, "update-ref", "-d", ref, base, timeout_seconds=timeout_seconds)
+
+
+def _branch_commits(directory: str, branch: str) -> list[str]:
+    """The commits of the branch of this name and of those under it."""
+    ref = f"refs/heads/{branch}"
+    return _query(directory, "for-each-ref", "--format=%(objectname)", ref).split()
+
+
+def _registered(directory: str) -> list[tuple[str, str | None]]:
+    """The path of each checkout registered with the repository, and the branch it has checked
+    out, None if it has none.
+    """
+    found: list[tuple[str, str | None]] = []
+    for line in _query(directory, "worktree", "list", "--porcelain").split("\n"):
+        field, _, value = line.partition(" ")
+        if field == "worktree":
+            found.append((value, None))
+        elif field == "branch":
+            found[-1] = (found[-1][0], value.removeprefix("refs/heads/"))
+    return found
+
+
+def _remove(worktree: NewWorktree, *, force: int, ref_timeout_seconds: float) -> None:
+    """Remove a Worktree of an attempt, `path` empty if it got no directory, and its branch if
+    that is still where it began and no other Worktree has it. `force` is how many times git is
+    told to. Never raises.
+    """
+    directory, path = worktree.directory, worktree.path
+    try:
+        if path and any(_same_path(found, path) for found, _ in _registered(directory)):
+            _run(
+                directory,
+                *("worktree", "remove", *["--force"] * force, "--", path),
+                timeout_seconds=WORKTREE_TIMEOUT_SECONDS,
+            )
+        if path and os.path.lexists(path):  # never registered, or git has left it
+            shutil.rmtree(path)
+        _delete_unused_branch(directory, worktree.branch, worktree.base, ref_timeout_seconds)
+    except (GitError, OSError):
+        logger.exception(
+            "Could not remove all of the unused Worktree %s on the branch %s",
+            path,
+            worktree.branch,
+        )
+
+
+def _query(directory: str, *args: str) -> str:
+    return _run(directory, *args, timeout_seconds=QUERY_TIMEOUT_SECONDS)
+
+
+def _run(directory: str, *args: str, timeout_seconds: float) -> str:
+    """What `git` prints when run in the directory with these arguments.
+
+    Raises GitError if it can't be run, fails, or takes longer than this.
+    """
+    if not os.path.isdir(directory):
+        raise GitError(f"The directory {directory} does not exist.")
+    # To files rather than pipes: whatever a hook leaves running must not keep cdeck waiting.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        try:
+            process = subprocess.Popen(
+                ["git", *args],
+                cwd=directory,
+                env=_environment(),
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=err,
+                # No terminal to prompt on, and a process group by which all it starts can be
+                # ended.
+                start_new_session=True,
+            )
+        except FileNotFoundError as error:
+            raise GitError("git is not installed or not on cdeck's PATH.") from error
+        except OSError as error:
+            raise GitError(f"Could not run git: {error}") from error
+        try:
+            status = process.wait(timeout_seconds)
+        except subprocess.TimeoutExpired as error:
+            raise GitError(f"git did not finish within {timeout_seconds} s.") from error
+        finally:
+            if process.returncode is None:
+                _end(process)
+        out.seek(0)
+        if status != 0:
+            err.seek(0)
+            why = " ".join(os.fsdecode(err.read()).split())[-MAX_ERROR_CHARACTERS:]
+            # A negative status is that of a git ended by a signal, before it was through.
+            failure = _Refused if status > 0 else GitError
+            raise failure(why or f"git exited with status {status}.")
+        return os.fsdecode(out.read())
+
+
+def _end(process: subprocess.Popen[bytes]) -> None:
+    """End a git and whatever it started, giving it a moment to clean up."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(KILL_SECONDS)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+def _environment() -> dict[str, str]:
+    """cdeck's environment, as git is to get it: without the variables that would point it
+    elsewhere or configure it, as a git hook running cdeck would set, and asking for nothing.
+    """
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    environment["GIT_TERMINAL_PROMPT"] = "0"
+    environment["SSH_ASKPASS_REQUIRE"] = "never"
+    return environment

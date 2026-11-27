@@ -1,8 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { useNarrowScreen } from '../layout'
-import type { Project } from './api'
+import { useParallelSessionsAvailability, type Project } from './api'
 
-export type ProjectFormValues = { name: string; working_dir: string; github_repo: string | null }
+export type ProjectFormValues = {
+  name: string
+  working_dir: string
+  github_repo: string | null
+  /** Only when editing: a new Project has Parallel Sessions off. */
+  parallel_sessions?: boolean
+}
 
 type Props = {
   /** Existing Project when editing; omitted when creating. */
@@ -18,6 +24,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [name, setName] = useState(project?.name ?? '')
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
+  const [parallelSessions, setParallelSessions] = useState(project?.parallel_sessions ?? false)
   const narrow = useNarrowScreen()
 
   // The repo being given up on save, if any. Capitalisation alone is not a change.
@@ -31,6 +38,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       name,
       working_dir: workingDir,
       github_repo: githubRepo.trim() === '' ? null : githubRepo.trim(),
+      parallel_sessions: project ? parallelSessions : undefined,
     })
   }
 
@@ -67,6 +75,13 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
           dismissed Issues and Sync status are forgotten.
         </p>
       )}
+      {project && (
+        <ParallelSessionsSwitch
+          projectId={project.id}
+          on={parallelSessions}
+          onChange={setParallelSessions}
+        />
+      )}
       {error && (
         <p role="alert" style={{ color: 'crimson', margin: 0 }}>
           {error}
@@ -83,5 +98,42 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
         )}
       </div>
     </form>
+  )
+}
+
+/**
+ * The Parallel Sessions switch. It can't be turned on while the saved working directory is not in a
+ * git repository, but it can always be turned off.
+ */
+function ParallelSessionsSwitch(props: {
+  projectId: number
+  on: boolean
+  onChange: (on: boolean) => void
+}) {
+  const availability = useParallelSessionsAvailability(props.projectId)
+  const reason = availability.data?.unavailable_reason
+  return (
+    <div style={{ display: 'grid', gap: '0.25rem' }}>
+      <label>
+        <input
+          type="checkbox"
+          checked={props.on}
+          disabled={!props.on && !availability.data?.available}
+          onChange={(e) => props.onChange(e.target.checked)}
+        />{' '}
+        Parallel Sessions
+      </label>
+      <small>Each Task&apos;s Sessions run in a Worktree of its own, on its own branch.</small>
+      {availability.data && !availability.data.available && (
+        <small role="status" style={{ overflowWrap: 'anywhere' }}>
+          Unavailable for the saved working directory: {reason}
+        </small>
+      )}
+      {availability.error && (
+        <small role="alert" style={{ color: 'crimson' }}>
+          Could not check whether Parallel Sessions is available: {availability.error.message}
+        </small>
+      )}
+    </div>
   )
 }

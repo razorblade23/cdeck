@@ -56,6 +56,23 @@ export interface paths {
         patch: operations["update_project_api_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/parallel-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Parallel Sessions */
+        get: operations["read_parallel_sessions_api_projects__project_id__parallel_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/archive": {
         parameters: {
             query?: never;
@@ -718,6 +735,16 @@ export interface components {
             /** Project Name */
             project_name: string;
         };
+        /**
+         * ParallelSessionsRead
+         * @description Whether a Project's Parallel Sessions switch can be turned on.
+         */
+        ParallelSessionsRead: {
+            /** Available */
+            available: boolean;
+            /** Unavailable Reason */
+            unavailable_reason: string | null;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -739,6 +766,8 @@ export interface components {
             github_repo: string | null;
             /** Archived */
             archived: boolean;
+            /** Parallel Sessions */
+            parallel_sessions: boolean;
             /**
              * Created At
              * Format: date-time
@@ -758,6 +787,8 @@ export interface components {
             working_dir?: string | null;
             /** Github Repo */
             github_repo?: string | null;
+            /** Parallel Sessions */
+            parallel_sessions?: boolean | null;
         };
         /** PromoteResult */
         PromoteResult: {
@@ -1106,6 +1137,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_parallel_sessions_api_projects__project_id__parallel_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParallelSessionsRead"];
                 };
             };
             /** @description Validation Error */

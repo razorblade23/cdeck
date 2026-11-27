@@ -13,6 +13,7 @@ from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
 from cdeck.errors import register_error_handlers
+from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
 from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
@@ -148,6 +149,7 @@ def create_app(
     github: GitHub | None = None,
     session_host: SessionHost | None = None,
     push_sender: PushSender | None = None,
+    git: Git | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -170,6 +172,7 @@ def create_app(
     app.state.github = github or GhCli()
     app.state.session_host = session_host or TmuxSessionHost(claude_args=settings.claude_args)
     app.state.push_sender = push_sender or WebPushSender()
+    app.state.git = git or GitCli()
     app.state.terminals = terminal.Terminals()
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.
