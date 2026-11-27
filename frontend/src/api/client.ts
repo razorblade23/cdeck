@@ -15,11 +15,20 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** `body` is sent as JSON, except a file, which is sent as it is. */
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const file = body instanceof Blob
+  const type = file ? body.type || 'application/octet-stream' : 'application/json'
   const response = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? undefined : { 'Content-Type': type },
+    body: body === undefined ? undefined : file ? body : JSON.stringify(body),
+    signal,
   })
   if (!response.ok) {
     let message = `${method} /api${path} failed: ${response.status}`
@@ -43,4 +52,6 @@ export const apiGet = <T>(path: string) => request<T>('GET', path)
 export const apiPost = <T>(path: string, body: unknown) => request<T>('POST', path, body)
 export const apiPut = <T>(path: string, body: unknown) => request<T>('PUT', path, body)
 export const apiPatch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
+export const apiUpload = (path: string, file: Blob, signal: AbortSignal) =>
+  request<void>('POST', path, file, signal)
 export const apiDelete = (path: string) => request<void>('DELETE', path)

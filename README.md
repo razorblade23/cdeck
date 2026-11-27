@@ -377,7 +377,7 @@ What you type goes to Claude Code, with these differences from a plain terminal:
 | Key | What it does |
 | --- | --- |
 | Shift+Enter | Inserts a newline: it sends Escape followed by Enter. |
-| Ctrl+V | Pastes your browser's clipboard text. Multi-line text arrives as one paste, not submitted line by line. Pasting images is not supported. |
+| Ctrl+V | Pastes your browser's clipboard text. Multi-line text arrives as one paste, not submitted line by line. A clipboard with an image and no text [pastes the image](#images). |
 | Ctrl+C | Copies the selected text, if any is selected in the browser, and otherwise interrupts. The selection stays until you click or type, so do that before a Ctrl+C that should interrupt. |
 
 Dragging with the mouse selects in tmux (or in Claude Code, if it takes the mouse), which copies by itself. To select in the browser instead, hold Shift while dragging, or Option (⌥) on macOS, then copy with Ctrl+C, or Cmd+C on macOS. On macOS, paste with Cmd+V: browsers there don't paste on Ctrl+V. Nor do they copy on Ctrl+C: while text is selected it does nothing, so click to clear the selection before a Ctrl+C that should interrupt.
@@ -390,13 +390,33 @@ Clipboard features are not supported over plain HTTP on a non-localhost address,
 
 Links open in a new tab, leaving the Terminal open. For a link whose text may differ from its address, the Terminal shows the address and asks first.
 
-A Terminal is interactive when it opens. Tick **Read-only** in its bar to look without touching, so that a stray keypress can't answer a permission prompt: the bar then says so, and cdeck passes nothing you type, paste or click to the Session. Dragging selects nothing in tmux there; Shift-drag (Option-drag on macOS) still selects in the browser, for copying. The mouse wheel still scrolls (leave tmux's copy mode by scrolling to the bottom), and the window still follows your screen's size. cdeck's server enforces this, one connection at a time, so changing the box reconnects, other viewers stay as they are, and a reload opens the Terminal interactive again. The box can't be changed while the Terminal isn't showing the Session live. It guards against slips, not against anyone who can reach cdeck.
+A Terminal is interactive when it opens. Tick **Read-only** in its bar to look without touching, so that a stray keypress can't answer a permission prompt: the bar then says so, and cdeck passes nothing you type, paste or click to the Session, images included. Dragging selects nothing in tmux there; Shift-drag (Option-drag on macOS) still selects in the browser, for copying. The mouse wheel still scrolls (leave tmux's copy mode by scrolling to the bottom), and the window still follows your screen's size. cdeck's server enforces this, one connection at a time, so changing the box reconnects, other viewers stay as they are, and a reload opens the Terminal interactive again. The box can't be changed while the Terminal isn't showing the Session live. It guards against slips, not against anyone who can reach cdeck.
 
 The mouse wheel, or with touch input [a swipe](#swipe-to-scroll), scrolls back through the conversation with either Claude Code renderer. cdeck leaves your choice of renderer as it is: the fullscreen one scrolls by itself, and with the classic one tmux scrolls, in its copy mode, which you leave by scrolling to the bottom or pressing `q`. How far back that goes is tmux's `history-limit`.
 
 The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.
 
 A Terminal is a `tmux attach` of its own, so tmux's key bindings work in it. It is not confined to its Task: those keys and Claude Code's shell mode reach the rest of this machine.
+
+#### Images
+
+You can send images from the device your browser is on, such as a screenshot, into the Session's prompt, on the Terminal page and in the [Focus view](#focus-view):
+
+- Ctrl+V, or Cmd+V on macOS, with an image on the clipboard.
+- The [key bar](#key-bar)'s **Paste**, when the clipboard holds an image.
+- The key bar's **Image**, which opens your device's photo or file picker. Like the rest of the key bar, it is there with touch input only.
+
+A clipboard with both text and an image pastes the text alone, and uploads nothing.
+
+cdeck uploads each image to the server and pastes its path there into the Session, which Claude Code shows as `[Image #N]`. It never presses Enter, so add your text and send the prompt yourself. **Uploading image…** shows over the Terminal meanwhile. A Terminal that was scrolled back in tmux's copy mode returns to the prompt.
+
+- PNG, JPEG and WebP images of up to 30 MB each are accepted. cdeck doesn't resize or convert them. Anything else, such as a GIF, a HEIC photo, another kind of file or a larger image, is refused, with a message that says why.
+- Several images pasted or chosen at once go in one after another, in order. One that is refused or fails doesn't stop the others.
+- A [read-only](#keys-copy-and-paste-and-links) Terminal, or one not showing the Session live, uploads nothing and says why; **Image** is disabled there, as **Paste** is. cdeck's server enforces the limits and read-only itself.
+- **An image pasted while a permission prompt or question is open is lost**: it neither answers the prompt nor reaches the prompt box once that is dismissed. Answer first, then paste.
+- Pasted while Claude Code is still starting, the path may arrive as plain text.
+
+Images are kept in `$XDG_DATA_HOME/cdeck/images`, or else `~/.local/share/cdeck/images`, in a directory for each Session, readable only by you, never in the Project's directory. A file is named after the uploaded one, with whitespace and any character but ASCII letters, digits, `.`, `-` and `_` replaced by `-`, an extension that matches its type, and a number if the name is taken. An image is kept as long as its Session is live and deleted when that ends, or, if it ends while cdeck is not running, when cdeck next starts.
 
 #### Key bar
 
@@ -410,7 +430,8 @@ With touch input, as on a phone, a row of keys that a phone's keyboard lacks sit
 | Ctrl | Tap it, then type a letter on your keyboard, to send that combination, such as Ctrl+R. It stays lit while armed; tap it again to cancel. A key of the bar, or a typed character with no Ctrl combination, is sent plain and switches it off. There are no Ctrl+arrow combinations. |
 | Ctrl+C | Interrupts, even with text selected. |
 | Newline | Inserts a newline, as Shift+Enter does. Enter still sends your prompt. |
-| Paste | Pastes your clipboard's text, as Ctrl+V does. The browser may ask your permission first. Where it withholds or refuses the clipboard, as over [plain HTTP](#over-tailscale-with-https) to another machine, a message says why. |
+| Paste | Pastes your clipboard's text, or [its image](#images) if it has no text, as Ctrl+V does. The browser may ask your permission first. Where it withholds or refuses the clipboard, as over [plain HTTP](#over-tailscale-with-https) to another machine, a message says why. |
+| Image | Opens your device's photo or file picker, to [send images](#images). It needs no clipboard. |
 
 Tapping a key leaves the on-screen keyboard as it was, open or closed. In browsers that support it, Chrome on Android among them, the keyboard shrinks the page, so that Claude Code's prompt and the key bar stay above it. The keys are disabled while the Terminal is **Read-only** or not showing the Session live; [**Select text**](#select-text), at the start of the bar, still works then.
 

@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import count
-from threading import Event
+from threading import Event, Lock
 
 from cdeck.session_host import (
     Conversation,
@@ -22,6 +22,13 @@ class Launch:
     task_id: int
     working_dir: str
     conversation: Conversation
+
+
+@dataclass(frozen=True)
+class KeptImage:
+    task_id: int
+    path: str
+    content: bytes
 
 
 class FakeAttachment:
@@ -94,6 +101,18 @@ class FakeSessionHost:
         # The Tasks whose exchanges cannot be discarded.
         self.undiscardable: set[int] = set()
         self.attachments: list[FakeAttachment] = []
+        # The images kept, those of ended Sessions until they are removed, and what was pasted
+        # into which Task's Session, in order.
+        self.images: list[KeptImage] = []
+        self.pastes: list[tuple[int, str]] = []
+        self._image_numbers = count(1)
+        # The path of each image of a Session that is still live.
+        self._live_images: dict[int, set[str]] = {}
+        # Held while images are pasted or removed and while a Session's are let go, as the app
+        # removes them in a thread of its own.
+        self._images_lock = Lock()
+        # Set to make every paste of an image fail with this message.
+        self.image_paste_failure: str | None = None
         # The skills listed regardless of Project, and those listed besides them in each working
         # directory, which a test sets.
         self.global_skills: list[Skill] = []
@@ -225,7 +244,9 @@ class FakeSessionHost:
 
     def _close(self, task_id: int) -> None:
         """End the Task's Session, if it has one, leaving its exchange to be picked up."""
-        self._live.pop(task_id, None)
+        with self._images_lock:  # no paste between the two
+            self._live.pop(task_id, None)
+            self._live_images.pop(task_id, None)
         exchange = self._exchanges.pop(task_id, None)
         if exchange is not None:
             self._ended_exchanges[exchange.id] = exchange
@@ -301,6 +322,24 @@ class FakeSessionHost:
             attachment.exit()  # as `tmux attach` to a session that isn't there
         self.attachments.append(attachment)
         return attachment
+
+    def paste_image(self, task_id: int, name: str, content: bytes) -> None:
+        if self.image_paste_failure is not None:
+            raise SessionHostError(self.image_paste_failure)
+        with self._images_lock:
+            if task_id not in self._live:
+                raise SessionHostError("The Session is no longer live.")
+            path = f"/fake/images/{next(self._image_numbers)}/{name}"
+            self.images.append(KeptImage(task_id, path, content))
+            self._live_images.setdefault(task_id, set()).add(path)
+            self.pastes.append((task_id, path))
+
+    def remove_ended_images(self) -> None:
+        if self.listing_failure is not None:
+            raise SessionHostError(self.listing_failure)
+        with self._images_lock:
+            live = set().union(*self._live_images.values())
+            self.images = [image for image in self.images if image.path in live]
 
     def attach_command(self, task_id: int) -> str:
         return f"fake attach task-{task_id}"
