@@ -1,12 +1,17 @@
 // cdeck's service worker, which shows the Notifications that arrive by web push, with or without
-// a cdeck page open. It caches nothing and intercepts no requests, so it has no `fetch` handler:
-// there is no offline use.
+// a cdeck page open, and follows the one you tap back to cdeck. It caches nothing and intercepts
+// no requests, so it has no `fetch` handler: there is no offline use.
 
 // A new version takes over at once, rather than after every cdeck page has been closed.
 self.addEventListener('install', () => self.skipWaiting())
 
 self.addEventListener('push', (event) => {
-  event.waitUntil(show(readMessage(event.data)))
+  event.waitUntil(receive(readMessage(event.data)))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(follow(event.notification.data?.taskId))
 })
 
 /** What cdeck sent, as `{ kind, ... }`, or null if it can't be read. */
@@ -21,25 +26,105 @@ function readMessage(data) {
 /** What the title of a Session's Notification calls each state it can be about. */
 const SESSION_STATE_LABELS = { needs_input: 'Needs input', ready: 'Ready' }
 
-/** Every push must end in something shown: browsers allow no silent ones. */
-function show(message) {
-  const options = { icon: '/icon-192.png' }
+/**
+ * Shows what a push brought. Browsers limit silent pushes, so every one ends in something shown,
+ * but for a Session's while you are looking at cdeck here. One that you come to look at only
+ * as it is being shown is closed again.
+ */
+function receive(message) {
+  if (message?.kind === 'session' && Object.hasOwn(SESSION_STATE_LABELS, message.state)) {
+    return inTurn(() => showSession(message))
+  }
   if (message?.kind === 'test') {
     // Shown even with a cdeck window focused, so that the check tells something.
-    return self.registration.showNotification('Test Notification', {
-      ...options,
-      body: 'Notifications from cdeck reach this browser.',
-    })
-  }
-  if (message?.kind === 'session' && Object.hasOwn(SESSION_STATE_LABELS, message.state)) {
-    return self.registration.showNotification(
-      `${SESSION_STATE_LABELS[message.state]} · ${message.task_title}`,
-      { ...options, body: message.project_name },
-    )
+    return show('Test Notification', { body: 'Notifications from cdeck reach this browser.' })
   }
   // From a newer cdeck than this worker knows.
-  return self.registration.showNotification('cdeck', {
-    ...options,
-    body: 'Open cdeck to see what is new.',
+  return show('cdeck', { body: 'Open cdeck to see what is new.' })
+}
+
+function show(title, options) {
+  return self.registration.showNotification(title, { icon: '/icon-192.png', ...options })
+}
+
+// Settles once the latest action given to inTurn() has.
+let latest = Promise.resolve()
+
+/**
+ * Runs the action after those before it, so that of two pushes about one Task handled together,
+ * the later finds the earlier's Notification to replace.
+ */
+function inTurn(action) {
+  const done = latest.then(action)
+  latest = done.catch(() => {})
+  return done
+}
+
+/**
+ * Shows a Session's Notification, in place of any the Task already has, unless a cdeck window is
+ * being looked at. Then it is dropped for good.
+ */
+async function showSession({ state, task_id, task_title, project_name }) {
+  if (await isLookingAtCdeck()) return
+  const tag = `task-${task_id}`
+  // Closed first, so that the new one gets attention in browsers without `renotify`.
+  await closeNotifications(tag)
+  await show(`${SESSION_STATE_LABELS[state]} · ${task_title}`, {
+    body: project_name,
+    tag,
+    renotify: true,
+    data: { taskId: task_id },
   })
+  // A page that came to be looked at meanwhile may have cleared before there was this to clear.
+  if (await isLookingAtCdeck()) await closeNotifications(tag)
+}
+
+/** Failing is let pass: showing matters more, and one of the same tag replaces them anyway. */
+async function closeNotifications(tag) {
+  try {
+    const shown = await self.registration.getNotifications({ tag })
+    shown.forEach((notification) => notification.close())
+  } catch {
+    // They stay.
+  }
+}
+
+// The paths of this origin at which the backend serves something other than the app: its API and
+// the pages that describe it. See backend/src/cdeck/main.py.
+const NOT_THE_APP = /^\/(api(\/.*)?|docs(\/oauth2-redirect)?|redoc|openapi\.json)$/
+
+/** cdeck's windows in this browser, those not controlled by this worker included. */
+async function cdeckWindows() {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  return windows.filter((client) => !NOT_THE_APP.test(new URL(client.url).pathname))
+}
+
+/** Whether a cdeck window is both visible and focused. If that can't be told, none is. */
+async function isLookingAtCdeck() {
+  try {
+    const windows = await cdeckWindows()
+    return windows.some((client) => client.visibilityState === 'visible' && client.focused)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Brings a cdeck window forward, or opens one. With a Task's id it goes to that Task's Terminal:
+ * an open window is asked to go there itself, which, unlike navigating it from here, does not
+ * reload it. Browsers allow focusing and opening only shortly after the tap.
+ */
+async function follow(taskId) {
+  const windows = await cdeckWindows()
+  const target =
+    windows.find((client) => client.focused) ??
+    windows.find((client) => client.visibilityState === 'visible') ??
+    windows[0]
+  if (!target) {
+    await self.clients.openWindow(taskId === undefined ? '/' : `/tasks/${taskId}/terminal`)
+    return
+  }
+  // The page listens for this: see src/webPush/shownNotifications.ts.
+  if (taskId !== undefined) target.postMessage({ type: 'open-terminal', taskId })
+  await target.focus()
 }
