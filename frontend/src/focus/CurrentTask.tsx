@@ -1,6 +1,7 @@
 import { useCallback, useState, type RefObject } from 'react'
 import { useNarrowScreen } from '../layout'
 import { useRefetchBoards, type NowTask } from '../tasks/api'
+import { CommentsSection } from '../tasks/Comments'
 import type { ScreenHandle } from '../terminal/TerminalScreen'
 import { HandoffNoteSection } from '../tasks/HandoffNote'
 import type { NoteDrafts } from '../tasks/noteDrafts'
@@ -28,7 +29,7 @@ type Props = {
 
 /**
  * The current Task: its title and Project, its Session state, its Handoff note and, behind a
- * toggle, its body and Issue link, with the Done button. Below them is the live Session's
+ * toggle, its body, Issue link and Comments, with the Done button. Below them is the live Session's
  * Terminal, or else the buttons that Start or Resume one. A Terminal takes the keys if it comes
  * with this on the user's asking, or of a Start or Resume asked for here, and never otherwise.
  *
@@ -202,6 +203,9 @@ function Details({ task }: { task: NowTask }) {
       <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
         {task.body || <em>This Task has no body.</em>}
       </p>
+      {task.issue_number !== null && (
+        <CommentsSection taskId={task.id} issueNumber={task.issue_number} />
+      )}
     </section>
   )
 }

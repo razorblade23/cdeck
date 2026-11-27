@@ -3,6 +3,7 @@ import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
 import { useProjects } from '../projects/api'
 import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
+import { CommentsSection } from './Comments'
 import { HandoffNoteSection } from './HandoffNote'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
@@ -38,7 +39,8 @@ const FULL_SCREEN: CSSProperties = {
 
 /**
  * Detail panel: edit a Local Task's title and body, or delete a Task after confirming. A Linked
- * Task's title and body come from its Issue, so they are read-only. It also shows the Task's
+ * Task's title and body come from its Issue, so they are read-only, and the body is shown in full
+ * as wrapped raw text, with the Issue's Comments further down. The panel also shows the Task's
  * Session, or offers Start or Resume, and its Handoff note, which can be edited. In the phone
  * layout it fills the window and scrolls, and has **Move**.
  */
@@ -111,15 +113,20 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
             required
           />
         </label>
-        <label>
-          Body (markdown)
-          <textarea
-            value={linked ? (task.body ?? '') : body}
-            onChange={(e) => setBody(e.target.value)}
-            readOnly={linked}
-            rows={10}
-          />
-        </label>
+        {linked ? (
+          // Text, not a box, so that all of it shows and only the panel or page scrolls.
+          <div>
+            Body
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {task.body || <em>This Task has no body.</em>}
+            </p>
+          </div>
+        ) : (
+          <label>
+            Body (markdown)
+            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={10} />
+          </label>
+        )}
         {error && (
           <p role="alert" style={{ color: 'crimson', margin: 0 }}>
             {error}
@@ -139,6 +146,11 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
           </button>
         </div>
       </form>
+      {task.issue_number !== null && (
+        <div style={{ marginTop: '1.5rem' }}>
+          <CommentsSection taskId={task.id} issueNumber={task.issue_number} />
+        </div>
+      )}
       {canLink && <LinkToIssue taskId={task.id} />}
     </aside>
   )

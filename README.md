@@ -173,7 +173,7 @@ Pulling down never reloads the page, on any screen at any width, so that scrolli
 
 An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](#session-state), and a Session that appears or ends, however it ends, show within about a second.
 
-cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
+cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again, [Comments](#comments) excepted. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
 `CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
 
@@ -213,13 +213,19 @@ Both apply to all Projects.
 - Claude Code also sends a prompt when a background subagent or shell finishes (`UserPromptSubmit` fires then too), so the saved prompt is not always one you typed.
 - Whatever leaves a Session without a [Session state](#session-state), such as `disableAllHooks`, a managed hook policy or `--bare`, also leaves it without a note.
 
+## Comments
+
+A Linked Task shows its Issue's **Comments** below its body, in the Task panel and under **Show details** in the [Focus view](#focus-view): oldest first, each with its author and date, as raw text with no markdown rendering. Comments hidden on GitHub are left out, with a line saying how many there are. They are read-only.
+
+cdeck reads them from GitHub (`GET /api/tasks/{id}/comments`) each time they come into view, and again on **Refresh comments**, never by itself and never during a Sync. A Start reads them too, for [the starting prompt](#comments-in-the-starting-prompt). None are stored. A list is always complete, never partial: if GitHub can't be read in full, that place says why, above the list from an earlier read if there is one, which may be out of date. The rest of the Task works as usual.
+
 ## Focus view
 
 The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header (in its **Menu** in the [phone layout](#phone-layout)), or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address still opens on the board.
 
 With two Tasks in Now, the buttons in its bar switch to the other. The switch is not kept: opening or reloading the Focus view shows the top of Now.
 
-It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. What you have typed there stays with its Task while another is shown, until you leave the Focus view. **Show details** reveals the Task's body and a link to its Issue.
+It shows the Task's title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. What you have typed there stays with its Task while another is shown, until you leave the Focus view. **Show details** reveals the Task's body, a link to its Issue and its [Comments](#comments).
 
 - With a live Session, its [Session state](#session-state) and its [Terminal](#terminal) are on the same screen, with **Stop** and **Read-only**. Keys, the [key bar](#key-bar), [Select text](#select-text), copy and paste and reconnecting work as in the Terminal, and no shortcut takes input from it: every key you type in it, `f` and `i` included, goes to Claude Code. Closing or reloading the tab meanwhile asks you to confirm.
 - Without one, there is **Start**, or **Resume** and **Start fresh**, in the Terminal's place, under the same rules as on a Card, **Stop it and continue** included.
@@ -236,7 +242,7 @@ The cursor goes to the Terminal as you enter, switch Task, **Start** or **Resume
 
 ## Sessions
 
-**Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
+**Start** on a Card runs `claude` in the Project's working directory, in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown on the Card, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start of a Linked Task first reads its Issue's [Comments](#comments-in-the-starting-prompt), for which it waits at most 10 seconds; nothing is held for the Task yet, so a refusal, such as for a full Now, can also take that long to appear. If you move the Task to another Column during that read, it stays where you put it, with its Session, and nothing is swapped; a move to Done refuses the Start. **Stop it and continue** doesn't stop a Session that appeared on another Task meanwhile: the Start is refused, naming that Task. The launch then takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
 
 Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` in the Project's current working directory, which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds, or as soon as cdeck sees that a prompt has been sent in it: it then stays, even if the launch fails, as it is the one last prompted in. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh.
 
@@ -249,8 +255,14 @@ The Task's last conversation is the one in which a prompt was last sent, even if
 
 A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
 
-- Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text, which on a public repo someone else may have written, so choose the permission mode with that in mind.
+- Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text and some of its Comments, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
+
+### Comments in the starting prompt
+
+A new conversation is sent the starting prompt: the Task's title and body and, for a Linked Task, the Issue's link and its 3 oldest [Comments](#comments) that aren't hidden, each with its author and date (in UTC). Every line of a Comment is quoted with `> `, after a line telling Claude that the quoted text is what commenters wrote, so that a Comment can't pass for another one or for cdeck's own words. If there are more, it says how many and tells Claude to read them on GitHub. They are read from GitHub at each Start, **Start fresh** included, and never stored; Resume sends no prompt and reads none, and the Start of a Local Task reads nothing from GitHub.
+
+The Comments, with their quoting and the line introducing them, take at most 50 KB of the prompt, or less where the title and body leave less of the 131,071 bytes that can be passed to `claude`. One that doesn't fit is left out whole and counted among those to read on GitHub. If they can't be read in full within 10 seconds, the Start goes ahead and the prompt tells Claude to read them on GitHub; cdeck's log says why. (Should the title and body leave no room even for such a line, it is left out too.)
 
 ### Session state
 

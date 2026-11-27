@@ -1,9 +1,9 @@
 from collections.abc import Callable, Collection
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from cdeck.github import ClosedIssue, GitHubError, Issue, Snapshot
+from cdeck.github import ClosedIssue, Comment, Comments, GitHubError, Issue, Snapshot
 
 
 class _WatchedIssue:
@@ -25,6 +25,12 @@ class FakeGitHub:
     def __init__(self) -> None:
         self._open: dict[str, dict[int, Issue]] = {}
         self._closed: dict[str, dict[int, tuple[Issue, ClosedIssue]]] = {}
+        # Each Issue's Comments, each with whether it is hidden.
+        self._comments: dict[tuple[str, int], list[tuple[Comment, bool]]] = {}
+        # The Issues whose Comments have been asked for, as (repo, number), in order.
+        self.comment_reads: list[tuple[str, int]] = []
+        # The time limit each of those reads was given, in the same order.
+        self.comment_time_limits: list[float | None] = []
         # Set to make every read fail with this message.
         self.failure: str | None = None
         # Reading one of these repos raises the given exception, adapter error or not.
@@ -74,6 +80,36 @@ class FakeGitHub:
         """Move a repo's open Issues to its new name, under which they are then read."""
         for number, issue in self._open.pop(repo).items():
             self.open_issue(new_name, number, issue.title, issue.body, issue.labels)
+
+    def comment(
+        self,
+        repo: str,
+        number: int,
+        body: str = "a comment",
+        author: str | None = "octocat",
+        created_at: datetime | None = None,
+        hidden: bool = False,
+    ) -> None:
+        """Add a Comment to an Issue; unless given a time, an hour after the one before."""
+        comments = self._comments.setdefault((repo, number), [])
+        created_at = created_at or datetime(2026, 1, 1, tzinfo=UTC) + timedelta(hours=len(comments))
+        comments.append((Comment(author, created_at, body), hidden))
+
+    def comments(self, repo: str, number: int, time_limit: float | None = None) -> Comments:
+        self.comment_reads.append((repo, number))
+        self.comment_time_limits.append(time_limit)
+        if repo in self.crashes:
+            raise self.crashes[repo]
+        hook, self.during_fetch = self.during_fetch, None
+        if hook is not None:
+            hook()
+        if self.failure is not None:
+            raise GitHubError(self.failure)
+        if number not in self._open.get(repo, {}) and number not in self._closed.get(repo, {}):
+            raise GitHubError(f"#{number} is not an Issue in {repo}.")
+        found = sorted(self._comments.get((repo, number), []), key=lambda c: c[0].created_at)
+        visible = tuple(comment for comment, hidden in found if not hidden)
+        return Comments(visible, len(found) - len(visible))
 
     def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
         if repo in self.crashes:

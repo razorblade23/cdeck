@@ -38,6 +38,7 @@ from cdeck.session_hook import (
 )
 
 __all__ = [
+    "MAX_ARGUMENT_BYTES",
     "Attachment",
     "CondensingUnfinished",
     "Conversation",
