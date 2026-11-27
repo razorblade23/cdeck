@@ -37,9 +37,14 @@ def test_every_page_of_the_app_is_served_so_that_a_reload_stays_on_it(
 
 @pytest.mark.parametrize(
     ("name", "media_type"),
-    [("manifest.webmanifest", "application/manifest+json"), ("icon-192.png", "image/png")],
+    [
+        ("manifest.webmanifest", "application/manifest+json"),
+        ("icon-192.png", "image/png"),
+        # A browser takes a service worker only as JavaScript.
+        ("service-worker.js", "text/javascript; charset=utf-8"),
+    ],
 )
-def test_the_files_that_make_the_app_installable_are_served_as_themselves(
+def test_the_files_that_make_the_app_installable_or_notify_are_served_as_themselves(
     tmp_path: Path, name: str, media_type: str
 ) -> None:
     (tmp_path / name).write_text("the file")

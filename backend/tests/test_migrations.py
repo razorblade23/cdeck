@@ -11,7 +11,15 @@ from cdeck.config import Settings
 from cdeck.db import MIGRATIONS_DIR, make_engine
 from cdeck.main import create_app
 
-TABLES = {"project", "task", "idea", "dismissal", "starterskill"}
+TABLES = {
+    "project",
+    "task",
+    "idea",
+    "dismissal",
+    "starterskill",
+    "vapidkeypair",
+    "pushsubscription",
+}
 
 
 def _step_1_database(url: str, working_dir: Path) -> None:
@@ -113,7 +121,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0007"]
+    assert _version(engine) == ["0008"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:

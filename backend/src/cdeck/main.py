@@ -14,7 +14,17 @@ from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
 from cdeck.errors import register_error_handlers
 from cdeck.github import GhCli, GitHub
-from cdeck.routers import claude_sessions, events, ideas, projects, skills, tasks, terminal
+from cdeck.push_sender import PushSender, WebPushSender
+from cdeck.routers import (
+    claude_sessions,
+    events,
+    ideas,
+    projects,
+    skills,
+    tasks,
+    terminal,
+    web_push,
+)
 from cdeck.session_host import SessionHost, TmuxSessionHost
 
 api = APIRouter(prefix="/api")
@@ -34,6 +44,7 @@ api.include_router(claude_sessions.router)
 api.include_router(events.router)
 api.include_router(skills.router)
 api.include_router(terminal.uploads)
+api.include_router(web_push.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -130,6 +141,7 @@ def create_app(
     settings: Settings | None = None,
     github: GitHub | None = None,
     session_host: SessionHost | None = None,
+    push_sender: PushSender | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -151,6 +163,7 @@ def create_app(
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.session_host = session_host or TmuxSessionHost(claude_args=settings.claude_args)
+    app.state.push_sender = push_sender or WebPushSender()
     app.state.terminals = terminal.Terminals()
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.

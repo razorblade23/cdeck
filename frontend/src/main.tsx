@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { Root } from './Root.tsx'
+import { renewSubscription } from './webPush/subscription'
 
 // Changes are pushed to the page (see useLiveUpdates). Should that connection break, this slow
 // poll keeps the board moving.
@@ -19,3 +20,6 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 )
+
+// An enabled browser registers its push subscription again on each load.
+renewSubscription()
