@@ -240,26 +240,44 @@ class FakeGit:
         if self.remove_failure is not None:
             raise GitError(self.remove_failure)
         path = Path(worktree)
-        try:
-            repository = self._repository(directory)
-        except GitError:
-            repository = None
-        if repository is not None and self.worktrees.get(path, (None,))[0] == repository:
-            if path in self.locked:
-                raise GitError(f"fatal: cannot remove a locked working tree: {path}")
-            if not discard and path.is_dir() and self._untracked_files(path):
-                raise GitError(f"fatal: '{path}' contains modified or untracked files")
-            del self.worktrees[path]
-            self.removed.append(path)
-            shutil.rmtree(path, ignore_errors=True)
-            return
         if deleted_by_hand(worktree):
+            # Only its registration is left, which the Worktree can't lead to any more.
+            try:
+                repository = self._repository(directory)
+            except GitError:
+                return
+            if self.worktrees.get(path, (None,))[0] == repository:
+                self._remove_registered(path, discard)
+            return
+        repository = self._repository_of(path)
+        if repository is not None:
+            self._remove_registered(path, discard)
             return
         if not discard:
-            raise GitError(f"{worktree} is not a Worktree of the repository at {directory}.")
+            raise GitError(f"{worktree} is not a Worktree of any repository: it was deleted.")
         self.worktrees.pop(path, None)
         self.removed.append(path)
         shutil.rmtree(path)
+
+    def _repository_of(self, worktree: Path) -> Path | None:
+        """The repository its `.git` file leads to; None if that repository is gone."""
+        git_file = worktree / ".git"
+        named = git_file.read_text().removeprefix("gitdir: ").strip() if git_file.is_file() else ""
+        if named and Path(named) not in self._repositories:
+            return None
+        found = self.worktrees.get(worktree.resolve())
+        if not named or found is None or found[0] != Path(named):
+            raise GitError(f"{worktree} is not a working Worktree.")
+        return found[0]
+
+    def _remove_registered(self, path: Path, discard: bool) -> None:
+        if path in self.locked:
+            raise GitError(f"fatal: cannot remove a locked working tree: {path}")
+        if not discard and path.is_dir() and self._untracked_files(path):
+            raise GitError(f"fatal: '{path}' contains modified or untracked files")
+        del self.worktrees[path]
+        self.removed.append(path)
+        shutil.rmtree(path, ignore_errors=True)
 
     def _shared(self, directory: str) -> Path:
         """The main checkout of the repository the directory, which may be in a Worktree, is in."""

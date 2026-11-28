@@ -1184,6 +1184,52 @@ def test_a_worktree_of_a_moved_repository_is_deleted_on_a_discard(real: World) -
     assert not worktree.exists()
 
 
+def made_in_a_folder_gone_from_the_main_checkout(world: World) -> tuple[Path, Path]:
+    """A Worktree made for a folder of the repository, and that folder, which the main checkout
+    no longer has: it has switched to a branch without it.
+    """
+    world.repositories.make_branch(world.repository, "without")
+    world.repositories.commit_folder(world.repository, "folder")
+    folder = world.repository / "folder"
+    worktree = Path(world.adapter.add_worktree(str(folder), "cdeck/1").path)
+    world.repositories.check_out(world.repository, "without")
+    shutil.rmtree(folder, ignore_errors=True)  # git does that itself; the fake does not
+    assert not folder.exists()
+    return folder, worktree
+
+
+def test_a_locked_worktree_is_not_removed_when_the_projects_folder_is_gone(world: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(world)
+    (worktree / "new.txt").write_text("new")
+    world.repositories.lock(world.repository, worktree)
+
+    with pytest.raises(GitError, match="locked"):
+        world.adapter.remove_worktree(str(folder), str(worktree), discard=True)
+
+    assert (worktree / "new.txt").is_file()
+    assert world.worktrees() == [worktree]
+
+
+def test_a_worktree_without_its_git_file_is_not_deleted_even_on_a_discard(world: World) -> None:
+    worktree = made(world)
+    (worktree / ".git").unlink()  # so its repository, and any lock, can't be found from it
+
+    with pytest.raises(GitError):
+        world.adapter.remove_worktree(str(world.repository), str(worktree), discard=True)
+
+    assert worktree.is_dir()
+
+
+def test_a_worktree_whose_repository_can_not_be_asked_is_not_deleted(real: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(real)
+    (real.repository / ".git" / "config").write_text("[broken")
+
+    with pytest.raises(GitError, match="config"):
+        real.adapter.remove_worktree(str(folder), str(worktree), discard=True)
+
+    assert worktree.is_dir()
+
+
 def test_a_removal_git_refuses_fails_with_its_reason(real: World) -> None:
     worktree = made(real)
     (worktree / "folder").mkdir()
