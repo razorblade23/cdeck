@@ -32,12 +32,12 @@ class NewWorktree:
     directory: str  # of the checkout it was made from
 
 
-def directory_is_gone(path: str) -> bool:
-    """Whether there is nothing at all at the path, as when a Worktree's directory was deleted by
-    hand. Something there that can't be used, or can't be looked at, is not gone.
+def deleted_by_hand(worktree: str) -> bool:
+    """Whether nothing is left at a Worktree's path, so it holds nothing to lose. One that is
+    broken, or can't be looked at, is still there.
     """
     try:
-        os.lstat(path)
+        os.lstat(worktree)
     except FileNotFoundError:
         return True
     except OSError:
@@ -49,6 +49,12 @@ class Git(Protocol):
     def check_repository(self, directory: str) -> None:
         """Raise GitError, saying why, unless the directory is in the checkout of a git
         repository.
+        """
+        ...
+
+    def same_repository(self, directory: str, other: str) -> bool:
+        """Whether both directories are in checkouts of one git repository. False if either
+        can't be looked into.
         """
         ...
 
@@ -139,6 +145,12 @@ class GitCli:
 
     def check_repository(self, directory: str) -> None:
         _places(directory)
+
+    def same_repository(self, directory: str, other: str) -> bool:
+        try:
+            return _same_path(_places(directory).repository, _places(other).repository)
+        except GitError:
+            return False
 
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
         base = self._base(directory)
@@ -376,7 +388,7 @@ def _unregister_gone(directory: str, path: str) -> None:
     """Remove the repository's registration of the Worktree at the path, if it has one and the
     directory is gone. git refuses if it is locked.
     """
-    if not directory_is_gone(path):
+    if not deleted_by_hand(path):
         return
     for found, _ in _registered(directory):
         if _same_path(found, path):

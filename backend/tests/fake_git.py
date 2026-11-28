@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
-from cdeck.git import GitError, NewWorktree, directory_is_gone
+from cdeck.git import GitError, NewWorktree, deleted_by_hand
 
 
 @dataclass
@@ -113,6 +113,12 @@ class FakeGit:
     def check_repository(self, directory: str) -> None:
         self._repository(directory)
 
+    def same_repository(self, directory: str, other: str) -> bool:
+        try:
+            return self._shared(directory) == self._shared(other)
+        except GitError:
+            return False
+
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
         repository = self._begin_adding(directory)
         name, number = branch, 1
@@ -127,7 +133,7 @@ class FakeGit:
         self, directory: str, branch: str, old_path: str | None
     ) -> NewWorktree | None:
         repository = self._begin_adding(directory)
-        if old_path is not None and directory_is_gone(old_path):
+        if old_path is not None and deleted_by_hand(old_path):
             old = Path(old_path)
             if old in self.worktrees and self.worktrees[old][0] == repository:
                 if old in self.locked:
@@ -194,6 +200,14 @@ class FakeGit:
         made_for_it = worktree.base is not None and self.branches.get(key) == worktree.base
         if made_for_it and not self._is_checked_out(*key):
             del self.branches[key]
+
+    def _shared(self, directory: str) -> Path:
+        """The main checkout of the repository the directory, which may be in a Worktree, is in."""
+        path = Path(directory).resolve()
+        for top, (repository, _) in self.worktrees.items():
+            if path.is_dir() and path.is_relative_to(top):
+                return repository
+        return self._repository(directory)
 
     def _repository(self, directory: str) -> Path:
         """The top directory of the main checkout the directory is in."""

@@ -5,7 +5,7 @@ import unicodedata
 
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task
-from cdeck.git import Git, GitError, NewWorktree, directory_is_gone
+from cdeck.git import Git, GitError, NewWorktree, deleted_by_hand
 
 BRANCH_PREFIX = "cdeck/"
 MAX_SLUG_CHARACTERS = 40
@@ -32,7 +32,7 @@ def needs_new_worktree(project: Project, task: Task) -> bool:
     """
     if task.worktree_path is None:
         return project.parallel_sessions
-    return directory_is_gone(task.worktree_path)
+    return deleted_by_hand(task.worktree_path)
 
 
 def add_worktree(

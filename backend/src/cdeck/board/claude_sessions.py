@@ -9,7 +9,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
-from threading import Lock
 from typing import Any
 from uuid import uuid4
 
@@ -30,6 +29,7 @@ from cdeck.board.session_guards import (
 )
 from cdeck.board.starter_skills import is_offered
 from cdeck.board.tasks import get_task, move_into_now
+from cdeck.board.turns import turn_to_open
 from cdeck.board.worktrees import (
     add_worktree,
     branch_name,
@@ -334,16 +334,6 @@ def _sessions_to_stop(
     return [holder.id for holder in holders]
 
 
-_turns: dict[int, Lock] = {}
-
-
-def _turn_to_open(project_id: int) -> Lock:
-    """The lock that makes Starts and Resumes in one Project take turns, from the checks to the move
-    into Now, so that each sees the Session the one before it got.
-    """
-    return _turns.setdefault(project_id, Lock())
-
-
 def _openable_task(db: Session, task_id: int) -> tuple[Task, Project]:
     """A Task and its Project, refusing one the board lets no Session be opened for."""
     task = get_task(db, task_id)
@@ -469,9 +459,10 @@ def _open_session(
 
     The Session runs where `session_directory` says, which goes by the same reading of the Project,
     made under the write lock, as the check for other Sessions. A Worktree the Task needs and lacks,
-    as when the directory of its own is gone, is made in the request's turn, but with no lock held,
-    once no check refuses the request; then they are all made again. It becomes the Task's only if
-    the request succeeds, and is removed otherwise.
+    as when the directory of its own is gone, is made in the request's turn, which also keeps the
+    Project's working directory as it is, but with no lock held, once no check refuses the request;
+    then they are all made again. It becomes the Task's only if the request succeeds, and is
+    removed otherwise.
 
     With Parallel Sessions off, a Project has room for one Session: with
     `options.stop_other_session`, one that another Task of the Project has is stopped first, and
@@ -495,7 +486,7 @@ def _open_session(
     identity = (project_id, asked_for.created_at)  # a deleted Task's id is given out again
     prepared = prepare(asked_for)
     db.rollback()  # no transaction stays open while waiting for a turn
-    with _turn_to_open(project_id):
+    with turn_to_open(project_id):
         as_requested = prepared.as_requested
         new_worktree: NewWorktree | None = None  # made by this request, and not yet the Task's
         try:
