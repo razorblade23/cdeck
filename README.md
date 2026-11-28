@@ -366,6 +366,10 @@ Only files that git ignores **and** `.worktreeinclude` matches are copied, as th
 
 If the working directory is a subfolder of the repository, Sessions run in the same subfolder of the Worktree, and are refused if the Worktree has none, as when nothing in it is committed. [Starter skills](#settings) are still listed from the Project's working directory, so a skill that is not committed there may be offered and be unknown in a Worktree.
 
+#### In the Task panel
+
+The Task panel of a Task that has a Worktree shows the **Worktree directory** and the **Worktree branch**, each with a **Copy** button, with the switch off too. Should copying fail, the text is left selected, to copy by hand. The directory is the top of the Worktree, also when Sessions run in a subfolder of it, and the branch is the one the Worktree was made on, even if you have switched branches inside it since. A Task without a Worktree shows neither.
+
 #### Reuse and Resume
 
 A Task has one Worktree, and every later Session of it runs there, with the uncommitted changes the last one left. Its branch is fixed when it is made: renaming the Task changes nothing, and if you switch branches inside the Worktree, cdeck leaves it so.

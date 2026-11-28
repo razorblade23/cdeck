@@ -732,6 +732,10 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             handoff_note: components["schemas"]["HandoffNote"] | null;
+            /** Worktree Path */
+            worktree_path: string | null;
+            /** Worktree Branch */
+            worktree_branch: string | null;
             /** Project Name */
             project_name: string;
         };
@@ -971,6 +975,10 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             handoff_note: components["schemas"]["HandoffNote"] | null;
+            /** Worktree Path */
+            worktree_path: string | null;
+            /** Worktree Branch */
+            worktree_branch: string | null;
         };
         /**
          * TaskStart
