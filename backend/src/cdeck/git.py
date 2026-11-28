@@ -3,6 +3,7 @@
 import contextlib
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -38,9 +39,12 @@ class Git(Protocol):
         ...
 
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
-        """Make a new branch at the HEAD of the checkout holding the directory, and a Worktree
-        of that repository with it checked out, in a new directory outside the repository. The
-        branch is named `branch`, with a number added if that name is taken. No branch,
+        """Make a new branch, and a Worktree of the repository of the checkout holding the
+        directory with it checked out, in a new directory outside the repository. The branch is
+        named `branch`, with a number added if that name is taken. It starts at the default
+        branch of the remote `origin`, which is fetched first, or, if that branch is unknown or
+        the fetch fails, at the HEAD of the checkout. The Worktree gets copies of the files git
+        ignores in the checkout that the `.worktreeinclude` at its top matches. No branch,
         directory or Worktree that was there before is used or changed. This takes a while.
 
         Raises GitError if it can't, having removed whatever it made.
@@ -75,6 +79,9 @@ LOCKED_TIMEOUT_SECONDS = 1.0
 QUERY_TIMEOUT_SECONDS = 10.0
 # For making or removing a Worktree, which writes out or deletes every file of a checkout.
 WORKTREE_TIMEOUT_SECONDS = 120.0
+NETWORK_TIMEOUT_SECONDS = 60.0  # for each command that talks to a remote
+REMOTE = "origin"  # the one whose default branch a new branch starts from
+INCLUDE_FILE = ".worktreeinclude"  # names the ignored files a new Worktree gets copies of
 KILL_SECONDS = 1.0  # for a git told to stop to clean up after itself, before it is killed
 MAX_ERROR_CHARACTERS = 500  # of what a failed git printed, for the user
 
@@ -92,17 +99,19 @@ class GitCli:
         *,
         add_timeout_seconds: float = WORKTREE_TIMEOUT_SECONDS,
         ref_timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
+        network_timeout_seconds: float = NETWORK_TIMEOUT_SECONDS,
     ) -> None:
         default = os.path.join(data_directory(), "worktrees")
         self._worktrees_dir = os.path.abspath(worktrees_dir or default)
         self._add_timeout_seconds = add_timeout_seconds
+        self._network_timeout_seconds = network_timeout_seconds  # for a command that needs it
         self._ref_timeout_seconds = ref_timeout_seconds  # for making or deleting a branch
 
     def check_repository(self, directory: str) -> None:
         _places(directory)
 
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
-        base = _head(directory)
+        base = self._base(directory)
         name = _make_branch(directory, branch, base, self._ref_timeout_seconds)
         path = None
         try:
@@ -112,6 +121,7 @@ class GitCli:
                 *("worktree", "add", "--quiet", "--", path, name),
                 timeout_seconds=self._add_timeout_seconds,
             )
+            _copy_included_files(directory, path)
         except BaseException:
             # Forced twice: a git that was killed leaves its half-made Worktree locked.
             unwanted = NewWorktree(path or "", name, base, directory)
@@ -143,6 +153,36 @@ class GitCli:
 
     def discard_worktree(self, worktree: NewWorktree) -> None:
         _remove(worktree, force=1, ref_timeout_seconds=self._ref_timeout_seconds)
+
+    def _base(self, directory: str) -> str:
+        """The commit a new branch is to start from: that of the default branch of `origin`,
+        just fetched, or else the HEAD of the checkout holding the directory.
+        """
+        try:
+            # Asked first, as git takes the name of no remote for that of a directory.
+            _query(directory, "remote", "get-url", REMOTE)
+            self._ask_remote(directory, "fetch", "--quiet", "--no-recurse-submodules", REMOTE)
+            return _commit(directory, self._default_branch_ref(directory))
+        except GitError:
+            return _head(directory)
+
+    def _default_branch_ref(self, directory: str) -> str:
+        """The ref that follows the default branch of `origin`: the branch `origin` names now,
+        or, if it can't be asked or names none, the one the repository has noted for it.
+
+        Raises GitError if neither is known.
+        """
+        try:
+            listed = self._ask_remote(directory, "ls-remote", "--symref", REMOTE, "HEAD")
+        except GitError:
+            listed = ""
+        named = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", listed, re.MULTILINE)
+        if named:
+            return f"refs/remotes/{REMOTE}/{named[1]}"
+        return _query(directory, "symbolic-ref", f"refs/remotes/{REMOTE}/HEAD").strip()
+
+    def _ask_remote(self, directory: str, *args: str) -> str:
+        return _run(directory, *args, timeout_seconds=self._network_timeout_seconds)
 
     def _make_directory(self, name: str) -> str:
         """A new, empty directory for a Worktree, which no other call can be given."""
@@ -187,10 +227,58 @@ def _same_path(one: str, other: str) -> bool:
 def _head(directory: str) -> str:
     """The commit at the HEAD of the checkout holding the directory."""
     try:
-        output = _query(directory, "rev-parse", "--verify", "HEAD^{commit}")
+        return _commit(directory, "HEAD")
     except GitError as error:
         raise GitError(f"Could not find a commit at HEAD in {directory}: {error}") from error
-    return output.strip()
+
+
+def _commit(directory: str, ref: str) -> str:
+    """The commit the ref leads to."""
+    return _query(directory, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+
+
+def _copy_included_files(directory: str, worktree: str) -> None:
+    """Copy into the Worktree the files of the checkout holding the directory that git ignores
+    and the `.worktreeinclude` at its top matches, links as links. A file the Worktree already
+    has is left. Without a `.worktreeinclude` nothing is copied.
+
+    Raises GitError if a file can't be copied.
+    """
+    top = _query(directory, "rev-parse", "--path-format=absolute", "--show-toplevel")
+    top = top.removesuffix("\n")
+    include = os.path.join(top, INCLUDE_FILE)
+    if not os.path.isfile(include):
+        return
+    # git reads both sets of patterns, but only one at a time.
+    matched = _ignored_files(top, f"--exclude-from={include}")
+    if not matched:
+        return
+    inside = os.path.join(os.path.realpath(worktree), "")
+    for name in sorted(matched & _ignored_files(top, "--exclude-standard")):
+        target = os.path.join(worktree, name)
+        parent = os.path.dirname(target)
+        # A link committed there must not lead the copy elsewhere, as into the main checkout.
+        if not os.path.join(os.path.realpath(parent), "").startswith(inside):
+            raise GitError(f"Could not copy {name}: it would land outside the Worktree.")
+        try:
+            os.makedirs(parent, exist_ok=True)
+            if not os.path.lexists(target):
+                shutil.copy2(os.path.join(top, name), target, follow_symlinks=False)
+        except OSError as error:
+            raise GitError(f"Could not copy {name} into the Worktree: {error}") from error
+
+
+def _ignored_files(top: str, patterns: str) -> set[str]:
+    """The untracked files of the checkout that the patterns, given as an option of
+    `git ls-files`, match: their paths relative to its top directory.
+    """
+    output = _run(
+        top,
+        *("ls-files", "-z", "--others", "--ignored", patterns),
+        timeout_seconds=WORKTREE_TIMEOUT_SECONDS,
+    )
+    # A name ending in a slash is a repository inside this one, whose files are its own.
+    return {name for name in output.split("\0") if name and not name.endswith("/")}
 
 
 def _make_branch(directory: str, branch: str, base: str, timeout_seconds: float) -> str:
