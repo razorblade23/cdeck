@@ -1,9 +1,9 @@
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks
 from cdeck.board.claude_sessions import SessionStates
@@ -36,6 +36,14 @@ class TaskRead(BaseModel):
     session_state: SessionState | None
     session_state_since: datetime | None  # when that state began; None without one
     handoff_note: HandoffNote | None  # None for a Task without one
+    worktree_path: str | None  # the directory of its Worktree; None for a Task without one
+    worktree_branch: str | None  # the branch that Worktree was made on; None without one
+
+    @model_validator(mode="after")
+    def _no_branch_without_a_worktree(self) -> Self:
+        if self.worktree_path is None:
+            self.worktree_branch = None
+        return self
 
 
 class NowTaskRead(TaskRead):
