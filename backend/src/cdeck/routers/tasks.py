@@ -5,7 +5,7 @@ from typing import Any, Self
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, model_validator
 
-from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks
+from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks, worktrees
 from cdeck.board.claude_sessions import SessionStates
 from cdeck.board.models import ColumnName, HandoffNote, Task
 from cdeck.routers.deps import GitDep, GitHubDep, SessionDep, SessionHostDep
@@ -222,6 +222,18 @@ def delete_task(
 ):
     tasks.delete_task(session, host, task_id, stop_session)
     return Response(status_code=204)
+
+
+@router.delete("/tasks/{task_id}/worktree", response_model=TaskRead)
+def remove_worktree(
+    task_id: int,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+    discard_unfinished: bool = False,  # remove it even if it holds unfinished work
+):
+    worktrees.remove_worktree(session, host, git, task_id, discard_unfinished=discard_unfinished)
+    return _read_task(tasks.get_task(session, task_id), host)
 
 
 @router.post("/tasks/{task_id}/link", response_model=TaskRead)

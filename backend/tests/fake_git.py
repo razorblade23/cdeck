@@ -41,6 +41,14 @@ class FakeGit:
         self.during_add: Callable[[], object] | None = None
         # Called once, as a Worktree is about to be discarded.
         self.during_discard: Callable[[], object] | None = None
+        # Every Worktree `remove_worktree` removed or deleted, in order.
+        self.removed: list[Path] = []
+        # Set to make every `remove_worktree` fail with this message.
+        self.remove_failure: str | None = None
+        # Called once, as `remove_worktree` is about to remove a Worktree.
+        self.during_remove: Callable[[], object] | None = None
+        # Set to make every Worktree's state unable to be checked, for this reason.
+        self.unchecked_failure: str | None = None
 
     def make_repository(self, directory: Path) -> None:
         """Make the directory the main checkout of a repository with one commit."""
@@ -208,6 +216,50 @@ class FakeGit:
         made_for_it = worktree.base is not None and self.branches.get(key) == worktree.base
         if made_for_it and not self._is_checked_out(*key):
             del self.branches[key]
+
+    def unfinished_work(self, worktree: str) -> str | None:
+        if deleted_by_hand(worktree):
+            return None
+        path = Path(worktree)
+        if path.resolve() not in self.worktrees or not (path / ".git").is_file():
+            return f"its state can't be checked: {worktree} is not a working Worktree."
+        if self.unchecked_failure is not None:
+            return f"its state can't be checked: {self.unchecked_failure}"
+        if self._untracked_files(path):
+            return "it has uncommitted changes or untracked files."
+        return None
+
+    def _untracked_files(self, worktree: Path) -> list[Path]:
+        """Its files: as the fake commits only folders, any file but `.git` is untracked."""
+        return [found for found in worktree.rglob("*") if found.is_file() and found.name != ".git"]
+
+    def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
+        hook, self.during_remove = self.during_remove, None
+        if hook is not None:
+            hook()
+        if self.remove_failure is not None:
+            raise GitError(self.remove_failure)
+        path = Path(worktree)
+        try:
+            repository = self._repository(directory)
+        except GitError:
+            repository = None
+        if repository is not None and self.worktrees.get(path, (None,))[0] == repository:
+            if path in self.locked:
+                raise GitError(f"fatal: cannot remove a locked working tree: {path}")
+            if not discard and path.is_dir() and self._untracked_files(path):
+                raise GitError(f"fatal: '{path}' contains modified or untracked files")
+            del self.worktrees[path]
+            self.removed.append(path)
+            shutil.rmtree(path, ignore_errors=True)
+            return
+        if deleted_by_hand(worktree):
+            return
+        if not discard:
+            raise GitError(f"{worktree} is not a Worktree of the repository at {directory}.")
+        self.worktrees.pop(path, None)
+        self.removed.append(path)
+        shutil.rmtree(path)
 
     def _shared(self, directory: str) -> Path:
         """The main checkout of the repository the directory, which may be in a Worktree, is in."""

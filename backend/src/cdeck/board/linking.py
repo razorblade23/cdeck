@@ -47,10 +47,23 @@ def _open_issue(github: GitHub, repo: str, number: int) -> Issue:
 def _ensure_removes_no_session(
     session: Session, host: SessionHost, project_id: int, number: int
 ) -> None:
-    """Refuse a link whose removal of the Task now holding the Issue would orphan a Session."""
+    """Refuse a link whose removal of the Task now holding the Issue would orphan a Session or a
+    Worktree. One deleted by hand counts until it is forgotten.
+    """
     holders = [t for t in linked_tasks(session, project_id) if t.issue_number == number]
     if not holders:
         return  # nothing would be removed, so the Sessions don't matter
+    for holder in holders:
+        if holder.worktree_path is not None:
+            raise RuleViolation(
+                "link_would_remove_worktree",
+                f"Linking would delete the Task {holder.title!r}, which has a Worktree at "
+                f"{holder.worktree_path}. Remove the Worktree first.",
+                task_id=holder.id,
+                task_title=holder.title,
+                issue_number=number,
+                worktree=holder.worktree_path,
+            )
     live = live_task_ids(host)
     for holder in holders:
         if holder.id in live:
@@ -70,7 +83,7 @@ def link_task(
 ) -> Task:
     """Link a Local Task to the open Issue `number` in its Project's repo.
 
-    A Task already holding the Issue is removed, so it must have no live Session.
+    A Task already holding the Issue is removed, so it must have no live Session and no Worktree.
     A refusal changes nothing.
     """
     _, repo = _linkable(session, task_id)

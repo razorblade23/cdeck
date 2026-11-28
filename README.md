@@ -384,7 +384,17 @@ A Task has one Worktree, and every later Session of it runs there, with the unco
 
 **Resume** of a conversation begun in the main checkout makes a Worktree and continues the conversation there. Uncommitted changes in the main checkout stay there.
 
-cdeck does not yet remove Worktrees, not even when a Task is Done or deleted; remove one you no longer need with `git worktree remove`. A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+cdeck does not yet remove Worktrees on its own, not even when a Task is Done or deleted; remove one you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+
+#### Removing a Worktree
+
+The Task panel of a Task that has a Worktree and no live Session offers **Remove Worktree**, with the switch off too. It removes the Worktree's directory, with the files git ignores in it, such as installed dependencies, and keeps the Task's branch: no removal deletes a branch. The Task then has no Worktree. With the switch off its next Start or Resume runs in the main checkout; with it on, that makes a Worktree again with the Task's branch, as [after a deletion](#recreating-a-deleted-worktree). A Project whose Worktrees have all been removed can change its working directory.
+
+A Worktree holds **unfinished work** if it has uncommitted changes or untracked files (ignored files don't count), or a detached `HEAD` with commits that no local branch contains (a tag or remote-tracking branch doesn't count), or if cdeck can't check, as when git fails or the repository is gone. cdeck asks before discarding unfinished work, and removes nothing if you decline. A Worktree whose directory you deleted yourself holds nothing to lose: removing it needs no confirmation, and only forgets it and removes your repository's registration of it. If the repository no longer knows the Worktree, as when it was moved or deleted, a confirmed removal deletes the directory itself.
+
+The removal is refused, with the reason, while the Task has a live Session, and while cdeck can't tell which Sessions are live, even if you confirmed. It is also refused while a Start or Resume in the Project is under way: try again once it is over. A Start or Resume asked for during a removal waits for it. If git refuses the removal, as for a locked Worktree (see `git worktree unlock`) or a file it isn't allowed to delete, it fails with git's reason and the Task keeps its Worktree. A confirmed discard overrides unfinished work but never a lock.
+
+**Link to issue** deletes the Task already holding that Issue, if there is one, so it is refused while that Task has a Worktree, even one whose directory you deleted: remove that Task's Worktree first. It is likewise refused while that Task has a live Session. A refused Link changes nothing.
 
 #### Recreating a deleted Worktree
 

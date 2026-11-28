@@ -236,6 +236,31 @@ export function useDeleteTask(taskId: number) {
   })
 }
 
+/**
+ * Remove a Task's Worktree, keeping its branch. With `discardUnfinished` false, one holding
+ * unfinished work is refused (see `unfinishedWorkRefusal`). A refusal's message says why.
+ */
+export function useRemoveWorktree(taskId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: (discardUnfinished: boolean) =>
+      apiDelete(`/tasks/${taskId}/worktree${discardUnfinished ? '?discard_unfinished=true' : ''}`),
+    // Also after a refusal, so the board shows a Session or a removal it didn't know of.
+    onSettled: refetchBoards,
+  })
+}
+
+/**
+ * What unfinished work a Worktree holds, carried by a refusal to remove it without discarding that
+ * (409 `worktree_unfinished`), or null for any other error.
+ */
+export function unfinishedWorkRefusal(error: unknown): string | null {
+  if (error instanceof ApiError && error.status === 409 && error.reason === 'worktree_unfinished') {
+    return (error.data?.unfinished as string | undefined) ?? ''
+  }
+  return null
+}
+
 /** Link a Local Task to an open Issue. A refusal's message says why. */
 export function useLinkTask(taskId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()

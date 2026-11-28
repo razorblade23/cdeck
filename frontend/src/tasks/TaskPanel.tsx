@@ -2,7 +2,14 @@ import { useState, type CSSProperties, type FormEvent, type ReactNode } from 're
 import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
 import { useProjects } from '../projects/api'
-import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
+import {
+  unfinishedWorkRefusal,
+  useDeleteTask,
+  useLinkTask,
+  useRemoveWorktree,
+  useUpdateTask,
+  type Task,
+} from './api'
 import { CommentsSection } from './Comments'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
@@ -91,9 +98,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
         </div>
       )}
       {alerts}
-      {task.worktree_path && (
-        <WorktreeSection path={task.worktree_path} branch={task.worktree_branch} />
-      )}
+      {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
       <div style={{ marginBottom: '0.75rem' }}>
         <HandoffNoteSection task={task} drafts={noteDrafts} />
       </div>
@@ -160,8 +165,28 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
   )
 }
 
-/** Where a Task's Worktree is and which branch it was made on, each to copy. */
-function WorktreeSection({ path, branch }: { path: string; branch: string | null }) {
+/**
+ * Where a Task's Worktree is and which branch it was made on, each to copy, and, while the Task has
+ * no live Session, **Remove Worktree**, which asks first if that would discard unfinished work.
+ */
+function WorktreeSection({ task, path }: { task: Task; path: string }) {
+  const remove = useRemoveWorktree(task.id)
+  const branch = task.worktree_branch
+
+  function removeWorktree() {
+    remove.mutate(false, {
+      onError: (error) => {
+        const unfinished = unfinishedWorkRefusal(error)
+        if (unfinished === null) return
+        const question =
+          `The Worktree of "${task.title}" holds unfinished work: ${unfinished} ` +
+          'Remove it and discard that? Its branch is kept. This cannot be undone.'
+        if (window.confirm(question)) remove.mutate(true)
+        else remove.reset() // declining changes nothing, so there is nothing to report
+      },
+    })
+  }
+
   return (
     <section aria-label="Worktree" style={{ display: 'grid', gap: 4, marginBottom: '0.75rem' }}>
       <div>
@@ -173,6 +198,21 @@ function WorktreeSection({ path, branch }: { path: string; branch: string | null
           Worktree branch
           <CopyableText text={branch} copyLabel="Copy Worktree branch" />
         </div>
+      )}
+      {remove.error && unfinishedWorkRefusal(remove.error) === null && (
+        <p role="alert" style={{ color: 'crimson', margin: 0, overflowWrap: 'anywhere' }}>
+          Could not remove the Worktree: {remove.error.message}
+        </p>
+      )}
+      {task.has_session === false && (
+        <button
+          type="button"
+          onClick={removeWorktree}
+          disabled={remove.isPending}
+          style={{ justifySelf: 'start' }}
+        >
+          {remove.isPending ? 'Removing…' : 'Remove Worktree'}
+        </button>
       )}
     </section>
   )

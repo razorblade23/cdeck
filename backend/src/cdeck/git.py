@@ -111,6 +111,27 @@ class Git(Protocol):
         """
         ...
 
+    def unfinished_work(self, worktree: str) -> str | None:
+        """Why the Worktree, given its top directory, holds unfinished work, or None if it holds
+        none: it has uncommitted changes or untracked files, files git ignores aside, or a
+        detached HEAD with commits no local branch contains, or its state can't be checked. One
+        deleted by hand holds none.
+        """
+        ...
+
+    def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
+        """Remove the Worktree, given its top directory, of the repository of the checkout holding
+        `directory`, with the files git ignores in it. No branch is removed.
+
+        Without `discard`, git refuses one holding uncommitted changes or untracked files. With
+        it, that is removed all the same, as is a Worktree the repository no longer knows, as
+        when the repository was moved or deleted. Of one deleted by hand, only the registration
+        is removed. A locked Worktree is never removed.
+
+        Raises GitError, with git's reason, if it can't be removed.
+        """
+        ...
+
 
 class _Refused(GitError):
     """git ran to its end and failed."""
@@ -229,6 +250,42 @@ class GitCli:
 
     def discard_worktree(self, worktree: NewWorktree) -> None:
         _remove(worktree, force=1, ref_timeout_seconds=self._ref_timeout_seconds)
+
+    def unfinished_work(self, worktree: str) -> str | None:
+        if deleted_by_hand(worktree):
+            return None
+        try:
+            top = _query(worktree, "rev-parse", "--path-format=absolute", "--show-toplevel")
+            # git looks upwards, so a directory that is no Worktree may be inside another checkout.
+            if not _same_path(top.removesuffix("\n"), worktree):
+                return f"its state can't be checked: {worktree} is not a working Worktree."
+            if _query(worktree, "status", "--porcelain", "--untracked-files=all"):
+                return "it has uncommitted changes or untracked files."
+            if _query(worktree, "rev-list", "--max-count=1", "HEAD", "--not", "--branches"):
+                return "it has commits that no branch contains."
+        except GitError as error:
+            return f"its state can't be checked: {error}"
+        return None
+
+    def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
+        if _is_registered(directory, worktree):
+            # Forced once at most: twice would remove a locked one.
+            force = ["--force"] if discard else []
+            _run(
+                directory,
+                *("worktree", "remove", *force, "--", worktree),
+                timeout_seconds=WORKTREE_TIMEOUT_SECONDS,
+            )
+            return
+        if deleted_by_hand(worktree):
+            return
+        if not discard:
+            raise GitError(f"{worktree} is not a Worktree of the repository at {directory}.")
+        # git can't remove it, and no lock of the repository's holds it.
+        try:
+            shutil.rmtree(worktree)
+        except OSError as error:
+            raise GitError(f"Could not delete {worktree}: {error}") from error
 
     def _base(self, directory: str) -> str:
         """The commit a new branch is to start from: that of the default branch of `origin`,
@@ -400,6 +457,21 @@ def _has_branch(directory: str, branch: str) -> bool:
     ref = f"refs/heads/{branch}"
     # Those under it are listed too.
     return ref in _query(directory, "for-each-ref", "--format=%(refname)", ref).splitlines()
+
+
+def _is_registered(directory: str, worktree: str) -> bool:
+    """Whether the repository of the checkout holding the directory has the Worktree registered.
+    False if there is no such repository, as when it was moved or deleted.
+
+    Raises GitError if that can't be found out.
+    """
+    if not os.path.isdir(directory):
+        return False
+    try:
+        registered = _registered(directory)
+    except _Refused:  # no repository there
+        return False
+    return any(_same_path(found, worktree) for found, _ in registered)
 
 
 def _unregister_gone(directory: str, path: str, timeout_seconds: float) -> None:
