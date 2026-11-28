@@ -217,7 +217,7 @@ def test_the_working_directory_cannot_be_changed_while_a_session_is_opened(
     refusal = meanwhile.response()
     assert (refusal.status_code, refusal.json()["reason"]) == (409, "session_opening")
     assert "A Session is being opened" in refusal.json()["message"]
-    assert "try again" in refusal.json()["message"]
+    assert "nothing was done: try again" in refusal.json()["message"]
     assert shown(client, project["id"]) == project
     [path] = git.worktrees
     assert session_host.launches[-1].working_dir == str(path)

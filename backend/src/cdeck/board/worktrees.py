@@ -7,8 +7,7 @@ and Sync can import it.
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from threading import Thread
 
 from sqlalchemy import Engine
@@ -18,7 +17,7 @@ from cdeck.board.errors import DomainError, NotFound, RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project
 from cdeck.board.session_guards import live_task_ids
-from cdeck.board.turns import turn_to_open
+from cdeck.board.turns import project_turn
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, NewWorktree, deleted_by_hand
 from cdeck.session_host import SessionHost
@@ -96,26 +95,6 @@ def session_directory(git: Git, project: Project, task: Task, new: NewWorktree |
             task_id=task.id,
             worktree=worktree,
         ) from error
-
-
-@contextmanager
-def project_turn(project_id: int, *, wait: bool) -> Iterator[None]:
-    """Hold the Project's opening turn (see `turns`), so that no Session is opened in it
-    meanwhile. With `wait`, wait for an opening under way, which can take minutes; without it,
-    refuse. Take it before the database's write lock, never while holding that.
-    """
-    turn = turn_to_open(project_id)
-    if not turn.acquire(blocking=wait):
-        raise RuleViolation(
-            "session_opening",
-            "A Session is being opened in this Project, so its Worktree was not removed: try "
-            "again once it is open.",
-            project_id=project_id,
-        )
-    try:
-        yield
-    finally:
-        turn.release()
 
 
 def remove_worktree(

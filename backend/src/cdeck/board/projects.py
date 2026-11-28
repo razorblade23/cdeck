@@ -1,6 +1,6 @@
 import re
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +10,7 @@ from sqlmodel import Session, col, select
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
-from cdeck.board.turns import turn_to_open
+from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import unlink_all
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
@@ -157,7 +157,7 @@ def update_project(
         # The turn, if it is to be held, is taken before the write lock.
         holding = _changes_working_dir(get_project(session, project_id), changes)
         if holding:
-            held.enter_context(_no_session_being_opened(project_id))
+            held.enter_context(project_turn(project_id, wait=False))
         session.rollback()  # the lock is taken in a transaction of its own
         lock_out_other_changes(session)  # a Sync or link must not add to what is unlinked
         project = get_project(session, project_id)
@@ -165,7 +165,7 @@ def update_project(
         forgotten: list[str] = []  # the paths of Worktrees deleted by hand
         if _changes_working_dir(project, changes):
             if not holding:  # another edit changed it between the two readings
-                held.enter_context(_no_session_being_opened(project_id))
+                held.enter_context(project_turn(project_id, wait=False))
             # Before anything else is changed, which the queries here would flush.
             working_dir = _check_working_dir(changes["working_dir"])
             forgotten = _forget_worktrees(session, project_id)
@@ -200,25 +200,6 @@ def update_project(
 
 def _changes_working_dir(project: Project, changes: dict[str, Any]) -> bool:
     return "working_dir" in changes and changes["working_dir"] != project.working_dir
-
-
-@contextmanager
-def _no_session_being_opened(project_id: int) -> Iterator[None]:
-    """Hold off the Project's openings, refusing if one is under way rather than waiting for it,
-    which could take minutes.
-    """
-    turn = turn_to_open(project_id)
-    if not turn.acquire(blocking=False):
-        raise RuleViolation(
-            "session_opening",
-            "A Session is being opened in this Project, so its working directory was not changed: "
-            "try again once it is open.",
-            project_id=project_id,
-        )
-    try:
-        yield
-    finally:
-        turn.release()
 
 
 def _forget_worktrees(session: Session, project_id: int) -> list[str]:

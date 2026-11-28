@@ -34,8 +34,9 @@ from cdeck.board.tasks import (
     place_task,
     update_linked_task,
 )
+from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import linked_tasks, make_local
-from cdeck.board.worktrees import project_turn, remove_done_worktree, remove_worktree_in_turn
+from cdeck.board.worktrees import remove_done_worktree, remove_worktree_in_turn
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot

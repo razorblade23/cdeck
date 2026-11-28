@@ -17,6 +17,7 @@ from test_tasks import make_task
 from test_worktree_concurrency import client, while_adding  # noqa: F401  (fixture)
 from test_worktree_deletion import delete, deleted
 from test_worktree_removal import with_worktree
+from test_worktree_removal_concurrency import BUSY_MESSAGE
 
 
 @pytest.fixture
@@ -40,6 +41,7 @@ def test_deleting_a_task_with_a_worktree_while_a_session_is_being_opened_is_refu
     assert meanwhile.got_through is True  # refused at once, rather than waiting
     refusal = meanwhile.response()
     assert (refusal.status_code, refusal.json()["reason"]) == (409, "session_opening")
+    assert refusal.json()["message"] == BUSY_MESSAGE
     assert client.get(f"/api/tasks/{task['id']}").json()["worktree_path"] == str(worktree)
     assert worktree.is_dir()
 

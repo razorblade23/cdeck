@@ -10,7 +10,7 @@ from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from sqlmodel import Session
-from test_parallel_sessions import switched_on
+from test_parallel_sessions import switched_on, update
 from test_start import start, started
 from test_start_concurrency import Meanwhile
 from test_tasks import make_task
@@ -19,6 +19,11 @@ from test_worktree_removal import remove, with_worktree
 from test_worktree_sessions import directory
 
 from cdeck.board.worktrees import remove_worktree
+
+BUSY_MESSAGE = (
+    "A Session is being opened, a Worktree removed or the working directory changed in this "
+    "Project, so nothing was done: try again once that is through."
+)
 
 
 @pytest.fixture
@@ -42,6 +47,7 @@ def test_a_removal_while_a_session_is_being_opened_in_the_project_is_refused(
     assert meanwhile.got_through is True  # refused at once, rather than waiting
     refusal = meanwhile.response()
     assert (refusal.status_code, refusal.json()["reason"]) == (409, "session_opening")
+    assert refusal.json()["message"] == BUSY_MESSAGE
     assert worktree.is_dir()
     assert git.removed == []
 
@@ -110,3 +116,24 @@ def test_a_removal_that_waits_for_the_turn_goes_ahead_once_the_opening_is_throug
     assert meanwhile.got_through is False  # it waited for the opening
     assert not worktree.exists()
     assert client.get(f"/api/tasks/{task['id']}").json()["worktree_path"] is None
+
+
+def test_a_working_directory_change_during_a_removal_is_refused_saying_what_holds_it(
+    client: TestClient,  # noqa: F811
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    tmp_path: Path,
+) -> None:
+    task, _ = with_worktree(client, session_host, project)
+    other = tmp_path / "other"
+    git.make_repository(other)
+    meanwhile = Meanwhile(lambda: update(client, project["id"], working_dir=str(other)))
+    git.during_remove = meanwhile
+
+    assert remove(client, task["id"]).status_code == 200
+
+    assert meanwhile.got_through is True  # refused at once, rather than waiting
+    refusal = meanwhile.response().json()
+    assert refusal["reason"] == "session_opening"
+    assert refusal["message"] == BUSY_MESSAGE

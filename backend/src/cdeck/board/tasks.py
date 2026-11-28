@@ -13,10 +13,10 @@ from cdeck.board.session_guards import (
     end_session_storing_conversation,
     live_task_ids,
 )
+from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import issue_fields, linked_tasks
 from cdeck.board.worktrees import (
     check_unfinished_work,
-    project_turn,
     remove_done_worktree,
     remove_worktree_in_turn,
 )
