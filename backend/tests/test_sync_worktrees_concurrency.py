@@ -8,21 +8,22 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from test_parallel_sessions import updated
 from test_start import start, started
 from test_start_concurrency import Meanwhile
 from test_sync import REPO, sync
-from test_sync_worktrees import assert_kept, project, with_worktrees  # noqa: F401  (fixture)
+from test_sync_worktrees import assert_kept, with_worktrees
 from test_tasks import make_task
-from test_worktree_concurrency import client, while_adding  # noqa: F401  (fixture)
+from worktree_helpers import updated, while_adding
+
+pytestmark = [pytest.mark.parallel_sessions(repo=True), pytest.mark.file_database]
 
 
 def test_a_sync_during_an_opening_in_the_project_keeps_the_task_without_waiting(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
     session_host: FakeSessionHost,
-    project: dict,  # noqa: F811
+    project: dict,
 ) -> None:
     [(task, worktree)] = with_worktrees(client, github, session_host, project, 1)
     other = make_task(client, project["id"], "opened")
@@ -42,11 +43,11 @@ def test_a_sync_during_an_opening_in_the_project_keeps_the_task_without_waiting(
 
 
 def test_a_start_during_the_removal_waits_until_the_task_is_gone(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
     session_host: FakeSessionHost,
-    project: dict,  # noqa: F811
+    project: dict,
 ) -> None:
     [(task, worktree)] = with_worktrees(client, github, session_host, project, 1)
     github.close_issue(REPO, 1, "not_planned")
@@ -63,11 +64,11 @@ def test_a_start_during_the_removal_waits_until_the_task_is_gone(
 
 @pytest.mark.parametrize("change", ["its repo is unlinked", "a Session of it appears"])
 def test_a_task_changed_while_its_worktree_is_removed_is_kept(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
     session_host: FakeSessionHost,
-    project: dict,  # noqa: F811
+    project: dict,
     change: str,
 ) -> None:
     [(task, worktree)] = with_worktrees(client, github, session_host, project, 1)

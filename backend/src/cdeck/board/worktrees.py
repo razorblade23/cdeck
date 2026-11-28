@@ -1,24 +1,24 @@
 """The rules for Worktrees: which directory a Task's Session runs in, and when one is removed.
 
-Of the other rules it imports only those for Projects, so that those for Tasks, Sessions, linking
-and Sync can import it.
+Of the other rules it imports only those for Projects and the low-level ones, so that those for
+Tasks, Sessions, linking and Sync can import it.
 """
 
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from threading import Thread
 
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board.errors import DomainError, NotFound, RuleViolation
+from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project
 from cdeck.board.session_guards import live_task_ids
-from cdeck.board.turns import turn_to_open
+from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, identity_of
+from cdeck.board.turns import project_turn
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, NewWorktree, deleted_by_hand
 from cdeck.session_host import SessionHost
@@ -98,26 +98,6 @@ def session_directory(git: Git, project: Project, task: Task, new: NewWorktree |
         ) from error
 
 
-@contextmanager
-def project_turn(project_id: int, *, wait: bool) -> Iterator[None]:
-    """Hold the Project's opening turn (see `turns`), so that no Session is opened in it
-    meanwhile. With `wait`, wait for an opening under way, which can take minutes; without it,
-    refuse. Take it before the database's write lock, never while holding that.
-    """
-    turn = turn_to_open(project_id)
-    if not turn.acquire(blocking=wait):
-        raise RuleViolation(
-            "session_opening",
-            "A Session is being opened in this Project, so its Worktree was not removed: try "
-            "again once it is open.",
-            project_id=project_id,
-        )
-    try:
-        yield
-    finally:
-        turn.release()
-
-
 def remove_worktree(
     db: Session,
     host: SessionHost,
@@ -131,11 +111,11 @@ def remove_worktree(
     only with `wait_for_turn`. See `remove_worktree_in_turn`. Callable from a request or a
     background thread; the caller must hold no write lock.
     """
-    project_id = _task(db, task_id).project_id
+    identity = identity_of(get_task(db, task_id))
     db.rollback()  # no transaction stays open while waiting for the turn
-    with project_turn(project_id, wait=wait_for_turn):
+    with project_turn(identity[0], wait=wait_for_turn):
         remove_worktree_in_turn(
-            db, host, git, task_id, project_id, discard_unfinished=discard_unfinished
+            db, host, git, task_id, identity, discard_unfinished=discard_unfinished
         )
 
 
@@ -154,16 +134,16 @@ def remove_done_worktree(db: Session, host: SessionHost, git: Git, task_id: int)
         task = db.get(Task, task_id)
         if task is None or task.column != "done" or task.worktree_path is None:
             return False  # without waiting for a turn, which can take minutes
-        project_id = task.project_id
+        identity = identity_of(task)
         db.rollback()  # no transaction stays open while waiting for the turn
-        with project_turn(project_id, wait=True):
+        with project_turn(identity[0], wait=True):
             try:
                 remove_worktree_in_turn(
                     db,
                     host,
                     git,
                     task_id,
-                    project_id,
+                    identity,
                     discard_unfinished=False,
                     only_if_done=True,  # it may have left Done during the wait
                 )
@@ -223,14 +203,14 @@ def remove_worktree_in_turn(
     host: SessionHost,
     git: Git,
     task_id: int,
-    project_id: int,
+    identity: TaskIdentity,
     *,
     discard_unfinished: bool,
     only_if_done: bool = False,
 ) -> None:
     """Remove the Task's Worktree, keeping its branch, and commit that the Task has none. The
-    caller holds the turn (`project_turn`) of the Project with `project_id`, the Task's, so no
-    Session is opened in the Worktree meanwhile, and no write lock.
+    Task is the one with the `identity`, and the caller holds the turn (`project_turn`) of its
+    Project, so no Session is opened in the Worktree meanwhile, and no write lock.
 
     Refused while the Task has a live Session, or while the Sessions can't be queried, and, with
     `only_if_done`, for a Task that is not Done. One holding unfinished work, which includes one
@@ -240,9 +220,7 @@ def remove_worktree_in_turn(
     refusal changes nothing, and leaves no transaction open.
     """
     try:
-        _remove_worktree_in_turn(
-            db, host, git, task_id, project_id, discard_unfinished, only_if_done
-        )
+        _remove_worktree_in_turn(db, host, git, task_id, identity, discard_unfinished, only_if_done)
     except BaseException:
         db.rollback()
         raise
@@ -253,14 +231,12 @@ def _remove_worktree_in_turn(
     host: SessionHost,
     git: Git,
     task_id: int,
-    project_id: int,
+    identity: TaskIdentity,
     discard_unfinished: bool,
     only_if_done: bool,
 ) -> None:
     lock_out_other_changes(db)
-    task = _task(db, task_id)
-    if task.project_id != project_id:  # its id was given to a new Task, of another Project
-        raise NotFound("task_not_found", f"Task {task_id} was deleted.")
+    task = get_same_task(db, task_id, identity)
     worktree = task.worktree_path
     if worktree is None:
         raise RuleViolation("no_worktree", "This Task has no Worktree.", task_id=task_id)
@@ -312,10 +288,3 @@ def check_unfinished_work(
             unfinished=unfinished,
         )
     return unfinished
-
-
-def _task(db: Session, task_id: int) -> Task:
-    task = db.get(Task, task_id)
-    if task is None:
-        raise NotFound("task_not_found", f"Task {task_id} does not exist.")
-    return task

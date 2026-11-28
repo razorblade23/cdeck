@@ -104,7 +104,7 @@ def promote_idea(
                 spec.get("column", "later"),
                 position=spec.get("position"),
                 source_idea_id=idea.id,
-            )[0]
+            )
             for spec in new_tasks
         ]
         idea.state = "promoted"

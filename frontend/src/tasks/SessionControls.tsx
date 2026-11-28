@@ -28,7 +28,9 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
         <SessionStateMarker session={task} />
         <TerminalLink taskId={task.id} />
-        {task.attach_command && <AttachCommand command={task.attach_command} />}
+        {task.attach_command && (
+          <CopyableText text={task.attach_command} copyLabel="Copy attach command" />
+        )}
         <StopSession taskId={task.id} title={task.title} />
       </div>
     )
@@ -139,9 +141,4 @@ export function StopSession({
       )}
     </>
   )
-}
-
-/** The command that joins a Session from a terminal, with a button to copy it. */
-export function AttachCommand({ command }: { command: string }) {
-  return <CopyableText text={command} copyLabel="Copy attach command" />
 }

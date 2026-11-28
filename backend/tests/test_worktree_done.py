@@ -9,24 +9,19 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids, moved
 from httpx2 import Response
-from test_parallel_sessions import switched_on, updated
 from test_resume import resumed
 from test_start import started
 from test_tasks import board, make_task
-from test_worktree_removal import remove, removed, with_worktree
-from test_worktree_sessions import directory
+from worktree_helpers import (
+    directory,
+    remove,
+    removed,
+    shown_worktree,
+    updated,
+    with_worktree,
+)
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
-
-
-def shown_worktree(client: TestClient, task_id: int) -> tuple[str | None, bool]:
-    """The Worktree directory the Task API shows, and its unfinished-work mark."""
-    task = client.get(f"/api/tasks/{task_id}").json()
-    return task["worktree_path"], task["worktree_unfinished"]
+pytestmark = pytest.mark.parallel_sessions
 
 
 def kept_unfinished(

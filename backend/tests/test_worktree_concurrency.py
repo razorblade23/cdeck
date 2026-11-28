@@ -3,49 +3,21 @@
 Requests here overlap, so the app runs on a database file, as in `test_start_concurrency`.
 """
 
-from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from fake_git import FakeGit
-from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids, move
 from httpx2 import Response
-from test_parallel_sessions import shown, switched_on, update, updated
 from test_projects import make_project
 from test_start import start, started
 from test_start_concurrency import Meanwhile
 from test_tasks import board, make_task, titles
+from worktree_helpers import shown, update, updated, while_adding
 
-from cdeck.config import Settings
-from cdeck.main import create_app
-
-
-@pytest.fixture
-def client(
-    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, git: FakeGit
-) -> Iterator[TestClient]:
-    settings = Settings(
-        database_url=f"sqlite:///{tmp_path / 'cdeck.db'}", frontend_dist=tmp_path / "no-dist"
-    )
-    app = create_app(settings, github=github, session_host=session_host, git=git)
-    with TestClient(app) as client:
-        yield client
-
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
-
-
-def while_adding(git: FakeGit, request: Callable) -> Meanwhile:
-    """Make the request while the next Worktree is being made."""
-    meanwhile = Meanwhile(request)
-    git.during_add = meanwhile
-    return meanwhile
+pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
 
 
 def test_the_board_can_be_changed_while_a_worktree_is_made(
@@ -217,7 +189,7 @@ def test_the_working_directory_cannot_be_changed_while_a_session_is_opened(
     refusal = meanwhile.response()
     assert (refusal.status_code, refusal.json()["reason"]) == (409, "session_opening")
     assert "A Session is being opened" in refusal.json()["message"]
-    assert "try again" in refusal.json()["message"]
+    assert "nothing was done: try again" in refusal.json()["message"]
     assert shown(client, project["id"]) == project
     [path] = git.worktrees
     assert session_host.launches[-1].working_dir == str(path)

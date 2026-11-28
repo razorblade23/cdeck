@@ -12,37 +12,20 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, open_and_sync
 from httpx2 import Response
-from test_parallel_sessions import switched_on, update, updated
 from test_start import started
 from test_sync import REPO
 from test_tasks import board, make_task
-from test_worktree_sessions import directory, run_once
+from worktree_helpers import (
+    directory,
+    remove,
+    removed,
+    run_once,
+    update,
+    updated,
+    with_worktree,
+)
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
-
-
-def remove(client: TestClient, task_id: int, discard_unfinished: bool | None = None) -> Response:
-    params = {} if discard_unfinished is None else {"discard_unfinished": discard_unfinished}
-    return client.delete(f"/api/tasks/{task_id}/worktree", params=params)
-
-
-def removed(client: TestClient, task_id: int, **options) -> dict:
-    """Remove Worktree, which must succeed."""
-    response = remove(client, task_id, **options)
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def with_worktree(
-    client: TestClient, session_host: FakeSessionHost, project: dict, title: str = "task"
-) -> tuple[dict, Path]:
-    """A Task with a Worktree and no live Session."""
-    task = make_task(client, project["id"], title)
-    return task, run_once(client, session_host, task["id"])
+pytestmark = pytest.mark.parallel_sessions
 
 
 def test_a_worktree_without_unfinished_work_is_removed_and_its_branch_kept(
@@ -142,6 +125,22 @@ def test_a_locked_worktree_is_refused_with_gits_reason(
 
     assert "cannot remove a locked working tree" in refusal["message"]
     assert worktree.is_dir() is not deleted
+
+
+def test_a_worktree_is_removed_though_the_main_checkout_no_longer_has_the_projects_folder(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    repository = Path(project["working_dir"])
+    git.make_branch(repository, "without")
+    git.commit_folder(repository, "apps")
+    updated(client, project["id"], working_dir=str(repository / "apps"))
+    task, worktree = with_worktree(client, session_host, project)
+    git.check_out(repository, "without")
+    shutil.rmtree(repository / "apps")  # as git does on that switch
+
+    assert removed(client, task["id"])["worktree_path"] is None
+    assert not worktree.exists()
+    assert git.worktrees_of(repository) == []
 
 
 def test_a_removal_git_refuses_fails_with_its_reason(

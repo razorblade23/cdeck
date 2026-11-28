@@ -36,8 +36,13 @@ def deleted_by_hand(worktree: str) -> bool:
     """Whether nothing is left at a Worktree's path, so it holds nothing to lose. One that is
     broken, or can't be looked at, is still there.
     """
+    return _is_gone(worktree)
+
+
+def _is_gone(path: str) -> bool:
+    """Whether it is certain that nothing is at the path."""
     try:
-        os.lstat(worktree)
+        os.lstat(path)
     except FileNotFoundError:
         return True
     except OSError:
@@ -52,9 +57,10 @@ class Git(Protocol):
         """
         ...
 
-    def same_repository(self, directory: str, other: str) -> bool:
-        """Whether both directories are in checkouts of one git repository. False if either
-        can't be looked into.
+    def different_repositories(self, directory: str, other: str) -> bool:
+        """Whether git confirms that the directories are in checkouts of two different
+        repositories. False if they are in one, and if either can't be looked into or is in no
+        repository, as then it can't tell.
         """
         ...
 
@@ -120,15 +126,17 @@ class Git(Protocol):
         ...
 
     def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
-        """Remove the Worktree, given its top directory, of the repository of the checkout holding
-        `directory`, with the files git ignores in it. No branch is removed.
+        """Remove the Worktree, given its top directory, with the files git ignores in it, through
+        the repository its `.git` file leads to. No branch is removed.
 
         Without `discard`, git refuses one holding uncommitted changes or untracked files. With
-        it, that is removed all the same, as is a Worktree the repository no longer knows, as
-        when the repository was moved or deleted. Of one deleted by hand, only the registration
-        is removed. A locked Worktree is never removed.
+        it, that is removed all the same, as is a Worktree that it is certain no repository
+        knows: the git directory its `.git` file names is gone, as when the repository was moved
+        or deleted. Of one deleted by hand, only the registration the repository of the checkout
+        holding `directory` has is removed. A locked Worktree is never removed.
 
-        Raises GitError, with git's reason, if it can't be removed.
+        Raises GitError, with git's reason, if it can't be removed, as when its repository can't
+        be asked.
         """
         ...
 
@@ -175,9 +183,9 @@ class GitCli:
     def check_repository(self, directory: str) -> None:
         _places(directory)
 
-    def same_repository(self, directory: str, other: str) -> bool:
+    def different_repositories(self, directory: str, other: str) -> bool:
         try:
-            return _same_path(_places(directory).repository, _places(other).repository)
+            return not _same_path(_places(directory).repository, _places(other).repository)
         except GitError:
             return False
 
@@ -268,20 +276,21 @@ class GitCli:
         return None
 
     def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
-        if _is_registered(directory, worktree):
-            # Forced once at most: twice would remove a locked one.
-            force = ["--force"] if discard else []
-            _run(
-                directory,
-                *("worktree", "remove", *force, "--", worktree),
-                timeout_seconds=WORKTREE_TIMEOUT_SECONDS,
-            )
-            return
         if deleted_by_hand(worktree):
+            # Only its registration is left, which the Worktree can't lead to any more.
+            if _is_registered(directory, worktree):
+                _remove_registered(directory, worktree, discard)
+            return
+        repository = _repository_of(worktree)
+        if repository is not None:
+            _remove_registered(repository, worktree, discard)
             return
         if not discard:
-            raise GitError(f"{worktree} is not a Worktree of the repository at {directory}.")
-        # git can't remove it, and no lock of the repository's holds it.
+            raise GitError(
+                f"{worktree} is not a Worktree of any repository: its repository was moved or "
+                "deleted."
+            )
+        # git can't remove it, and no lock of a repository's holds it.
         try:
             shutil.rmtree(worktree)
         except OSError as error:
@@ -472,6 +481,53 @@ def _is_registered(directory: str, worktree: str) -> bool:
     except _Refused:  # no repository there
         return False
     return any(_same_path(found, worktree) for found, _ in registered)
+
+
+def _repository_of(worktree: str) -> str | None:
+    """The git directory shared by the repository that has the Worktree, given its top directory,
+    as found from the Worktree itself; None if it is positively known that no repository has it:
+    the git directory its `.git` file names is gone, as when the repository was moved or deleted.
+
+    Raises GitError, with git's reason, if that can't be found out or it is no working Worktree.
+    """
+    named = _named_git_directory(worktree)
+    if named is not None and _is_gone(named):
+        return None
+    output = _run(
+        worktree,
+        *("rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"),
+        timeout_seconds=QUERY_TIMEOUT_SECONDS,
+    )
+    top, repository = output.split("\n")[:2]
+    # git looks upwards, so a directory that is no Worktree may be inside another checkout.
+    if not _same_path(top, worktree):
+        raise GitError(f"{worktree} is not a working Worktree.")
+    return repository
+
+
+def _named_git_directory(worktree: str) -> str | None:
+    """The git directory the Worktree's `.git` file names, or None if it has no such file or the
+    file can't be read.
+    """
+    try:
+        with open(os.path.join(worktree, ".git"), encoding="utf-8") as file:
+            first = file.readline()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not first.startswith("gitdir: "):
+        return None
+    return os.path.join(worktree, first.removeprefix("gitdir: ").rstrip("\n"))
+
+
+def _remove_registered(directory: str, worktree: str, discard: bool) -> None:
+    """Have the repository of the directory, which has the Worktree registered, remove it."""
+    # Forced once at most: twice would remove a locked one.
+    force = ["--force"] if discard else []
+    _run(
+        directory,
+        *("worktree", "remove", *force, "--", worktree),
+        timeout_seconds=WORKTREE_TIMEOUT_SECONDS,
+    )
 
 
 def _unregister_gone(directory: str, path: str, timeout_seconds: float) -> None:

@@ -1,6 +1,6 @@
 import re
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +10,7 @@ from sqlmodel import Session, col, select
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
-from cdeck.board.turns import turn_to_open
+from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import unlink_all
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
@@ -147,7 +147,8 @@ def update_project(
 
     The working directory can be changed only while the Project has no Worktree, one deleted by
     hand not counting, and no Session is being opened in it. Such a change forgets the deleted
-    Worktrees, and, unless it stays within the repository, the branches of the Project's Tasks.
+    Worktrees, and, if git confirms it is to another repository, the branches of the Project's
+    Tasks.
     Once it is saved, git's registrations of the forgotten Worktrees are removed where they can be.
 
     `on_new_repo` is called with the Project's id once saved, if its repo was set or changed.
@@ -156,7 +157,7 @@ def update_project(
         # The turn, if it is to be held, is taken before the write lock.
         holding = _changes_working_dir(get_project(session, project_id), changes)
         if holding:
-            held.enter_context(_no_session_being_opened(project_id))
+            held.enter_context(project_turn(project_id, wait=False))
         session.rollback()  # the lock is taken in a transaction of its own
         lock_out_other_changes(session)  # a Sync or link must not add to what is unlinked
         project = get_project(session, project_id)
@@ -164,7 +165,7 @@ def update_project(
         forgotten: list[str] = []  # the paths of Worktrees deleted by hand
         if _changes_working_dir(project, changes):
             if not holding:  # another edit changed it between the two readings
-                held.enter_context(_no_session_being_opened(project_id))
+                held.enter_context(project_turn(project_id, wait=False))
             # Before anything else is changed, which the queries here would flush.
             working_dir = _check_working_dir(changes["working_dir"])
             forgotten = _forget_worktrees(session, project_id)
@@ -201,25 +202,6 @@ def _changes_working_dir(project: Project, changes: dict[str, Any]) -> bool:
     return "working_dir" in changes and changes["working_dir"] != project.working_dir
 
 
-@contextmanager
-def _no_session_being_opened(project_id: int) -> Iterator[None]:
-    """Hold off the Project's openings, refusing if one is under way rather than waiting for it,
-    which could take minutes.
-    """
-    turn = turn_to_open(project_id)
-    if not turn.acquire(blocking=False):
-        raise RuleViolation(
-            "session_opening",
-            "A Session is being opened in this Project, so its working directory was not changed: "
-            "try again once it is open.",
-            project_id=project_id,
-        )
-    try:
-        yield
-    finally:
-        turn.release()
-
-
 def _forget_worktrees(session: Session, project_id: int) -> list[str]:
     """Forget the Project's Worktrees that were deleted by hand, and return their paths, refusing
     if any other is left: those are of the working directory the Project has.
@@ -243,14 +225,16 @@ def _forget_worktrees(session: Session, project_id: int) -> list[str]:
 
 
 def _forget_other_branches(session: Session, git: Git, project: Project, new_dir: str) -> None:
-    """Forget the branches of the Project's Tasks unless the new working directory is in the same
-    repository as the one it has: they are not of any other. git keeps them all.
+    """Forget the branches of the Project's Tasks if git confirms that the new working directory
+    is in another repository than the one it has: they are not of that one. Should git not tell,
+    they are kept, as a later Worktree uses its Task's branch only if the repository has it. git
+    keeps them all.
     """
     query = select(Task).where(
         Task.project_id == project.id, col(Task.worktree_branch).is_not(None)
     )
     tasks = list(session.exec(query))
-    if not tasks or git.same_repository(project.working_dir, new_dir):
+    if not tasks or not git.different_repositories(project.working_dir, new_dir):
         return
     for task in tasks:
         task.worktree_branch = None

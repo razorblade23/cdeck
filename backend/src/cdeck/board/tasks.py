@@ -1,11 +1,12 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlmodel import Session, col, select
 
 from cdeck.board import now_holds
-from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
+from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -13,10 +14,11 @@ from cdeck.board.session_guards import (
     end_session_storing_conversation,
     live_task_ids,
 )
+from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, identity_of
+from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import issue_fields, linked_tasks
 from cdeck.board.worktrees import (
     check_unfinished_work,
-    project_turn,
     remove_done_worktree,
     remove_worktree_in_turn,
 )
@@ -34,13 +36,6 @@ def _clean_title(title: str) -> str:
     if not title:
         raise InvalidInput("title_empty", "A Task needs a title.")
     return title
-
-
-def get_task(session: Session, task_id: int) -> Task:
-    task = session.get(Task, task_id)
-    if task is None:
-        raise NotFound("task_not_found", f"Task {task_id} does not exist.")
-    return task
 
 
 def read_task(session: Session, task_id: int) -> Task:
@@ -128,18 +123,32 @@ def _renumber(session: Session, tasks: list[Task]) -> None:
             session.add(task)
 
 
+@dataclass(frozen=True)
+class Swap:
+    """A Task swapped out of Now to make room for another, and the Column it went to."""
+
+    task_id: int
+    destination: str
+
+    @property
+    def done_task_id(self) -> int | None:
+        """The swapped Task's id if it was sent to Done, whose Worktree is then to be removed once
+        the Swap is committed (see `remove_done_worktree`).
+        """
+        return self.task_id if self.destination == "done" else None
+
+
 def _make_room_in_now(
     session: Session,
     entering: Task | None,
     swap_out_task_id: int | None,
     swap_destination: str | None,
-) -> int | None:
+) -> Swap | None:
     """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
 
     Slots held for Tasks whose Sessions are still opening count as taken. `entering` is the Task
-    being moved in (None when a new Task is being created). Returns the id of the Task swapped
-    out, or None if there was room. Nothing is changed unless the entry is allowed; the caller
-    commits.
+    being moved in (None when a new Task is being created). Returns the Swap made, or None if
+    there was room. Nothing is changed unless the entry is allowed; the caller commits.
     """
     if swap_destination is not None and swap_destination not in COLUMNS[1:]:
         raise InvalidInput(
@@ -174,8 +183,9 @@ def _make_room_in_now(
     ensure_not_archived(get_project(session, outgoing.project_id))
     if not fits(outgoing.id):
         raise _slot_held()
-    place_task(session, outgoing, swap_destination or "next", position=0)
-    return outgoing.id
+    destination = swap_destination or "next"
+    place_task(session, outgoing, destination, position=0)
+    return Swap(outgoing.id, destination)
 
 
 def _slot_held() -> RuleViolation:
@@ -192,15 +202,33 @@ def add_task(
     title: str,
     body: str | None,
     column: str,
-    swap_out_task_id: int | None = None,
-    swap_destination: str | None = None,
     position: int | None = None,
     source_idea_id: int | None = None,
-) -> tuple[Task, int | None]:
+) -> Task:
     """Add a Task to a Column (bottom unless `position` is given) without committing.
 
-    Now is counted across all Projects. Callers own the transaction, so several Tasks can be
-    added all-or-nothing. Returns the Task and the id of the one swapped out of Now, if one was.
+    Now is counted across all Projects, and a full one refuses the Task. Callers own the
+    transaction, so several Tasks can be added all-or-nothing.
+    """
+    task, _ = _add_task(
+        session, project_id, title, body, column, None, None, position, source_idea_id
+    )
+    return task
+
+
+def _add_task(
+    session: Session,
+    project_id: int,
+    title: str,
+    body: str | None,
+    column: str,
+    swap_out_task_id: int | None,
+    swap_destination: str | None,
+    position: int | None,
+    source_idea_id: int | None,
+) -> tuple[Task, Swap | None]:
+    """`add_task`, with a Swap if Now is full and one is given. Returns the Task and the Swap
+    made, if one was.
     """
     ensure_not_archived(get_project(session, project_id))
     title = _clean_title(title)
@@ -208,9 +236,9 @@ def add_task(
         raise InvalidInput("column_unknown", f"Unknown Column {column!r}.")
     if position is not None and position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
-    swapped_out = None
+    swap = None
     if column == "now":
-        swapped_out = _make_room_in_now(session, None, swap_out_task_id, swap_destination)
+        swap = _make_room_in_now(session, None, swap_out_task_id, swap_destination)
     task = Task(
         project_id=project_id,
         title=title,
@@ -224,7 +252,7 @@ def add_task(
     session.add(task)
     _renumber(session, target)
     session.flush()  # later Tasks in the same transaction must see this one (e.g. in the Now count)
-    return task, swapped_out
+    return task, swap
 
 
 def linked_issue_numbers(session: Session, project_id: int) -> set[int]:
@@ -318,12 +346,11 @@ def create_task(
     `remove_done_worktree`).
     """
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
-    task, swapped_out = add_task(
-        session, project_id, title, body, column, swap_out_task_id, swap_destination
+    task, swap = _add_task(
+        session, project_id, title, body, column, swap_out_task_id, swap_destination, None, None
     )
     session.commit()
-    if swapped_out is not None and swap_destination == "done":
-        remove_done_worktree(session, host, git, swapped_out)
+    _remove_swapped_done_worktree(session, host, git, swap)
     session.refresh(task)
     return task
 
@@ -394,9 +421,9 @@ def delete_task(
     lock_out_other_changes(session)  # the Task must not be linked or Started before it is deleted
     task = get_task(session, task_id)
     if task.worktree_path is None:
-        _delete_and_dismiss(session, host, task, stop_session)
+        _delete_and_dismiss(session, host, task, _ensure_stop_confirmed(host, task, stop_session))
         return
-    identity = (task.project_id, task.created_at)
+    identity = identity_of(task)
     session.rollback()  # the turn is taken before the write lock
     with project_turn(identity[0], wait=False):
         _delete_with_worktree(
@@ -409,7 +436,7 @@ def _delete_with_worktree(
     host: SessionHost,
     git: Git,
     task_id: int,
-    identity: tuple[int, datetime],
+    identity: TaskIdentity,
     stop_session: bool,
     discard_unfinished: bool,
 ) -> None:
@@ -417,31 +444,27 @@ def _delete_with_worktree(
     write lock held.
     """
     lock_out_other_changes(session)
-    task = _get_same_task(session, task_id, identity)
+    task = get_same_task(session, task_id, identity)
     worktree = task.worktree_path
-    if worktree is not None:  # else it was removed before the turn was taken
-        _ensure_stop_confirmed(host, task, stop_session)
-        session.rollback()
-        check_unfinished_work(git, task_id, worktree, discard_unfinished)  # before any stop
-        lock_out_other_changes(session)
-        task = _get_same_task(session, task_id, identity)
-        if _ensure_stop_confirmed(host, task, stop_session):
-            end_session_storing_conversation(session, host, task_id)
-        session.commit()  # the Task keeps that conversation if its removal goes no further
-        remove_worktree_in_turn(  # which checks again
-            session, host, git, task_id, identity[0], discard_unfinished=discard_unfinished
-        )
-        lock_out_other_changes(session)
-        task = _get_same_task(session, task_id, identity)
-    _delete_and_dismiss(session, host, task, stop_session)
-
-
-def _get_same_task(session: Session, task_id: int, identity: tuple[int, datetime]) -> Task:
-    """The Task with this Project and time of creation: ids are reused after deletion."""
-    task = get_task(session, task_id)
-    if (task.project_id, task.created_at) != identity:
-        raise NotFound("task_not_found", f"Task {task_id} was deleted.")
-    return task
+    if worktree is None:  # it was removed before the turn was taken
+        _delete_and_dismiss(session, host, task, _ensure_stop_confirmed(host, task, stop_session))
+        return
+    _ensure_stop_confirmed(host, task, stop_session)
+    session.rollback()
+    check_unfinished_work(git, task_id, worktree, discard_unfinished)  # before any stop
+    lock_out_other_changes(session)
+    task = get_same_task(session, task_id, identity)
+    if _ensure_stop_confirmed(host, task, stop_session):
+        end_session_storing_conversation(session, host, task_id)
+    session.commit()  # the Task keeps that conversation if its removal goes no further
+    remove_worktree_in_turn(  # which checks again
+        session, host, git, task_id, identity, discard_unfinished=discard_unfinished
+    )
+    lock_out_other_changes(session)
+    task = get_same_task(session, task_id, identity)
+    # Nothing is asked that could refuse now that the Worktree is gone. The Task had no live
+    # Session at its removal, and none can open while the turn is held.
+    _delete_and_dismiss(session, host, task, live=False)
 
 
 def _ensure_stop_confirmed(host: SessionHost, task: Task, stop_session: bool) -> bool:
@@ -460,14 +483,11 @@ def _ensure_stop_confirmed(host: SessionHost, task: Task, stop_session: bool) ->
     return live
 
 
-def _delete_and_dismiss(
-    session: Session, host: SessionHost, task: Task, stop_session: bool
-) -> None:
-    """Delete the Task, stopping its Session if confirmed, dismiss its Issue if it has one, and
-    commit. The caller holds the write lock.
+def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: bool) -> None:
+    """Delete the Task, stopping its Session if it has a `live` one, dismiss its Issue if it has
+    one, and commit. The caller holds the write lock.
     """
     task_id = task.id
-    live = _ensure_stop_confirmed(host, task, stop_session)
     if task.issue_number is not None:
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
     now_holds.note_leaving(session, task.id)
@@ -510,9 +530,9 @@ def move_task(
     if position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
     source = task.column
-    swapped_out = None
+    swap = None
     if column == "now" and source != "now":
-        swapped_out = _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+        swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination)
     place_task(session, task, column, position)
     stopping = stop_session and column == "done"
     if stopping:
@@ -520,24 +540,31 @@ def move_task(
     session.commit()
     if column == "done" and (source != "done" or stopping):
         remove_done_worktree(session, host, git, task_id)
-    if swapped_out is not None and swap_destination == "done":
-        remove_done_worktree(session, host, git, swapped_out)
+    _remove_swapped_done_worktree(session, host, git, swap)
     return get_task(session, task_id)
+
+
+def _remove_swapped_done_worktree(
+    session: Session, host: SessionHost, git: Git, swap: Swap | None
+) -> None:
+    """Once a Swap is committed, remove the Worktree of the Task it sent to Done if it can be."""
+    if swap is not None and swap.done_task_id is not None:
+        remove_done_worktree(session, host, git, swap.done_task_id)
 
 
 def move_into_now(
     session: Session, task: Task, swap_out_task_id: int | None, swap_destination: str | None
-) -> int | None:
+) -> Swap | None:
     """Move a Task to the bottom of Now, with a Swap if Now is full and one is given.
 
-    Returns the id of the Task swapped out, if one was. A Task already in Now keeps its place.
-    The caller owns the transaction.
+    Returns the Swap made, if one was. A Task already in Now keeps its place. The caller owns the
+    transaction.
     """
     if task.column == "now":
         return None
-    swapped_out = _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+    swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination)
     place_task(session, task, "now")
-    return swapped_out
+    return swap
 
 
 def place_task(

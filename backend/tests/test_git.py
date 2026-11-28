@@ -81,20 +81,36 @@ def test_the_checkouts_and_folders_of_a_repository_are_in_the_same_one(world: Wo
     made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
 
     for other in (world.repository / "folder", Path(made.path)):
-        assert world.adapter.same_repository(str(world.repository), str(other)) is True
-        assert world.adapter.same_repository(str(other), str(world.repository)) is True
+        assert world.adapter.different_repositories(str(world.repository), str(other)) is False
+        assert world.adapter.different_repositories(str(other), str(world.repository)) is False
 
 
-@pytest.mark.parametrize("name", ["elsewhere", "plain", "missing"])
-def test_nothing_else_is_in_the_same_repository(world: World, name: str) -> None:
+def test_a_checkout_of_another_repository_is_in_a_different_one(world: World) -> None:
+    other = world.root / "elsewhere"
+    world.repositories.make_repository(other)
+
+    assert world.adapter.different_repositories(str(world.repository), str(other)) is True
+    assert world.adapter.different_repositories(str(other), str(world.repository)) is True
+
+
+@pytest.mark.parametrize("name", ["plain", "missing"])
+def test_a_directory_in_no_repository_is_not_known_to_be_in_a_different_one(
+    world: World, name: str
+) -> None:
     other = world.root / name
-    if name == "elsewhere":
-        world.repositories.make_repository(other)
-    elif name == "plain":
+    if name == "plain":
         other.mkdir()
 
-    assert world.adapter.same_repository(str(world.repository), str(other)) is False
-    assert world.adapter.same_repository(str(other), str(world.repository)) is False
+    assert world.adapter.different_repositories(str(world.repository), str(other)) is False
+    assert world.adapter.different_repositories(str(other), str(world.repository)) is False
+
+
+def test_a_repository_git_cannot_read_is_not_known_to_be_a_different_one(real: World) -> None:
+    other = real.root / "elsewhere"
+    real.repositories.make_repository(other)
+    (other / ".git" / "config").write_text("[broken")
+
+    assert real.adapter.different_repositories(str(real.repository), str(other)) is False
 
 
 @pytest.mark.parametrize("name", ["plain", "missing"])
@@ -1182,6 +1198,62 @@ def test_a_worktree_of_a_moved_repository_is_deleted_on_a_discard(real: World) -
     real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
 
     assert not worktree.exists()
+
+
+def made_in_a_folder_gone_from_the_main_checkout(world: World) -> tuple[Path, Path]:
+    """A Worktree made for a folder of the repository, and that folder, which the main checkout
+    no longer has: it has switched to a branch without it.
+    """
+    world.repositories.make_branch(world.repository, "without")
+    world.repositories.commit_folder(world.repository, "folder")
+    folder = world.repository / "folder"
+    worktree = Path(world.adapter.add_worktree(str(folder), "cdeck/1").path)
+    world.repositories.check_out(world.repository, "without")
+    shutil.rmtree(folder, ignore_errors=True)  # git does that itself; the fake does not
+    assert not folder.exists()
+    return folder, worktree
+
+
+def test_a_locked_worktree_is_not_removed_when_the_projects_folder_is_gone(world: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(world)
+    (worktree / "new.txt").write_text("new")
+    world.repositories.lock(world.repository, worktree)
+
+    with pytest.raises(GitError, match="locked"):
+        world.adapter.remove_worktree(str(folder), str(worktree), discard=True)
+
+    assert (worktree / "new.txt").is_file()
+    assert world.worktrees() == [worktree]
+
+
+def test_a_worktree_is_removed_when_the_projects_folder_is_gone(world: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(world)
+
+    world.adapter.remove_worktree(str(folder), str(worktree), discard=False)
+
+    assert not worktree.exists()
+    assert world.worktrees() == []
+    assert "cdeck/1" in world.branches()
+
+
+def test_a_worktree_without_its_git_file_is_not_deleted_even_on_a_discard(world: World) -> None:
+    worktree = made(world)
+    (worktree / ".git").unlink()  # so its repository, and any lock, can't be found from it
+
+    with pytest.raises(GitError):
+        world.adapter.remove_worktree(str(world.repository), str(worktree), discard=True)
+
+    assert worktree.is_dir()
+
+
+def test_a_worktree_whose_repository_can_not_be_asked_is_not_deleted(real: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(real)
+    (real.repository / ".git" / "config").write_text("[broken")
+
+    with pytest.raises(GitError, match="config"):
+        real.adapter.remove_worktree(str(folder), str(worktree), discard=True)
+
+    assert worktree.is_dir()
 
 
 def test_a_removal_git_refuses_fails_with_its_reason(real: World) -> None:

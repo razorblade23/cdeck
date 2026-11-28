@@ -11,21 +11,15 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from sqlalchemy.exc import IntegrityError
-from test_parallel_sessions import switched_on, updated
 from test_sync import REPO, sync
 from test_sync_timer import wait_until
 from test_tasks import board, titles
-from test_worktree_sessions import run_once
+from worktree_helpers import run_once, switched_on, updated
 
 from cdeck.config import Settings
 from cdeck.main import create_app
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with a repo and Parallel Sessions on."""
-    project = switched_on(client, git, tmp_path)
-    return updated(client, project["id"], github_repo=REPO)
+pytestmark = pytest.mark.parallel_sessions(repo=True)
 
 
 def with_worktrees(

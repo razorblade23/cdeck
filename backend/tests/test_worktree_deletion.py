@@ -12,19 +12,20 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import open_and_sync
 from httpx2 import Response
-from test_parallel_sessions import switched_on, updated
 from test_resume import resumed
 from test_start import started
 from test_sync import REPO, numbers, sync
 from test_tasks import board, make_task
-from test_worktree_removal import with_worktree
-from test_worktree_sessions import directory, run_once
+from worktree_helpers import (
+    delete,
+    deleted,
+    directory,
+    run_once,
+    updated,
+    with_worktree,
+)
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = pytest.mark.parallel_sessions
 
 
 @pytest.fixture
@@ -45,17 +46,6 @@ def came_back(client: TestClient, github: FakeGitHub, project: dict) -> bool:
     github.reopen_issue(REPO, 7)
     sync(client, project["id"])
     return numbers(board(client, project["id"])["later"]) == [7]
-
-
-def delete(client: TestClient, task_id: int, **params: bool) -> Response:
-    return client.delete(f"/api/tasks/{task_id}", params=params)
-
-
-def deleted(client: TestClient, task_id: int, **params: bool) -> None:
-    """Delete the Task, which must succeed."""
-    response = delete(client, task_id, **params)
-    assert response.status_code == 204, response.text
-    assert client.get(f"/api/tasks/{task_id}").status_code == 404
 
 
 def test_deleting_a_task_removes_its_worktree_and_keeps_its_branch(
@@ -275,6 +265,28 @@ def test_sessions_that_cannot_be_listed_fail_the_deletion_and_remove_nothing(
     session_host.listing_failure = None
     assert client.get(f"/api/tasks/{task['id']}").json()["worktree_path"] == str(worktree)
     assert git.removed == []
+
+
+def test_sessions_that_cannot_be_listed_once_the_worktree_is_removed_do_not_fail_the_deletion(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    synced: dict,
+) -> None:
+    [task] = open_and_sync(client, github, synced, 7)
+    worktree = run_once(client, session_host, task["id"])
+
+    def break_the_listing() -> None:
+        session_host.listing_failure = "tmux is stuck"
+
+    git.during_remove = break_the_listing
+
+    deleted(client, task["id"])
+
+    session_host.listing_failure = None
+    assert not worktree.exists()
+    assert came_back(client, github, synced) is False  # it was dismissed
 
 
 def test_a_worktree_deleted_by_hand_needs_no_confirmation(

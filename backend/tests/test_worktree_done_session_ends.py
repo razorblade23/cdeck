@@ -13,26 +13,26 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from httpx2 import Response
-from test_parallel_sessions import switched_on, updated
 from test_projects import make_project
 from test_start import start, started
 from test_sync import REPO, sync
 from test_sync_timer import wait_until
 from test_tasks import board, make_task
-from test_worktree_done import shown_worktree
-from test_worktree_removal import with_worktree
-from test_worktree_sessions import directory, run_once
+from worktree_helpers import (
+    directory,
+    run_once,
+    shown_worktree,
+    switched_on,
+    updated,
+    with_worktree,
+)
 
 from cdeck.config import Settings
 from cdeck.main import create_app
 
 WATCH_INTERVAL_SECONDS = 0.01
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = pytest.mark.parallel_sessions
 
 
 def second_project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
