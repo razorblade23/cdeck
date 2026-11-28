@@ -49,11 +49,15 @@ class SyncStatusRead(BaseModel):
 
 
 def get_first_sync(
-    request: Request, background: BackgroundTasks, github: GitHubDep, host: SessionHostDep
+    request: Request,
+    background: BackgroundTasks,
+    github: GitHubDep,
+    host: SessionHostDep,
+    git: GitDep,
 ) -> Callable[[int], None]:
     """Schedules a Project's first Sync to run once the response is sent."""
     state = request.app.state
-    syncing = sync.BackgroundSync(state.engine, github, host, state.changes.publish)
+    syncing = sync.BackgroundSync(state.engine, github, host, git, state.changes.publish)
     return partial(background.add_task, sync.sync_in_background, syncing)
 
 
@@ -103,6 +107,8 @@ def unarchive_project(project_id: int, session: SessionDep):
 
 
 @router.post("/{project_id}/sync", response_model=SyncStatusRead)
-def sync_project(project_id: int, session: SessionDep, github: GitHubDep, host: SessionHostDep):
+def sync_project(
+    project_id: int, session: SessionDep, github: GitHubDep, host: SessionHostDep, git: GitDep
+):
     """Sync now. A GitHub failure is reported in the returned status, not as an HTTP error."""
-    return sync.sync_project(session, github, host, project_id)
+    return sync.sync_project(session, github, host, git, project_id)

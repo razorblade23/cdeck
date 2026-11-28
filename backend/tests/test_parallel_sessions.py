@@ -7,27 +7,10 @@ from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids
-from httpx2 import Response
 from test_projects import make_project
 from test_start import started
 from test_tasks import make_task
-
-
-def update(client: TestClient, project_id: int, **changes) -> Response:
-    return client.patch(f"/api/projects/{project_id}", json=changes)
-
-
-def updated(client: TestClient, project_id: int, **changes) -> dict:
-    """Edit a Project, which must succeed."""
-    response = update(client, project_id, **changes)
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def shown(client: TestClient, project_id: int) -> dict:
-    """The Project as the API lists it."""
-    [project] = [p for p in client.get("/api/projects").json() if p["id"] == project_id]
-    return project
+from worktree_helpers import shown, switched_on, update, updated
 
 
 def test_parallel_sessions_is_off_for_a_new_project(client: TestClient, tmp_path: Path) -> None:
@@ -60,14 +43,6 @@ def test_switching_parallel_sessions_on_outside_a_git_repository_is_refused_and_
     assert refusal.json()["reason"] == "not_git_repository"
     assert "not a git repository" in refusal.json()["message"]
     assert shown(client, project["id"]) == project
-
-
-def switched_on(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on, in a repository of its own."""
-    repository = tmp_path / "repository"
-    git.make_repository(repository)
-    project = make_project(client, repository)
-    return updated(client, project["id"], parallel_sessions=True)
 
 
 def test_with_the_switch_on_a_working_directory_outside_a_git_repository_is_refused(

@@ -235,7 +235,7 @@ An open page keeps up with the board by itself, without reloading. A change made
 
 cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again, [Comments](#comments) and [listings of skills](#how-skills-are-listed) excepted. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
-`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll and stops the [Notifications](#notifications) about Sessions. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
+`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll, stops the [Notifications](#notifications) about Sessions and keeps cdeck from noticing such an end to [remove a Done Task's Worktree](#removal-on-done). [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
 
 ## Handoff notes
 
@@ -333,26 +333,50 @@ The Task's last conversation is the one in which a prompt was last sent, even if
 
 **Sessions** in the header counts the live Sessions of all Projects, and those [waiting on you](#waiting-on-you), and opens a list of them, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
-A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
+A Task has at most one Session at a time, and so does a Project unless it has [Parallel Sessions](#parallel-sessions) on. With the switch off, a Start or Resume in a busy Project is refused, naming a Task that holds a Session, and offers **Stop it and continue**, which after your confirmation stops the Project's Sessions and opens the new one. If the new one then fails to launch, those stopped stay stopped.
 
 - Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text and some of its Comments, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
 
 ### Parallel Sessions
 
-**Parallel Sessions** is a switch on a Project, off by default, that gives each of its Tasks a **Worktree**: a checkout of its own, on its own branch, which the Task's Sessions run in. Several Sessions of one Project can't be live at once yet: the limit of one still applies, with the switch on too.
+**Parallel Sessions** is a switch on a Project, off by default, that gives each of its Tasks a **Worktree**: a checkout of its own, on its own branch, which the Task's Sessions run in. With it on, several Tasks of one Project can have a Session at once, with no cap of its own; the WIP limit applies as before, and a Task still has at most one Session.
 
 #### The switch
 
 Turn it on under **Edit project**; a new Project has it off. It needs a working directory in the checkout of a git repository, and is shown as unavailable, with git's reason, for the saved working directory of any other Project, so save a new directory before switching it on. While it is on, changing the working directory to one that is not in a git repository is refused: switch it off first, which can be saved together with the new directory. You can change the switch at any time, and live Sessions keep running where they are.
 
-With it on, the first **Start** or **Resume** of a Task makes its Worktree. With it off, no Worktree is made, but a Task that has one keeps using it. A Task without one runs in the Project's working directory.
+With it on, the first **Start** or **Resume** of a Task makes its Worktree, and no other Session is stopped or stands in its way, not even one still running in your main checkout from before. With it off, no Worktree is made, but a Task that has one keeps using it. A Task without one runs in the Project's working directory. New Starts and Resumes are then refused while another Task of the Project has a Session, whether in a Worktree or in the main checkout; if there are several, **Stop it and continue** names one of them and stops them all.
+
+#### Changing the working directory, and archiving
+
+A Project keeps its working directory for as long as it has a Worktree. Saving a different one is refused, naming a Task that has a Worktree and where it is, and nothing else in that edit is saved; this is so with the switch off too. Saving the same directory, and changing anything else, is not refused. Without a Worktree the directory can be changed as usual. It also can't be changed while a Start or Resume of one of the Project's Tasks is under way, as that may be making a Worktree, or while a Worktree of the Project is being removed: try again once it is over.
+
+A Worktree whose directory you deleted yourself doesn't block the change, which forgets it: the Task's next opening that needs a Worktree makes one. cdeck then also removes the registration your repository still has of that directory. One it can't remove, as a locked one, is left and doesn't block the change either, but while it holds the Task's branch, an opening that would [use that branch](#recreating-a-deleted-worktree) is refused with git's reason (see `git worktree unlock` and `git worktree prune`). A broken one, whose directory is still there, does block it. cdeck forgets the Task's branch only if git confirms that the new directory is in another repository than the old one. Otherwise it remembers it, also when git can't tell, as when the old directory is gone or the new one is in no repository: a later Worktree of the Task uses that branch if the repository has it, and makes a new one if not. No branch is deleted from git.
+
+A Project with Worktrees can be archived on the same terms as any other, when none of its Tasks is in Now or has a live Session, and its Worktrees and branches are left as they are.
 
 #### Where Worktrees and branches are made
 
-cdeck makes a Worktree with `git worktree add`, in a directory of its own in `$XDG_DATA_HOME/cdeck/worktrees`, or else `~/.local/share/cdeck/worktrees`, outside your repository. Its branch is named `cdeck/<task id>-<title>`, the title cut short and reduced to lowercase ASCII letters, digits and hyphens, with a number added if that name is taken, as it may be when a deleted Task's id is used again. The branch starts from the commit at `HEAD` of the Project's working directory. No existing branch, directory or Worktree is taken over. Your repository's git hooks run as for any `git worktree add`.
+cdeck makes a Worktree with `git worktree add`, in a directory of its own in `$XDG_DATA_HOME/cdeck/worktrees`, or else `~/.local/share/cdeck/worktrees`, outside your repository. Its branch is named `cdeck/<task id>-<title>`, the title cut short and reduced to lowercase ASCII letters, digits and hyphens, with a number added if that name is taken, as it may be when a deleted Task's id is used again. A new Worktree takes over no existing branch, directory or Worktree; only a [recreated](#recreating-a-deleted-worktree) one uses the branch its Task already has. Your repository's git hooks run as for any `git worktree add`.
 
-A Worktree holds only what is committed: uncommitted changes, untracked files and ignored files, such as `.env` or installed dependencies, stay in your main checkout and are not copied. cdeck runs no setup commands. If the working directory is a subfolder of the repository, Sessions run in the same subfolder of the Worktree, and are refused if the Worktree has none, as when nothing in it is committed. [Starter skills](#settings) are still listed from the Project's working directory, so a skill that is not committed there may be offered and be unknown in a Worktree.
+The new branch starts from the default branch of the remote `origin`, which cdeck fetches first, so a Worktree starts from up-to-date code and not from what your main checkout has checked out. cdeck asks `origin` which branch is its default, or, if it can't be asked or doesn't say, goes by the repository's `origin/HEAD`. The branch starts from the commit at `HEAD` of the Project's working directory instead when there is no `origin`, the fetch fails, or the default branch is unknown or not among those fetched. The fetch and the question are each given up after 60 seconds, and cdeck answers no password or passphrase prompt, so a remote that needs one counts as unreachable.
+
+A new Worktree holds what is committed on that branch: uncommitted changes, untracked files and ignored files, such as installed dependencies, stay in your main checkout. To have ignored files such as `.env` copied, list them in a `.worktreeinclude` file at the top of your main checkout, in the pattern syntax of `.gitignore`:
+
+```
+.env
+.env.local
+config/secrets/
+```
+
+Only files that git ignores **and** `.worktreeinclude` matches are copied, as they are in your main checkout at that moment. A symbolic link is copied as a link, not followed. A file the new Worktree already has is not overwritten, and files of a repository nested inside yours are left. Without a `.worktreeinclude` nothing is copied. If a file can't be copied, as when it is unreadable or a committed link would put it outside the Worktree, no Worktree is made. Nothing is copied into a Worktree after it is made. cdeck runs no setup commands and links no directories.
+
+If the working directory is a subfolder of the repository, Sessions run in the same subfolder of the Worktree, and are refused if the Worktree has none, as when nothing in it is committed. [Starter skills](#settings) are still listed from the Project's working directory, so a skill that is not committed there may be offered and be unknown in a Worktree.
+
+#### In the Task panel
+
+The Task panel of a Task that has a Worktree shows the **Worktree directory** and the **Worktree branch**, each with a **Copy** button, with the switch off too. Should copying fail, the text is left selected, to copy by hand. The directory is the top of the Worktree, also when Sessions run in a subfolder of it, and the branch is the one the Worktree was made on, even if you have switched branches inside it since. A Task without a Worktree shows neither.
 
 #### Reuse and Resume
 
@@ -360,13 +384,51 @@ A Task has one Worktree, and every later Session of it runs there, with the unco
 
 **Resume** of a conversation begun in the main checkout makes a Worktree and continues the conversation there. Uncommitted changes in the main checkout stay there.
 
-cdeck does not yet remove Worktrees, not even when a Task is Done or deleted; remove one you no longer need with `git worktree remove`. Keep it while you want to open Sessions for its Task: a Task whose Worktree is missing or broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+cdeck removes the Worktree of a Task that is [Done](#removal-on-done), or that [Sync removes](#when-sync-removes-a-task), if nothing would be lost, and that of a Task you [delete or Dismiss](#deleting-or-dismissing-a-task-with-a-worktree), asking before unfinished work is discarded. Remove any other you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+
+#### Removal on Done
+
+A Task that enters **Done** has its Worktree removed if it holds no [unfinished work](#removing-a-worktree) and the Task has no live Session, with the switch on or off. This is so however it gets there: a move on the board or in the Focus view, a Swap that sends it to Done, or a Sync of its closed Issue. As with **Remove Worktree**, the ignored files go with the directory, the branch is kept, and a directory you deleted yourself is only forgotten. A move that is refused or fails removes nothing.
+
+With unfinished work, or if cdeck can't check, the move still succeeds, the Worktree is kept, and the Task panel says that it holds unfinished work, for as long as the Task is in Done. The Worktree is also kept, without that note, if git refuses the removal, as for a locked one, and while cdeck can't tell which Sessions are live.
+
+A Task with a live Session keeps its Worktree. When the Session of a Done Task ends, however it ends, cdeck tries the removal once on the same terms: after **Stop**, a move to Done that stops it, or **Stop it and continue**, and when it ends by itself. cdeck notices the latter only while it runs, and not with `CDECK_SESSION_WATCH_ENABLED=false`. For a Task that is not Done, a Session ending removes nothing.
+
+cdeck does not look at a kept Worktree again in the background, so the note stays after you have committed or discarded the work: remove the Worktree with [**Remove Worktree**](#removing-a-worktree), which also serves when an attempt was missed. The removal waits for any Start or Resume under way in the Task's Project, so a move or **Stop** that calls for it can take that long to answer, though the board change is saved at once.
+
+#### Removing a Worktree
+
+The Task panel of a Task that has a Worktree and no live Session offers **Remove Worktree**, with the switch off too. It removes the Worktree's directory, with the files git ignores in it, such as installed dependencies, and keeps the Task's branch: no removal deletes a branch. The Task then has no Worktree. With the switch off its next Start or Resume runs in the main checkout; with it on, that makes a Worktree again with the Task's branch, as [after a deletion](#recreating-a-deleted-worktree). A Project whose Worktrees have all been removed can change its working directory.
+
+A Worktree holds **unfinished work** if it has uncommitted changes or untracked files (ignored files don't count), or a detached `HEAD` with commits that no local branch contains (a tag or remote-tracking branch doesn't count), or if cdeck can't check, as when git fails or the repository is gone. cdeck asks before discarding unfinished work, and removes nothing if you decline. A Worktree whose directory you deleted yourself holds nothing to lose: removing it needs no confirmation, and only forgets it and removes your repository's registration of it. cdeck removes a Worktree through the repository its `.git` file leads to, so removal works also when the Project's working directory is gone, as a folder your main checkout no longer has. Only if that repository is certainly gone, as when it was moved or deleted, does a confirmed removal delete the directory itself; if git can't be asked for another reason, such as a broken config or a timeout, the removal is refused with git's reason.
+
+The removal is refused, with the reason, while the Task has a live Session, and while cdeck can't tell which Sessions are live, even if you confirmed. It is also refused while a Start or Resume in the Project, another removal of one of its Worktrees or a change of its working directory is under way: try again once it is over. A Start or Resume asked for during a removal waits for it. If git refuses the removal, as for a locked Worktree (see `git worktree unlock`) or a file it isn't allowed to delete, it fails with git's reason and the Task keeps its Worktree. A confirmed discard overrides unfinished work but never a lock.
+
+**Link to issue** deletes the Task already holding that Issue, if there is one, so it is refused while that Task has a Worktree, even one whose directory you deleted: remove that Task's Worktree first. It is likewise refused while that Task has a live Session. A refused Link changes nothing.
+
+#### Deleting or Dismissing a Task with a Worktree
+
+**Delete** in the Task panel, which dismisses the Issue of a Linked Task, removes the Task's Worktree too, with the switch off as well, and keeps its branch. If the Worktree holds [unfinished work](#removing-a-worktree), cdeck asks a second time before discarding it; confirming that the Task's Session will be stopped does not confirm this. Declining cancels the whole deletion: the Task, its Worktree and its Session stay, and no Issue is dismissed.
+
+A live Session is stopped before the Worktree is removed. cdeck checks for unfinished work before stopping it and again afterwards, so if Claude Code leaves work behind as it stops, you are asked then: the Task and its Worktree stay, and the Session stays stopped.
+
+The deletion also fails, deleting nothing and dismissing no Issue, if git refuses the removal, as [for **Remove Worktree**](#removing-a-worktree): a confirmed discard overrides unfinished work but never a lock. A Session already stopped stays stopped, and **Resume** continues its conversation. A Task with a Worktree can't be deleted while a Start or Resume in its Project, a removal of one of its Worktrees or a change of its working directory is under way: try again once it is over. A Start or Resume asked for during the deletion waits for it.
+
+#### When Sync removes a Task
+
+**Sync** removes the Task of an Issue closed as not planned or as a duplicate. A Worktree the Task has is removed first, as by **Remove Worktree**, and its branch is kept. Sync never discards work: the Task stays, with its Worktree, while that holds [unfinished work](#removing-a-worktree), including when cdeck can't check, or if git refuses the removal, as for a locked Worktree or a file it isn't allowed to delete. It also stays while it has a live Session, while cdeck can't tell which Sessions are live, and while a Start or Resume in the Project is under way. The rest of the Sync goes on, and a later Sync removes the Task and its Worktree once nothing stands in the way. A Sync that fails to apply removes no Worktree.
+
+#### Recreating a deleted Worktree
+
+If a Task's Worktree directory is gone, as after you deleted it or ran `git worktree remove`, the Task's next **Start** or **Resume** makes it again, with the switch on or off, in a new directory with the Task's branch checked out. The branch is used as it is, even if it has been merged, and Resume continues the Task's conversation there. Nothing is fetched for it. Of what the old directory held, only what was committed comes back; the files `.worktreeinclude` lists are copied from your main checkout, as into a new Worktree. A new branch is made, as for a new Worktree, only if the Task's branch is gone, as looked for in the repository of the Project's working directory.
+
+If the repository still has the deleted directory registered as a Worktree, cdeck removes that registration and no other. The Start or Resume is refused, with git's reason, if the registration is locked (see `git worktree unlock`) or if the branch is checked out elsewhere, as in your main checkout.
 
 #### When a Start or Resume fails
 
-If the Worktree can't be made or used, the Start or Resume is refused with the reason: the board and the Task stay as they were, and **Stop it and continue** has stopped nothing. Making one happens after every other check, and can take a while in a large repository; it is given up after 2 minutes. Changes you make to the board meanwhile win, as during a launch.
+If the Worktree can't be made or used, the Start or Resume is refused with the reason: the board and the Task stay as they were, and no Session has been stopped. Making one happens after every other check, and can take a while, with the fetch to wait for and, in a large repository, many files to write; `git worktree add` is given up after 2 minutes. Changes you make to the board meanwhile win, as during a launch.
 
-If making the Worktree or launching Claude Code fails, cdeck removes what that attempt made: the new Worktree, with anything written in it meanwhile, and its new branch, unless a commit was added to it. A Worktree and branch that were there before are not touched. If a request fails during or after the launch and the new Session can't be stopped, its new Worktree and branch are left, as the Session may still be running there; cdeck's log names them. Should the removal fail, or cdeck be killed in the middle of an attempt, a directory and branch may be left behind, which cdeck's log names after a failed removal; the next attempt makes new ones.
+If making the Worktree or launching Claude Code fails, cdeck removes what that attempt made: the new Worktree, with anything written in it meanwhile, and its new branch, unless a commit was added to it. A Worktree and branch that were there before are not touched: after a failed recreation the branch stays, though the deleted directory's registration may be gone, and the Session does not run in your main checkout instead. If a request fails during or after the launch and the new Session can't be stopped, its new Worktree and branch are left, as the Session may still be running there; cdeck's log names them. Should the removal fail, or cdeck be killed in the middle of an attempt, a directory and branch may be left behind, which cdeck's log names after a failed removal; the next attempt makes new ones.
 
 ### Starter skills at Start
 

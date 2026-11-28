@@ -32,8 +32,9 @@ from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from hook_events import Session
-from test_sync import make_synced_project
+from test_sync import REPO, make_synced_project
 from tmux_server import STAND_IN, Tmux, project_dir
+from worktree_helpers import switched_on, updated
 
 from cdeck.config import Settings
 from cdeck.main import create_app
@@ -59,20 +60,37 @@ def push_sender() -> FakePushSender:
     return FakePushSender()
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "file_database: the `client` fixture runs the app on a database file rather than in "
+        "memory, as requests that overlap need",
+    )
+    config.addinivalue_line(
+        "markers",
+        "parallel_sessions(repo=False): the `project` fixture is a Project with Parallel "
+        "Sessions on, in a repository of its own, and with `repo`, the repo Sync reads",
+    )
+
+
 @pytest.fixture
 def client(
+    request: pytest.FixtureRequest,
     tmp_path: Path,
     github: FakeGitHub,
     session_host: FakeSessionHost,
     push_sender: FakePushSender,
     git: FakeGit,
 ) -> Iterator[TestClient]:
-    """The real app over HTTP, on a fresh in-memory database built by the startup migrations.
+    """The real app over HTTP, on a fresh in-memory database built by the startup migrations, or,
+    with the `file_database` marker, on a database file: in-memory SQLite shares one connection.
 
     The frontend is pointed at an empty directory so a local `frontend/dist` build never adds
     a catch-all route that shadows routes the tests register.
     """
-    settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
+    on_file = request.node.get_closest_marker("file_database") is not None
+    database_url = f"sqlite:///{tmp_path / 'cdeck.db'}" if on_file else "sqlite://"
+    settings = Settings(database_url=database_url, frontend_dist=tmp_path / "no-dist")
     app = create_app(
         settings, github=github, session_host=session_host, push_sender=push_sender, git=git
     )
@@ -81,9 +99,19 @@ def client(
 
 
 @pytest.fixture
-def project(client: TestClient, tmp_path: Path) -> dict:
-    """A Project with a repo, not yet holding any Issue."""
-    return make_synced_project(client, tmp_path)
+def project(
+    request: pytest.FixtureRequest, client: TestClient, git: FakeGit, tmp_path: Path
+) -> dict:
+    """A Project with a repo, not yet holding any Issue; with the `parallel_sessions` marker, one
+    as that says.
+    """
+    parallel = request.node.get_closest_marker("parallel_sessions")
+    if parallel is None:
+        return make_synced_project(client, tmp_path)
+    project = switched_on(client, git, tmp_path)
+    if parallel.kwargs.get("repo", False):
+        project = updated(client, project["id"], github_repo=REPO)
+    return project
 
 
 @pytest.fixture

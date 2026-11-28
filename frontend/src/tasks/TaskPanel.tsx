@@ -2,8 +2,16 @@ import { useState, type CSSProperties, type FormEvent, type ReactNode } from 're
 import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
 import { useProjects } from '../projects/api'
-import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
+import {
+  unfinishedWorkRefusal,
+  useDeleteTask,
+  useLinkTask,
+  useRemoveWorktree,
+  useUpdateTask,
+  type Task,
+} from './api'
 import { CommentsSection } from './Comments'
+import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
@@ -41,8 +49,8 @@ const FULL_SCREEN: CSSProperties = {
  * Detail panel: edit a Local Task's title and body, or delete a Task after confirming. A Linked
  * Task's title and body come from its Issue, so they are read-only, and the body is shown in full
  * as wrapped raw text, with the Issue's Comments further down. The panel also shows the Task's
- * Session, or offers Start or Resume, and its Handoff note, which can be edited. In the phone
- * layout it fills the window and scrolls, and has **Move**.
+ * Session, or offers Start or Resume, its Worktree if it has one, and its Handoff note, which can
+ * be edited. In the phone layout it fills the window and scrolls, and has **Move**.
  */
 export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }: Props) {
   const narrow = useNarrowScreen()
@@ -67,13 +75,26 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
     const running = task.has_session === true
     const stopping = running ? ' Its Session will be stopped, which ends Claude Code.' : ''
     const question = `Delete "${task.title}"?${stopping}${dismissal} This cannot be undone.`
-    if (window.confirm(question)) {
-      // Confirmed only if warned: a Session not known of here makes the delete be refused.
-      remove.mutate(running, { onSuccess: onClose })
-    }
+    // Confirmed only if warned: a Session not known of here makes the delete be refused.
+    if (window.confirm(question)) deleteTask(running, false)
   }
 
-  const error = update.error?.message ?? remove.error?.message ?? null
+  function deleteTask(stopSession: boolean, discardUnfinished: boolean) {
+    remove.mutate(
+      { stopSession, discardUnfinished },
+      {
+        onSuccess: onClose,
+        onError: (error) =>
+          confirmDiscard(error, task, 'Delete the Task', {
+            // The stop stays confirmed, though the Session may have been stopped by now.
+            discard: () => deleteTask(stopSession, true),
+            decline: () => remove.reset(), // which cancels the deletion: nothing to report
+          }),
+      },
+    )
+  }
+
+  const error = update.error?.message ?? otherError(remove.error)
 
   return (
     <aside
@@ -90,6 +111,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
         </div>
       )}
       {alerts}
+      {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
       <div style={{ marginBottom: '0.75rem' }}>
         <HandoffNoteSection task={task} drafts={noteDrafts} />
       </div>
@@ -154,6 +176,88 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
       {canLink && <LinkToIssue taskId={task.id} />}
     </aside>
   )
+}
+
+/**
+ * Where a Task's Worktree is and which branch it was made on, each to copy, whether a Done Task
+ * kept it for the unfinished work it holds, and, while the Task has no live Session, **Remove
+ * Worktree**, which asks first if that would discard unfinished work.
+ */
+function WorktreeSection({ task, path }: { task: Task; path: string }) {
+  const remove = useRemoveWorktree(task.id)
+  const branch = task.worktree_branch
+
+  function removeWorktree() {
+    remove.mutate(false, {
+      onError: (error) =>
+        confirmDiscard(error, task, 'Remove it', {
+          discard: () => remove.mutate(true),
+          decline: () => remove.reset(), // which changes nothing: nothing to report
+        }),
+    })
+  }
+
+  const removeError = otherError(remove.error)
+
+  return (
+    <section aria-label="Worktree" style={{ display: 'grid', gap: 4, marginBottom: '0.75rem' }}>
+      {task.worktree_unfinished && (
+        <p role="status" style={{ margin: 0, fontWeight: 'bold' }}>
+          This Worktree holds unfinished work, so it was kept.
+        </p>
+      )}
+      <div>
+        Worktree directory
+        <CopyableText text={path} copyLabel="Copy Worktree directory" />
+      </div>
+      {branch && (
+        <div>
+          Worktree branch
+          <CopyableText text={branch} copyLabel="Copy Worktree branch" />
+        </div>
+      )}
+      {removeError && (
+        <p role="alert" style={{ color: 'crimson', margin: 0, overflowWrap: 'anywhere' }}>
+          Could not remove the Worktree: {removeError}
+        </p>
+      )}
+      {task.has_session === false && (
+        <button
+          type="button"
+          onClick={removeWorktree}
+          disabled={remove.isPending}
+          style={{ justifySelf: 'start' }}
+        >
+          {remove.isPending ? 'Removing…' : 'Remove Worktree'}
+        </button>
+      )}
+    </section>
+  )
+}
+
+/**
+ * If `error` refuses to discard the unfinished work in the Task's Worktree, ask whether to do
+ * what `action` says and discard it, then call `discard` or `decline`. Any other error is left
+ * alone.
+ */
+function confirmDiscard(
+  error: Error,
+  task: Task,
+  action: string,
+  answers: { discard: () => void; decline: () => void },
+) {
+  const unfinished = unfinishedWorkRefusal(error)
+  if (unfinished === null) return
+  const question =
+    `The Worktree of "${task.title}" holds unfinished work: ${unfinished} ` +
+    `${action} and discard that? Its branch is kept. This cannot be undone.`
+  if (window.confirm(question)) answers.discard()
+  else answers.decline()
+}
+
+/** An error's message to show; null for a refusal to discard unfinished work, which is asked. */
+function otherError(error: Error | null): string | null {
+  return error && unfinishedWorkRefusal(error) === null ? error.message : null
 }
 
 /** Ties a Local Task to an open Issue by its number. */

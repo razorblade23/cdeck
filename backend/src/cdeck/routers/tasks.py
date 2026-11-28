@@ -1,11 +1,11 @@
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks
+from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks, worktrees
 from cdeck.board.claude_sessions import SessionStates
 from cdeck.board.models import ColumnName, HandoffNote, Task
 from cdeck.routers.deps import GitDep, GitHubDep, SessionDep, SessionHostDep
@@ -36,6 +36,18 @@ class TaskRead(BaseModel):
     session_state: SessionState | None
     session_state_since: datetime | None  # when that state began; None without one
     handoff_note: HandoffNote | None  # None for a Task without one
+    worktree_path: str | None  # the directory of its Worktree; None for a Task without one
+    worktree_branch: str | None  # the branch that Worktree was made on; None without one
+    # Whether the Task is Done and its Worktree was kept because it holds unfinished work.
+    worktree_unfinished: bool
+
+    @model_validator(mode="after")
+    def _only_what_the_worktree_and_column_allow(self) -> Self:
+        if self.worktree_path is None:
+            self.worktree_branch = None
+        if self.worktree_path is None or self.column != "done":
+            self.worktree_unfinished = False
+        return self
 
 
 class NowTaskRead(TaskRead):
@@ -165,9 +177,13 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
 
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
-def create_task(project_id: int, body: TaskCreate, session: SessionDep, host: SessionHostDep):
+def create_task(
+    project_id: int, body: TaskCreate, session: SessionDep, host: SessionHostDep, git: GitDep
+):
     task = tasks.create_task(
         session,
+        host,
+        git,
         project_id,
         body.title,
         body.body,
@@ -210,10 +226,27 @@ def set_handoff_note(task_id: int, body: HandoffNoteSet, session: SessionDep, ho
 
 @router.delete("/tasks/{task_id}", status_code=204)
 def delete_task(
-    task_id: int, session: SessionDep, host: SessionHostDep, stop_session: bool = False
+    task_id: int,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+    stop_session: bool = False,
+    discard_unfinished: bool = False,  # delete it even if its Worktree holds unfinished work
 ):
-    tasks.delete_task(session, host, task_id, stop_session)
+    tasks.delete_task(session, host, git, task_id, stop_session, discard_unfinished)
     return Response(status_code=204)
+
+
+@router.delete("/tasks/{task_id}/worktree", response_model=TaskRead)
+def remove_worktree(
+    task_id: int,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+    discard_unfinished: bool = False,  # remove it even if it holds unfinished work
+):
+    worktrees.remove_worktree(session, host, git, task_id, discard_unfinished=discard_unfinished)
+    return _read_task(tasks.get_task(session, task_id), host)
 
 
 @router.post("/tasks/{task_id}/link", response_model=TaskRead)
@@ -225,10 +258,11 @@ def link_task(
 
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)
-def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHostDep):
+def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHostDep, git: GitDep):
     task = tasks.move_task(
         session,
         host,
+        git,
         task_id,
         body.column,
         body.position,
@@ -240,8 +274,8 @@ def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHo
 
 
 @router.post("/tasks/{task_id}/stop", response_model=TaskRead)
-def stop_session(task_id: int, session: SessionDep, host: SessionHostDep):
-    return _read_task(claude_sessions.stop_session(session, host, task_id), host)
+def stop_session(task_id: int, session: SessionDep, host: SessionHostDep, git: GitDep):
+    return _read_task(claude_sessions.stop_session(session, host, git, task_id), host)
 
 
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)

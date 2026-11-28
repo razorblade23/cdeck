@@ -6,15 +6,16 @@ behaves as the real one does.
 
 import os
 import shutil
+import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
 from fake_git import FakeGit
 from git_repository import GitRepositories, git
 
-from cdeck.git import Git, GitCli, GitError
+from cdeck.git import Git, GitCli, GitError, NewWorktree
 
 
 @pytest.fixture(autouse=True)
@@ -73,6 +74,43 @@ def test_a_checkout_and_a_folder_in_it_are_in_a_repository(world: World) -> None
 
     world.adapter.check_repository(str(world.repository))
     world.adapter.check_repository(str(world.repository / "folder"))
+
+
+def test_the_checkouts_and_folders_of_a_repository_are_in_the_same_one(world: World) -> None:
+    (world.repository / "folder").mkdir()
+    made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+
+    for other in (world.repository / "folder", Path(made.path)):
+        assert world.adapter.different_repositories(str(world.repository), str(other)) is False
+        assert world.adapter.different_repositories(str(other), str(world.repository)) is False
+
+
+def test_a_checkout_of_another_repository_is_in_a_different_one(world: World) -> None:
+    other = world.root / "elsewhere"
+    world.repositories.make_repository(other)
+
+    assert world.adapter.different_repositories(str(world.repository), str(other)) is True
+    assert world.adapter.different_repositories(str(other), str(world.repository)) is True
+
+
+@pytest.mark.parametrize("name", ["plain", "missing"])
+def test_a_directory_in_no_repository_is_not_known_to_be_in_a_different_one(
+    world: World, name: str
+) -> None:
+    other = world.root / name
+    if name == "plain":
+        other.mkdir()
+
+    assert world.adapter.different_repositories(str(world.repository), str(other)) is False
+    assert world.adapter.different_repositories(str(other), str(world.repository)) is False
+
+
+def test_a_repository_git_cannot_read_is_not_known_to_be_a_different_one(real: World) -> None:
+    other = real.root / "elsewhere"
+    real.repositories.make_repository(other)
+    (other / ".git" / "config").write_text("[broken")
+
+    assert real.adapter.different_repositories(str(real.repository), str(other)) is False
 
 
 @pytest.mark.parametrize("name", ["plain", "missing"])
@@ -195,7 +233,201 @@ def test_discarding_a_worktree_already_gone_is_not_an_error(world: World) -> Non
     assert world.worktrees() == []
 
 
+def deleted_worktree(world: World, branch: str = "cdeck/1") -> NewWorktree:
+    """A Worktree whose directory was deleted by hand, with a commit on its branch."""
+    made = world.adapter.add_worktree(str(world.repository), branch)
+    world.repositories.commit(Path(made.path))
+    shutil.rmtree(made.path)
+    return made
+
+
+@pytest.mark.parametrize("merged", [False, True], ids=["unmerged", "merged"])
+def test_a_deleted_worktree_is_made_again_with_its_branch_as_it_is(
+    world: World, merged: bool
+) -> None:
+    gone = deleted_worktree(world)
+    if merged:  # nothing is on the branch that the main checkout lacks
+        world.repositories.delete_branch(world.repository, "cdeck/1")
+        world.repositories.make_branch(world.repository, "cdeck/1")
+        world.repositories.commit(world.repository)
+    branches = world.branches()
+
+    made = world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    path = Path(made.path)
+    assert path.parent == world.worktrees_directory.resolve()
+    assert made.path != gone.path
+    assert (made.branch, made.base) == ("cdeck/1", None)
+    assert world.repositories.branch_of(path) == "cdeck/1"
+    assert world.repositories.head_of(path) == branches["cdeck/1"]
+    assert world.branches() == branches
+    assert world.worktrees() == [path]
+
+
+@pytest.mark.parametrize("under_it", [False, True], ids=["nothing", "only a branch under it"])
+def test_without_the_branch_nothing_is_restored_and_the_old_registration_goes(
+    world: World, under_it: bool
+) -> None:
+    gone = deleted_worktree(world)
+    world.repositories.delete_branch(world.repository, "cdeck/1")
+    if under_it:
+        world.repositories.make_branch(world.repository, "cdeck/1/deeper")
+    branches = world.branches()
+
+    assert world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path) is None
+
+    assert world.worktrees() == []
+    assert world.branches() == branches
+
+
+def test_restoring_leaves_the_registrations_of_other_deleted_worktrees(world: World) -> None:
+    other = deleted_worktree(world, "cdeck/2")
+    gone = deleted_worktree(world)
+
+    made = world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert sorted(world.worktrees()) == sorted([Path(other.path), Path(made.path)])
+
+
+def test_a_locked_registration_of_a_deleted_worktree_stays_and_refuses(world: World) -> None:
+    gone = deleted_worktree(world)
+    world.repositories.lock(world.repository, Path(gone.path))
+    branches = world.branches()
+
+    with pytest.raises(GitError, match="locked"):
+        world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path)
+
+    assert world.worktrees() == [Path(gone.path)]
+    assert world.branches() == branches
+    assert list(world.worktrees_directory.iterdir()) == []
+
+
+@pytest.mark.parametrize("where", ["main checkout", "another Worktree"])
+def test_a_branch_checked_out_elsewhere_is_not_restored(world: World, where: str) -> None:
+    first = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    if where == "main checkout":
+        world.adapter.discard_worktree(replace(first, base=None))
+        world.repositories.check_out(world.repository, "cdeck/1")
+    branches, worktrees = world.branches(), world.worktrees()
+
+    # `old_path` is not the one holding the branch.
+    with pytest.raises(GitError, match="already"):
+        world.adapter.restore_worktree(
+            str(world.repository), "cdeck/1", str(world.worktrees_directory / "earlier")
+        )
+
+    assert (world.branches(), world.worktrees()) == (branches, worktrees)
+    assert [path.is_dir() for path in worktrees] == [True] * len(worktrees)
+
+
+def test_the_registration_of_a_worktree_that_is_there_is_not_removed(world: World) -> None:
+    broken = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    (Path(broken.path) / ".git").unlink()
+    (Path(broken.path) / "kept.txt").write_text("kept")
+
+    with pytest.raises(GitError):
+        world.adapter.restore_worktree(str(world.repository), "cdeck/1", broken.path)
+
+    assert (Path(broken.path) / "kept.txt").read_text() == "kept"
+    assert world.worktrees() == [Path(broken.path)]
+
+
+def test_unregistering_a_deleted_worktree_frees_its_branch_and_touches_no_other(
+    world: World,
+) -> None:
+    other = deleted_worktree(world, "cdeck/2")
+    gone = deleted_worktree(world)
+    branches = world.branches()
+
+    world.adapter.unregister_deleted_worktree(str(world.repository), gone.path)
+
+    assert world.worktrees() == [Path(other.path)]
+    assert world.branches() == branches
+    assert world.adapter.restore_worktree(str(world.repository), "cdeck/1", None) is not None
+
+
+@pytest.mark.parametrize("kept", ["locked", "there", "no repository"])
+def test_a_registration_that_is_not_to_be_removed_is_left_without_an_error(
+    world: World, kept: str
+) -> None:
+    made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    directory = world.repository
+    if kept != "there":
+        shutil.rmtree(made.path)
+    if kept == "locked":
+        world.repositories.lock(world.repository, Path(made.path))
+    elif kept == "no repository":
+        directory = world.root / "missing"
+
+    world.adapter.unregister_deleted_worktree(str(directory), made.path)
+
+    assert world.worktrees() == [Path(made.path)]
+
+
+def test_a_discarded_restored_worktree_leaves_its_branch(world: World) -> None:
+    gone = deleted_worktree(world)
+    branches = world.branches()
+    made = world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path)
+    assert made is not None
+
+    world.adapter.discard_worktree(made)
+
+    assert not Path(made.path).exists()
+    assert world.worktrees() == []
+    assert world.branches() == branches
+
+
 # What only the real adapter has to deal with.
+
+
+def untouched_branch(world: World) -> NewWorktree:
+    """A deleted Worktree whose branch is still where it began, as an empty branch is."""
+    made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    shutil.rmtree(made.path)
+    return made
+
+
+@pytest.mark.parametrize(
+    ("script", "why"), [("exit 1", "post-checkout|status"), ("sleep 30", "did not finish")]
+)
+def test_a_restoring_that_fails_half_made_leaves_the_branch(
+    real: World, script: str, why: str
+) -> None:
+    gone = untouched_branch(real)
+    branches = real.branches()
+    post_checkout_hook(real.repository, f"echo post-checkout >&2\n{script}")
+    adapter = GitCli(real.worktrees_directory, add_timeout_seconds=0.5)
+
+    with pytest.raises(GitError, match=why):
+        adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert real.branches() == branches
+    assert real.worktrees() == []
+    assert list(real.worktrees_directory.iterdir()) == []
+
+
+def test_a_worktree_is_restored_when_the_whole_worktrees_directory_was_deleted(
+    real: World,
+) -> None:
+    gone = deleted_worktree(real)
+    real.worktrees_directory.rmdir()
+
+    made = real.adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert real.worktrees() == [Path(made.path)]
+
+
+def test_a_deleted_worktree_pruned_by_the_user_is_restored(real: World) -> None:
+    gone = deleted_worktree(real)
+    git(real.repository, "worktree", "prune")
+
+    made = real.adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert real.worktrees() == [Path(made.path)]
 
 
 @pytest.mark.parametrize("kind", ["bare", "git directory"])
@@ -391,3 +623,649 @@ def test_worktrees_are_made_in_cdecks_data_directory(
 
     assert Path(made.path).parent == (tmp_path / "xdg" / "cdeck" / "worktrees").resolve()
     assert os.stat(Path(made.path).parent).st_mode & 0o777 == 0o700
+
+
+# The base of a new branch: the default branch of `origin`, where that can be had.
+
+
+def add_origin(world: World) -> Path:
+    """Give the repository a remote `origin`, whose default branch `trunk` holds a commit the
+    repository has yet to fetch.
+    """
+    origin = world.root / "origin"
+    origin.mkdir()
+    git(origin, "init", "--quiet", "--initial-branch=trunk")
+    git(origin, "commit", "--quiet", "--allow-empty", "-m", "on the remote")
+    git(world.repository, "remote", "add", "origin", str(origin))
+    return origin
+
+
+def test_a_new_branch_starts_from_origins_default_branch_as_just_fetched(real: World) -> None:
+    origin = add_origin(real)
+    git(real.repository, "fetch", "--quiet", "origin")
+    real.repositories.commit(origin)  # which only a new fetch brings
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    latest = real.repositories.head_of(origin)
+    assert made.base == latest
+    assert real.repositories.head_of(Path(made.path)) == latest
+    assert real.branches() == {"cdeck/1": latest}
+
+
+def local_origin_head(repository: Path, branch: str) -> None:
+    """Have the repository note locally which branch of `origin` is its default one."""
+    ref = f"refs/remotes/origin/{branch}"
+    git(repository, "symbolic-ref", "refs/remotes/origin/HEAD", ref)
+
+
+def origin_that_names_no_default_branch(world: World) -> Path:
+    """An `origin` that can be fetched from but has no branch at its HEAD."""
+    origin = add_origin(world)
+    git(origin, "branch", "other")
+    git(origin, "switch", "--quiet", "--detach")
+    return origin
+
+
+def test_origins_default_branch_is_taken_from_the_repository_if_origin_does_not_say(
+    real: World,
+) -> None:
+    origin = origin_that_names_no_default_branch(real)
+    git(real.repository, "fetch", "--quiet", "origin")
+    local_origin_head(real.repository, "trunk")
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert made.base == git(origin, "rev-parse", "trunk")
+
+
+@pytest.mark.parametrize(
+    "unknown",
+    ["no origin", "origin cannot be reached", "no default branch", "default branch not fetched"],
+)
+def test_without_an_up_to_date_default_branch_of_origin_a_new_branch_starts_from_head(
+    real: World, unknown: str
+) -> None:
+    if unknown == "no default branch":
+        origin_that_names_no_default_branch(real)
+    elif unknown != "no origin":
+        origin = add_origin(real)
+        git(real.repository, "fetch", "--quiet", "origin")
+        local_origin_head(real.repository, "trunk")
+        if unknown == "origin cannot be reached":
+            shutil.rmtree(origin)  # what was fetched before is not used either
+        else:
+            git(real.repository, "update-ref", "-d", "refs/remotes/origin/trunk")
+            only = "+refs/heads/none*:refs/remotes/origin/none*"
+            git(real.repository, "config", "remote.origin.fetch", only)
+    real.repositories.commit(real.repository)
+    head = real.repositories.head_of(real.repository)
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert made.base == head
+    assert real.branches() == {"cdeck/1": head}
+
+
+@pytest.mark.parametrize("slow", ["fetch", "asking for the default branch"])
+def test_an_origin_that_takes_too_long_is_given_up_on_and_does_not_stop_the_worktree(
+    real: World, tmp_path: Path, slow: str
+) -> None:
+    origin = add_origin(real)
+    git(real.repository, "fetch", "--quiet", "origin")
+    local_origin_head(real.repository, "trunk")
+    real.repositories.commit(origin)
+    # Answers the fetch, which comes first, only if it is the next command that is to be slow.
+    answered = tmp_path / "answered"
+    if slow != "fetch":
+        once = f'if [ ! -e "{answered}" ]; then touch "{answered}"; exec git-upload-pack "$@"; fi'
+    else:
+        once = ""
+    upload_pack = tmp_path / "slow-upload-pack"
+    upload_pack.write_text(f"#!/bin/sh\n{once}\nsleep 30\n")
+    upload_pack.chmod(0o755)
+    git(real.repository, "config", "remote.origin.uploadpack", str(upload_pack))
+    adapter = GitCli(real.worktrees_directory, network_timeout_seconds=1.0)
+    started_at = time.monotonic()
+
+    made = adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert time.monotonic() - started_at < 10
+    if slow == "fetch":
+        assert made.base == real.repositories.head_of(real.repository)
+    else:  # what was just fetched is used, under the name noted in the repository
+        assert made.base == real.repositories.head_of(origin)
+
+
+def test_a_directory_called_origin_is_not_taken_for_a_remote(real: World) -> None:
+    other = real.repository / "origin"
+    real.repositories.make_repository(other)
+    git(real.repository, "fetch", "--quiet", str(other))
+    git(real.repository, "update-ref", "refs/remotes/origin/main", "FETCH_HEAD")
+    head = real.repositories.head_of(real.repository)
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert made.base == head
+
+
+# The files copied into a new Worktree.
+
+
+def write(directory: Path, files: dict[str, str]) -> None:
+    """Write each file, by its path relative to the directory."""
+    for name, content in files.items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
+def files_of(worktree: str) -> dict[str, str]:
+    """The files a Worktree holds, `.git` aside, by their paths relative to it."""
+    top = Path(worktree)
+    found = (path for path in top.rglob("*") if path.is_file() and path != top / ".git")
+    return {str(path.relative_to(top)): path.read_text() for path in found}
+
+
+def test_the_ignored_files_worktreeinclude_matches_are_copied_and_no_others(real: World) -> None:
+    write(
+        real.repository,
+        {
+            ".gitignore": ".env*\n/secrets/\nbuild/\n",
+            ".worktreeinclude": ".env*\n!.env.skipped\nsecrets/\nnotes.txt\n",
+            # Ignored and matched, wherever they are.
+            ".env": "root",
+            "apps/web/.env.local": "nested",
+            "secrets/deep/key": "in a matched directory",
+            # Ignored, not matched.
+            "build/output": "built",
+            ".env.skipped": "left out again",
+            # Matched, not ignored.
+            "notes.txt": "untracked",
+        },
+    )
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert files_of(made.path) == {
+        ".env": "root",
+        "apps/web/.env.local": "nested",
+        "secrets/deep/key": "in a matched directory",
+    }
+
+
+@pytest.mark.parametrize("include", [None, "", "nothing-by-this-name\n"])
+def test_nothing_is_copied_unless_worktreeinclude_matches_it(
+    real: World, include: str | None
+) -> None:
+    write(real.repository, {".gitignore": ".env\n", ".env": "secret"})
+    if include is not None:
+        write(real.repository, {".worktreeinclude": include})
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert files_of(made.path) == {}
+
+
+def test_a_worktree_made_again_gets_the_matched_files_and_fetches_nothing(real: World) -> None:
+    origin = add_origin(real)
+    gone = deleted_worktree(real)
+    real.repositories.commit(origin)
+    fetched = git(real.repository, "rev-parse", "refs/remotes/origin/trunk")
+    write(real.repository, {".gitignore": ".env\n", ".worktreeinclude": ".env\n", ".env": "now"})
+
+    made = real.adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert files_of(made.path) == {".env": "now"}
+    assert git(real.repository, "rev-parse", "refs/remotes/origin/trunk") == fetched
+
+
+def test_the_worktreeinclude_at_the_top_of_the_checkout_holds_for_a_folder_of_it(
+    real: World,
+) -> None:
+    real.repositories.commit_folder(real.repository, "apps/web")
+    write(
+        real.repository,
+        {
+            ".gitignore": ".env\nother.env\n",
+            ".worktreeinclude": ".env\n",
+            "apps/web/.worktreeinclude": "other.env\n",
+            "apps/web/other.env": "matched only further down",
+            ".env": "above the folder",
+        },
+    )
+
+    made = real.adapter.add_worktree(str(real.repository / "apps" / "web"), "cdeck/1")
+
+    assert (Path(made.path) / ".env").read_text() == "above the folder"
+    assert not (Path(made.path) / "apps" / "web" / "other.env").exists()
+
+
+def test_a_matched_link_is_copied_as_a_link_and_not_followed(real: World) -> None:
+    outside = real.root / "outside"
+    write(outside, {"key": "elsewhere"})
+    write(real.repository, {".gitignore": "to-*\n", ".worktreeinclude": "to-*\n"})
+    targets = {
+        "to-directory": outside,
+        "to-file": outside / "key",
+        "to-nothing": real.root / "nothing",
+    }
+    for name, target in targets.items():
+        (real.repository / name).symlink_to(target)
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    top = Path(made.path)
+    found = {p.name: os.readlink(p) for p in top.iterdir() if p.is_symlink()}
+    assert found == {name: str(target) for name, target in targets.items()}
+
+
+def test_a_repository_inside_the_checkout_is_not_copied(real: World) -> None:
+    write(real.repository, {".gitignore": "vendor/\n", ".worktreeinclude": "vendor/\n"})
+    real.repositories.make_repository(real.repository / "vendor" / "library")
+    write(real.repository, {"vendor/note": "a file", "vendor/library/file": "its own"})
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert files_of(made.path) == {"vendor/note": "a file"}
+
+
+def commit_on_origin(origin: Path, name: str) -> None:
+    git(origin, "add", "--force", "--", name)
+    git(origin, "commit", "--quiet", "-m", name)
+
+
+def test_a_file_the_new_worktree_already_has_is_not_overwritten(real: World) -> None:
+    origin = add_origin(real)
+    write(origin, {".env": "committed"})
+    commit_on_origin(origin, ".env")
+    write(real.repository, {".gitignore": ".env\n", ".worktreeinclude": ".env\n", ".env": "mine"})
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert files_of(made.path) == {".env": "committed"}
+
+
+def test_a_copy_that_a_committed_link_would_lead_out_of_the_worktree_is_refused(
+    real: World,
+) -> None:
+    outside = real.root / "outside"
+    outside.mkdir()
+    origin = add_origin(real)
+    (origin / "config").symlink_to(outside)
+    commit_on_origin(origin, "config")
+    write(
+        real.repository,
+        {".gitignore": "config/\n", ".worktreeinclude": "config/\n", "config/key": "secret"},
+    )
+
+    with pytest.raises(GitError, match="config/key"):
+        real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert list(outside.iterdir()) == []
+    assert_nothing_made(real)
+
+
+@pytest.mark.parametrize("unreadable", ["z.env", ".worktreeinclude"])
+def test_a_worktree_whose_files_cannot_be_copied_is_removed_with_its_branch(
+    real: World, unreadable: str
+) -> None:
+    write(
+        real.repository,
+        {
+            ".gitignore": "*.env\n.env\n",
+            ".worktreeinclude": "*.env\n.env\n",
+            ".env": "secret",
+            "z.env": "secret too",
+        },
+    )
+    (real.repository / unreadable).chmod(0)
+
+    with pytest.raises(GitError, match=unreadable):
+        real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert_nothing_made(real)
+
+
+# Unfinished work and removal
+
+
+def made(world: World) -> Path:
+    return Path(world.adapter.add_worktree(str(world.repository), "cdeck/1").path)
+
+
+def test_a_clean_worktree_holds_no_unfinished_work(world: World) -> None:
+    worktree = made(world)
+
+    assert world.adapter.unfinished_work(str(worktree)) is None
+
+
+def test_a_worktree_deleted_by_hand_holds_no_unfinished_work(world: World) -> None:
+    worktree = made(world)
+    shutil.rmtree(worktree)
+
+    assert world.adapter.unfinished_work(str(worktree)) is None
+
+
+@pytest.mark.parametrize("damage", ["broken", "plain"])
+def test_a_worktree_whose_state_cannot_be_checked_holds_unfinished_work(
+    world: World, damage: str
+) -> None:
+    worktree = made(world)
+    if damage == "broken":
+        (worktree / ".git").unlink()
+    else:
+        shutil.rmtree(worktree)
+        worktree.mkdir()
+
+    why = world.adapter.unfinished_work(str(worktree))
+
+    assert why is not None and "can't be checked" in why
+
+
+def test_a_worktree_inside_another_checkout_cannot_be_checked(real: World) -> None:
+    inside = real.repository / "folder"
+    inside.mkdir()
+
+    why = real.adapter.unfinished_work(str(inside))
+
+    assert why is not None and "can't be checked" in why
+
+
+def test_a_worktree_whose_repository_is_gone_cannot_be_checked(real: World) -> None:
+    worktree = made(real)
+    shutil.rmtree(real.repository)
+
+    why = real.adapter.unfinished_work(str(worktree))
+
+    assert why is not None and "can't be checked" in why
+
+
+def commit_file(checkout: Path, name: str, text: str = "committed") -> None:
+    (checkout / name).write_text(text)
+    git(checkout, "add", "--", name)
+    git(checkout, "commit", "--quiet", "-m", f"add {name}")
+
+
+@pytest.mark.parametrize(
+    "change", ["modified", "staged", "deleted", "untracked", "untracked in a folder"]
+)
+def test_uncommitted_changes_and_untracked_files_are_unfinished_work(
+    real: World, change: str
+) -> None:
+    worktree = made(real)
+    commit_file(worktree, "tracked.txt")
+    if change == "modified":
+        (worktree / "tracked.txt").write_text("changed")
+    elif change == "staged":
+        (worktree / "staged.txt").write_text("new")
+        git(worktree, "add", "--", "staged.txt")
+    elif change == "deleted":
+        (worktree / "tracked.txt").unlink()
+    elif change == "untracked":
+        (worktree / "new.txt").write_text("new")
+    else:
+        (worktree / "deep" / "er").mkdir(parents=True)
+        (worktree / "deep" / "er" / "new.txt").write_text("new")
+
+    why = real.adapter.unfinished_work(str(worktree))
+
+    assert why is not None and "uncommitted changes or untracked files" in why
+
+
+def ignored_files(worktree: Path) -> None:
+    """Commit an ignore rule and leave files it matches."""
+    commit_file(worktree, ".gitignore", "*.log\nbuild/\n")
+    (worktree / "debug.log").write_text("ignored")
+    (worktree / "build").mkdir()
+    (worktree / "build" / "out").write_text("ignored")
+
+
+def test_ignored_files_are_not_unfinished_work(real: World) -> None:
+    worktree = made(real)
+    ignored_files(worktree)
+
+    assert real.adapter.unfinished_work(str(worktree)) is None
+
+
+def test_commits_on_a_detached_head_that_no_branch_contains_are_unfinished_work(
+    real: World,
+) -> None:
+    worktree = made(real)
+    git(worktree, "switch", "--quiet", "--detach")
+    real.repositories.commit(worktree)
+
+    why = real.adapter.unfinished_work(str(worktree))
+
+    assert why is not None and "no branch contains" in why
+
+
+def test_a_detached_head_that_a_local_branch_contains_is_not_unfinished_work(
+    real: World,
+) -> None:
+    worktree = made(real)
+    real.repositories.commit(worktree)  # on its branch
+    git(worktree, "switch", "--quiet", "--detach")
+
+    assert real.adapter.unfinished_work(str(worktree)) is None
+
+
+def test_commits_only_a_remote_tracking_branch_or_tag_contains_are_unfinished_work(
+    real: World,
+) -> None:
+    worktree = made(real)
+    git(worktree, "switch", "--quiet", "--detach")
+    real.repositories.commit(worktree)
+    head = real.repositories.head_of(worktree)
+    git(real.repository, "update-ref", "refs/remotes/origin/elsewhere", head)
+    git(real.repository, "tag", "kept", head)
+
+    why = real.adapter.unfinished_work(str(worktree))
+
+    assert why is not None and "no branch contains" in why
+
+
+def test_a_clean_worktree_is_removed_and_its_branch_kept(world: World) -> None:
+    worktree = made(world)
+    branches = world.branches()
+
+    world.adapter.remove_worktree(str(world.repository), str(worktree), discard=False)
+
+    assert not worktree.exists()
+    assert world.worktrees() == []
+    assert world.branches() == branches
+    assert list(branches) == ["cdeck/1"]
+
+
+def test_untracked_files_are_unfinished_work_that_only_a_discard_removes(world: World) -> None:
+    worktree = made(world)
+    (worktree / "new.txt").write_text("new")
+    assert "untracked" in (world.adapter.unfinished_work(str(worktree)) or "")
+
+    with pytest.raises(GitError, match="untracked"):
+        world.adapter.remove_worktree(str(world.repository), str(worktree), discard=False)
+    assert (worktree / "new.txt").is_file()
+    assert world.worktrees() == [worktree]
+
+    world.adapter.remove_worktree(str(world.repository), str(worktree), discard=True)
+    assert not worktree.exists()
+    assert world.worktrees() == []
+    assert list(world.branches()) == ["cdeck/1"]
+
+
+def test_a_discard_removes_uncommitted_changes_and_ignored_files(real: World) -> None:
+    worktree = made(real)
+    ignored_files(worktree)
+    (worktree / ".gitignore").write_text("changed")
+
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
+
+    assert not worktree.exists()
+    assert real.worktrees() == []
+
+
+def test_ignored_files_need_no_discard_and_go_with_the_worktree(real: World) -> None:
+    worktree = made(real)
+    ignored_files(worktree)
+
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=False)
+
+    assert not worktree.exists()
+
+
+def test_a_detached_head_is_removed_and_no_branch_with_it(real: World) -> None:
+    worktree = made(real)
+    git(worktree, "switch", "--quiet", "--detach")
+    real.repositories.commit(worktree)
+
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
+
+    assert not worktree.exists()
+    assert list(real.branches()) == ["cdeck/1"]
+
+
+@pytest.mark.parametrize("discard", [False, True], ids=["kept", "discarded"])
+@pytest.mark.parametrize("deleted", [False, True], ids=["there", "deleted by hand"])
+def test_a_locked_worktree_is_never_removed(world: World, discard: bool, deleted: bool) -> None:
+    worktree = made(world)
+    world.repositories.lock(world.repository, worktree)
+    if deleted:
+        shutil.rmtree(worktree)
+
+    with pytest.raises(GitError, match="locked"):
+        world.adapter.remove_worktree(str(world.repository), str(worktree), discard=discard)
+
+    assert world.worktrees() == [worktree]
+    assert worktree.is_dir() is not deleted
+
+
+def test_of_a_worktree_deleted_by_hand_only_the_registration_is_removed(world: World) -> None:
+    worktree = made(world)
+    other = Path(world.adapter.add_worktree(str(world.repository), "cdeck/2").path)
+    shutil.rmtree(worktree)
+
+    world.adapter.remove_worktree(str(world.repository), str(worktree), discard=False)
+
+    assert world.worktrees() == [other]
+    assert sorted(world.branches()) == ["cdeck/1", "cdeck/2"]
+
+
+def test_a_worktree_deleted_by_hand_and_no_longer_registered_is_already_removed(
+    world: World,
+) -> None:
+    worktree = made(world)
+    world.adapter.remove_worktree(str(world.repository), str(worktree), discard=False)
+
+    world.adapter.remove_worktree(str(world.repository), str(worktree), discard=False)
+
+
+def repository_gone(world: World) -> Path:
+    """A Worktree whose repository was deleted."""
+    worktree = made(world)
+    if isinstance(world.repositories, FakeGit):
+        world.repositories.remove_repository(world.repository)
+    shutil.rmtree(world.repository)
+    return worktree
+
+
+def test_a_worktree_the_repository_no_longer_knows_is_deleted_only_on_a_discard(
+    world: World,
+) -> None:
+    worktree = repository_gone(world)
+
+    with pytest.raises(GitError):
+        world.adapter.remove_worktree(str(world.repository), str(worktree), discard=False)
+    assert worktree.is_dir()
+
+    world.adapter.remove_worktree(str(world.repository), str(worktree), discard=True)
+    assert not worktree.exists()
+
+
+def test_a_worktree_the_repository_no_longer_knows_and_deleted_by_hand_is_removed(
+    world: World,
+) -> None:
+    worktree = repository_gone(world)
+    shutil.rmtree(worktree)
+
+    world.adapter.remove_worktree(str(world.repository), str(worktree), discard=False)
+
+
+def test_a_worktree_of_a_moved_repository_is_deleted_on_a_discard(real: World) -> None:
+    worktree = made(real)
+    real.repository.rename(real.root / "moved")
+
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
+
+    assert not worktree.exists()
+
+
+def made_in_a_folder_gone_from_the_main_checkout(world: World) -> tuple[Path, Path]:
+    """A Worktree made for a folder of the repository, and that folder, which the main checkout
+    no longer has: it has switched to a branch without it.
+    """
+    world.repositories.make_branch(world.repository, "without")
+    world.repositories.commit_folder(world.repository, "folder")
+    folder = world.repository / "folder"
+    worktree = Path(world.adapter.add_worktree(str(folder), "cdeck/1").path)
+    world.repositories.check_out(world.repository, "without")
+    shutil.rmtree(folder, ignore_errors=True)  # git does that itself; the fake does not
+    assert not folder.exists()
+    return folder, worktree
+
+
+def test_a_locked_worktree_is_not_removed_when_the_projects_folder_is_gone(world: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(world)
+    (worktree / "new.txt").write_text("new")
+    world.repositories.lock(world.repository, worktree)
+
+    with pytest.raises(GitError, match="locked"):
+        world.adapter.remove_worktree(str(folder), str(worktree), discard=True)
+
+    assert (worktree / "new.txt").is_file()
+    assert world.worktrees() == [worktree]
+
+
+def test_a_worktree_is_removed_when_the_projects_folder_is_gone(world: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(world)
+
+    world.adapter.remove_worktree(str(folder), str(worktree), discard=False)
+
+    assert not worktree.exists()
+    assert world.worktrees() == []
+    assert "cdeck/1" in world.branches()
+
+
+def test_a_worktree_without_its_git_file_is_not_deleted_even_on_a_discard(world: World) -> None:
+    worktree = made(world)
+    (worktree / ".git").unlink()  # so its repository, and any lock, can't be found from it
+
+    with pytest.raises(GitError):
+        world.adapter.remove_worktree(str(world.repository), str(worktree), discard=True)
+
+    assert worktree.is_dir()
+
+
+def test_a_worktree_whose_repository_can_not_be_asked_is_not_deleted(real: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(real)
+    (real.repository / ".git" / "config").write_text("[broken")
+
+    with pytest.raises(GitError, match="config"):
+        real.adapter.remove_worktree(str(folder), str(worktree), discard=True)
+
+    assert worktree.is_dir()
+
+
+def test_a_removal_git_refuses_fails_with_its_reason(real: World) -> None:
+    worktree = made(real)
+    (worktree / "folder").mkdir()
+    (worktree / "folder" / "file").write_text("x")
+    git(worktree, "add", "--", "folder")
+    git(worktree, "commit", "--quiet", "-m", "folder")
+    (worktree / "folder").chmod(0o500)  # its file can't be deleted
+
+    try:
+        with pytest.raises(GitError, match="(?i)permission denied|failed to delete"):
+            real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
+    finally:
+        (worktree / "folder").chmod(0o700)

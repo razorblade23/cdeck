@@ -214,6 +214,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/worktree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Worktree */
+        delete: operations["remove_worktree_api_tasks__task_id__worktree_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/link": {
         parameters: {
             query?: never;
@@ -732,6 +749,12 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             handoff_note: components["schemas"]["HandoffNote"] | null;
+            /** Worktree Path */
+            worktree_path: string | null;
+            /** Worktree Branch */
+            worktree_branch: string | null;
+            /** Worktree Unfinished */
+            worktree_unfinished: boolean;
             /** Project Name */
             project_name: string;
         };
@@ -971,6 +994,12 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             handoff_note: components["schemas"]["HandoffNote"] | null;
+            /** Worktree Path */
+            worktree_path: string | null;
+            /** Worktree Branch */
+            worktree_branch: string | null;
+            /** Worktree Unfinished */
+            worktree_unfinished: boolean;
         };
         /**
          * TaskStart
@@ -1377,6 +1406,7 @@ export interface operations {
         parameters: {
             query?: {
                 stop_session?: boolean;
+                discard_unfinished?: boolean;
             };
             header?: never;
             path: {
@@ -1484,6 +1514,39 @@ export interface operations {
                 "application/json": components["schemas"]["HandoffNoteSet"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_worktree_api_tasks__task_id__worktree_delete: {
+        parameters: {
+            query?: {
+                discard_unfinished?: boolean;
+            };
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

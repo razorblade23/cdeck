@@ -45,8 +45,20 @@ class GitRepositories:
 
     def branches_of(self, repository: Path) -> dict[str, str]:
         """The commit of each branch, by its name."""
-        lines = git(repository, "for-each-ref", "--format=%(refname:short) %(objectname)")
+        format_ = "--format=%(refname:short) %(objectname)"
+        lines = git(repository, "for-each-ref", format_, "refs/heads")
         return dict(line.split(" ") for line in lines.splitlines())
+
+    def delete_branch(self, repository: Path, branch: str) -> None:
+        """Delete the branch, even if a Worktree is still registered with it."""
+        git(repository, "update-ref", "-d", f"refs/heads/{branch}")
+
+    def check_out(self, repository: Path, branch: str) -> None:
+        """Have the main checkout check out a branch that is there."""
+        git(repository, "switch", "--quiet", branch)
+
+    def lock(self, repository: Path, worktree: Path) -> None:
+        git(repository, "worktree", "lock", str(worktree))
 
     def switch_branch(self, worktree: Path, branch: str) -> None:
         """Have the Worktree check out a new branch."""

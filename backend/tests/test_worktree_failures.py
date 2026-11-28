@@ -15,32 +15,19 @@ from helpers import live_ids, moved
 from httpx2 import Response
 from sqlalchemy import event
 from sqlmodel import Session
-from test_parallel_sessions import switched_on, updated
 from test_projects import make_project
 from test_resume import resume, resumed
 from test_start import start, started
 from test_tasks import board, make_task
-from test_worktree_sessions import directory, run_once
+from worktree_helpers import break_it, directory, run_once, updated
 
 from cdeck.board.claude_sessions import start_session
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = pytest.mark.parallel_sessions
 
 
 def get_task(client: TestClient, task_id: int) -> dict:
     return client.get(f"/api/tasks/{task_id}").json()
-
-
-def busy(client: TestClient, session_host: FakeSessionHost, project: dict) -> tuple[dict, dict]:
-    """A Task holding the Project's Session, in a Worktree, and another Task to switch to."""
-    holder = make_task(client, project["id"], "holder")
-    wanted = make_task(client, project["id"], "wanted")
-    started(client, holder["id"])
-    return holder, wanted
 
 
 def assert_refused(
@@ -67,27 +54,20 @@ def assert_refused(
     return response.json()["message"]
 
 
-@pytest.mark.parametrize("stopping", [False, True], ids=["free Project", "Stop it and continue"])
+@pytest.mark.parametrize("busy", [False, True], ids=["free Project", "another Session live"])
 def test_a_start_whose_worktree_cannot_be_made_is_refused_with_the_reason(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
-    stopping: bool,
+    busy: bool,
 ) -> None:
-    holder, wanted = busy(client, session_host, project)
-    if not stopping:
-        session_host.end(holder["id"])
+    if busy:
+        started(client, make_task(client, project["id"], "other")["id"])
+    wanted = make_task(client, project["id"], "wanted")
     git.add_failure = "fatal: the disk is full"
 
-    message = assert_refused(
-        client,
-        session_host,
-        project,
-        wanted,
-        "worktree_failed",
-        stop_other_session=stopping,
-    )
+    message = assert_refused(client, session_host, project, wanted, "worktree_failed")
 
     assert "the disk is full" in message
 
@@ -112,15 +92,12 @@ def test_a_worktree_without_the_projects_subfolder_is_refused_and_removed(
     assert git.branches == {}
 
 
-def delete_directory(worktree: Path) -> None:
+def put_a_file_there(worktree: Path) -> None:
     shutil.rmtree(worktree)
+    worktree.write_text("not a directory")
 
 
-def break_it(worktree: Path) -> None:
-    (worktree / ".git").unlink()
-
-
-@pytest.mark.parametrize("damage", [delete_directory, break_it], ids=["missing", "broken"])
+@pytest.mark.parametrize("damage", [break_it, put_a_file_there], ids=["broken", "a file"])
 @pytest.mark.parametrize("switch", [True, False], ids=["switched on", "switched off"])
 @pytest.mark.parametrize("request_", [start, resume], ids=["Start", "Resume"])
 def test_a_task_whose_worktree_cannot_be_used_is_refused_and_never_runs_elsewhere(
@@ -190,20 +167,6 @@ def test_a_failed_launch_leaves_an_existing_worktree_and_branch(
     assert directory(session_host) == worktree
 
 
-def test_a_session_that_cannot_be_stopped_leaves_no_new_worktree(
-    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
-) -> None:
-    holder, wanted = busy(client, session_host, project)
-    session_host.stop_failure = "tmux did not answer."
-
-    response = start(client, wanted["id"], stop_other_session=True)
-
-    assert response.json()["reason"] == "stop_failed"
-    assert live_ids(session_host) == [holder["id"]]
-    holders, _ = git.added  # one was made for the wanted Task, and removed again
-    assert [str(path) for path in git.worktrees] == [holders.path]
-
-
 def in_done(client: TestClient, project: dict, wanted: dict) -> None:
     moved(client, wanted["id"], "done")
 
@@ -211,11 +174,6 @@ def in_done(client: TestClient, project: dict, wanted: dict) -> None:
 def full_now(client: TestClient, project: dict, wanted: dict) -> None:
     for title in ("one", "two"):
         make_task(client, project["id"], title, column="now")
-
-
-def busy_project(client: TestClient, project: dict, wanted: dict) -> None:
-    holder = make_task(client, project["id"], "holder")
-    client.app.state.session_host.open(holder["id"])
 
 
 def has_session(client: TestClient, project: dict, wanted: dict) -> None:
@@ -227,11 +185,10 @@ def has_session(client: TestClient, project: dict, wanted: dict) -> None:
     [
         (in_done, "task_done", start),
         (full_now, "wip_limit_reached", start),
-        (busy_project, "project_busy", start),
         (has_session, "task_has_session", start),
         (lambda *_: None, "nothing_to_resume", resume),
     ],
-    ids=["Task in Done", "WIP limit", "busy Project", "Task has a Session", "nothing to Resume"],
+    ids=["Task in Done", "WIP limit", "Task has a Session", "nothing to Resume"],
 )
 def test_a_request_refused_for_another_reason_makes_no_worktree(
     client: TestClient,

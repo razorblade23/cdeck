@@ -1,16 +1,18 @@
+import contextlib
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
-from cdeck.git import GitError, NewWorktree
+from cdeck.git import GitError, NewWorktree, deleted_by_hand
 
 
 @dataclass
 class _Repository:
     head: str  # the commit at the main checkout's HEAD
     folders: set[str]  # those a commit holds, relative to the top directory
+    branch: str = "main"  # checked out in the main checkout
 
 
 class FakeGit:
@@ -29,6 +31,7 @@ class FakeGit:
         self.branches: dict[tuple[Path, str], str] = {}
         # The repository and branch of each Worktree, by its top directory.
         self.worktrees: dict[Path, tuple[Path, str]] = {}
+        self.locked: set[Path] = set()  # Worktrees locked as by `git worktree lock`
         self._numbers = count(1)
         # Every Worktree ever added, in order, those discarded since included.
         self.added: list[NewWorktree] = []
@@ -38,6 +41,14 @@ class FakeGit:
         self.during_add: Callable[[], object] | None = None
         # Called once, as a Worktree is about to be discarded.
         self.during_discard: Callable[[], object] | None = None
+        # Every Worktree `remove_worktree` removed or deleted, in order.
+        self.removed: list[Path] = []
+        # Set to make every `remove_worktree` fail with this message.
+        self.remove_failure: str | None = None
+        # Called once, as `remove_worktree` is about to remove a Worktree.
+        self.during_remove: Callable[[], object] | None = None
+        # Set to make every Worktree's state unable to be checked, for this reason.
+        self.unchecked_failure: str | None = None
 
     def make_repository(self, directory: Path) -> None:
         """Make the directory the main checkout of a repository with one commit."""
@@ -76,6 +87,20 @@ class FakeGit:
         root = repository.resolve()
         return [path for path, (found, _) in self.worktrees.items() if found == root]
 
+    def delete_branch(self, repository: Path, branch: str) -> None:
+        """Delete the branch, even if a Worktree is still registered with it."""
+        del self.branches[repository.resolve(), branch]
+
+    def check_out(self, repository: Path, branch: str) -> None:
+        """Have the main checkout check out a branch that is there."""
+        root = repository.resolve()
+        self._repositories[root].head = self.branches[root, branch]
+        self._repositories[root].branch = branch
+
+    def lock(self, repository: Path, worktree: Path) -> None:
+        """Lock the Worktree, as `git worktree lock` does."""
+        self.locked.add(worktree)
+
     def switch_branch(self, worktree: Path, branch: str) -> None:
         """Have the Worktree check out a new branch."""
         repository = self.worktrees[worktree.resolve()][0]
@@ -97,26 +122,69 @@ class FakeGit:
     def check_repository(self, directory: str) -> None:
         self._repository(directory)
 
+    def different_repositories(self, directory: str, other: str) -> bool:
+        try:
+            return self._shared(directory) != self._shared(other)
+        except GitError:
+            return False
+
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
+        repository = self._begin_adding(directory)
+        name, number = branch, 1
+        while (repository, name) in self.branches or self._is_checked_out(repository, name):
+            number += 1
+            name = f"{branch}-{number}"
+        head = self._repositories[repository].head
+        self.branches[repository, name] = head
+        return self._check_out(repository, directory, name, head)
+
+    def restore_worktree(
+        self, directory: str, branch: str, old_path: str | None
+    ) -> NewWorktree | None:
+        repository = self._begin_adding(directory)
+        if old_path is not None:
+            self._unregister_gone(repository, old_path)
+        if (repository, branch) not in self.branches:
+            return None
+        if self._is_checked_out(repository, branch):
+            raise GitError(f"fatal: '{branch}' is already checked out")
+        return self._check_out(repository, directory, branch, None)
+
+    def unregister_deleted_worktree(self, directory: str, path: str) -> None:
+        with contextlib.suppress(GitError):
+            self._unregister_gone(self._repository(directory), path)
+
+    def _unregister_gone(self, repository: Path, path: str) -> None:
+        old = Path(path)
+        if deleted_by_hand(path) and self.worktrees.get(old, (None,))[0] == repository:
+            if old in self.locked:
+                raise GitError(f"fatal: cannot remove a locked working tree: {old}")
+            del self.worktrees[old]
+
+    def _begin_adding(self, directory: str) -> Path:
         hook, self.during_add = self.during_add, None
         if hook is not None:
             hook()
         repository = self._repository(directory)
         if self.add_failure is not None:
             raise GitError(self.add_failure)
-        name, number = branch, 1
-        while (repository, name) in self.branches:
-            number += 1
-            name = f"{branch}-{number}"
-        path = self.worktrees_directory / f"{name.rsplit('/', 1)[-1]}-{next(self._numbers):08x}"
-        head = self._repositories[repository].head
+        return repository
+
+    def _is_checked_out(self, repository: Path, branch: str) -> bool:
+        main = self._repositories[repository].branch
+        return branch == main or (repository, branch) in self.worktrees.values()
+
+    def _check_out(
+        self, repository: Path, directory: str, branch: str, base: str | None
+    ) -> NewWorktree:
+        name = branch.rsplit("/", 1)[-1]
+        path = self.worktrees_directory / f"{name}-{next(self._numbers):08x}"
         path.mkdir(parents=True)
         (path / ".git").write_text(f"gitdir: {repository}\n")
         for folder in self._repositories[repository].folders:
             (path / folder).mkdir(parents=True, exist_ok=True)
-        self.branches[repository, name] = head
-        self.worktrees[path] = (repository, name)
-        made = NewWorktree(str(path), name, head, directory)
+        self.worktrees[path] = (repository, branch)
+        made = NewWorktree(str(path), branch, base, directory)
         self.added.append(made)
         return made
 
@@ -145,9 +213,79 @@ class FakeGit:
             return
         shutil.rmtree(path, ignore_errors=True)
         key = (found[0], worktree.branch)
-        checked_out = key in self.worktrees.values()
-        if not checked_out and self.branches.get(key) == worktree.base:
+        made_for_it = worktree.base is not None and self.branches.get(key) == worktree.base
+        if made_for_it and not self._is_checked_out(*key):
             del self.branches[key]
+
+    def unfinished_work(self, worktree: str) -> str | None:
+        if deleted_by_hand(worktree):
+            return None
+        path = Path(worktree)
+        if path.resolve() not in self.worktrees or not (path / ".git").is_file():
+            return f"its state can't be checked: {worktree} is not a working Worktree."
+        if self.unchecked_failure is not None:
+            return f"its state can't be checked: {self.unchecked_failure}"
+        if self._untracked_files(path):
+            return "it has uncommitted changes or untracked files."
+        return None
+
+    def _untracked_files(self, worktree: Path) -> list[Path]:
+        """Its files: as the fake commits only folders, any file but `.git` is untracked."""
+        return [found for found in worktree.rglob("*") if found.is_file() and found.name != ".git"]
+
+    def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
+        hook, self.during_remove = self.during_remove, None
+        if hook is not None:
+            hook()
+        if self.remove_failure is not None:
+            raise GitError(self.remove_failure)
+        path = Path(worktree)
+        if deleted_by_hand(worktree):
+            # Only its registration is left, which the Worktree can't lead to any more.
+            try:
+                repository = self._repository(directory)
+            except GitError:
+                return
+            if self.worktrees.get(path, (None,))[0] == repository:
+                self._remove_registered(path, discard)
+            return
+        repository = self._repository_of(path)
+        if repository is not None:
+            self._remove_registered(path, discard)
+            return
+        if not discard:
+            raise GitError(f"{worktree} is not a Worktree of any repository: it was deleted.")
+        self.worktrees.pop(path, None)
+        self.removed.append(path)
+        shutil.rmtree(path)
+
+    def _repository_of(self, worktree: Path) -> Path | None:
+        """The repository its `.git` file leads to; None if that repository is gone."""
+        git_file = worktree / ".git"
+        named = git_file.read_text().removeprefix("gitdir: ").strip() if git_file.is_file() else ""
+        if named and Path(named) not in self._repositories:
+            return None
+        found = self.worktrees.get(worktree.resolve())
+        if not named or found is None or found[0] != Path(named):
+            raise GitError(f"{worktree} is not a working Worktree.")
+        return found[0]
+
+    def _remove_registered(self, path: Path, discard: bool) -> None:
+        if path in self.locked:
+            raise GitError(f"fatal: cannot remove a locked working tree: {path}")
+        if not discard and path.is_dir() and self._untracked_files(path):
+            raise GitError(f"fatal: '{path}' contains modified or untracked files")
+        del self.worktrees[path]
+        self.removed.append(path)
+        shutil.rmtree(path, ignore_errors=True)
+
+    def _shared(self, directory: str) -> Path:
+        """The main checkout of the repository the directory, which may be in a Worktree, is in."""
+        path = Path(directory).resolve()
+        for top, (repository, _) in self.worktrees.items():
+            if path.is_dir() and path.is_relative_to(top):
+                return repository
+        return self._repository(directory)
 
     def _repository(self, directory: str) -> Path:
         """The top directory of the main checkout the directory is in."""

@@ -3,6 +3,7 @@
 import contextlib
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -25,9 +26,28 @@ class NewWorktree:
     """A Worktree just made, with what it takes to undo that."""
 
     path: str  # its top directory
-    branch: str  # made for it
-    base: str  # the commit the branch began at
+    branch: str  # the one it has checked out
+    # The commit its branch began at if it was made for it, None if the branch was there before.
+    base: str | None
     directory: str  # of the checkout it was made from
+
+
+def deleted_by_hand(worktree: str) -> bool:
+    """Whether nothing is left at a Worktree's path, so it holds nothing to lose. One that is
+    broken, or can't be looked at, is still there.
+    """
+    return _is_gone(worktree)
+
+
+def _is_gone(path: str) -> bool:
+    """Whether it is certain that nothing is at the path."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 class Git(Protocol):
@@ -37,13 +57,47 @@ class Git(Protocol):
         """
         ...
 
+    def different_repositories(self, directory: str, other: str) -> bool:
+        """Whether git confirms that the directories are in checkouts of two different
+        repositories. False if they are in one, and if either can't be looked into or is in no
+        repository, as then it can't tell.
+        """
+        ...
+
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
-        """Make a new branch at the HEAD of the checkout holding the directory, and a Worktree
-        of that repository with it checked out, in a new directory outside the repository. The
-        branch is named `branch`, with a number added if that name is taken. No branch,
+        """Make a new branch, and a Worktree of the repository of the checkout holding the
+        directory with it checked out, in a new directory outside the repository. The branch is
+        named `branch`, with a number added if that name is taken. It starts at the default
+        branch of the remote `origin`, which is fetched first, or, if that branch is unknown or
+        the fetch fails, at the HEAD of the checkout. The Worktree gets copies of the files git
+        ignores in the checkout that the `.worktreeinclude` at its top matches. No branch,
         directory or Worktree that was there before is used or changed. This takes a while.
 
         Raises GitError if it can't, having removed whatever it made.
+        """
+        ...
+
+    def restore_worktree(
+        self, directory: str, branch: str, old_path: str | None
+    ) -> NewWorktree | None:
+        """Make a Worktree with the branch checked out as it is, in a new directory outside the
+        repository, or return None if the repository has no such branch. If `old_path`, the top
+        directory of an earlier Worktree, is gone but still registered with the repository, that
+        registration is removed first; no other one is touched. Nothing is fetched. The Worktree
+        gets the copies of ignored files that one made by `add_worktree` gets. This takes a
+        while.
+
+        Raises GitError if it can't, as when the branch is checked out elsewhere or the old
+        registration is locked, having removed whatever it made. The branch is never changed or
+        removed.
+        """
+        ...
+
+    def unregister_deleted_worktree(self, directory: str, path: str) -> None:
+        """Remove the registration the repository at `directory` has of the Worktree whose top
+        directory was `path`, if that directory is gone. No other one is touched, and no branch.
+        Gives up quickly. Never raises: a registration that can't be removed, as a locked one,
+        is left, and logged.
         """
         ...
 
@@ -57,9 +111,32 @@ class Git(Protocol):
         ...
 
     def discard_worktree(self, worktree: NewWorktree) -> None:
-        """Remove a Worktree made by `add_worktree` that is not wanted after all, whatever it
-        holds, and its branch if no commit has been added to it. Never raises: what can't be
-        removed is left, and logged.
+        """Remove a Worktree made by `add_worktree` or `restore_worktree` that is not wanted
+        after all, whatever it holds, and its branch if that was made for it and no commit has
+        been added to it. Never raises: what can't be removed is left, and logged.
+        """
+        ...
+
+    def unfinished_work(self, worktree: str) -> str | None:
+        """Why the Worktree, given its top directory, holds unfinished work, or None if it holds
+        none: it has uncommitted changes or untracked files, files git ignores aside, or a
+        detached HEAD with commits no local branch contains, or its state can't be checked. One
+        deleted by hand holds none.
+        """
+        ...
+
+    def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
+        """Remove the Worktree, given its top directory, with the files git ignores in it, through
+        the repository its `.git` file leads to. No branch is removed.
+
+        Without `discard`, git refuses one holding uncommitted changes or untracked files. With
+        it, that is removed all the same, as is a Worktree that it is certain no repository
+        knows: the git directory its `.git` file names is gone, as when the repository was moved
+        or deleted. Of one deleted by hand, only the registration the repository of the checkout
+        holding `directory` has is removed. A locked Worktree is never removed.
+
+        Raises GitError, with git's reason, if it can't be removed, as when its repository can't
+        be asked.
         """
         ...
 
@@ -75,6 +152,9 @@ LOCKED_TIMEOUT_SECONDS = 1.0
 QUERY_TIMEOUT_SECONDS = 10.0
 # For making or removing a Worktree, which writes out or deletes every file of a checkout.
 WORKTREE_TIMEOUT_SECONDS = 120.0
+NETWORK_TIMEOUT_SECONDS = 60.0  # for each command that talks to a remote
+REMOTE = "origin"  # the one whose default branch a new branch starts from
+INCLUDE_FILE = ".worktreeinclude"  # names the ignored files a new Worktree gets copies of
 KILL_SECONDS = 1.0  # for a git told to stop to clean up after itself, before it is killed
 MAX_ERROR_CHARACTERS = 500  # of what a failed git printed, for the user
 
@@ -92,32 +172,67 @@ class GitCli:
         *,
         add_timeout_seconds: float = WORKTREE_TIMEOUT_SECONDS,
         ref_timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
+        network_timeout_seconds: float = NETWORK_TIMEOUT_SECONDS,
     ) -> None:
         default = os.path.join(data_directory(), "worktrees")
         self._worktrees_dir = os.path.abspath(worktrees_dir or default)
         self._add_timeout_seconds = add_timeout_seconds
+        self._network_timeout_seconds = network_timeout_seconds  # for a command that needs it
         self._ref_timeout_seconds = ref_timeout_seconds  # for making or deleting a branch
 
     def check_repository(self, directory: str) -> None:
         _places(directory)
 
+    def different_repositories(self, directory: str, other: str) -> bool:
+        try:
+            return not _same_path(_places(directory).repository, _places(other).repository)
+        except GitError:
+            return False
+
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
-        base = _head(directory)
+        base = self._base(directory)
         name = _make_branch(directory, branch, base, self._ref_timeout_seconds)
+        return self._check_out(directory, name, base)
+
+    def restore_worktree(
+        self, directory: str, branch: str, old_path: str | None
+    ) -> NewWorktree | None:
+        if old_path is not None:
+            _unregister_gone(directory, old_path, QUERY_TIMEOUT_SECONDS)
+        if not _has_branch(directory, branch):
+            return None
+        return self._check_out(directory, branch, None)
+
+    def _check_out(self, directory: str, branch: str, base: str | None) -> NewWorktree:
+        """Make a Worktree with the branch checked out, in a new directory. `base` is as in
+        `NewWorktree`. Should that fail, whatever was made is removed, the branch too if it was
+        made for this.
+        """
         path = None
         try:
-            path = self._make_directory(name.rsplit("/", 1)[-1])
+            path = self._make_directory(branch.rsplit("/", 1)[-1])
             _run(
                 directory,
-                *("worktree", "add", "--quiet", "--", path, name),
+                *("worktree", "add", "--quiet", "--", path, branch),
                 timeout_seconds=self._add_timeout_seconds,
             )
+            _copy_included_files(directory, path)
         except BaseException:
             # Forced twice: a git that was killed leaves its half-made Worktree locked.
-            unwanted = NewWorktree(path or "", name, base, directory)
+            unwanted = NewWorktree(path or "", branch, base, directory)
             _remove(unwanted, force=2, ref_timeout_seconds=self._ref_timeout_seconds)
             raise
-        return NewWorktree(path, name, base, directory)
+        return NewWorktree(path, branch, base, directory)
+
+    def unregister_deleted_worktree(self, directory: str, path: str) -> None:
+        try:
+            _unregister_gone(directory, path, LOCKED_TIMEOUT_SECONDS)
+        except GitError:
+            logger.warning(
+                "Could not remove git's registration of the deleted Worktree %s",
+                path,
+                exc_info=True,
+            )
 
     def directory_in_worktree(self, directory: str, worktree: str) -> str:
         ours = _places(directory)
@@ -143,6 +258,73 @@ class GitCli:
 
     def discard_worktree(self, worktree: NewWorktree) -> None:
         _remove(worktree, force=1, ref_timeout_seconds=self._ref_timeout_seconds)
+
+    def unfinished_work(self, worktree: str) -> str | None:
+        if deleted_by_hand(worktree):
+            return None
+        try:
+            top = _query(worktree, "rev-parse", "--path-format=absolute", "--show-toplevel")
+            # git looks upwards, so a directory that is no Worktree may be inside another checkout.
+            if not _same_path(top.removesuffix("\n"), worktree):
+                return f"its state can't be checked: {worktree} is not a working Worktree."
+            if _query(worktree, "status", "--porcelain", "--untracked-files=all"):
+                return "it has uncommitted changes or untracked files."
+            if _query(worktree, "rev-list", "--max-count=1", "HEAD", "--not", "--branches"):
+                return "it has commits that no branch contains."
+        except GitError as error:
+            return f"its state can't be checked: {error}"
+        return None
+
+    def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
+        if deleted_by_hand(worktree):
+            # Only its registration is left, which the Worktree can't lead to any more.
+            if _is_registered(directory, worktree):
+                _remove_registered(directory, worktree, discard)
+            return
+        repository = _repository_of(worktree)
+        if repository is not None:
+            _remove_registered(repository, worktree, discard)
+            return
+        if not discard:
+            raise GitError(
+                f"{worktree} is not a Worktree of any repository: its repository was moved or "
+                "deleted."
+            )
+        # git can't remove it, and no lock of a repository's holds it.
+        try:
+            shutil.rmtree(worktree)
+        except OSError as error:
+            raise GitError(f"Could not delete {worktree}: {error}") from error
+
+    def _base(self, directory: str) -> str:
+        """The commit a new branch is to start from: that of the default branch of `origin`,
+        just fetched, or else the HEAD of the checkout holding the directory.
+        """
+        try:
+            # Asked first, as git takes the name of no remote for that of a directory.
+            _query(directory, "remote", "get-url", REMOTE)
+            self._ask_remote(directory, "fetch", "--quiet", "--no-recurse-submodules", REMOTE)
+            return _commit(directory, self._default_branch_ref(directory))
+        except GitError:
+            return _head(directory)
+
+    def _default_branch_ref(self, directory: str) -> str:
+        """The ref that follows the default branch of `origin`: the branch `origin` names now,
+        or, if it can't be asked or names none, the one the repository has noted for it.
+
+        Raises GitError if neither is known.
+        """
+        try:
+            listed = self._ask_remote(directory, "ls-remote", "--symref", REMOTE, "HEAD")
+        except GitError:
+            listed = ""
+        named = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", listed, re.MULTILINE)
+        if named:
+            return f"refs/remotes/{REMOTE}/{named[1]}"
+        return _query(directory, "symbolic-ref", f"refs/remotes/{REMOTE}/HEAD").strip()
+
+    def _ask_remote(self, directory: str, *args: str) -> str:
+        return _run(directory, *args, timeout_seconds=self._network_timeout_seconds)
 
     def _make_directory(self, name: str) -> str:
         """A new, empty directory for a Worktree, which no other call can be given."""
@@ -187,10 +369,58 @@ def _same_path(one: str, other: str) -> bool:
 def _head(directory: str) -> str:
     """The commit at the HEAD of the checkout holding the directory."""
     try:
-        output = _query(directory, "rev-parse", "--verify", "HEAD^{commit}")
+        return _commit(directory, "HEAD")
     except GitError as error:
         raise GitError(f"Could not find a commit at HEAD in {directory}: {error}") from error
-    return output.strip()
+
+
+def _commit(directory: str, ref: str) -> str:
+    """The commit the ref leads to."""
+    return _query(directory, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+
+
+def _copy_included_files(directory: str, worktree: str) -> None:
+    """Copy into the Worktree the files of the checkout holding the directory that git ignores
+    and the `.worktreeinclude` at its top matches, links as links. A file the Worktree already
+    has is left. Without a `.worktreeinclude` nothing is copied.
+
+    Raises GitError if a file can't be copied.
+    """
+    top = _query(directory, "rev-parse", "--path-format=absolute", "--show-toplevel")
+    top = top.removesuffix("\n")
+    include = os.path.join(top, INCLUDE_FILE)
+    if not os.path.isfile(include):
+        return
+    # git reads both sets of patterns, but only one at a time.
+    matched = _ignored_files(top, f"--exclude-from={include}")
+    if not matched:
+        return
+    inside = os.path.join(os.path.realpath(worktree), "")
+    for name in sorted(matched & _ignored_files(top, "--exclude-standard")):
+        target = os.path.join(worktree, name)
+        parent = os.path.dirname(target)
+        # A link committed there must not lead the copy elsewhere, as into the main checkout.
+        if not os.path.join(os.path.realpath(parent), "").startswith(inside):
+            raise GitError(f"Could not copy {name}: it would land outside the Worktree.")
+        try:
+            os.makedirs(parent, exist_ok=True)
+            if not os.path.lexists(target):
+                shutil.copy2(os.path.join(top, name), target, follow_symlinks=False)
+        except OSError as error:
+            raise GitError(f"Could not copy {name} into the Worktree: {error}") from error
+
+
+def _ignored_files(top: str, patterns: str) -> set[str]:
+    """The untracked files of the checkout that the patterns, given as an option of
+    `git ls-files`, match: their paths relative to its top directory.
+    """
+    output = _run(
+        top,
+        *("ls-files", "-z", "--others", "--ignored", patterns),
+        timeout_seconds=WORKTREE_TIMEOUT_SECONDS,
+    )
+    # A name ending in a slash is a repository inside this one, whose files are its own.
+    return {name for name in output.split("\0") if name and not name.endswith("/")}
 
 
 def _make_branch(directory: str, branch: str, base: str, timeout_seconds: float) -> str:
@@ -232,6 +462,86 @@ def _is_checked_out(directory: str, branch: str) -> bool:
     return any(found == branch for _, found in _registered(directory))
 
 
+def _has_branch(directory: str, branch: str) -> bool:
+    ref = f"refs/heads/{branch}"
+    # Those under it are listed too.
+    return ref in _query(directory, "for-each-ref", "--format=%(refname)", ref).splitlines()
+
+
+def _is_registered(directory: str, worktree: str) -> bool:
+    """Whether the repository of the checkout holding the directory has the Worktree registered.
+    False if there is no such repository, as when it was moved or deleted.
+
+    Raises GitError if that can't be found out.
+    """
+    if not os.path.isdir(directory):
+        return False
+    try:
+        registered = _registered(directory)
+    except _Refused:  # no repository there
+        return False
+    return any(_same_path(found, worktree) for found, _ in registered)
+
+
+def _repository_of(worktree: str) -> str | None:
+    """The git directory shared by the repository that has the Worktree, given its top directory,
+    as found from the Worktree itself; None if it is positively known that no repository has it:
+    the git directory its `.git` file names is gone, as when the repository was moved or deleted.
+
+    Raises GitError, with git's reason, if that can't be found out or it is no working Worktree.
+    """
+    named = _named_git_directory(worktree)
+    if named is not None and _is_gone(named):
+        return None
+    output = _run(
+        worktree,
+        *("rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"),
+        timeout_seconds=QUERY_TIMEOUT_SECONDS,
+    )
+    top, repository = output.split("\n")[:2]
+    # git looks upwards, so a directory that is no Worktree may be inside another checkout.
+    if not _same_path(top, worktree):
+        raise GitError(f"{worktree} is not a working Worktree.")
+    return repository
+
+
+def _named_git_directory(worktree: str) -> str | None:
+    """The git directory the Worktree's `.git` file names, or None if it has no such file or the
+    file can't be read.
+    """
+    try:
+        with open(os.path.join(worktree, ".git"), encoding="utf-8") as file:
+            first = file.readline()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not first.startswith("gitdir: "):
+        return None
+    return os.path.join(worktree, first.removeprefix("gitdir: ").rstrip("\n"))
+
+
+def _remove_registered(directory: str, worktree: str, discard: bool) -> None:
+    """Have the repository of the directory, which has the Worktree registered, remove it."""
+    # Forced once at most: twice would remove a locked one.
+    force = ["--force"] if discard else []
+    _run(
+        directory,
+        *("worktree", "remove", *force, "--", worktree),
+        timeout_seconds=WORKTREE_TIMEOUT_SECONDS,
+    )
+
+
+def _unregister_gone(directory: str, path: str, timeout_seconds: float) -> None:
+    """Remove the repository's registration of the Worktree at the path, if it has one and the
+    directory is gone. git refuses if it is locked.
+    """
+    if not deleted_by_hand(path):
+        return
+    for found, _ in _registered(directory, timeout_seconds):
+        if _same_path(found, path):
+            # Not `worktree prune`, which would remove others' too, and not forced.
+            _run(directory, "worktree", "remove", "--", found, timeout_seconds=timeout_seconds)
+
+
 def _delete_unused_branch(directory: str, branch: str, base: str, timeout_seconds: float) -> None:
     """Delete the branch if it is there, still where it began and checked out nowhere."""
     if _branch_commits(directory, branch) == [base] and not _is_checked_out(directory, branch):
@@ -246,12 +556,15 @@ def _branch_commits(directory: str, branch: str) -> list[str]:
     return _query(directory, "for-each-ref", "--format=%(objectname)", ref).split()
 
 
-def _registered(directory: str) -> list[tuple[str, str | None]]:
+def _registered(
+    directory: str, timeout_seconds: float = QUERY_TIMEOUT_SECONDS
+) -> list[tuple[str, str | None]]:
     """The path of each checkout registered with the repository, and the branch it has checked
     out, None if it has none.
     """
     found: list[tuple[str, str | None]] = []
-    for line in _query(directory, "worktree", "list", "--porcelain").split("\n"):
+    listed = _run(directory, "worktree", "list", "--porcelain", timeout_seconds=timeout_seconds)
+    for line in listed.split("\n"):
         field, _, value = line.partition(" ")
         if field == "worktree":
             found.append((value, None))
@@ -262,8 +575,8 @@ def _registered(directory: str) -> list[tuple[str, str | None]]:
 
 def _remove(worktree: NewWorktree, *, force: int, ref_timeout_seconds: float) -> None:
     """Remove a Worktree of an attempt, `path` empty if it got no directory, and its branch if
-    that is still where it began and no other Worktree has it. `force` is how many times git is
-    told to. Never raises.
+    that was made for it, is still where it began and no other Worktree has it. `force` is how
+    many times git is told to. Never raises.
     """
     directory, path = worktree.directory, worktree.path
     try:
@@ -275,7 +588,8 @@ def _remove(worktree: NewWorktree, *, force: int, ref_timeout_seconds: float) ->
             )
         if path and os.path.lexists(path):  # never registered, or git has left it
             shutil.rmtree(path)
-        _delete_unused_branch(directory, worktree.branch, worktree.base, ref_timeout_seconds)
+        if worktree.base is not None:
+            _delete_unused_branch(directory, worktree.branch, worktree.base, ref_timeout_seconds)
     except (GitError, OSError):
         logger.exception(
             "Could not remove all of the unused Worktree %s on the branch %s",
