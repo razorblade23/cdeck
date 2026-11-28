@@ -348,6 +348,14 @@ Turn it on under **Edit project**; a new Project has it off. It needs a working 
 
 With it on, the first **Start** or **Resume** of a Task makes its Worktree, and no other Session is stopped or stands in its way, not even one still running in your main checkout from before. With it off, no Worktree is made, but a Task that has one keeps using it. A Task without one runs in the Project's working directory. New Starts and Resumes are then refused while another Task of the Project has a Session, whether in a Worktree or in the main checkout; if there are several, **Stop it and continue** names one of them and stops them all.
 
+#### Changing the working directory, and archiving
+
+A Project keeps its working directory for as long as it has a Worktree. Saving a different one is refused, naming a Task that has a Worktree and where it is, and nothing else in that edit is saved; this is so with the switch off too. Saving the same directory, and changing anything else, is not refused. Without a Worktree the directory can be changed as usual. It also can't be changed while a Start or Resume of one of the Project's Tasks is under way, as that may be making a Worktree: try again once it is over.
+
+A Worktree whose directory you deleted yourself doesn't block the change, which forgets it: the Task's next opening that needs a Worktree makes one. A broken one, whose directory is still there, does block it. cdeck remembers the Task's branch if the new directory is in the same git repository as the old one, and forgets it otherwise, also when it can't tell, as when the old directory is gone. No branch is deleted from git.
+
+A Project with Worktrees can be archived on the same terms as any other, when none of its Tasks is in Now or has a live Session, and its Worktrees and branches are left as they are.
+
 #### Where Worktrees and branches are made
 
 cdeck makes a Worktree with `git worktree add`, in a directory of its own in `$XDG_DATA_HOME/cdeck/worktrees`, or else `~/.local/share/cdeck/worktrees`, outside your repository. Its branch is named `cdeck/<task id>-<title>`, the title cut short and reduced to lowercase ASCII letters, digits and hyphens, with a number added if that name is taken, as it may be when a deleted Task's id is used again. No existing branch, directory or Worktree is taken over. Your repository's git hooks run as for any `git worktree add`.

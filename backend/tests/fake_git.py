@@ -97,6 +97,12 @@ class FakeGit:
     def check_repository(self, directory: str) -> None:
         self._repository(directory)
 
+    def same_repository(self, directory: str, other: str) -> bool:
+        try:
+            return self._shared(directory) == self._shared(other)
+        except GitError:
+            return False
+
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
         hook, self.during_add = self.during_add, None
         if hook is not None:
@@ -148,6 +154,14 @@ class FakeGit:
         checked_out = key in self.worktrees.values()
         if not checked_out and self.branches.get(key) == worktree.base:
             del self.branches[key]
+
+    def _shared(self, directory: str) -> Path:
+        """The main checkout of the repository the directory, which may be in a Worktree, is in."""
+        path = Path(directory).resolve()
+        for top, (repository, _) in self.worktrees.items():
+            if path.is_dir() and path.is_relative_to(top):
+                return repository
+        return self._repository(directory)
 
     def _repository(self, directory: str) -> Path:
         """The top directory of the main checkout the directory is in."""

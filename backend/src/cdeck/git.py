@@ -38,6 +38,12 @@ class Git(Protocol):
         """
         ...
 
+    def same_repository(self, directory: str, other: str) -> bool:
+        """Whether both directories are in checkouts of one git repository. False if either
+        can't be looked into.
+        """
+        ...
+
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
         """Make a new branch, and a Worktree of the repository of the checkout holding the
         directory with it checked out, in a new directory outside the repository. The branch is
@@ -109,6 +115,12 @@ class GitCli:
 
     def check_repository(self, directory: str) -> None:
         _places(directory)
+
+    def same_repository(self, directory: str, other: str) -> bool:
+        try:
+            return _same_path(_places(directory).repository, _places(other).repository)
+        except GitError:
+            return False
 
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
         base = self._base(directory)

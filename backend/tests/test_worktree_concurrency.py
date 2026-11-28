@@ -12,7 +12,9 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids, move
-from test_parallel_sessions import switched_on
+from httpx2 import Response
+from test_parallel_sessions import shown, switched_on, update, updated
+from test_projects import make_project
 from test_start import start, started
 from test_start_concurrency import Meanwhile
 from test_tasks import board, make_task, titles
@@ -190,7 +192,77 @@ def test_switched_off_while_a_worktree_is_made_the_session_runs_in_the_main_chec
     assert git.branches == {}
 
 
-def test_a_working_directory_changed_while_a_worktree_is_made_gets_one_of_the_new_repository(
+def change_directory(client: TestClient, project: dict, directory: Path | str) -> Response:
+    return update(client, project["id"], working_dir=str(directory), name="renamed")
+
+
+@pytest.mark.parametrize("moment", ["during_add", "during_open", "during_launch", "after_launch"])
+def test_the_working_directory_cannot_be_changed_while_a_session_is_opened(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    tmp_path: Path,
+    moment: str,
+) -> None:
+    other = tmp_path / "other"
+    git.make_repository(other)
+    task = make_task(client, project["id"])
+    meanwhile = Meanwhile(lambda: change_directory(client, project, other))
+    setattr(git if moment == "during_add" else session_host, moment, meanwhile)
+
+    started(client, task["id"])
+
+    assert meanwhile.got_through is True  # refused at once rather than made to wait
+    refusal = meanwhile.response()
+    assert (refusal.status_code, refusal.json()["reason"]) == (409, "session_opening")
+    assert "A Session is being opened" in refusal.json()["message"]
+    assert "try again" in refusal.json()["message"]
+    assert shown(client, project["id"]) == project
+    [path] = git.worktrees
+    assert session_host.launches[-1].working_dir == str(path)
+    assert [made.directory for made in git.added] == [project["working_dir"]]
+    # With the opening over, the Task's Worktree is what keeps the working directory.
+    after = change_directory(client, project, other)
+    assert (after.status_code, after.json()["reason"]) == (409, "project_has_worktrees")
+
+
+def test_without_a_worktree_the_working_directory_can_be_changed_once_a_session_is_open(
+    client: TestClient, session_host: FakeSessionHost, project: dict, tmp_path: Path
+) -> None:
+    updated(client, project["id"], parallel_sessions=False)
+    other = tmp_path / "other"
+    other.mkdir()
+    task = make_task(client, project["id"])
+    meanwhile = Meanwhile(lambda: change_directory(client, project, other))
+    session_host.during_launch = meanwhile
+
+    started(client, task["id"])
+
+    assert meanwhile.response().json()["reason"] == "session_opening"
+    assert change_directory(client, project, other).status_code == 200
+
+
+def test_other_edits_and_other_projects_are_not_held_up_by_an_opening(
+    client: TestClient, session_host: FakeSessionHost, project: dict, tmp_path: Path
+) -> None:
+    elsewhere = make_project(client, tmp_path, "elsewhere")
+    task = make_task(client, project["id"])
+    meanwhile = Meanwhile(
+        lambda: [
+            change_directory(client, elsewhere, tmp_path / "repository"),
+            update(client, project["id"], working_dir=project["working_dir"], name="saved"),
+        ]
+    )
+    session_host.during_launch = meanwhile
+
+    started(client, task["id"])
+
+    assert meanwhile.got_through is True
+    assert [response.status_code for response in meanwhile.response()] == [200, 200]
+
+
+def test_a_start_that_waited_for_a_change_of_working_directory_uses_the_new_one(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -200,15 +272,20 @@ def test_a_working_directory_changed_while_a_worktree_is_made_gets_one_of_the_ne
     other = tmp_path / "other"
     git.make_repository(other)
     task = make_task(client, project["id"])
-    while_adding(
-        git,
-        lambda: client.patch(f"/api/projects/{project['id']}", json={"working_dir": str(other)}),
-    )
+    opening = Meanwhile(lambda: start(client, task["id"]))
+    check = git.check_repository
 
-    started(client, task["id"])
+    def start_meanwhile(directory: str) -> None:  # asked for as the change is made
+        git.check_repository = check
+        opening()
+        check(directory)
 
+    git.check_repository = start_meanwhile
+
+    assert change_directory(client, project, other).status_code == 200
+
+    assert opening.got_through is False
+    assert opening.response().status_code == 200, opening.response().text
     [path] = git.worktrees
-    assert session_host.launches[-1].working_dir == str(path)
     assert git.worktrees[path][0] == other.resolve()
-    assert [made.directory for made in git.added] == [project["working_dir"], str(other)]
-    assert len(git.branches) == 1
+    assert session_host.launches[-1].working_dir == str(path)

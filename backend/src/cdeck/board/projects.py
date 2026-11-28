@@ -1,5 +1,6 @@
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,9 @@ from sqlmodel import Session, col, select
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
+from cdeck.board.turns import turn_to_open
 from cdeck.board.unlinking import unlink_all
+from cdeck.board.worktrees import deleted_by_hand
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError
 from cdeck.session_host import SessionHost
@@ -143,31 +146,108 @@ def update_project(
     into as the switch is turned on, or the directory changed while it is on. Sessions are left
     as they are.
 
+    The working directory can be changed only while the Project has no Worktree, one deleted by
+    hand not counting, and no Session is being opened in it. Such a change forgets the deleted
+    Worktrees, and, unless it stays within the repository, the branches of the Project's Tasks.
+
     `on_new_repo` is called with the Project's id once saved, if its repo was set or changed.
     """
-    lock_out_other_changes(session)  # a Sync or link must not add to what is unlinked
-    project = get_project(session, project_id)
-    old_repo = project.github_repo
-    if "github_repo" in changes:  # first: its queries must not flush an unchecked name
-        _set_repo(session, project, _check_github_repo(changes["github_repo"]))
-    if "name" in changes:
-        name = _clean_name(changes["name"])
-        _ensure_name_free(session, name, own_id=project.id)
-        project.name = name
-    old_working_dir, was_parallel = project.working_dir, project.parallel_sessions
-    if "working_dir" in changes:
-        project.working_dir = _check_working_dir(changes["working_dir"])
-    if "parallel_sessions" in changes:
-        project.parallel_sessions = changes["parallel_sessions"]
-    if project.parallel_sessions and (not was_parallel or project.working_dir != old_working_dir):
-        _ensure_git_repository(git, project.working_dir)
-    project.updated_at = utcnow()
-    session.add(project)
-    project = _commit(session, project)
-    repo = project.github_repo
-    if on_new_repo is not None and repo is not None and not same_repo(old_repo, repo):
-        on_new_repo(project.id)
+    with ExitStack() as held:
+        # The turn, if it is to be held, is taken before the write lock.
+        holding = _changes_working_dir(get_project(session, project_id), changes)
+        if holding:
+            held.enter_context(_no_session_being_opened(project_id))
+        session.rollback()  # the lock is taken in a transaction of its own
+        lock_out_other_changes(session)  # a Sync or link must not add to what is unlinked
+        project = get_project(session, project_id)
+        old_repo = project.github_repo
+        if _changes_working_dir(project, changes):
+            if not holding:  # another edit changed it between the two readings
+                held.enter_context(_no_session_being_opened(project_id))
+            # Before anything else is changed, which the queries here would flush.
+            working_dir = _check_working_dir(changes["working_dir"])
+            _forget_worktrees(session, project_id)
+            _forget_other_branches(session, git, project, working_dir)
+        if "github_repo" in changes:  # first: its queries must not flush an unchecked name
+            _set_repo(session, project, _check_github_repo(changes["github_repo"]))
+        if "name" in changes:
+            name = _clean_name(changes["name"])
+            _ensure_name_free(session, name, own_id=project.id)
+            project.name = name
+        old_working_dir, was_parallel = project.working_dir, project.parallel_sessions
+        if "working_dir" in changes:
+            project.working_dir = _check_working_dir(changes["working_dir"])
+        if "parallel_sessions" in changes:
+            project.parallel_sessions = changes["parallel_sessions"]
+        if project.parallel_sessions and (
+            not was_parallel or project.working_dir != old_working_dir
+        ):
+            _ensure_git_repository(git, project.working_dir)
+        project.updated_at = utcnow()
+        session.add(project)
+        project = _commit(session, project)
+        repo = project.github_repo
+        if on_new_repo is not None and repo is not None and not same_repo(old_repo, repo):
+            on_new_repo(project.id)
     return project
+
+
+def _changes_working_dir(project: Project, changes: dict[str, Any]) -> bool:
+    return "working_dir" in changes and changes["working_dir"] != project.working_dir
+
+
+@contextmanager
+def _no_session_being_opened(project_id: int) -> Iterator[None]:
+    """Hold off the Project's openings, refusing if one is under way rather than waiting for it,
+    which could take minutes.
+    """
+    turn = turn_to_open(project_id)
+    if not turn.acquire(blocking=False):
+        raise RuleViolation(
+            "session_opening",
+            "A Session is being opened in this Project, so its working directory was not changed: "
+            "try again once it is open.",
+            project_id=project_id,
+        )
+    try:
+        yield
+    finally:
+        turn.release()
+
+
+def _forget_worktrees(session: Session, project_id: int) -> None:
+    """Forget the Project's Worktrees that were deleted by hand, refusing if any other is left:
+    those are of the working directory the Project has.
+    """
+    query = select(Task).where(Task.project_id == project_id, col(Task.worktree_path).is_not(None))
+    tasks = list(session.exec(query.order_by(col(Task.id))))
+    for task in tasks:
+        if not deleted_by_hand(task.worktree_path):
+            raise RuleViolation(
+                "project_has_worktrees",
+                "The working directory can't be changed while the Project has Worktrees: the Task "
+                f"{task.title!r} has one at {task.worktree_path}.",
+                project_id=project_id,
+                task_id=task.id,
+            )
+    for task in tasks:
+        task.worktree_path = None
+        session.add(task)
+
+
+def _forget_other_branches(session: Session, git: Git, project: Project, new_dir: str) -> None:
+    """Forget the branches of the Project's Tasks unless the new working directory is in the same
+    repository as the one it has: they are not of any other. git keeps them all.
+    """
+    query = select(Task).where(
+        Task.project_id == project.id, col(Task.worktree_branch).is_not(None)
+    )
+    tasks = list(session.exec(query))
+    if not tasks or git.same_repository(project.working_dir, new_dir):
+        return
+    for task in tasks:
+        task.worktree_branch = None
+        session.add(task)
 
 
 def _set_repo(session: Session, project: Project, repo: str | None) -> None:
