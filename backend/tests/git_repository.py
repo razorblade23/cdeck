@@ -45,7 +45,8 @@ class GitRepositories:
 
     def branches_of(self, repository: Path) -> dict[str, str]:
         """The commit of each branch, by its name."""
-        lines = git(repository, "for-each-ref", "--format=%(refname:short) %(objectname)")
+        format_ = "--format=%(refname:short) %(objectname)"
+        lines = git(repository, "for-each-ref", format_, "refs/heads")
         return dict(line.split(" ") for line in lines.splitlines())
 
     def delete_branch(self, repository: Path, branch: str) -> None:

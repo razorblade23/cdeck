@@ -6,6 +6,7 @@ behaves as the real one does.
 
 import os
 import shutil
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -553,3 +554,306 @@ def test_worktrees_are_made_in_cdecks_data_directory(
 
     assert Path(made.path).parent == (tmp_path / "xdg" / "cdeck" / "worktrees").resolve()
     assert os.stat(Path(made.path).parent).st_mode & 0o777 == 0o700
+
+
+# The base of a new branch: the default branch of `origin`, where that can be had.
+
+
+def add_origin(world: World) -> Path:
+    """Give the repository a remote `origin`, whose default branch `trunk` holds a commit the
+    repository has yet to fetch.
+    """
+    origin = world.root / "origin"
+    origin.mkdir()
+    git(origin, "init", "--quiet", "--initial-branch=trunk")
+    git(origin, "commit", "--quiet", "--allow-empty", "-m", "on the remote")
+    git(world.repository, "remote", "add", "origin", str(origin))
+    return origin
+
+
+def test_a_new_branch_starts_from_origins_default_branch_as_just_fetched(real: World) -> None:
+    origin = add_origin(real)
+    git(real.repository, "fetch", "--quiet", "origin")
+    real.repositories.commit(origin)  # which only a new fetch brings
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    latest = real.repositories.head_of(origin)
+    assert made.base == latest
+    assert real.repositories.head_of(Path(made.path)) == latest
+    assert real.branches() == {"cdeck/1": latest}
+
+
+def local_origin_head(repository: Path, branch: str) -> None:
+    """Have the repository note locally which branch of `origin` is its default one."""
+    ref = f"refs/remotes/origin/{branch}"
+    git(repository, "symbolic-ref", "refs/remotes/origin/HEAD", ref)
+
+
+def origin_that_names_no_default_branch(world: World) -> Path:
+    """An `origin` that can be fetched from but has no branch at its HEAD."""
+    origin = add_origin(world)
+    git(origin, "branch", "other")
+    git(origin, "switch", "--quiet", "--detach")
+    return origin
+
+
+def test_origins_default_branch_is_taken_from_the_repository_if_origin_does_not_say(
+    real: World,
+) -> None:
+    origin = origin_that_names_no_default_branch(real)
+    git(real.repository, "fetch", "--quiet", "origin")
+    local_origin_head(real.repository, "trunk")
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert made.base == git(origin, "rev-parse", "trunk")
+
+
+@pytest.mark.parametrize(
+    "unknown",
+    ["no origin", "origin cannot be reached", "no default branch", "default branch not fetched"],
+)
+def test_without_an_up_to_date_default_branch_of_origin_a_new_branch_starts_from_head(
+    real: World, unknown: str
+) -> None:
+    if unknown == "no default branch":
+        origin_that_names_no_default_branch(real)
+    elif unknown != "no origin":
+        origin = add_origin(real)
+        git(real.repository, "fetch", "--quiet", "origin")
+        local_origin_head(real.repository, "trunk")
+        if unknown == "origin cannot be reached":
+            shutil.rmtree(origin)  # what was fetched before is not used either
+        else:
+            git(real.repository, "update-ref", "-d", "refs/remotes/origin/trunk")
+            only = "+refs/heads/none*:refs/remotes/origin/none*"
+            git(real.repository, "config", "remote.origin.fetch", only)
+    real.repositories.commit(real.repository)
+    head = real.repositories.head_of(real.repository)
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert made.base == head
+    assert real.branches() == {"cdeck/1": head}
+
+
+@pytest.mark.parametrize("slow", ["fetch", "asking for the default branch"])
+def test_an_origin_that_takes_too_long_is_given_up_on_and_does_not_stop_the_worktree(
+    real: World, tmp_path: Path, slow: str
+) -> None:
+    origin = add_origin(real)
+    git(real.repository, "fetch", "--quiet", "origin")
+    local_origin_head(real.repository, "trunk")
+    real.repositories.commit(origin)
+    # Answers the fetch, which comes first, only if it is the next command that is to be slow.
+    answered = tmp_path / "answered"
+    if slow != "fetch":
+        once = f'if [ ! -e "{answered}" ]; then touch "{answered}"; exec git-upload-pack "$@"; fi'
+    else:
+        once = ""
+    upload_pack = tmp_path / "slow-upload-pack"
+    upload_pack.write_text(f"#!/bin/sh\n{once}\nsleep 30\n")
+    upload_pack.chmod(0o755)
+    git(real.repository, "config", "remote.origin.uploadpack", str(upload_pack))
+    adapter = GitCli(real.worktrees_directory, network_timeout_seconds=1.0)
+    started_at = time.monotonic()
+
+    made = adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert time.monotonic() - started_at < 10
+    if slow == "fetch":
+        assert made.base == real.repositories.head_of(real.repository)
+    else:  # what was just fetched is used, under the name noted in the repository
+        assert made.base == real.repositories.head_of(origin)
+
+
+def test_a_directory_called_origin_is_not_taken_for_a_remote(real: World) -> None:
+    other = real.repository / "origin"
+    real.repositories.make_repository(other)
+    git(real.repository, "fetch", "--quiet", str(other))
+    git(real.repository, "update-ref", "refs/remotes/origin/main", "FETCH_HEAD")
+    head = real.repositories.head_of(real.repository)
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert made.base == head
+
+
+# The files copied into a new Worktree.
+
+
+def write(directory: Path, files: dict[str, str]) -> None:
+    """Write each file, by its path relative to the directory."""
+    for name, content in files.items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
+def files_of(worktree: str) -> dict[str, str]:
+    """The files a Worktree holds, `.git` aside, by their paths relative to it."""
+    top = Path(worktree)
+    found = (path for path in top.rglob("*") if path.is_file() and path != top / ".git")
+    return {str(path.relative_to(top)): path.read_text() for path in found}
+
+
+def test_the_ignored_files_worktreeinclude_matches_are_copied_and_no_others(real: World) -> None:
+    write(
+        real.repository,
+        {
+            ".gitignore": ".env*\n/secrets/\nbuild/\n",
+            ".worktreeinclude": ".env*\n!.env.skipped\nsecrets/\nnotes.txt\n",
+            # Ignored and matched, wherever they are.
+            ".env": "root",
+            "apps/web/.env.local": "nested",
+            "secrets/deep/key": "in a matched directory",
+            # Ignored, not matched.
+            "build/output": "built",
+            ".env.skipped": "left out again",
+            # Matched, not ignored.
+            "notes.txt": "untracked",
+        },
+    )
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert files_of(made.path) == {
+        ".env": "root",
+        "apps/web/.env.local": "nested",
+        "secrets/deep/key": "in a matched directory",
+    }
+
+
+@pytest.mark.parametrize("include", [None, "", "nothing-by-this-name\n"])
+def test_nothing_is_copied_unless_worktreeinclude_matches_it(
+    real: World, include: str | None
+) -> None:
+    write(real.repository, {".gitignore": ".env\n", ".env": "secret"})
+    if include is not None:
+        write(real.repository, {".worktreeinclude": include})
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert files_of(made.path) == {}
+
+
+def test_a_worktree_made_again_gets_the_matched_files_and_fetches_nothing(real: World) -> None:
+    origin = add_origin(real)
+    gone = deleted_worktree(real)
+    real.repositories.commit(origin)
+    fetched = git(real.repository, "rev-parse", "refs/remotes/origin/trunk")
+    write(real.repository, {".gitignore": ".env\n", ".worktreeinclude": ".env\n", ".env": "now"})
+
+    made = real.adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert files_of(made.path) == {".env": "now"}
+    assert git(real.repository, "rev-parse", "refs/remotes/origin/trunk") == fetched
+
+
+def test_the_worktreeinclude_at_the_top_of_the_checkout_holds_for_a_folder_of_it(
+    real: World,
+) -> None:
+    real.repositories.commit_folder(real.repository, "apps/web")
+    write(
+        real.repository,
+        {
+            ".gitignore": ".env\nother.env\n",
+            ".worktreeinclude": ".env\n",
+            "apps/web/.worktreeinclude": "other.env\n",
+            "apps/web/other.env": "matched only further down",
+            ".env": "above the folder",
+        },
+    )
+
+    made = real.adapter.add_worktree(str(real.repository / "apps" / "web"), "cdeck/1")
+
+    assert (Path(made.path) / ".env").read_text() == "above the folder"
+    assert not (Path(made.path) / "apps" / "web" / "other.env").exists()
+
+
+def test_a_matched_link_is_copied_as_a_link_and_not_followed(real: World) -> None:
+    outside = real.root / "outside"
+    write(outside, {"key": "elsewhere"})
+    write(real.repository, {".gitignore": "to-*\n", ".worktreeinclude": "to-*\n"})
+    targets = {
+        "to-directory": outside,
+        "to-file": outside / "key",
+        "to-nothing": real.root / "nothing",
+    }
+    for name, target in targets.items():
+        (real.repository / name).symlink_to(target)
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    top = Path(made.path)
+    found = {p.name: os.readlink(p) for p in top.iterdir() if p.is_symlink()}
+    assert found == {name: str(target) for name, target in targets.items()}
+
+
+def test_a_repository_inside_the_checkout_is_not_copied(real: World) -> None:
+    write(real.repository, {".gitignore": "vendor/\n", ".worktreeinclude": "vendor/\n"})
+    real.repositories.make_repository(real.repository / "vendor" / "library")
+    write(real.repository, {"vendor/note": "a file", "vendor/library/file": "its own"})
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert files_of(made.path) == {"vendor/note": "a file"}
+
+
+def commit_on_origin(origin: Path, name: str) -> None:
+    git(origin, "add", "--force", "--", name)
+    git(origin, "commit", "--quiet", "-m", name)
+
+
+def test_a_file_the_new_worktree_already_has_is_not_overwritten(real: World) -> None:
+    origin = add_origin(real)
+    write(origin, {".env": "committed"})
+    commit_on_origin(origin, ".env")
+    write(real.repository, {".gitignore": ".env\n", ".worktreeinclude": ".env\n", ".env": "mine"})
+
+    made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert files_of(made.path) == {".env": "committed"}
+
+
+def test_a_copy_that_a_committed_link_would_lead_out_of_the_worktree_is_refused(
+    real: World,
+) -> None:
+    outside = real.root / "outside"
+    outside.mkdir()
+    origin = add_origin(real)
+    (origin / "config").symlink_to(outside)
+    commit_on_origin(origin, "config")
+    write(
+        real.repository,
+        {".gitignore": "config/\n", ".worktreeinclude": "config/\n", "config/key": "secret"},
+    )
+
+    with pytest.raises(GitError, match="config/key"):
+        real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert list(outside.iterdir()) == []
+    assert_nothing_made(real)
+
+
+@pytest.mark.parametrize("unreadable", ["z.env", ".worktreeinclude"])
+def test_a_worktree_whose_files_cannot_be_copied_is_removed_with_its_branch(
+    real: World, unreadable: str
+) -> None:
+    write(
+        real.repository,
+        {
+            ".gitignore": "*.env\n.env\n",
+            ".worktreeinclude": "*.env\n.env\n",
+            ".env": "secret",
+            "z.env": "secret too",
+        },
+    )
+    (real.repository / unreadable).chmod(0)
+
+    with pytest.raises(GitError, match=unreadable):
+        real.adapter.add_worktree(str(real.repository), "cdeck/1")
+
+    assert_nothing_made(real)
