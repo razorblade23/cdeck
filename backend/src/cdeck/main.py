@@ -90,7 +90,11 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
     if not settings.sync_timer_enabled:
         return nullcontext()
     background = sync.BackgroundSync(
-        app.state.engine, app.state.github, app.state.session_host, app.state.changes.publish
+        app.state.engine,
+        app.state.github,
+        app.state.session_host,
+        app.state.git,
+        app.state.changes.publish,
     )
     run = partial(sync.run_timer, background, settings.sync_interval_seconds)
     return background_thread("sync-timer", run)
