@@ -5,7 +5,7 @@ import os
 import subprocess
 import time
 from collections.abc import Callable, Collection, Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -24,8 +24,7 @@ class Issue:
 
 
 @dataclass(frozen=True)
-class ClosedIssue:
-    number: int
+class ClosedIssue(Issue):
     reason: str | None  # "completed", "not_planned", "duplicate", another GitHub value or none
     closed_at: datetime  # UTC
 
@@ -305,7 +304,11 @@ def _parse_issue(node: dict[str, Any]) -> Issue:
 def _parse_closed_issue(node: dict[str, Any]) -> ClosedIssue:
     reason = node["stateReason"]
     closed_at = datetime.fromisoformat(node["closedAt"]).astimezone(UTC)
-    return ClosedIssue(node["number"], reason.lower() if reason else None, closed_at)
+    return ClosedIssue(
+        **asdict(_parse_issue(node)),
+        reason=reason.lower() if reason else None,
+        closed_at=closed_at,
+    )
 
 
 def _parse_comment(node: dict[str, Any]) -> Comment:
