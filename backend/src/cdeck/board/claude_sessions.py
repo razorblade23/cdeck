@@ -303,9 +303,10 @@ def _sessions_to_stop(
 ) -> list[int]:
     """The ids of the Tasks whose Sessions must be stopped before the Task can have one.
 
-    Refuses a second Session for the Task, and one for its Project unless `stop_other_session`
-    says to stop the one it has. That doesn't cover a Session that was not there `as_requested`,
-    which the user was never asked about.
+    Refuses a second Session for the Task. With Parallel Sessions on, no other Session stands in
+    the way, so none is to be stopped. With it off, refuses one for the Task's Project unless
+    `stop_other_session` says to stop the Sessions it has. That doesn't cover a Session that was
+    not there `as_requested`, which the user was never asked about.
     """
     if states.has_session(task.id):
         raise RuleViolation(
@@ -314,6 +315,8 @@ def _sessions_to_stop(
             task_id=task.id,
             attach_command=states.attach_command(task.id),
         )
+    if project.parallel_sessions:
+        return []
     holders = session_holders(db, project.id, states.live_task_ids)
     unconfirmed = [
         holder
@@ -375,7 +378,9 @@ class OpenOptions:
 
     swap_out_task_id: int | None = None
     swap_destination: str | None = None
-    stop_other_session: bool = False  # stop the Session another Task of the Project has
+    # Stop the Sessions other Tasks of the Project have, which only counts with Parallel Sessions
+    # off.
+    stop_other_session: bool = False
 
 
 def _ensure_offered(db: Session, task: Task, starter_skill: str) -> None:
@@ -462,12 +467,15 @@ def _open_session(
     moved during the launch does, and a Session that another Task of the Project got since then is
     never stopped: the request is refused.
 
-    The Session runs where `session_directory` says. A Worktree the Task needs and lacks is made
-    in the request's turn, but with no lock held, once no check refuses the request; then they are
-    all made again. It becomes the Task's only if the request succeeds, and is removed otherwise.
+    The Session runs where `session_directory` says, which goes by the same reading of the Project,
+    made under the write lock, as the check for other Sessions. A Worktree the Task needs and lacks
+    is made in the request's turn, but with no lock held, once no check refuses the request; then
+    they are all made again. It becomes the Task's only if the request succeeds, and is removed
+    otherwise.
 
-    With `options.stop_other_session`, a Session that another Task of the Project has is stopped
-    first, and stays stopped if the launch then fails. The conversation it reports is read just
+    With Parallel Sessions off, a Project has room for one Session: with
+    `options.stop_other_session`, one that another Task of the Project has is stopped first, and
+    stays stopped if the launch then fails. The conversation it reports is read just
     before, under the write lock, and stored once that lock is first given up, whether or not the
     launch succeeds.
 
@@ -541,7 +549,7 @@ def _open_session(
                 unstored = {i: reported[i] for i in to_stop if i in reported}
                 give_up_lock = partial(_roll_back_and_store, db, unstored)
                 try:
-                    for other_task_id in to_stop:  # first: a Project never has two Sessions
+                    for other_task_id in to_stop:  # first: never two Sessions in one directory
                         end_session(host, other_task_id)
                     try:
                         # Whoever takes the write lock next finds the Session live.
