@@ -11,6 +11,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from cdeck.data_dir import data_directory
 from cdeck.session_errors import SessionHostError
 from cdeck.session_hook import DRAFT_SUFFIX, EXCHANGE_SUFFIX, PROMPT_SUFFIX, SavedExchange
 
@@ -127,13 +128,8 @@ def remove_if_there(path: str) -> None:
 
 
 def _default_directory() -> str:
-    """Where exchanges are saved unless the host is told otherwise: in the directory the XDG Base
-    Directory Specification names for an application's data, which outlives a reboot.
-    """
-    data = os.environ.get("XDG_DATA_HOME", "")
-    if not os.path.isabs(data):  # unset, or a value the specification says to ignore
-        data = os.path.expanduser("~/.local/share")
-    return os.path.join(data, "cdeck", "exchanges")
+    """Where exchanges are saved unless the host is told otherwise: in cdeck's data directory."""
+    return os.path.join(data_directory(), "exchanges")
 
 
 def _valid_text(text: str) -> str:

@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
 
 from cdeck.board import projects, sync
-from cdeck.routers.deps import GitHubDep, SessionDep, SessionHostDep
+from cdeck.routers.deps import GitDep, GitHubDep, SessionDep, SessionHostDep
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -18,6 +18,7 @@ class ProjectRead(BaseModel):
     working_dir: str
     github_repo: str | None
     archived: bool
+    parallel_sessions: bool
     created_at: datetime
     updated_at: datetime
 
@@ -32,6 +33,14 @@ class ProjectUpdate(BaseModel):
     name: str | None = None
     working_dir: str | None = None
     github_repo: str | None = None
+    parallel_sessions: bool | None = None
+
+
+class ParallelSessionsRead(BaseModel):
+    """Whether a Project's Parallel Sessions switch can be turned on."""
+
+    available: bool
+    unavailable_reason: str | None
 
 
 class SyncStatusRead(BaseModel):
@@ -65,12 +74,22 @@ def create_project(body: ProjectCreate, session: SessionDep, first_sync: FirstSy
 
 @router.patch("/{project_id}", response_model=ProjectRead)
 def update_project(
-    project_id: int, body: ProjectUpdate, session: SessionDep, first_sync: FirstSyncDep
+    project_id: int,
+    body: ProjectUpdate,
+    session: SessionDep,
+    git: GitDep,
+    first_sync: FirstSyncDep,
 ):
     changes = body.model_dump(exclude_unset=True)
-    # name and working_dir are required; an explicit null only means something for github_repo.
+    # An explicit null only means something for github_repo; the other fields can't be empty.
     changes = {k: v for k, v in changes.items() if v is not None or k == "github_repo"}
-    return projects.update_project(session, project_id, changes, on_new_repo=first_sync)
+    return projects.update_project(session, git, project_id, changes, on_new_repo=first_sync)
+
+
+@router.get("/{project_id}/parallel-sessions", response_model=ParallelSessionsRead)
+def read_parallel_sessions(project_id: int, session: SessionDep, git: GitDep):
+    reason = projects.parallel_sessions_unavailable(session, git, project_id)
+    return ParallelSessionsRead(available=reason is None, unavailable_reason=reason)
 
 
 @router.post("/{project_id}/archive", response_model=ProjectRead)

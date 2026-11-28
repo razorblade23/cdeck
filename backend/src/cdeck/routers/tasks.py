@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks
 from cdeck.board.claude_sessions import SessionStates
 from cdeck.board.models import ColumnName, HandoffNote, Task
-from cdeck.routers.deps import GitHubDep, SessionDep, SessionHostDep
+from cdeck.routers.deps import GitDep, GitHubDep, SessionDep, SessionHostDep
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
 
@@ -251,16 +251,23 @@ def start_session(
     session: SessionDep,
     github: GitHubDep,
     host: SessionHostDep,
+    git: GitDep,
 ):
     options = claude_sessions.OpenOptions(**body.model_dump(exclude={"starter_skill"}))
     task = claude_sessions.start_session(
-        session, github, host, task_id, options, body.starter_skill
+        session, github, host, git, task_id, options, body.starter_skill
     )
     return _read_task(task, host)
 
 
 @router.post("/tasks/{task_id}/resume", response_model=TaskRead)
-def resume_session(task_id: int, body: TaskOpenSession, session: SessionDep, host: SessionHostDep):
+def resume_session(
+    task_id: int,
+    body: TaskOpenSession,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+):
     options = claude_sessions.OpenOptions(**body.model_dump())
-    task = claude_sessions.resume_session(session, host, task_id, options)
+    task = claude_sessions.resume_session(session, host, git, task_id, options)
     return _read_task(task, host)

@@ -11,6 +11,7 @@ from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
 from cdeck.board.unlinking import unlink_all
 from cdeck.db import lock_out_other_changes
+from cdeck.git import Git, GitError
 from cdeck.session_host import SessionHost
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -105,13 +106,42 @@ def same_repo(one: str | None, other: str | None) -> bool:
     return (one or "").casefold() == (other or "").casefold()
 
 
+def _ensure_git_repository(git: Git, working_dir: str) -> None:
+    """Refuse a working directory that Parallel Sessions can't be on with."""
+    try:
+        git.check_repository(working_dir)
+    except GitError as error:
+        raise InvalidInput(
+            "not_git_repository",
+            "A working directory outside a git repository needs Parallel Sessions switched off: "
+            f"{error}",
+        ) from error
+
+
+def parallel_sessions_unavailable(session: Session, git: Git, project_id: int) -> str | None:
+    """Why Parallel Sessions can't be turned on for the Project; None if it can."""
+    working_dir = get_project(session, project_id).working_dir
+    session.commit()  # no transaction stays open while git is asked
+    try:
+        git.check_repository(working_dir)
+    except GitError as error:
+        return str(error)
+    return None
+
+
 def update_project(
     session: Session,
+    git: Git,
     project_id: int,
     changes: dict[str, Any],
     on_new_repo: Callable[[int], object] | None = None,
 ) -> Project:
-    """Apply only the fields present in `changes` (name, working_dir, github_repo).
+    """Apply only the fields present in `changes` (name, working_dir, github_repo,
+    parallel_sessions).
+
+    Parallel Sessions can be on only with a working directory in a git repository, which is looked
+    into as the switch is turned on, or the directory changed while it is on. Sessions are left
+    as they are.
 
     `on_new_repo` is called with the Project's id once saved, if its repo was set or changed.
     """
@@ -124,8 +154,13 @@ def update_project(
         name = _clean_name(changes["name"])
         _ensure_name_free(session, name, own_id=project.id)
         project.name = name
+    old_working_dir, was_parallel = project.working_dir, project.parallel_sessions
     if "working_dir" in changes:
         project.working_dir = _check_working_dir(changes["working_dir"])
+    if "parallel_sessions" in changes:
+        project.parallel_sessions = changes["parallel_sessions"]
+    if project.parallel_sessions and (not was_parallel or project.working_dir != old_working_dir):
+        _ensure_git_repository(git, project.working_dir)
     project.updated_at = utcnow()
     session.add(project)
     project = _commit(session, project)
