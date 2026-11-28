@@ -222,15 +222,23 @@ function useRefetchBoardsWhenSettled() {
   }
 }
 
+/** What the user has confirmed of a deletion of a Task. */
+export type DeleteConfirmations = { stopSession: boolean; discardUnfinished: boolean }
+
 /**
- * Delete a Task. One with a live Session is only deleted if `stopSession` confirms stopping it.
- * A refusal's message says why.
+ * Delete a Task, removing its Worktree. One with a live Session is only deleted if `stopSession`
+ * confirms stopping it, and one whose Worktree holds unfinished work only if `discardUnfinished`
+ * confirms discarding that (see `unfinishedWorkRefusal`). A refusal's message says why.
  */
 export function useDeleteTask(taskId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
-    mutationFn: (stopSession: boolean) =>
-      apiDelete(`/tasks/${taskId}${stopSession ? '?stop_session=true' : ''}`),
+    mutationFn: ({ stopSession, discardUnfinished }: DeleteConfirmations) => {
+      const query = new URLSearchParams()
+      if (stopSession) query.set('stop_session', 'true')
+      if (discardUnfinished) query.set('discard_unfinished', 'true')
+      return apiDelete(`/tasks/${taskId}${query.size > 0 ? `?${query}` : ''}`)
+    },
     // Also after a refusal, so the board shows a Session it didn't know of and the next try warns.
     onSettled: refetchBoards,
   })
@@ -251,8 +259,8 @@ export function useRemoveWorktree(taskId: number) {
 }
 
 /**
- * What unfinished work a Worktree holds, carried by a refusal to remove it without discarding that
- * (409 `worktree_unfinished`), or null for any other error.
+ * What unfinished work a Worktree holds, carried by a refusal to remove it, or to delete its Task,
+ * without discarding that (409 `worktree_unfinished`), or null for any other error.
  */
 export function unfinishedWorkRefusal(error: unknown): string | null {
   if (error instanceof ApiError && error.status === 409 && error.reason === 'worktree_unfinished') {

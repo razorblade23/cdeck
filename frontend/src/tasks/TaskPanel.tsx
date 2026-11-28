@@ -75,13 +75,32 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
     const running = task.has_session === true
     const stopping = running ? ' Its Session will be stopped, which ends Claude Code.' : ''
     const question = `Delete "${task.title}"?${stopping}${dismissal} This cannot be undone.`
-    if (window.confirm(question)) {
-      // Confirmed only if warned: a Session not known of here makes the delete be refused.
-      remove.mutate(running, { onSuccess: onClose })
-    }
+    // Confirmed only if warned: a Session not known of here makes the delete be refused.
+    if (window.confirm(question)) deleteTask(running, false)
   }
 
-  const error = update.error?.message ?? remove.error?.message ?? null
+  function deleteTask(stopSession: boolean, discardUnfinished: boolean) {
+    remove.mutate(
+      { stopSession, discardUnfinished },
+      {
+        onSuccess: onClose,
+        onError: (error) => {
+          const unfinished = unfinishedWorkRefusal(error)
+          if (unfinished === null) return
+          const question =
+            `The Worktree of "${task.title}" holds unfinished work: ${unfinished} ` +
+            'Delete the Task and discard that? Its branch is kept. This cannot be undone.'
+          // The stop stays confirmed, though the Session may have been stopped by now.
+          if (window.confirm(question)) deleteTask(stopSession, true)
+          else remove.reset() // declining cancels the deletion, so there is nothing to report
+        },
+      },
+    )
+  }
+
+  const removeError =
+    remove.error && unfinishedWorkRefusal(remove.error) === null ? remove.error.message : null
+  const error = update.error?.message ?? removeError
 
   return (
     <aside

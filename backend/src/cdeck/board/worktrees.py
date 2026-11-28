@@ -184,16 +184,7 @@ def _remove_worktree_in_turn(
         )
     working_dir = get_project(db, task.project_id).working_dir
     db.rollback()  # git can be slow, so the write lock is given up
-    unfinished = git.unfinished_work(worktree)
-    if unfinished is not None and not discard_unfinished:
-        raise RuleViolation(
-            "worktree_unfinished",
-            f"The Worktree at {worktree} holds unfinished work, which removing it would discard: "
-            f"{unfinished}",
-            task_id=task_id,
-            worktree=worktree,
-            unfinished=unfinished,
-        )
+    unfinished = check_unfinished_work(git, task_id, worktree, discard_unfinished)
     try:
         # Forced only to discard what was found: whatever turns up meanwhile, git refuses.
         git.remove_worktree(working_dir, worktree, discard=unfinished is not None)
@@ -210,6 +201,25 @@ def _remove_worktree_in_turn(
         task.worktree_path = None
         db.add(task)
     db.commit()
+
+
+def check_unfinished_work(
+    git: Git, task_id: int, worktree: str, discard_unfinished: bool
+) -> str | None:
+    """What unfinished work the Task's Worktree holds, if any, refusing to have it removed with
+    that unless `discard_unfinished`. git can be slow, so hold no write lock meanwhile.
+    """
+    unfinished = git.unfinished_work(worktree)
+    if unfinished is not None and not discard_unfinished:
+        raise RuleViolation(
+            "worktree_unfinished",
+            f"The Worktree at {worktree} holds unfinished work, which removing it would discard: "
+            f"{unfinished}",
+            task_id=task_id,
+            worktree=worktree,
+            unfinished=unfinished,
+        )
+    return unfinished
 
 
 def _task(db: Session, task_id: int) -> Task:

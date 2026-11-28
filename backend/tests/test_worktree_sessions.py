@@ -114,7 +114,6 @@ def test_a_task_with_the_id_of_a_deleted_one_takes_over_nothing_of_it(
     old = make_task(client, project["id"], "same title")
     old_worktree = run_once(client, session_host, old["id"])
     old_branch = git.branch_of(old_worktree)
-    (old_worktree / "kept.txt").write_text("old work")
     assert client.delete(f"/api/tasks/{old['id']}").status_code == 204
     new = make_task(client, project["id"], "same title")
     assert new["id"] == old["id"]
@@ -123,8 +122,7 @@ def test_a_task_with_the_id_of_a_deleted_one_takes_over_nothing_of_it(
 
     assert new_worktree != old_worktree
     assert git.branch_of(new_worktree) == f"{old_branch}-2"
-    assert git.branch_of(old_worktree) == old_branch
-    assert (old_worktree / "kept.txt").read_text() == "old work"
+    assert old_branch in git.branches_of(Path(project["working_dir"]))
 
 
 @pytest.mark.parametrize("resume_it", [False, True], ids=["Start", "Resume"])
