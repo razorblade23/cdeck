@@ -79,9 +79,17 @@ def _turn_to_sync(project_id: int, repo: str) -> Lock:
 
 
 def sync_project(
-    session: Session, github: GitHub, host: SessionHost, git: Git, project_id: int
+    session: Session,
+    github: GitHub,
+    host: SessionHost,
+    git: Git,
+    changed: Callable[[], object],
+    project_id: int,
 ) -> SyncStatus:
-    """Sync one Project. A GitHub failure is saved in the status; the board stays unchanged."""
+    """Sync one Project. A GitHub failure is saved in the status; the board stays unchanged.
+
+    `changed` is for `remove_done_worktree`, whose attempt may outlast the Sync.
+    """
     project = get_project(session, project_id)
     ensure_not_archived(project)
     repo = require_repo(project)
@@ -96,8 +104,8 @@ def sync_project(
         status, finished, with_worktree = _apply(session, host, project_id, repo, snapshot, tracked)
         for task_id, issue_number in with_worktree:
             _remove_with_worktree(session, host, git, project_id, repo, task_id, issue_number)
-    for task_id in finished:  # after the turn, as this removal can wait for a Session to open
-        remove_done_worktree(session, host, git, task_id)
+    for task_id in finished:  # after the turn, as git can be slow
+        remove_done_worktree(session, host, git, changed, task_id)
     return status
 
 
@@ -109,7 +117,8 @@ class BackgroundSync:
     github: GitHub
     host: SessionHost
     git: Git
-    changed: Callable[[], object]  # called once a Sync is over
+    # Called once a Sync is over, and after a Worktree's removal that outlasted it.
+    changed: Callable[[], object]
 
 
 def sync_in_background(background: BackgroundSync, project_id: int) -> None:
@@ -127,7 +136,12 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
                 return
             try:
                 sync_project(
-                    session, background.github, background.host, background.git, project_id
+                    session,
+                    background.github,
+                    background.host,
+                    background.git,
+                    background.changed,
+                    project_id,
                 )
             except Exception as error:
                 logger.exception("Sync of Project %s failed", project_id)

@@ -8,7 +8,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import uuid4
 
@@ -81,15 +81,16 @@ class Git(Protocol):
         self, directory: str, branch: str, old_path: str | None
     ) -> NewWorktree | None:
         """Make a Worktree with the branch checked out as it is, in a new directory outside the
-        repository, or return None if the repository has no such branch. If `old_path`, the top
-        directory of an earlier Worktree, is gone but still registered with the repository, that
-        registration is removed first; no other one is touched. Nothing is fetched. The Worktree
-        gets the copies of ignored files that one made by `add_worktree` gets. This takes a
-        while.
+        repository, or return None if the repository has no such branch. Two kinds of the
+        repository's registrations are removed first, and no other one is touched: that of
+        `old_path`, the top directory of an earlier Worktree, if that is gone, and, if the branch
+        is there, any not locked that has it checked out, whose directory is gone and lies in the
+        directory this adapter makes Worktrees in. Nothing is fetched. The Worktree gets the
+        copies of ignored files that one made by `add_worktree` gets. This takes a while.
 
-        Raises GitError if it can't, as when the branch is checked out elsewhere or the old
-        registration is locked, having removed whatever it made. The branch is never changed or
-        removed.
+        Raises GitError if it can't, as when the branch is checked out elsewhere, by a locked
+        registration too, or that of `old_path` is locked, having removed whatever it made. The
+        branch is never changed or removed.
         """
         ...
 
@@ -135,8 +136,13 @@ class Git(Protocol):
         or deleted. Of one deleted by hand, only the registration the repository of the checkout
         holding `directory` has is removed. A locked Worktree is never removed.
 
-        Raises GitError, with git's reason, if it can't be removed, as when its repository can't
-        be asked.
+        One whose `.git` file is certainly absent leads to no repository. With `discard`, it is
+        deleted, and its registration removed, if the repository of the checkout holding
+        `directory` has exactly this path registered and not locked.
+
+        Raises GitError, with the reason, if it can't be removed, as when its repository can't
+        be asked. If that repository can't vouch for one without a `.git` file, the reason says
+        to delete it by hand. A directory that fails to delete may be left in part.
         """
         ...
 
@@ -201,6 +207,7 @@ class GitCli:
             _unregister_gone(directory, old_path, QUERY_TIMEOUT_SECONDS)
         if not _has_branch(directory, branch):
             return None
+        _unregister_gone_holders(directory, branch, self._worktrees_dir)
         return self._check_out(directory, branch, None)
 
     def _check_out(self, directory: str, branch: str, base: str | None) -> NewWorktree:
@@ -280,6 +287,9 @@ class GitCli:
             # Only its registration is left, which the Worktree can't lead to any more.
             if _is_registered(directory, worktree):
                 _remove_registered(directory, worktree, discard)
+            return
+        if discard and _is_gone(os.path.join(worktree, ".git")):
+            _delete_without_git_file(directory, worktree)
             return
         repository = _repository_of(worktree)
         if repository is not None:
@@ -459,7 +469,7 @@ def _is_taken(directory: str, branch: str) -> bool:
 
 def _is_checked_out(directory: str, branch: str) -> bool:
     """Whether a checkout registered with the repository has the branch checked out."""
-    return any(found == branch for _, found in _registered(directory))
+    return any(found.branch == branch for found in _registered(directory))
 
 
 def _has_branch(directory: str, branch: str) -> bool:
@@ -480,7 +490,7 @@ def _is_registered(directory: str, worktree: str) -> bool:
         registered = _registered(directory)
     except _Refused:  # no repository there
         return False
-    return any(_same_path(found, worktree) for found, _ in registered)
+    return any(_same_path(found.path, worktree) for found in registered)
 
 
 def _repository_of(worktree: str) -> str | None:
@@ -536,10 +546,56 @@ def _unregister_gone(directory: str, path: str, timeout_seconds: float) -> None:
     """
     if not deleted_by_hand(path):
         return
-    for found, _ in _registered(directory, timeout_seconds):
-        if _same_path(found, path):
-            # Not `worktree prune`, which would remove others' too, and not forced.
-            _run(directory, "worktree", "remove", "--", found, timeout_seconds=timeout_seconds)
+    for found in _registered(directory, timeout_seconds):
+        if _same_path(found.path, path):
+            _unregister(directory, found.path, timeout_seconds)
+
+
+def _unregister_gone_holders(directory: str, branch: str, worktrees_dir: str) -> None:
+    """Remove the repository's registration of each Worktree that has the branch checked out,
+    whose directory is gone and lies in `worktrees_dir`, and that isn't locked.
+    """
+    inside = os.path.join(os.path.realpath(worktrees_dir), "")
+    for found in _registered(directory):
+        ours = os.path.realpath(found.path).startswith(inside)
+        if found.branch == branch and found.locked is None and ours and _is_gone(found.path):
+            _unregister(directory, found.path, QUERY_TIMEOUT_SECONDS)
+
+
+def _unregister(directory: str, path: str, timeout_seconds: float) -> None:
+    """Remove the registration of a Worktree, listed as `path`, whose directory is gone."""
+    # Not `worktree prune`, which would remove others' too, and not forced.
+    _run(directory, "worktree", "remove", "--", path, timeout_seconds=timeout_seconds)
+
+
+def _delete_without_git_file(directory: str, worktree: str) -> None:
+    """Delete a Worktree that has no `.git` file, and its registration, if the repository of the
+    checkout holding the directory vouches for it: it has exactly this path registered and not
+    locked.
+    """
+    refused = f"{worktree} has no .git file, and the repository at {directory}"
+    try:
+        registered = _registered(directory)
+    except GitError as error:
+        raise GitError(
+            f"{refused} can't be asked about it, so it has to be deleted by hand: {error}"
+        ) from error
+    found = next((found for found in registered if found.path == worktree), None)
+    if found is None:
+        raise GitError(
+            f"{refused} does not have it registered as a Worktree, so it has to be deleted by hand."
+        )
+    if found.locked is not None:
+        reason = f" ({found.locked})" if found.locked else ""
+        raise GitError(
+            f"{worktree} is a locked Worktree{reason}: unlock it with `git worktree unlock` first."
+        )
+    # git won't remove such a directory itself.
+    try:
+        shutil.rmtree(worktree)
+    except OSError as error:
+        raise GitError(f"Could not delete {worktree}: {error}") from error
+    _unregister(directory, worktree, WORKTREE_TIMEOUT_SECONDS)
 
 
 def _delete_unused_branch(directory: str, branch: str, base: str, timeout_seconds: float) -> None:
@@ -556,20 +612,29 @@ def _branch_commits(directory: str, branch: str) -> list[str]:
     return _query(directory, "for-each-ref", "--format=%(objectname)", ref).split()
 
 
+@dataclass(frozen=True)
+class _Registration:
+    """What a repository has registered of one of its checkouts."""
+
+    path: str  # its top directory
+    branch: str | None = None  # the one it has checked out, None if it has none
+    locked: str | None = None  # why it is locked, empty if no reason is given; None if it isn't
+
+
 def _registered(
     directory: str, timeout_seconds: float = QUERY_TIMEOUT_SECONDS
-) -> list[tuple[str, str | None]]:
-    """The path of each checkout registered with the repository, and the branch it has checked
-    out, None if it has none.
-    """
-    found: list[tuple[str, str | None]] = []
+) -> list[_Registration]:
+    """Each checkout registered with the repository."""
+    found: list[_Registration] = []
     listed = _run(directory, "worktree", "list", "--porcelain", timeout_seconds=timeout_seconds)
     for line in listed.split("\n"):
         field, _, value = line.partition(" ")
         if field == "worktree":
-            found.append((value, None))
+            found.append(_Registration(value))
         elif field == "branch":
-            found[-1] = (found[-1][0], value.removeprefix("refs/heads/"))
+            found[-1] = replace(found[-1], branch=value.removeprefix("refs/heads/"))
+        elif field == "locked":
+            found[-1] = replace(found[-1], locked=value)
     return found
 
 
@@ -580,7 +645,7 @@ def _remove(worktree: NewWorktree, *, force: int, ref_timeout_seconds: float) ->
     """
     directory, path = worktree.directory, worktree.path
     try:
-        if path and any(_same_path(found, path) for found, _ in _registered(directory)):
+        if path and any(_same_path(found.path, path) for found in _registered(directory)):
             _run(
                 directory,
                 *("worktree", "remove", *["--force"] * force, "--", path),

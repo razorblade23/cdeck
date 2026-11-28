@@ -128,6 +128,31 @@ def deleted(client: TestClient, session_host: FakeSessionHost, project: dict) ->
     return task, worktree
 
 
+@pytest.mark.parametrize("request_", [started, resumed], ids=["Start", "Resume"])
+def test_a_worktree_forgotten_while_the_working_directory_was_missing_is_made_again(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    request_: Callable[..., Response],
+) -> None:
+    repository = Path(project["working_dir"])
+    task, old = deleted(client, session_host, project)
+    branch = git.branch_of(old)
+    away = repository.with_name("away")
+    repository.rename(away)
+    assert removed(client, task["id"])["worktree_path"] is None
+    away.rename(repository)
+    assert git.worktrees_of(repository) == [old]  # git keeps its registration
+
+    request_(client, task["id"])
+
+    made = directory(session_host)
+    assert git.branch_of(made) == branch
+    assert git.worktrees_of(repository) == [made]
+    assert list(git.branches_of(repository)) == [branch]
+
+
 def check_out_elsewhere(git: FakeGit, repository: Path, worktree: Path) -> str:
     branch = git.branch_of(worktree)
     del git.worktrees[worktree]  # pruned by the user, so that another checkout can have it

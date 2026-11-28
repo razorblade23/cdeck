@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from pathlib import Path
+from threading import enumerate as live_threads
 
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
@@ -98,6 +99,18 @@ def shown_worktree(client: TestClient, task_id: int) -> tuple[str | None, bool]:
     """The Worktree directory the Task API shows, and its unfinished-work mark."""
     task = client.get(f"/api/tasks/{task_id}").json()
     return task["worktree_path"], task["worktree_unfinished"]
+
+
+def removals_in_background() -> list:
+    """The threads of the removals of Worktrees that no request waits for."""
+    return [thread for thread in live_threads() if thread.name == "worktree-removal"]
+
+
+def finish_removals() -> None:
+    """Wait for every removal in the background to be over."""
+    for thread in removals_in_background():
+        thread.join(timeout=10)
+    assert removals_in_background() == []
 
 
 def break_it(worktree: Path) -> None:

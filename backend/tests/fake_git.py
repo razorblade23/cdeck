@@ -1,4 +1,5 @@
 import contextlib
+import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -49,6 +50,8 @@ class FakeGit:
         self.during_remove: Callable[[], object] | None = None
         # Set to make every Worktree's state unable to be checked, for this reason.
         self.unchecked_failure: str | None = None
+        # Called once, as a Worktree is about to be checked for unfinished work.
+        self.during_check: Callable[[], object] | None = None
 
     def make_repository(self, directory: Path) -> None:
         """Make the directory the main checkout of a repository with one commit."""
@@ -146,6 +149,10 @@ class FakeGit:
             self._unregister_gone(repository, old_path)
         if (repository, branch) not in self.branches:
             return None
+        for path, held in list(self.worktrees.items()):
+            ours = path.is_relative_to(self.worktrees_directory)
+            if held == (repository, branch) and ours and path not in self.locked:
+                self._unregister_gone(repository, str(path))
         if self._is_checked_out(repository, branch):
             raise GitError(f"fatal: '{branch}' is already checked out")
         return self._check_out(repository, directory, branch, None)
@@ -218,6 +225,9 @@ class FakeGit:
             del self.branches[key]
 
     def unfinished_work(self, worktree: str) -> str | None:
+        hook, self.during_check = self.during_check, None
+        if hook is not None:
+            hook()
         if deleted_by_hand(worktree):
             return None
         path = Path(worktree)
@@ -249,6 +259,9 @@ class FakeGit:
             if self.worktrees.get(path, (None,))[0] == repository:
                 self._remove_registered(path, discard)
             return
+        if discard and path.is_dir() and not os.path.lexists(path / ".git"):
+            self._delete_without_git_file(directory, path)
+            return
         repository = self._repository_of(path)
         if repository is not None:
             self._remove_registered(path, discard)
@@ -258,6 +271,28 @@ class FakeGit:
         self.worktrees.pop(path, None)
         self.removed.append(path)
         shutil.rmtree(path)
+
+    def _delete_without_git_file(self, directory: str, path: Path) -> None:
+        refused = f"{path} has no .git file, and the repository at {directory}"
+        try:
+            repository = self._repository(directory)
+        except GitError as error:
+            raise GitError(
+                f"{refused} can't be asked about it, so it has to be deleted by hand: {error}"
+            ) from error
+        if self.worktrees.get(path, (None,))[0] != repository:
+            raise GitError(
+                f"{refused} does not have it registered as a Worktree, so it has to be deleted "
+                "by hand."
+            )
+        if path in self.locked:
+            raise GitError(f"{path} is a locked Worktree: unlock it first.")
+        try:
+            shutil.rmtree(path)
+        except OSError as error:
+            raise GitError(f"Could not delete {path}: {error}") from error
+        del self.worktrees[path]
+        self.removed.append(path)
 
     def _repository_of(self, worktree: Path) -> Path | None:
         """The repository its `.git` file leads to; None if that repository is gone."""
