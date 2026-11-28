@@ -384,7 +384,7 @@ A Task has one Worktree, and every later Session of it runs there, with the unco
 
 **Resume** of a conversation begun in the main checkout makes a Worktree and continues the conversation there. Uncommitted changes in the main checkout stay there.
 
-[Deleting or Dismissing](#deleting-or-dismissing-a-task-with-a-worktree) a Task removes its Worktree. cdeck does not yet remove one when a Task is Done; remove one you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+[Deleting or Dismissing](#deleting-or-dismissing-a-task-with-a-worktree) a Task removes its Worktree, and so does [Sync removing one](#when-sync-removes-a-task). cdeck does not yet remove one when a Task is Done; remove one you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
 
 #### Removing a Worktree
 
@@ -403,6 +403,10 @@ The removal is refused, with the reason, while the Task has a live Session, and 
 A live Session is stopped before the Worktree is removed. cdeck checks for unfinished work before stopping it and again afterwards, so if Claude Code leaves work behind as it stops, you are asked then: the Task and its Worktree stay, and the Session stays stopped.
 
 The deletion also fails, deleting nothing and dismissing no Issue, if git refuses the removal, as [for **Remove Worktree**](#removing-a-worktree): a confirmed discard overrides unfinished work but never a lock. A Session already stopped stays stopped, and **Resume** continues its conversation. A Task with a Worktree can't be deleted while a Start or Resume in its Project is under way: try again once it is over. A Start or Resume asked for during the deletion waits for it.
+
+#### When Sync removes a Task
+
+**Sync** removes the Task of an Issue closed as not planned or as a duplicate. A Worktree the Task has is removed first, as by **Remove Worktree**, and its branch is kept. Sync never discards work: the Task stays, with its Worktree, while that holds [unfinished work](#removing-a-worktree), including when cdeck can't check, or if git refuses the removal, as for a locked Worktree or a file it isn't allowed to delete. It also stays while it has a live Session, while cdeck can't tell which Sessions are live, and while a Start or Resume in the Project is under way. The rest of the Sync goes on, and a later Sync removes the Task and its Worktree once nothing stands in the way. A Sync that fails to apply removes no Worktree.
 
 #### Recreating a deleted Worktree
 
