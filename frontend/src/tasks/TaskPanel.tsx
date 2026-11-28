@@ -4,6 +4,7 @@ import { useNarrowScreen } from '../layout'
 import { useProjects } from '../projects/api'
 import { useDeleteTask, useLinkTask, useUpdateTask, type Task } from './api'
 import { CommentsSection } from './Comments'
+import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
@@ -41,8 +42,8 @@ const FULL_SCREEN: CSSProperties = {
  * Detail panel: edit a Local Task's title and body, or delete a Task after confirming. A Linked
  * Task's title and body come from its Issue, so they are read-only, and the body is shown in full
  * as wrapped raw text, with the Issue's Comments further down. The panel also shows the Task's
- * Session, or offers Start or Resume, and its Handoff note, which can be edited. In the phone
- * layout it fills the window and scrolls, and has **Move**.
+ * Session, or offers Start or Resume, its Worktree if it has one, and its Handoff note, which can
+ * be edited. In the phone layout it fills the window and scrolls, and has **Move**.
  */
 export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }: Props) {
   const narrow = useNarrowScreen()
@@ -90,6 +91,9 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
         </div>
       )}
       {alerts}
+      {task.worktree_path && (
+        <WorktreeSection path={task.worktree_path} branch={task.worktree_branch} />
+      )}
       <div style={{ marginBottom: '0.75rem' }}>
         <HandoffNoteSection task={task} drafts={noteDrafts} />
       </div>
@@ -153,6 +157,24 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
       )}
       {canLink && <LinkToIssue taskId={task.id} />}
     </aside>
+  )
+}
+
+/** Where a Task's Worktree is and which branch it was made on, each to copy. */
+function WorktreeSection({ path, branch }: { path: string; branch: string | null }) {
+  return (
+    <section aria-label="Worktree" style={{ display: 'grid', gap: 4, marginBottom: '0.75rem' }}>
+      <div>
+        Worktree directory
+        <CopyableText text={path} copyLabel="Copy Worktree directory" />
+      </div>
+      {branch && (
+        <div>
+          Worktree branch
+          <CopyableText text={branch} copyLabel="Copy Worktree branch" />
+        </div>
+      )}
+    </section>
   )
 }
 
