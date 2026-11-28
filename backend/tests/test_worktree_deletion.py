@@ -277,6 +277,28 @@ def test_sessions_that_cannot_be_listed_fail_the_deletion_and_remove_nothing(
     assert git.removed == []
 
 
+def test_sessions_that_cannot_be_listed_once_the_worktree_is_removed_do_not_fail_the_deletion(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    synced: dict,
+) -> None:
+    [task] = open_and_sync(client, github, synced, 7)
+    worktree = run_once(client, session_host, task["id"])
+
+    def break_the_listing() -> None:
+        session_host.listing_failure = "tmux is stuck"
+
+    git.during_remove = break_the_listing
+
+    deleted(client, task["id"])
+
+    session_host.listing_failure = None
+    assert not worktree.exists()
+    assert came_back(client, github, synced) is False  # it was dismissed
+
+
 def test_a_worktree_deleted_by_hand_needs_no_confirmation(
     client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:

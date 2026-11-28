@@ -394,7 +394,7 @@ def delete_task(
     lock_out_other_changes(session)  # the Task must not be linked or Started before it is deleted
     task = get_task(session, task_id)
     if task.worktree_path is None:
-        _delete_and_dismiss(session, host, task, stop_session)
+        _delete_and_dismiss(session, host, task, _ensure_stop_confirmed(host, task, stop_session))
         return
     identity = (task.project_id, task.created_at)
     session.rollback()  # the turn is taken before the write lock
@@ -419,21 +419,25 @@ def _delete_with_worktree(
     lock_out_other_changes(session)
     task = _get_same_task(session, task_id, identity)
     worktree = task.worktree_path
-    if worktree is not None:  # else it was removed before the turn was taken
-        _ensure_stop_confirmed(host, task, stop_session)
-        session.rollback()
-        check_unfinished_work(git, task_id, worktree, discard_unfinished)  # before any stop
-        lock_out_other_changes(session)
-        task = _get_same_task(session, task_id, identity)
-        if _ensure_stop_confirmed(host, task, stop_session):
-            end_session_storing_conversation(session, host, task_id)
-        session.commit()  # the Task keeps that conversation if its removal goes no further
-        remove_worktree_in_turn(  # which checks again
-            session, host, git, task_id, identity[0], discard_unfinished=discard_unfinished
-        )
-        lock_out_other_changes(session)
-        task = _get_same_task(session, task_id, identity)
-    _delete_and_dismiss(session, host, task, stop_session)
+    if worktree is None:  # it was removed before the turn was taken
+        _delete_and_dismiss(session, host, task, _ensure_stop_confirmed(host, task, stop_session))
+        return
+    _ensure_stop_confirmed(host, task, stop_session)
+    session.rollback()
+    check_unfinished_work(git, task_id, worktree, discard_unfinished)  # before any stop
+    lock_out_other_changes(session)
+    task = _get_same_task(session, task_id, identity)
+    if _ensure_stop_confirmed(host, task, stop_session):
+        end_session_storing_conversation(session, host, task_id)
+    session.commit()  # the Task keeps that conversation if its removal goes no further
+    remove_worktree_in_turn(  # which checks again
+        session, host, git, task_id, identity[0], discard_unfinished=discard_unfinished
+    )
+    lock_out_other_changes(session)
+    task = _get_same_task(session, task_id, identity)
+    # Nothing is asked that could refuse now that the Worktree is gone. The Task had no live
+    # Session at its removal, and none can open while the turn is held.
+    _delete_and_dismiss(session, host, task, live=False)
 
 
 def _get_same_task(session: Session, task_id: int, identity: tuple[int, datetime]) -> Task:
@@ -460,14 +464,11 @@ def _ensure_stop_confirmed(host: SessionHost, task: Task, stop_session: bool) ->
     return live
 
 
-def _delete_and_dismiss(
-    session: Session, host: SessionHost, task: Task, stop_session: bool
-) -> None:
-    """Delete the Task, stopping its Session if confirmed, dismiss its Issue if it has one, and
-    commit. The caller holds the write lock.
+def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: bool) -> None:
+    """Delete the Task, stopping its Session if it has a `live` one, dismiss its Issue if it has
+    one, and commit. The caller holds the write lock.
     """
     task_id = task.id
-    live = _ensure_stop_confirmed(host, task, stop_session)
     if task.issue_number is not None:
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
     now_holds.note_leaving(session, task.id)
