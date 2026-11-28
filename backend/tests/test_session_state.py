@@ -4,9 +4,11 @@ The stand-in `claude` runs the hook commands it was given through `--settings`, 
 like those recorded from Claude Code, in a real tmux on a private socket.
 """
 
+import base64
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,18 +26,23 @@ from hook_events import (
     event,
     input_asked,
     input_given,
+    monitor_started,
     notified,
     permission_asked,
     prompt_submitted,
     session_start,
+    shell_started,
     subagent_ended,
+    subagent_started,
     subagent_task,
     tool_ended,
     turn_ended,
     turn_failed,
 )
 from test_sync_timer import wait_until
-from tmux_server import Tmux, new, project_dir
+from tmux_server import CONVERSATION_ID, Tmux, new, project_dir
+
+from cdeck.session_hook import RECORD
 
 
 def test_a_session_that_has_reported_nothing_has_no_state(session: Session) -> None:
@@ -197,6 +204,214 @@ def test_one_running_subagent_among_other_background_tasks_keeps_the_session_at_
 
     session.report(turn_ended(background_task("shell", "b7x2"), subagent_task(SUBAGENT)))
 
+    assert session.state() == "working"
+
+
+# The kinds of background task a subagent can wait on, with the event of a call that starts one.
+BACKGROUND_WORK = pytest.mark.parametrize(
+    ("kind", "started"),
+    [("shell", shell_started), ("monitor", monitor_started)],
+    ids=["shell", "monitor"],
+)
+Started = Callable[..., dict[str, Any]]
+
+
+@BACKGROUND_WORK
+def test_the_session_stays_at_work_while_a_subagent_waits_on_background_work_and_resumes(
+    session: Session, kind: str, started: Started
+) -> None:
+    subagent = subagent_task(SUBAGENT)
+    task = background_task(kind, "b7x2")
+    # As recorded from Claude Code 2.1.332.
+    steps = [
+        prompt_submitted(),
+        subagent_started(SUBAGENT),
+        turn_ended(subagent),
+        started("b7x2", **SUBAGENT),
+        batch_ended(**SUBAGENT),
+        prompt_submitted("a message from the subagent"),
+        subagent_ended(SUBAGENT, subagent, task),
+        turn_ended(task),  # the idle subagent is not listed
+        subagent_ended(HELPER, task),
+        subagent_started(SUBAGENT),
+        tool_ended("Read", **SUBAGENT),
+        batch_ended(**SUBAGENT),
+        prompt_submitted("another message from the subagent"),
+        turn_ended(subagent),
+        subagent_ended(SUBAGENT, subagent),
+    ]
+
+    for step in steps:
+        session.report(step)
+        assert session.state() == "working", step
+
+    session.report(prompt_submitted("the subagent has finished"), turn_ended())
+    assert session.state() == "ready"
+
+
+@BACKGROUND_WORK
+@pytest.mark.parametrize("status", ["pending", "completed", "failed", "killed"])
+def test_a_subagents_background_work_that_is_not_running_leaves_the_session_ready(
+    session: Session, kind: str, started: Started, status: str
+) -> None:
+    session.report(prompt_submitted(), started("b7x2", **SUBAGENT))
+
+    session.report(turn_ended(background_task(kind, "b7x2", status)))
+
+    assert session.state() == "ready"
+
+
+@BACKGROUND_WORK
+def test_the_main_agents_background_work_leaves_the_session_ready(
+    session: Session, kind: str, started: Started
+) -> None:
+    mine = background_task(kind, "main1")
+    session.report(prompt_submitted(), started("main1"))
+
+    session.report(turn_ended(mine))
+    assert session.state() == "ready"
+
+    # Nor while a subagent's, no longer listed, is remembered.
+    session.report(prompt_submitted(), started("sub1", **SUBAGENT))
+    session.report(turn_ended(mine, background_task(kind, "sub1")))
+    assert session.state() == "working"
+
+    session.report(turn_ended(mine))
+    assert session.state() == "ready"
+
+
+def test_a_subagents_background_work_is_known_across_prompts_turns_and_compaction(
+    session: Session,
+) -> None:
+    task = background_task("shell", "b7x2")
+    session.report(prompt_submitted(), shell_started("b7x2", **SUBAGENT))
+    session.report(shell_started("m4in"), monitor_started("m1", **OTHER_SUBAGENT))
+
+    session.report(prompt_submitted(), turn_ended(), prompt_submitted(), turn_ended(task))
+    assert session.state() == "working"
+
+    for trigger in ("auto", "manual"):
+        session.report(pre_compact(trigger), session_start("compact"), post_compact(trigger))
+        session.report(prompt_submitted(), turn_ended(task))
+        assert session.state() == "working"
+
+
+@BACKGROUND_WORK
+@pytest.mark.parametrize("source", ["startup", "resume", "clear", "fork", "something-new"])
+def test_a_subagents_background_work_is_still_known_in_a_conversation_begun_since(
+    session: Session, kind: str, started: Started, source: str
+) -> None:
+    task = background_task(kind, "b7x2")
+    session.report(prompt_submitted(), started("b7x2", **SUBAGENT), turn_ended(task))
+
+    session.report(session_start(source))
+    assert session.state() == "ready"
+
+    session.report(prompt_submitted(), turn_ended(task))
+    assert session.state() == "working"
+
+    session.report(turn_ended())
+    assert session.state() == "ready"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        tool_ended("Bash", tool_response={"stdout": "done", "stderr": ""}, **SUBAGENT),
+        tool_ended("TaskUpdate", tool_response={"taskId": "b7x2"}, **SUBAGENT),
+        tool_ended("mcp__tracker__create", tool_response="b7x2", **SUBAGENT),
+        tool_ended("Bash", "PostToolUseFailure", error="Exit code 1", **SUBAGENT),
+    ],
+    ids=["foreground-command", "another-tools-task-id", "text-response", "failed-call"],
+)
+def test_a_subagents_call_that_starts_no_background_work_counts_for_nothing(
+    session: Session, call: dict[str, Any]
+) -> None:
+    session.report(prompt_submitted(), call)
+
+    session.report(turn_ended(background_task("shell", "b7x2")))
+
+    assert session.state() == "ready"
+
+
+def test_background_work_reported_at_once_is_all_known(session: Session) -> None:
+    session.report(prompt_submitted())
+
+    session.report(*[shell_started(f"b{n}", **SUBAGENT) for n in range(20)], at_once=True)
+
+    for n in range(20):
+        session.report(prompt_submitted())
+        session.report(turn_ended(background_task("shell", f"b{n}")))
+        assert session.state() == "working"
+
+
+@pytest.mark.parametrize(
+    "before", [[], [prompt_submitted(), turn_ended()]], ids=["no-record", "ready"]
+)
+def test_a_subagent_starting_or_resuming_puts_the_session_to_work(
+    session: Session, before: list[dict[str, Any]]
+) -> None:
+    session.report(*before)
+
+    session.report(subagent_started(SUBAGENT))
+
+    assert session.state() == "working"
+
+
+@pytest.mark.parametrize("before", [[], [turn_ended()]], ids=["no-record", "ready"])
+def test_a_helper_agents_start_is_ignored(session: Session, before: list[dict[str, Any]]) -> None:
+    session.report(*before)
+    reported = session.listed().reported
+
+    session.report(subagent_started(HELPER))
+
+    assert session.listed().reported == reported
+
+
+@pytest.mark.parametrize(
+    ("waiting", "clearing"),
+    [
+        (permission_asked(), batch_ended()),
+        (permission_asked(**OTHER_SUBAGENT), batch_ended(**OTHER_SUBAGENT)),
+        (permission_asked(**SUBAGENT), batch_ended(**SUBAGENT)),
+        (turn_failed(), None),
+    ],
+    ids=["mains-prompt", "anothers-prompt", "own-prompt", "failed-turn"],
+)
+def test_a_subagent_starting_leaves_the_session_needing_input(
+    session: Session, waiting: dict[str, Any], clearing: dict[str, Any] | None
+) -> None:
+    session.report(turn_ended(), waiting)
+    asked = session.listed().reported
+
+    session.report(subagent_started(SUBAGENT))
+
+    assert session.listed().reported == asked
+    assert session.state() == "needs_input"
+    if clearing:
+        session.report(clearing)
+        assert session.state() == "working"
+
+
+def test_a_session_with_a_record_from_an_earlier_version_of_cdeck_goes_on(
+    tmux: Tmux, session: Session
+) -> None:
+    # As such a version left it, knowing nothing of subagents' background work.
+    earlier = {
+        "activity": "working",
+        "prompts": [],
+        "failed": False,
+        "conversation": CONVERSATION_ID,
+        "prompted": True,
+    }
+    encoded = base64.b64encode(json.dumps(earlier).encode()).decode()
+    assert tmux.run("set-option", "-t", "=task-1:", RECORD, encoded).returncode == 0
+    task = background_task("shell", "b7x2")
+
+    session.report(turn_ended(task))
+    assert session.state() == "ready"
+
+    session.report(prompt_submitted(), shell_started("b7x2", **SUBAGENT), turn_ended(task))
     assert session.state() == "working"
 
 

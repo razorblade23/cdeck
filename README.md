@@ -450,9 +450,9 @@ A running Card, in the Now strip too, the Task panel and each entry of the **Ses
 
 | State | Meaning |
 | --- | --- |
-| **Working** | Claude Code is busy with a prompt, with subagents it launched that are still running, or with a `/compact` of yours. |
+| **Working** | Claude Code is busy with a prompt, with subagents it launched that are still running or waiting on background work they started, or with a `/compact` of yours. |
 | **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. It is shown as a filled label, to stand out. |
-| **Ready** | A turn has ended with no subagent still running, a `/compact` of yours has finished, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
+| **Ready** | A turn has ended with no subagent still running and no background work of a subagent's still going, a `/compact` of yours has finished, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
 
 A Session that has reported nothing has no Session state, and shows just **Running**, as cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other.
 
@@ -461,8 +461,9 @@ The state is what Claude Code reports through its hooks. It says nothing about w
 Subagents, background work and compaction count like this:
 
 - A subagent's prompt reads **Needs input** like any other, even after the main agent's turn has ended. One unanswered prompt is enough, however busy the other agents are.
-- A turn that leaves subagents running keeps the Session **Working**. As each finishes in the background, Claude Code takes another turn to hear of it, and the Session reads **Ready** once a turn ends with none still running.
-- Background shells, such as a dev server, and scheduled prompts don't count: a turn that leaves only those behind reads **Ready**.
+- A turn that leaves subagents running keeps the Session **Working**. So does one that leaves running a background shell or monitor a subagent started, as a subagent waiting on those isn't listed as running. As each subagent finishes in the background, Claude Code takes another turn to hear of it, and the Session reads **Ready** once a turn ends with no such subagent, shell or monitor left.
+- A subagent that starts or resumes puts the Session to **Working**, even after the main agent's turn has ended, though not while something needs your input.
+- The main agent's own background shells, such as a dev server, and its monitors don't count, nor do scheduled prompts: a turn that leaves only those behind reads **Ready**.
 - The agents Claude Code runs for its own ends are ignored.
 - `/compact` reads **Working** until it has finished, then **Ready**. It clears a failed turn and the main agent's prompts, though not a subagent's, which keeps the Session in **Needs input**. Automatic compaction clears nothing and leaves the state as it is.
 
@@ -473,15 +474,17 @@ Subagents, background work and compaction count like this:
 - The end of the main agent's turn clears its prompts, and those of subagents no longer running, though not a failed turn.
 - The end of a subagent clears its prompts.
 - Your next prompt, or a `/compact` of yours, clears a failed turn and the main agent's prompts.
-- Starting, resuming or clearing a conversation clears everything, subagents' prompts included.
+- Starting, resuming or clearing a conversation clears every prompt, subagents' included, and a failed turn.
 
 Claude Code doesn't report everything, so a few cases mislead:
 
 - Answering **No** to a permission prompt, or dismissing a prompt or question with Escape, leaves **Needs input**, as Claude Code reports nothing then. If the turn stops there, your next prompt clears it. A subagent's stays until that subagent finishes its tool calls or ends, or a turn of the main agent's ends without it running.
 - After you approve a slow command, **Needs input** stays until the command has finished.
 - A sandboxed command's request to reach the network shows only after about six seconds without your typing, as Claude Code reports it no sooner.
+- A background shell or persistent monitor a subagent started that never ends, such as a dev server, keeps the Session **Working**, even after that subagent has finished. The Session then gets no Notification and isn't counted as [waiting on you](#waiting-on-you).
+- If a subagent's background work ends and Claude Code reports nothing after it, or a resumed subagent finishes with no turn of the main agent's following, the Session stays **Working** until the main agent's next turn ends, and no Notification is sent.
 
-There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, or not follow a `/compact`.
+There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, not follow a `/compact`, or read **Ready** while a resumed subagent works.
 
 ### Waiting on you
 
