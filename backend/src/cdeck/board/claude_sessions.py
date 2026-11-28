@@ -514,12 +514,10 @@ def _open_session(
                         db, task, options.swap_out_task_id, options.swap_destination
                     )
                 db.flush()
-                made_here = new_worktree is not None and (
-                    new_worktree.directory == project.working_dir
-                )
                 # Asked once a round, as a directory can disappear between two askings.
                 needs_new = needs_new_worktree(project, task)
-                if not needs_new or made_here:
+                # One made in the last round will do: the turn keeps the working directory.
+                if not needs_new or new_worktree is not None:
                     break
                 as_requested = as_requested or _AsRequested(column, frozenset(to_stop))
                 wanted = (
@@ -531,9 +529,6 @@ def _open_session(
                 # Making a Worktree is slow, so no lock is held for it, and no transaction is
                 # open: nothing of the database may be read between here and the next turn round.
                 db.rollback()
-                if new_worktree is not None:  # of a working directory the Project has no more
-                    git.discard_worktree(new_worktree)
-                    new_worktree = None
                 new_worktree = add_worktree(git, task_id, *wanted)
 
             # The Worktree made by this request that the Task is to get, if it still needs one.

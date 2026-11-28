@@ -1,3 +1,4 @@
+import contextlib
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -133,17 +134,24 @@ class FakeGit:
         self, directory: str, branch: str, old_path: str | None
     ) -> NewWorktree | None:
         repository = self._begin_adding(directory)
-        if old_path is not None and deleted_by_hand(old_path):
-            old = Path(old_path)
-            if old in self.worktrees and self.worktrees[old][0] == repository:
-                if old in self.locked:
-                    raise GitError(f"fatal: cannot remove a locked working tree: {old}")
-                del self.worktrees[old]
+        if old_path is not None:
+            self._unregister_gone(repository, old_path)
         if (repository, branch) not in self.branches:
             return None
         if self._is_checked_out(repository, branch):
             raise GitError(f"fatal: '{branch}' is already checked out")
         return self._check_out(repository, directory, branch, None)
+
+    def unregister_deleted_worktree(self, directory: str, path: str) -> None:
+        with contextlib.suppress(GitError):
+            self._unregister_gone(self._repository(directory), path)
+
+    def _unregister_gone(self, repository: Path, path: str) -> None:
+        old = Path(path)
+        if deleted_by_hand(path) and self.worktrees.get(old, (None,))[0] == repository:
+            if old in self.locked:
+                raise GitError(f"fatal: cannot remove a locked working tree: {old}")
+            del self.worktrees[old]
 
     def _begin_adding(self, directory: str) -> Path:
         hook, self.during_add = self.during_add, None

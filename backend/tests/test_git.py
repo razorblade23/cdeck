@@ -318,6 +318,38 @@ def test_the_registration_of_a_worktree_that_is_there_is_not_removed(world: Worl
     assert world.worktrees() == [Path(broken.path)]
 
 
+def test_unregistering_a_deleted_worktree_frees_its_branch_and_touches_no_other(
+    world: World,
+) -> None:
+    other = deleted_worktree(world, "cdeck/2")
+    gone = deleted_worktree(world)
+    branches = world.branches()
+
+    world.adapter.unregister_deleted_worktree(str(world.repository), gone.path)
+
+    assert world.worktrees() == [Path(other.path)]
+    assert world.branches() == branches
+    assert world.adapter.restore_worktree(str(world.repository), "cdeck/1", None) is not None
+
+
+@pytest.mark.parametrize("kept", ["locked", "there", "no repository"])
+def test_a_registration_that_is_not_to_be_removed_is_left_without_an_error(
+    world: World, kept: str
+) -> None:
+    made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    directory = world.repository
+    if kept != "there":
+        shutil.rmtree(made.path)
+    if kept == "locked":
+        world.repositories.lock(world.repository, Path(made.path))
+    elif kept == "no repository":
+        directory = world.root / "missing"
+
+    world.adapter.unregister_deleted_worktree(str(directory), made.path)
+
+    assert world.worktrees() == [Path(made.path)]
+
+
 def test_a_discarded_restored_worktree_leaves_its_branch(world: World) -> None:
     gone = deleted_worktree(world)
     branches = world.branches()
