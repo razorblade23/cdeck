@@ -4,30 +4,20 @@ interleave.
 Requests here overlap, so the app runs on a database file, as in `test_start_concurrency`.
 """
 
-from pathlib import Path
-
 import pytest
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from test_parallel_sessions import switched_on
 from test_start import start, started
 from test_start_concurrency import Meanwhile
 from test_tasks import make_task
-from test_worktree_concurrency import client, while_adding  # noqa: F401  (fixture)
-from test_worktree_deletion import delete, deleted
-from test_worktree_removal import with_worktree
-from test_worktree_removal_concurrency import BUSY_MESSAGE
+from worktree_helpers import BUSY_MESSAGE, delete, deleted, while_adding, with_worktree
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:  # noqa: F811
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
 
 
 def test_deleting_a_task_with_a_worktree_while_a_session_is_being_opened_is_refused(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
@@ -47,7 +37,7 @@ def test_deleting_a_task_with_a_worktree_while_a_session_is_being_opened_is_refu
 
 
 def test_a_task_without_a_worktree_is_deleted_while_a_session_is_being_opened(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     project: dict,
 ) -> None:
@@ -62,7 +52,7 @@ def test_a_task_without_a_worktree_is_deleted_while_a_session_is_being_opened(
 
 
 def test_a_start_during_a_deletion_waits_for_it_and_finds_the_task_gone(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,

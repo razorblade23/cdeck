@@ -9,30 +9,14 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids, moved
 from httpx2 import Response
-from test_parallel_sessions import switched_on, updated
 from test_resume import resume, resumed
 from test_start import start, started
 from test_tasks import make_task
+from worktree_helpers import directory, run_once, updated
 
 from cdeck.session_host import ResumedConversation
 
-
-def directory(host: FakeSessionHost) -> Path:
-    """The directory the latest Session was launched in."""
-    return Path(host.launches[-1].working_dir)
-
-
-def run_once(client: TestClient, host: FakeSessionHost, task_id: int) -> Path:
-    """Start a Session and let it end, returning where it ran."""
-    started(client, task_id)
-    host.end(task_id)
-    return directory(host)
-
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = pytest.mark.parallel_sessions
 
 
 def test_with_the_switch_on_a_start_runs_in_a_new_worktree_on_the_tasks_own_branch(

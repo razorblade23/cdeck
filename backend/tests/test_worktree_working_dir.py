@@ -10,19 +10,20 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
 from sqlmodel import Session
-from test_parallel_sessions import shown, switched_on, update, updated
 from test_projects import make_project
 from test_resume import resume, resumed
-from test_tasks import make_task
-from test_worktree_sessions import directory, run_once
+from worktree_helpers import (
+    break_it,
+    directory,
+    shown,
+    update,
+    updated,
+    with_worktree,
+)
 
 from cdeck.board.models import Task
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = pytest.mark.parallel_sessions
 
 
 @pytest.fixture
@@ -33,14 +34,6 @@ def other(git: FakeGit, tmp_path: Path) -> Path:
     return directory
 
 
-def worktree_of_a_new_task(
-    client: TestClient, session_host: FakeSessionHost, project: dict, title: str = "task"
-) -> tuple[dict, Path]:
-    """A Task with a Worktree and no live Session."""
-    task = make_task(client, project["id"], title)
-    return task, run_once(client, session_host, task["id"])
-
-
 @pytest.mark.parametrize("switch", [True, False], ids=["switched on", "switched off"])
 def test_changing_the_working_directory_with_a_worktree_is_refused_and_nothing_is_saved(
     client: TestClient,
@@ -49,7 +42,7 @@ def test_changing_the_working_directory_with_a_worktree_is_refused_and_nothing_i
     other: Path,
     switch: bool,
 ) -> None:
-    task, worktree = worktree_of_a_new_task(client, session_host, project, "keeper")
+    task, worktree = with_worktree(client, session_host, project, "keeper")
     project = updated(client, project["id"], parallel_sessions=switch)
 
     refusal = update(
@@ -77,7 +70,7 @@ def test_a_worktree_deleted_by_hand_does_not_block_the_change_which_forgets_it(
     project: dict,
     other: Path,
 ) -> None:
-    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    task, worktree = with_worktree(client, session_host, project)
     shutil.rmtree(worktree)
 
     updated(client, project["id"], working_dir=str(other))
@@ -114,7 +107,7 @@ def deleted_in_a_repository_with_a_folder(
     """
     repository = Path(project["working_dir"])
     git.commit_folder(repository, "apps")
-    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    task, worktree = with_worktree(client, session_host, project)
     shutil.rmtree(worktree)
     return task, worktree, repository / "apps"
 
@@ -182,7 +175,7 @@ def test_a_refused_change_removes_no_registration(
     _, _, folder = deleted_in_a_repository_with_a_folder(client, git, session_host, project)
     changes = {"working_dir": str(folder)}
     if refused_for == "another Worktree":
-        worktree_of_a_new_task(client, session_host, project, "kept")
+        with_worktree(client, session_host, project, "kept")
     else:
         changes["name"] = make_project(client, tmp_path, "taken")["name"]
     registered = git.worktrees_of(repository)
@@ -200,8 +193,8 @@ def test_a_worktree_still_there_blocks_the_change_though_another_was_deleted_by_
     project: dict,
     other: Path,
 ) -> None:
-    gone_task, gone = worktree_of_a_new_task(client, session_host, project, "gone")
-    kept_task, _ = worktree_of_a_new_task(client, session_host, project, "kept")
+    gone_task, gone = with_worktree(client, session_host, project, "gone")
+    kept_task, _ = with_worktree(client, session_host, project, "kept")
     branch = git.branch_of(gone)
     shutil.rmtree(gone)
 
@@ -211,10 +204,6 @@ def test_a_worktree_still_there_blocks_the_change_though_another_was_deleted_by_
     assert refusal.json()["task_id"] == kept_task["id"]
     # Nothing is forgotten by a change that is refused.
     assert_still_the_tasks(client, git, session_host, project, gone_task, branch)
-
-
-def break_it(worktree: Path) -> None:
-    (worktree / ".git").unlink()
 
 
 def replace_with_a_file(worktree: Path) -> None:
@@ -230,7 +219,7 @@ def test_a_broken_worktree_blocks_the_change(
     other: Path,
     damage: Callable[[Path], None],
 ) -> None:
-    _, worktree = worktree_of_a_new_task(client, session_host, project)
+    _, worktree = with_worktree(client, session_host, project)
     damage(worktree)
 
     refusal = update(client, project["id"], working_dir=str(other))
@@ -248,7 +237,7 @@ def test_a_change_within_the_repository_keeps_the_branches_of_tasks(
     client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
     repository = Path(project["working_dir"])
-    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    task, worktree = with_worktree(client, session_host, project)
     branch = git.branch_of(worktree)
     shutil.rmtree(worktree)
 
@@ -268,7 +257,7 @@ def test_a_change_to_another_repository_forgets_the_branches_of_tasks_but_delete
     forgotten_before: bool,
 ) -> None:
     repository = Path(project["working_dir"])
-    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    task, worktree = with_worktree(client, session_host, project)
     shutil.rmtree(worktree)
     if forgotten_before:
         (repository / "apps").mkdir()
@@ -293,7 +282,7 @@ def test_a_change_that_git_cannot_tell_is_to_another_repository_keeps_the_branch
     unknown: str,
 ) -> None:
     repository = Path(project["working_dir"])
-    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    task, worktree = with_worktree(client, session_host, project)
     branch = git.branch_of(worktree)
     shutil.rmtree(worktree)
     new = tmp_path / "new"
@@ -313,7 +302,7 @@ def test_a_change_that_git_cannot_tell_is_to_another_repository_keeps_the_branch
 def test_saving_the_same_working_directory_forgets_nothing(
     client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
-    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    task, worktree = with_worktree(client, session_host, project)
     branch = git.branch_of(worktree)
     shutil.rmtree(worktree)
 
@@ -325,7 +314,7 @@ def test_saving_the_same_working_directory_forgets_nothing(
 def test_with_a_worktree_other_edits_and_the_same_working_directory_are_saved(
     client: TestClient, session_host: FakeSessionHost, project: dict
 ) -> None:
-    worktree_of_a_new_task(client, session_host, project)
+    with_worktree(client, session_host, project)
 
     # The edit form sends every field, changed or not.
     changed = updated(
@@ -344,7 +333,7 @@ def test_with_a_worktree_other_edits_and_the_same_working_directory_are_saved(
 def test_the_worktrees_of_another_project_block_nothing(
     client: TestClient, session_host: FakeSessionHost, project: dict, other: Path, tmp_path: Path
 ) -> None:
-    worktree_of_a_new_task(client, session_host, project)
+    with_worktree(client, session_host, project)
     plain = make_project(client, tmp_path, "plain")
 
     assert updated(client, plain["id"], working_dir=str(other))["working_dir"] == str(other)
@@ -353,7 +342,7 @@ def test_the_worktrees_of_another_project_block_nothing(
 def test_a_project_with_worktrees_can_be_archived_and_keeps_them(
     client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
-    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    task, worktree = with_worktree(client, session_host, project)
     moved(client, task["id"], "later")  # out of Now, as archiving asks
     repository = Path(project["working_dir"])
     branches = git.branches_of(repository)

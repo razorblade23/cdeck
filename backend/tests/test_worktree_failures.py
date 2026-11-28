@@ -15,20 +15,15 @@ from helpers import live_ids, moved
 from httpx2 import Response
 from sqlalchemy import event
 from sqlmodel import Session
-from test_parallel_sessions import switched_on, updated
 from test_projects import make_project
 from test_resume import resume, resumed
 from test_start import start, started
 from test_tasks import board, make_task
-from test_worktree_sessions import directory, run_once
+from worktree_helpers import break_it, directory, run_once, updated
 
 from cdeck.board.claude_sessions import start_session
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = pytest.mark.parallel_sessions
 
 
 def get_task(client: TestClient, task_id: int) -> dict:
@@ -95,10 +90,6 @@ def test_a_worktree_without_the_projects_subfolder_is_refused_and_removed(
     assert "not-committed" in message
     assert git.worktrees == {}
     assert git.branches == {}
-
-
-def break_it(worktree: Path) -> None:
-    (worktree / ".git").unlink()
 
 
 def put_a_file_there(worktree: Path) -> None:

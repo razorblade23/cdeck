@@ -10,30 +10,23 @@ from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from sqlmodel import Session
-from test_parallel_sessions import switched_on, update
 from test_start import start, started
 from test_start_concurrency import Meanwhile
 from test_tasks import make_task
-from test_worktree_concurrency import client, while_adding  # noqa: F401  (fixture)
-from test_worktree_removal import remove, with_worktree
-from test_worktree_sessions import directory
+from worktree_helpers import (
+    BUSY_MESSAGE,
+    directory,
+    remove,
+    update,
+    while_adding,
+    with_worktree,
+)
 
 from cdeck.board.worktrees import remove_worktree
 
-BUSY_MESSAGE = (
-    "A Session is being opened, a Worktree removed or the working directory changed in this "
-    "Project, so nothing was done: try again once that is through."
-)
-
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:  # noqa: F811
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
-
 
 def test_a_removal_while_a_session_is_being_opened_in_the_project_is_refused(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
@@ -52,8 +45,11 @@ def test_a_removal_while_a_session_is_being_opened_in_the_project_is_refused(
     assert git.removed == []
 
 
+pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
+
+
 def test_a_removal_during_the_launch_of_a_session_of_the_task_is_refused(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
@@ -72,7 +68,7 @@ def test_a_removal_during_the_launch_of_a_session_of_the_task_is_refused(
 
 
 def test_a_start_during_a_removal_waits_for_it_and_runs_in_a_new_worktree(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
@@ -94,7 +90,7 @@ def test_a_start_during_a_removal_waits_for_it_and_runs_in_a_new_worktree(
 
 
 def test_a_removal_that_waits_for_the_turn_goes_ahead_once_the_opening_is_through(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
@@ -119,7 +115,7 @@ def test_a_removal_that_waits_for_the_turn_goes_ahead_once_the_opening_is_throug
 
 
 def test_a_working_directory_change_during_a_removal_is_refused_saying_what_holds_it(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,

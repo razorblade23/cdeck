@@ -12,19 +12,20 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import open_and_sync
 from httpx2 import Response
-from test_parallel_sessions import switched_on, updated
 from test_resume import resumed
 from test_start import started
 from test_sync import REPO, numbers, sync
 from test_tasks import board, make_task
-from test_worktree_removal import with_worktree
-from test_worktree_sessions import directory, run_once
+from worktree_helpers import (
+    delete,
+    deleted,
+    directory,
+    run_once,
+    updated,
+    with_worktree,
+)
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = pytest.mark.parallel_sessions
 
 
 @pytest.fixture
@@ -45,17 +46,6 @@ def came_back(client: TestClient, github: FakeGitHub, project: dict) -> bool:
     github.reopen_issue(REPO, 7)
     sync(client, project["id"])
     return numbers(board(client, project["id"])["later"]) == [7]
-
-
-def delete(client: TestClient, task_id: int, **params: bool) -> Response:
-    return client.delete(f"/api/tasks/{task_id}", params=params)
-
-
-def deleted(client: TestClient, task_id: int, **params: bool) -> None:
-    """Delete the Task, which must succeed."""
-    response = delete(client, task_id, **params)
-    assert response.status_code == 204, response.text
-    assert client.get(f"/api/tasks/{task_id}").status_code == 404
 
 
 def test_deleting_a_task_removes_its_worktree_and_keeps_its_branch(

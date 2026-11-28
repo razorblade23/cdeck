@@ -11,21 +11,15 @@ from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from test_parallel_sessions import switched_on, updated
 from test_resume import resume, resumed
 from test_start import start, started
 from test_tasks import make_task
 from test_worktree_failures import assert_refused
-from test_worktree_removal import removed
-from test_worktree_sessions import directory, run_once
+from worktree_helpers import directory, removed, run_once, updated
 
 from cdeck.session_host import ResumedConversation
 
-
-@pytest.fixture
-def project(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
-    """A Project with Parallel Sessions on."""
-    return switched_on(client, git, tmp_path)
+pytestmark = pytest.mark.parallel_sessions
 
 
 @pytest.mark.parametrize("switch", [True, False], ids=["switched on", "switched off"])
