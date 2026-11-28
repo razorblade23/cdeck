@@ -358,9 +358,21 @@ A Project with Worktrees can be archived on the same terms as any other, when no
 
 #### Where Worktrees and branches are made
 
-cdeck makes a Worktree with `git worktree add`, in a directory of its own in `$XDG_DATA_HOME/cdeck/worktrees`, or else `~/.local/share/cdeck/worktrees`, outside your repository. Its branch is named `cdeck/<task id>-<title>`, the title cut short and reduced to lowercase ASCII letters, digits and hyphens, with a number added if that name is taken, as it may be when a deleted Task's id is used again. The branch starts from the commit at `HEAD` of the Project's working directory. No existing branch, directory or Worktree is taken over. Your repository's git hooks run as for any `git worktree add`.
+cdeck makes a Worktree with `git worktree add`, in a directory of its own in `$XDG_DATA_HOME/cdeck/worktrees`, or else `~/.local/share/cdeck/worktrees`, outside your repository. Its branch is named `cdeck/<task id>-<title>`, the title cut short and reduced to lowercase ASCII letters, digits and hyphens, with a number added if that name is taken, as it may be when a deleted Task's id is used again. No existing branch, directory or Worktree is taken over. Your repository's git hooks run as for any `git worktree add`.
 
-A Worktree holds only what is committed: uncommitted changes, untracked files and ignored files, such as `.env` or installed dependencies, stay in your main checkout and are not copied. cdeck runs no setup commands. If the working directory is a subfolder of the repository, Sessions run in the same subfolder of the Worktree, and are refused if the Worktree has none, as when nothing in it is committed. [Starter skills](#settings) are still listed from the Project's working directory, so a skill that is not committed there may be offered and be unknown in a Worktree.
+The new branch starts from the default branch of the remote `origin`, which cdeck fetches first, so a Worktree starts from up-to-date code and not from what your main checkout has checked out. cdeck asks `origin` which branch is its default, or, if it can't be asked or doesn't say, goes by the repository's `origin/HEAD`. The branch starts from the commit at `HEAD` of the Project's working directory instead when there is no `origin`, the fetch fails, or the default branch is unknown or not among those fetched. The fetch and the question are each given up after 60 seconds, and cdeck answers no password or passphrase prompt, so a remote that needs one counts as unreachable.
+
+A new Worktree holds what is committed on that branch: uncommitted changes, untracked files and ignored files, such as installed dependencies, stay in your main checkout. To have ignored files such as `.env` copied, list them in a `.worktreeinclude` file at the top of your main checkout, in the pattern syntax of `.gitignore`:
+
+```
+.env
+.env.local
+config/secrets/
+```
+
+Only files that git ignores **and** `.worktreeinclude` matches are copied, as they are in your main checkout at that moment. A symbolic link is copied as a link, not followed. A file the new Worktree already has is not overwritten, and files of a repository nested inside yours are left. Without a `.worktreeinclude` nothing is copied. If a file can't be copied, as when it is unreadable or a committed link would put it outside the Worktree, no Worktree is made. Nothing is copied into a Worktree after it is made. cdeck runs no setup commands and links no directories.
+
+If the working directory is a subfolder of the repository, Sessions run in the same subfolder of the Worktree, and are refused if the Worktree has none, as when nothing in it is committed. [Starter skills](#settings) are still listed from the Project's working directory, so a skill that is not committed there may be offered and be unknown in a Worktree.
 
 #### In the Task panel
 
@@ -376,7 +388,7 @@ cdeck does not yet remove Worktrees, not even when a Task is Done or deleted; re
 
 #### When a Start or Resume fails
 
-If the Worktree can't be made or used, the Start or Resume is refused with the reason: the board and the Task stay as they were, and no Session has been stopped. Making one happens after every other check, and can take a while in a large repository; it is given up after 2 minutes. Changes you make to the board meanwhile win, as during a launch.
+If the Worktree can't be made or used, the Start or Resume is refused with the reason: the board and the Task stay as they were, and no Session has been stopped. Making one happens after every other check, and can take a while, with the fetch to wait for and, in a large repository, many files to write; `git worktree add` is given up after 2 minutes. Changes you make to the board meanwhile win, as during a launch.
 
 If making the Worktree or launching Claude Code fails, cdeck removes what that attempt made: the new Worktree, with anything written in it meanwhile, and its new branch, unless a commit was added to it. A Worktree and branch that were there before are not touched. If a request fails during or after the launch and the new Session can't be stopped, its new Worktree and branch are left, as the Session may still be running there; cdeck's log names them. Should the removal fail, or cdeck be killed in the middle of an attempt, a directory and branch may be left behind, which cdeck's log names after a failed removal; the next attempt makes new ones.
 
