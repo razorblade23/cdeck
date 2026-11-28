@@ -37,6 +37,7 @@ CONVERSATION_BEGAN = "SessionStart"
 PROMPT_SUBMITTED = "UserPromptSubmit"
 TURN_ENDED = "Stop"  # Claude Code's name for it: nothing to do with Stop, which ends a Session
 TURN_FAILED = "StopFailure"  # an API error ended the turn
+SUBAGENT_BEGAN = "SubagentStart"  # also when one resumes
 SUBAGENT_ENDED = "SubagentStop"
 COMPACTION_BEGAN = "PreCompact"
 COMPACTION_ENDED = "PostCompact"
@@ -51,6 +52,7 @@ EVENTS = (
     PROMPT_SUBMITTED,
     TURN_ENDED,
     TURN_FAILED,
+    SUBAGENT_BEGAN,
     SUBAGENT_ENDED,
     COMPACTION_BEGAN,
     COMPACTION_ENDED,
@@ -62,6 +64,9 @@ EVENTS = (
     BATCH_ENDED,
 )
 PROMPT_NOTIFICATIONS = ("permission_prompt", "elicitation_dialog")  # its types that tell of one
+# The tools that start background work, each with the key of its response that holds the id of the
+# task a call started.
+STARTED_TASK_KEYS = {"Bash": "backgroundTaskId", "Monitor": "taskId"}
 
 TMUX_TIMEOUT_SECONDS = 2
 
@@ -118,6 +123,7 @@ class Record(TypedDict):
     failed: bool  # whether the last turn did
     conversation: str | None  # the id of Claude Code's current one; None until it says which
     prompted: bool  # whether a prompt has been sent in that conversation
+    subagent_tasks: list[str]  # ids of the background shells and monitors subagents have started
 
 
 def record_after(before: Record | None, event: dict) -> Record | None:
@@ -128,7 +134,10 @@ def record_after(before: Record | None, event: dict) -> Record | None:
     if name == CONVERSATION_BEGAN:
         # Compaction begins the conversation anew in the middle of whatever Claude is doing.
         if event.get("source") != "compact":
+            # A subagent's background work goes on, even through `/clear`.
+            subagent_tasks = after["subagent_tasks"]
             after = _empty_record()
+            after["subagent_tasks"] = subagent_tasks
             after["activity"] = "ready"
             after["conversation"] = event.get("session_id")
     elif name == PROMPT_SUBMITTED:
@@ -139,8 +148,12 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         _clear_prompts(after, None)
     elif name == TURN_ENDED and agent is None:  # the main agent's turn
         running = [t for t in event.get("background_tasks", []) if t.get("status") == "running"]
-        # Subagents still running are still the Session's work. Shells and the like are not.
-        at_work = any(task.get("type") == "subagent" for task in running)
+        # Subagents still running are still the Session's work, and so are the shells and monitors
+        # they started: one waiting on those is not listed itself. The main agent's are not.
+        at_work = any(
+            task.get("type") == "subagent" or task.get("id") in after["subagent_tasks"]
+            for task in running
+        )
         after["activity"] = "working" if at_work else "ready"
         # The main agent's prompts go, and those of agents no longer running: nothing else may
         # ever tell of one that was denied or interrupted.
@@ -149,9 +162,12 @@ def record_after(before: Record | None, event: dict) -> Record | None:
     elif name == TURN_FAILED:
         after["failed"] = True
         _at_work(after)
-    elif name == SUBAGENT_ENDED:
+    elif name == SUBAGENT_BEGAN:
         # One without a type is an agent Claude Code runs for its own ends, as after every turn.
         if event.get("agent_type"):
+            after["activity"] = "working"  # even if the main agent's turn has ended
+    elif name == SUBAGENT_ENDED:
+        if event.get("agent_type"):  # not one of Claude Code's own
             _clear_prompts(after, agent)
     elif name in (COMPACTION_BEGAN, COMPACTION_ENDED):
         # Automatic compaction happens in the middle of whatever Claude is doing.
@@ -175,6 +191,8 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         _answer(after, _tool_prompt(agent, event))
         if agent is None:
             after["activity"] = "working"
+        else:
+            _note_subagent_task(after, event)
     elif name == BATCH_ENDED:
         _clear_prompts(after, agent)
         if agent is None:
@@ -215,6 +233,7 @@ def _encode_record(record: Record) -> str:
 
 def _decode_record(value: str) -> Record:
     record = json.loads(base64.b64decode(value))
+    record.setdefault("subagent_tasks", [])  # an earlier version of cdeck wrote none
     for prompt in record["prompts"]:
         if prompt["request"] is not None:  # an array in JSON
             prompt["request"] = InputRequest(*prompt["request"])
@@ -222,7 +241,14 @@ def _decode_record(value: str) -> Record:
 
 
 def _empty_record() -> Record:
-    return Record(activity=None, prompts=[], failed=False, conversation=None, prompted=False)
+    return Record(
+        activity=None,
+        prompts=[],
+        failed=False,
+        conversation=None,
+        prompted=False,
+        subagent_tasks=[],
+    )
 
 
 def _at_work(record: Record) -> None:
@@ -249,6 +275,20 @@ def _ask(record: Record, prompt: Prompt) -> None:
 def _answer(record: Record, prompt: Prompt) -> None:
     if prompt in record["prompts"]:
         record["prompts"].remove(prompt)  # only one, should several be alike
+
+
+def _note_subagent_task(record: Record, event: dict) -> None:
+    """Note the background shell or monitor a subagent's tool call started, if it did. Nothing
+    else tells whose it is. It is kept for as long as the record, as the task may be listed long
+    after, even in another conversation.
+    """
+    key = STARTED_TASK_KEYS.get(event.get("tool_name"))
+    response = event.get("tool_response")
+    if key is None or not isinstance(response, dict):
+        return
+    task = response.get(key)  # absent for a command run in the foreground
+    if task is not None and task not in record["subagent_tasks"]:
+        record["subagent_tasks"].append(task)
 
 
 def _clear_prompts(record: Record, agent: str | None) -> None:

@@ -104,7 +104,7 @@ What a live Session is doing, above all whether it is waiting on you. It ends wi
 _Avoid_: Task state, status
 
 **Working**:
-The Session state while Claude Code is busy, including while subagents it launched are still running.
+The Session state while Claude Code is busy, including while subagents it launched are still running or waiting on background work they started.
 _Avoid_: Running, busy
 
 **Needs input**:

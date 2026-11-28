@@ -86,6 +86,23 @@ def input_given(server: str = "tracker", action: str = "accept", **fields: Any) 
     return event("ElicitationResult", mcp_server_name=server, action=action, **fields)
 
 
+def shell_started(id: str, **fields: Any) -> dict[str, Any]:
+    """Claude Code's `PostToolUse` event of a command it left running in the background."""
+    response = {"stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": id}
+    return tool_ended("Bash", tool_response=response, **fields)
+
+
+def monitor_started(id: str, **fields: Any) -> dict[str, Any]:
+    """Claude Code's `PostToolUse` event of a `Monitor` call."""
+    response = {"taskId": id, "timeoutMs": 120000, "persistent": False}
+    return tool_ended("Monitor", tool_response=response, **fields)
+
+
+def subagent_started(agent: dict[str, str]) -> dict[str, Any]:
+    """Claude Code's `SubagentStart` event, of a subagent that starts or resumes."""
+    return event("SubagentStart", **agent)
+
+
 def subagent_ended(agent: dict[str, str], *background: dict[str, str]) -> dict[str, Any]:
     """Claude Code's `SubagentStop` event."""
     return event(
