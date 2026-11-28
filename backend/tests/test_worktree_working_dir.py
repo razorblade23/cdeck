@@ -258,7 +258,6 @@ def test_a_change_within_the_repository_keeps_the_branches_of_tasks(
         assert recorded_branch(client, task["id"]) == branch
 
 
-@pytest.mark.parametrize("in_git", [True, False], ids=["another repository", "no repository"])
 @pytest.mark.parametrize("forgotten_before", [False, True], ids=["with a path", "with none"])
 def test_a_change_to_another_repository_forgets_the_branches_of_tasks_but_deletes_none(
     client: TestClient,
@@ -266,7 +265,6 @@ def test_a_change_to_another_repository_forgets_the_branches_of_tasks_but_delete
     session_host: FakeSessionHost,
     project: dict,
     tmp_path: Path,
-    in_git: bool,
     forgotten_before: bool,
 ) -> None:
     repository = Path(project["working_dir"])
@@ -276,16 +274,40 @@ def test_a_change_to_another_repository_forgets_the_branches_of_tasks_but_delete
         (repository / "apps").mkdir()
         updated(client, project["id"], working_dir=str(repository / "apps"))
     new = tmp_path / "new"
-    if in_git:
-        git.make_repository(new)
-    else:
-        new.mkdir()
+    git.make_repository(new)
     branches = git.branches_of(repository)
 
-    updated(client, project["id"], working_dir=str(new), parallel_sessions=in_git)
+    updated(client, project["id"], working_dir=str(new))
 
     assert recorded_branch(client, task["id"]) is None
     assert git.branches_of(repository) == branches
+
+
+@pytest.mark.parametrize("unknown", ["the new one in no repository", "the old one gone"])
+def test_a_change_that_git_cannot_tell_is_to_another_repository_keeps_the_branches(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    tmp_path: Path,
+    unknown: str,
+) -> None:
+    repository = Path(project["working_dir"])
+    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    branch = git.branch_of(worktree)
+    shutil.rmtree(worktree)
+    new = tmp_path / "new"
+    if unknown == "the old one gone":
+        (repository / "apps").mkdir()
+        updated(client, project["id"], working_dir=str(repository / "apps"))
+        (repository / "apps").rmdir()
+        git.make_repository(new)
+    else:
+        new.mkdir()
+
+    updated(client, project["id"], working_dir=str(new), parallel_sessions=False)
+
+    assert recorded_branch(client, task["id"]) == branch
 
 
 def test_saving_the_same_working_directory_forgets_nothing(

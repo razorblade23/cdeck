@@ -122,9 +122,9 @@ class FakeGit:
     def check_repository(self, directory: str) -> None:
         self._repository(directory)
 
-    def same_repository(self, directory: str, other: str) -> bool:
+    def different_repositories(self, directory: str, other: str) -> bool:
         try:
-            return self._shared(directory) == self._shared(other)
+            return self._shared(directory) != self._shared(other)
         except GitError:
             return False
 

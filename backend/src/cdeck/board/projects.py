@@ -147,7 +147,8 @@ def update_project(
 
     The working directory can be changed only while the Project has no Worktree, one deleted by
     hand not counting, and no Session is being opened in it. Such a change forgets the deleted
-    Worktrees, and, unless it stays within the repository, the branches of the Project's Tasks.
+    Worktrees, and, if git confirms it is to another repository, the branches of the Project's
+    Tasks.
     Once it is saved, git's registrations of the forgotten Worktrees are removed where they can be.
 
     `on_new_repo` is called with the Project's id once saved, if its repo was set or changed.
@@ -243,14 +244,16 @@ def _forget_worktrees(session: Session, project_id: int) -> list[str]:
 
 
 def _forget_other_branches(session: Session, git: Git, project: Project, new_dir: str) -> None:
-    """Forget the branches of the Project's Tasks unless the new working directory is in the same
-    repository as the one it has: they are not of any other. git keeps them all.
+    """Forget the branches of the Project's Tasks if git confirms that the new working directory
+    is in another repository than the one it has: they are not of that one. Should git not tell,
+    they are kept, as a later Worktree uses its Task's branch only if the repository has it. git
+    keeps them all.
     """
     query = select(Task).where(
         Task.project_id == project.id, col(Task.worktree_branch).is_not(None)
     )
     tasks = list(session.exec(query))
-    if not tasks or git.same_repository(project.working_dir, new_dir):
+    if not tasks or not git.different_repositories(project.working_dir, new_dir):
         return
     for task in tasks:
         task.worktree_branch = None

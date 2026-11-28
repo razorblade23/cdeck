@@ -81,20 +81,36 @@ def test_the_checkouts_and_folders_of_a_repository_are_in_the_same_one(world: Wo
     made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
 
     for other in (world.repository / "folder", Path(made.path)):
-        assert world.adapter.same_repository(str(world.repository), str(other)) is True
-        assert world.adapter.same_repository(str(other), str(world.repository)) is True
+        assert world.adapter.different_repositories(str(world.repository), str(other)) is False
+        assert world.adapter.different_repositories(str(other), str(world.repository)) is False
 
 
-@pytest.mark.parametrize("name", ["elsewhere", "plain", "missing"])
-def test_nothing_else_is_in_the_same_repository(world: World, name: str) -> None:
+def test_a_checkout_of_another_repository_is_in_a_different_one(world: World) -> None:
+    other = world.root / "elsewhere"
+    world.repositories.make_repository(other)
+
+    assert world.adapter.different_repositories(str(world.repository), str(other)) is True
+    assert world.adapter.different_repositories(str(other), str(world.repository)) is True
+
+
+@pytest.mark.parametrize("name", ["plain", "missing"])
+def test_a_directory_in_no_repository_is_not_known_to_be_in_a_different_one(
+    world: World, name: str
+) -> None:
     other = world.root / name
-    if name == "elsewhere":
-        world.repositories.make_repository(other)
-    elif name == "plain":
+    if name == "plain":
         other.mkdir()
 
-    assert world.adapter.same_repository(str(world.repository), str(other)) is False
-    assert world.adapter.same_repository(str(other), str(world.repository)) is False
+    assert world.adapter.different_repositories(str(world.repository), str(other)) is False
+    assert world.adapter.different_repositories(str(other), str(world.repository)) is False
+
+
+def test_a_repository_git_cannot_read_is_not_known_to_be_a_different_one(real: World) -> None:
+    other = real.root / "elsewhere"
+    real.repositories.make_repository(other)
+    (other / ".git" / "config").write_text("[broken")
+
+    assert real.adapter.different_repositories(str(real.repository), str(other)) is False
 
 
 @pytest.mark.parametrize("name", ["plain", "missing"])

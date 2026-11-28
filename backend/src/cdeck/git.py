@@ -57,9 +57,10 @@ class Git(Protocol):
         """
         ...
 
-    def same_repository(self, directory: str, other: str) -> bool:
-        """Whether both directories are in checkouts of one git repository. False if either
-        can't be looked into.
+    def different_repositories(self, directory: str, other: str) -> bool:
+        """Whether git confirms that the directories are in checkouts of two different
+        repositories. False if they are in one, and if either can't be looked into or is in no
+        repository, as then it can't tell.
         """
         ...
 
@@ -182,9 +183,9 @@ class GitCli:
     def check_repository(self, directory: str) -> None:
         _places(directory)
 
-    def same_repository(self, directory: str, other: str) -> bool:
+    def different_repositories(self, directory: str, other: str) -> bool:
         try:
-            return _same_path(_places(directory).repository, _places(other).repository)
+            return not _same_path(_places(directory).repository, _places(other).repository)
         except GitError:
             return False
 
