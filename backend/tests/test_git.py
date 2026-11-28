@@ -1210,6 +1210,16 @@ def test_a_locked_worktree_is_not_removed_when_the_projects_folder_is_gone(world
     assert world.worktrees() == [worktree]
 
 
+def test_a_worktree_is_removed_when_the_projects_folder_is_gone(world: World) -> None:
+    folder, worktree = made_in_a_folder_gone_from_the_main_checkout(world)
+
+    world.adapter.remove_worktree(str(folder), str(worktree), discard=False)
+
+    assert not worktree.exists()
+    assert world.worktrees() == []
+    assert "cdeck/1" in world.branches()
+
+
 def test_a_worktree_without_its_git_file_is_not_deleted_even_on_a_discard(world: World) -> None:
     worktree = made(world)
     (worktree / ".git").unlink()  # so its repository, and any lock, can't be found from it

@@ -144,6 +144,22 @@ def test_a_locked_worktree_is_refused_with_gits_reason(
     assert worktree.is_dir() is not deleted
 
 
+def test_a_worktree_is_removed_though_the_main_checkout_no_longer_has_the_projects_folder(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    repository = Path(project["working_dir"])
+    git.make_branch(repository, "without")
+    git.commit_folder(repository, "apps")
+    updated(client, project["id"], working_dir=str(repository / "apps"))
+    task, worktree = with_worktree(client, session_host, project)
+    git.check_out(repository, "without")
+    shutil.rmtree(repository / "apps")  # as git does on that switch
+
+    assert removed(client, task["id"])["worktree_path"] is None
+    assert not worktree.exists()
+    assert git.worktrees_of(repository) == []
+
+
 def test_a_removal_git_refuses_fails_with_its_reason(
     client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
