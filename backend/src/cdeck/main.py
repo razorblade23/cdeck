@@ -8,7 +8,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
-from cdeck.board import handoff_pickup, image_cleanup, session_notifications, sync, watch
+from cdeck.board import (
+    handoff_pickup,
+    image_cleanup,
+    session_notifications,
+    sync,
+    watch,
+    worktrees,
+)
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
 from cdeck.db import make_engine, run_migrations
@@ -102,7 +109,8 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
 
 def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
     """Watch the Session host, unless that is turned off, while the app runs, sending
-    Notifications of the Sessions it finds waiting on you.
+    Notifications of the Sessions it finds waiting on you, and removing the Worktrees of Done
+    Tasks whose Sessions it finds ended.
     """
     if not settings.session_watch_enabled:
         return nullcontext()
@@ -115,6 +123,13 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
         app.state.session_host,
         app.state.changes.publish,
         notifier.look,
+        partial(
+            worktrees.remove_done_worktree_in_background,
+            app.state.engine,
+            app.state.session_host,
+            app.state.git,
+            app.state.changes.publish,
+        ),
         settings.session_watch_interval_seconds,
     )
     return background_thread("session-watch", run)

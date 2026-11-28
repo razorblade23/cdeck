@@ -2,7 +2,8 @@
 
 It never ends a Session, nor removes the Task of a live one, and it never discards work: a Task it
 would remove stays while its Worktree has unfinished work. As a removal by git can't be rolled
-back, a Task with a Worktree is removed only once the rest of the Sync is committed.
+back, a Task with a Worktree is removed only once the rest of the Sync is committed. Then too the
+Worktree of a Task it moved to Done is removed if it can be (see `remove_done_worktree`).
 """
 
 import logging
@@ -34,7 +35,7 @@ from cdeck.board.tasks import (
     update_linked_task,
 )
 from cdeck.board.unlinking import linked_tasks, make_local
-from cdeck.board.worktrees import project_turn, remove_worktree_in_turn
+from cdeck.board.worktrees import project_turn, remove_done_worktree, remove_worktree_in_turn
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
@@ -90,10 +91,12 @@ def sync_project(
             snapshot = github.snapshot(repo, tracked.keys())
         except GitHubError as error:
             return _record_failure(session, project_id, repo, str(error))
-        status, with_worktree = _apply(session, host, project_id, repo, snapshot, tracked)
+        status, finished, with_worktree = _apply(session, host, project_id, repo, snapshot, tracked)
         for task_id, issue_number in with_worktree:
             _remove_with_worktree(session, host, git, project_id, repo, task_id, issue_number)
-        return status
+    for task_id in finished:  # after the turn, as this removal can wait for a Session to open
+        remove_done_worktree(session, host, git, task_id)
+    return status
 
 
 @dataclass(frozen=True)
@@ -198,11 +201,11 @@ def _apply(
     repo: str,
     snapshot: Snapshot,
     tracked: dict[int, int],
-) -> tuple[SyncStatus, list[tuple[int, int]]]:
+) -> tuple[SyncStatus, list[int], list[tuple[int, int]]]:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
-    Returns the Project's new status and, as (Task id, Issue number), the Tasks still to be
-    removed with their Worktrees.
+    Returns the Project's new status, the ids of the Tasks it moved to Done and, as (Task id,
+    Issue number), the Tasks still to be removed with their Worktrees.
 
     An outdated snapshot is discarded. The board is read afresh here, so changes made while the
     snapshot was fetched are respected. `tracked` maps each Issue number asked about to the id
@@ -210,7 +213,8 @@ def _apply(
     """
     project, outdated = _lock_to_save(session, project_id, repo)
     if outdated:
-        return _status_of(project), []
+        return _status_of(project), [], []
+    finished: list[int] = []
     with_worktree: list[tuple[int, int]] = []
     # Asked at most once, only if a Task is to be removed, and under the write lock: a Start
     # can't then open a Session between the answer and the removal.
@@ -226,8 +230,11 @@ def _apply(
                 update_linked_task(session, task, still_open[task.issue_number])
                 _see_open(session, task)
             elif task.issue_number in closed:
+                column = task.column
                 if _close(session, task, closed[task.issue_number], sessions):
                     with_worktree.append((task.id, task.issue_number))
+                elif column != "done" and task.column == "done":
+                    finished.append(task.id)
             elif task.issue_number in snapshot.gone:
                 make_local(session, task)
         # Both are read now, after the fetch, so deletions made during it count.
@@ -242,7 +249,7 @@ def _apply(
     except Exception:
         session.rollback()
         raise
-    return _status_of(project), with_worktree
+    return _status_of(project), finished, with_worktree
 
 
 def _see_open(session: Session, task: Task) -> None:

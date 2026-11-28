@@ -4,14 +4,17 @@ Of the other rules it imports only those for Projects, so that those for Tasks, 
 and Sync can import it.
 """
 
+import logging
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from threading import Thread
 
+from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board.errors import NotFound, RuleViolation
+from cdeck.board.errors import DomainError, NotFound, RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project
 from cdeck.board.session_guards import live_task_ids
@@ -19,6 +22,8 @@ from cdeck.board.turns import turn_to_open
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, NewWorktree, deleted_by_hand
 from cdeck.session_host import SessionHost
+
+logger = logging.getLogger(__name__)
 
 BRANCH_PREFIX = "cdeck/"
 MAX_SLUG_CHARACTERS = 40
@@ -134,6 +139,85 @@ def remove_worktree(
         )
 
 
+def remove_done_worktree(db: Session, host: SessionHost, git: Git, task_id: int) -> bool:
+    """Try once to remove the Worktree of a Done Task, keeping its branch, as when the Task has
+    entered Done or its Session has ended. Nothing is done for a Task that is not Done or has no
+    Worktree. It is kept while the Task has a live Session, while the Sessions can't be queried,
+    if git refuses, and if it holds unfinished work, which is then marked on the Task.
+
+    This waits for the Project's turn, so call it only once the change that calls for it is
+    committed, holding neither a turn nor the write lock. Never raises, as that change stands.
+    Returns whether the Worktree was removed or marked.
+    """
+    try:
+        db.rollback()  # read afresh
+        task = db.get(Task, task_id)
+        if task is None or task.column != "done" or task.worktree_path is None:
+            return False  # without waiting for a turn, which can take minutes
+        project_id = task.project_id
+        db.rollback()  # no transaction stays open while waiting for the turn
+        with project_turn(project_id, wait=True):
+            try:
+                remove_worktree_in_turn(
+                    db,
+                    host,
+                    git,
+                    task_id,
+                    project_id,
+                    discard_unfinished=False,
+                    only_if_done=True,  # it may have left Done during the wait
+                )
+            except RuleViolation as refusal:
+                if refusal.reason != "worktree_unfinished":
+                    raise
+                return _mark_unfinished(db, task_id, refusal.data["worktree"])
+            return True
+    except DomainError as refusal:  # an expected reason to keep it
+        db.rollback()
+        logger.info("Kept the Worktree of the Done Task %s: %s", task_id, refusal.message)
+    except Exception:
+        db.rollback()
+        logger.exception("Could not remove the Worktree of the Done Task %s", task_id)
+    return False
+
+
+def remove_done_worktree_in_background(
+    engine: Engine,
+    host: SessionHost,
+    git: Git,
+    changed: Callable[[], object],
+    task_id: int,
+) -> None:
+    """`remove_done_worktree` in a thread of its own, for a caller that must not be held up.
+    `changed` is called if the Worktree was removed or marked. Never raises.
+    """
+
+    def remove() -> None:
+        with Session(engine) as db:
+            if remove_done_worktree(db, host, git, task_id):
+                changed()
+
+    try:
+        # A daemon, as one waiting for git or for a turn must not keep the process alive.
+        Thread(target=remove, name="worktree-removal", daemon=True).start()
+    except Exception:  # the caller must go on
+        logger.exception("Could not remove the Worktree of Task %s", task_id)
+
+
+def _mark_unfinished(db: Session, task_id: int, worktree: str) -> bool:
+    """Note on a Task that is still Done that this Worktree of it holds unfinished work. Returns
+    whether it was noted.
+    """
+    lock_out_other_changes(db)
+    task = db.get(Task, task_id)
+    noted = task is not None and task.column == "done" and task.worktree_path == worktree
+    if noted:
+        task.worktree_unfinished = True
+        db.add(task)
+    db.commit()
+    return noted
+
+
 def remove_worktree_in_turn(
     db: Session,
     host: SessionHost,
@@ -142,19 +226,23 @@ def remove_worktree_in_turn(
     project_id: int,
     *,
     discard_unfinished: bool,
+    only_if_done: bool = False,
 ) -> None:
     """Remove the Task's Worktree, keeping its branch, and commit that the Task has none. The
     caller holds the turn (`project_turn`) of the Project with `project_id`, the Task's, so no
     Session is opened in the Worktree meanwhile, and no write lock.
 
-    Refused while the Task has a live Session, or while the Sessions can't be queried. One holding
-    unfinished work, which includes one whose state can't be checked, is refused unless
-    `discard_unfinished`; then it is removed all the same, though never if it is locked. One
-    deleted by hand holds nothing to lose. git is asked with no write lock held: that is taken only
-    for the Session check and the save. A refusal changes nothing, and leaves no transaction open.
+    Refused while the Task has a live Session, or while the Sessions can't be queried, and, with
+    `only_if_done`, for a Task that is not Done. One holding unfinished work, which includes one
+    whose state can't be checked, is refused unless `discard_unfinished`; then it is removed all
+    the same, though never if it is locked. One deleted by hand holds nothing to lose. git is
+    asked with no write lock held: that is taken only for the Session check and the save. A
+    refusal changes nothing, and leaves no transaction open.
     """
     try:
-        _remove_worktree_in_turn(db, host, git, task_id, project_id, discard_unfinished)
+        _remove_worktree_in_turn(
+            db, host, git, task_id, project_id, discard_unfinished, only_if_done
+        )
     except BaseException:
         db.rollback()
         raise
@@ -167,6 +255,7 @@ def _remove_worktree_in_turn(
     task_id: int,
     project_id: int,
     discard_unfinished: bool,
+    only_if_done: bool,
 ) -> None:
     lock_out_other_changes(db)
     task = _task(db, task_id)
@@ -175,6 +264,8 @@ def _remove_worktree_in_turn(
     worktree = task.worktree_path
     if worktree is None:
         raise RuleViolation("no_worktree", "This Task has no Worktree.", task_id=task_id)
+    if only_if_done and task.column != "done":
+        raise RuleViolation("task_not_done", "This Task is not in Done.", task_id=task_id)
     if task_id in live_task_ids(host):
         raise RuleViolation(
             "worktree_has_session",
@@ -208,6 +299,7 @@ def _remove_worktree_in_turn(
     task = db.get(Task, task_id)
     if task is not None and task.worktree_path == worktree:  # the Task may be gone meanwhile
         task.worktree_path = None
+        task.worktree_unfinished = False
         db.add(task)
     db.commit()
 
