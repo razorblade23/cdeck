@@ -103,6 +103,9 @@ class Task(SQLModel, table=True):
     # The Issue of a Linked Task; all empty for a Local Task.
     issue_number: int | None = None
     issue_state: IssueState | None = Field(default=None, sa_type=AutoString)  # as last seen by Sync
+    # When the Issue was closed, as of the last close Sync acted on. It says nothing unless the
+    # Issue was last seen closed, and is empty there for a close recorded before it was kept.
+    issue_closed_at: datetime | None = None
     issue_labels: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     issue_url: str | None = None
     # The Claude Code conversation of the last Session that launched, which Resume continues.

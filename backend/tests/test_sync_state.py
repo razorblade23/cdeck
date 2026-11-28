@@ -14,6 +14,7 @@ from test_sync import REPO, numbers, sync
 from test_tasks import board, make_task, titles
 
 CLOSED_AT = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
+RECLOSED_AT = datetime(2026, 3, 5, 6, 7, 8, tzinfo=UTC)
 
 
 def full_board(client: TestClient, project_id: int) -> dict:
@@ -105,21 +106,39 @@ def test_a_task_dragged_out_of_done_stays_put_while_its_issue_stays_closed(
     assert full_board(client, project["id"]) == before
 
 
-@pytest.mark.parametrize("reason", ["completed", "not_planned"])
-def test_an_issue_reclosed_between_two_syncs_leaves_its_task_where_it_is(
-    client: TestClient, github: FakeGitHub, project: dict, reason: str
+def close_sync_and_reclose(
+    client: TestClient,
+    github: FakeGitHub,
+    project: dict,
+    number: int,
+    column: str,
+    reason: str | None,
 ) -> None:
-    [task] = open_and_sync(client, github, project, 1)
-    github.close_issue(REPO, 1)
+    """Sync an Issue's close, put its Task in `column`, then reopen and re-close the Issue as
+    `reason`, a day later, before the next Sync.
+    """
+    github.close_issue(REPO, number, "completed", CLOSED_AT)
     sync(client, project["id"])
-    moved(client, task["id"], "next")
+    task = next(t for t in full_board(client, project["id"])["done"] if t["issue_number"] == number)
+    moved(client, task["id"], column, 0)
+    github.reopen_issue(REPO, number)
+    github.close_issue(REPO, number, reason, RECLOSED_AT)
+
+
+@pytest.mark.parametrize("column", ["now", "next", "later", "done"])
+@pytest.mark.parametrize("reason", ["not_planned", "duplicate"])
+def test_an_issue_reclosed_as_not_planned_or_duplicate_between_two_syncs_removes_its_task(
+    client: TestClient, github: FakeGitHub, project: dict, reason: str, column: str
+) -> None:
+    [task, _] = open_and_sync(client, github, project, 1, 2)
+    close_sync_and_reclose(client, github, project, 1, column, reason)
+
+    sync(client, project["id"])
+
+    assert client.get(f"/api/tasks/{task['id']}").status_code == 404
     github.reopen_issue(REPO, 1)
-    github.close_issue(REPO, 1, reason)
-    before = full_board(client, project["id"])
-
-    sync(client, project["id"])
-
-    assert full_board(client, project["id"]) == before
+    sync(client, project["id"])  # it was not dismissed, so it comes back
+    assert numbers(full_board(client, project["id"])["later"]) == [2, 1]
 
 
 def test_the_columns_a_task_leaves_and_enters_are_renumbered(
@@ -379,3 +398,110 @@ def test_a_task_closes_again_after_a_reopening(
     close_and_sync(client, github, project, 1)
 
     assert [t["id"] for t in full_board(client, project["id"])["done"]] == [task["id"]]
+
+
+def test_an_edit_made_just_before_a_close_shows_on_the_task(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    github.edit_issue(REPO, 1, title="Final title", body="Final body", labels=("bug",))
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+
+    sync(client, project["id"])
+
+    [done] = full_board(client, project["id"])["done"]
+    assert done["id"] == task["id"]
+    assert (done["title"], done["body"]) == ("Final title", "Final body")
+    assert done["issue_labels"] == ["bug"]
+
+
+@pytest.mark.parametrize("column", ["next", "done"])
+def test_an_edit_to_a_closed_issue_shows_on_the_task_and_moves_nothing(
+    client: TestClient, github: FakeGitHub, project: dict, column: str
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+    sync(client, project["id"])
+    moved(client, task["id"], column)
+    before = client.get(f"/api/tasks/{task['id']}").json()
+    github.edit_issue(REPO, 1, title="Reworded", body="More detail", labels=("docs",))
+
+    sync(client, project["id"])
+
+    after = client.get(f"/api/tasks/{task['id']}").json()
+    assert (after["title"], after["body"]) == ("Reworded", "More detail")
+    assert after["issue_labels"] == ["docs"]
+    assert after["updated_at"] != before["updated_at"]
+    for kept in ("column", "position", "finished_at"):
+        assert after[kept] == before[kept]
+    sync(client, project["id"])
+    assert client.get(f"/api/tasks/{task['id']}").json() == after
+
+
+@pytest.mark.parametrize("column", ["now", "next", "later"])
+@pytest.mark.parametrize("reason", ["completed", None, "something_new"])
+def test_an_issue_reclosed_between_two_syncs_returns_its_task_to_done_at_the_new_close_time(
+    client: TestClient, github: FakeGitHub, project: dict, reason: str | None, column: str
+) -> None:
+    [task, _] = open_and_sync(client, github, project, 1, 2)
+    close_sync_and_reclose(client, github, project, 1, column, reason)
+    mine = make_task(client, project["id"], "mine", column="done")
+
+    sync(client, project["id"])
+
+    state = full_board(client, project["id"])
+    done = {t["id"]: t for t in state["done"]}
+    assert {i: t["position"] for i, t in done.items()} == {mine["id"]: 0, task["id"]: 1}
+    assert done[task["id"]]["finished_at"].startswith("2026-03-05T06:07:08")
+    assert task["id"] not in [t["id"] for t in state[column]]
+
+
+def test_a_task_in_done_takes_the_new_close_time_and_keeps_its_stored_position(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    close_sync_and_reclose(client, github, project, 1, "done", "completed")
+    make_task(client, project["id"], "mine", column="done")
+    before = {t["id"]: t for t in full_board(client, project["id"])["done"]}
+
+    sync(client, project["id"])
+
+    done = {t["id"]: t for t in full_board(client, project["id"])["done"]}
+    after, was = done.pop(task["id"]), before.pop(task["id"])
+    assert after["position"] == was["position"] == 0
+    assert after["finished_at"].startswith("2026-03-05T06:07:08")
+    assert after["updated_at"] != was["updated_at"]
+    assert done == before  # the other Task in Done is untouched
+
+
+@pytest.mark.parametrize("column", ["now", "next", "later", "done"])
+@pytest.mark.parametrize("reason", ["completed", "not_planned", "duplicate"])
+def test_an_unchanged_close_time_moves_nothing_whatever_the_reason(
+    client: TestClient, github: FakeGitHub, project: dict, reason: str, column: str
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+    sync(client, project["id"])
+    moved(client, task["id"], column)
+    before = full_board(client, project["id"])
+    github.reopen_issue(REPO, 1)
+    github.close_issue(REPO, 1, reason, CLOSED_AT)
+
+    sync(client, project["id"])
+    sync(client, project["id"])
+
+    assert full_board(client, project["id"]) == before
+
+
+def test_a_reclose_moves_its_task_only_on_the_first_sync_to_see_it(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    close_sync_and_reclose(client, github, project, 1, "next", "completed")
+    sync(client, project["id"])
+    moved(client, task["id"], "later")
+    before = full_board(client, project["id"])
+
+    sync(client, project["id"])
+
+    assert full_board(client, project["id"]) == before

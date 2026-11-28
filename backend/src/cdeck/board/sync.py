@@ -246,6 +246,7 @@ def _apply(
                 update_linked_task(session, task, still_open[task.issue_number])
                 _see_open(session, task)
             elif task.issue_number in closed:
+                update_linked_task(session, task, closed[task.issue_number])
                 column = task.column
                 if _close(session, task, closed[task.issue_number], sessions):
                     with_worktree.append((task.id, task.issue_number))
@@ -281,14 +282,23 @@ def _see_open(session: Session, task: Task) -> None:
 def _close(
     session: Session, task: Task, issue: ClosedIssue, sessions: Callable[[], SessionStates]
 ) -> bool:
-    """React to an Issue seen closed. Only the change from open to closed moves anything.
+    """React to an Issue seen closed. Only a new close moves anything: the change from open to
+    closed, or a close time other than the one last acted on, as the Issue was then reopened and
+    closed again between two Syncs.
 
     A Task to be removed stays while it has a live Session, or while that can't be found out.
-    One with a Worktree stays too, and True says it is still to be removed with that. The Issue
-    of a Task that stays is not recorded as closed, so a later Sync removes it.
+    One with a Worktree stays too, and True says it is still to be removed with that. The close of
+    a Task that stays is not recorded, so a later Sync removes it.
     """
-    if task.issue_state == "closed":
-        return False
+    recorded_closed = task.issue_state == "closed"
+    if recorded_closed:
+        if task.issue_closed_at is None:  # recorded before close times were kept: only note it
+            task.issue_closed_at = issue.closed_at
+            session.add(task)
+            return False
+        # SQLite hands times back without a zone; they were saved as UTC.
+        if task.issue_closed_at.replace(tzinfo=UTC) == issue.closed_at:
+            return False
     if issue.reason in REMOVING_REASONS:
         if sessions().has_session(task.id) is not False:
             return False
@@ -297,9 +307,12 @@ def _close(
         delete_without_dismissing(session, task)  # a reopened Issue comes back
         return False
     task.issue_state = "closed"
+    task.issue_closed_at = issue.closed_at
     session.add(task)
     if task.column != "done":
         place_task(session, task, "done", finished_at=issue.closed_at)
+    elif recorded_closed:  # closed again: it stays in Done, but was finished anew
+        task.sqlmodel_update({"finished_at": issue.closed_at, "updated_at": utcnow()})
     return False
 
 

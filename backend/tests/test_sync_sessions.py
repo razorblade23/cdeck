@@ -8,7 +8,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from test_sync import REPO, make_synced_project, numbers, sync
-from test_sync_state import full_board
+from test_sync_state import CLOSED_AT, RECLOSED_AT, full_board
 from test_sync_timer import wait_until
 from test_tasks import board, titles
 
@@ -171,3 +171,54 @@ def test_automatic_sync_keeps_a_task_until_its_session_ends(
         session_host.end(task["id"])
 
         wait_until(lambda: numbers(board(client, project["id"])["later"]) == [2])
+
+
+def test_a_task_kept_for_its_session_still_receives_its_issues_latest_text(
+    client: TestClient, github: FakeGitHub, session_host: FakeSessionHost, project: dict
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    session_host.open(task["id"])
+    github.edit_issue(REPO, 1, title="Not doing this", body="Why not", labels=("wontfix",))
+    github.close_issue(REPO, 1, "not_planned")
+
+    sync(client, project["id"])
+
+    [kept] = board(client, project["id"])["later"]
+    assert (kept["title"], kept["body"]) == ("Not doing this", "Why not")
+    assert kept["issue_labels"] == ["wontfix"]
+
+    github.edit_issue(REPO, 1, title="Still not doing this", labels=())
+    sync(client, project["id"])
+
+    [kept] = board(client, project["id"])["later"]
+    assert (kept["title"], kept["issue_labels"]) == ("Still not doing this", [])
+
+
+@pytest.mark.parametrize("unreadable", [False, True], ids=["live", "can't be queried"])
+def test_a_task_reclosed_as_not_planned_is_removed_once_no_session_holds_it(
+    client: TestClient,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+    unreadable: bool,
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+    sync(client, project["id"])
+    moved(client, task["id"], "next")
+    session_host.open(task["id"])
+    if unreadable:
+        session_host.listing_failure = "tmux failed: permission denied"
+    github.reopen_issue(REPO, 1)
+    github.close_issue(REPO, 1, "not_planned", RECLOSED_AT)
+
+    sync(client, project["id"])
+    sync(client, project["id"])
+
+    session_host.listing_failure = None
+    assert task_ids(board(client, project["id"])["next"]) == [task["id"]]
+
+    session_host.end(task["id"])
+    sync(client, project["id"])  # nothing about the Issue has changed
+
+    assert client.get(f"/api/tasks/{task['id']}").status_code == 404

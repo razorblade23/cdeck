@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from sqlalchemy.exc import IntegrityError
 from test_sync import REPO, sync
+from test_sync_state import CLOSED_AT, RECLOSED_AT, full_board
 from test_sync_timer import wait_until
 from test_tasks import board, titles
 from worktree_helpers import run_once, switched_on, updated
@@ -215,4 +216,56 @@ def test_the_timers_sync_removes_a_task_with_its_worktree(
     with TestClient(app) as client:
         wait_until(lambda: client.get(f"/api/tasks/{task['id']}").status_code == 404)
 
+    assert not worktree.exists()
+
+
+def test_a_task_reclosed_as_not_planned_is_kept_until_its_worktree_is_clean(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+) -> None:
+    [(task, worktree)] = with_worktrees(client, github, session_host, project, 1)
+    (worktree / "notes.txt").write_text("not yet committed")
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+    sync(client, project["id"])
+    moved(client, task["id"], "next")
+    github.reopen_issue(REPO, 1)
+    github.close_issue(REPO, 1, "not_planned", RECLOSED_AT)
+
+    sync(client, project["id"])
+    sync(client, project["id"])
+
+    assert_kept(client, task, worktree)
+    assert [t["id"] for t in board(client, project["id"])["next"]] == [task["id"]]
+    assert git.removed == []
+
+    (worktree / "notes.txt").unlink()
+    sync(client, project["id"])  # nothing about the Issue has changed
+
+    assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+    assert not worktree.exists()
+
+
+def test_a_task_that_a_reclose_returns_to_done_has_its_worktree_removed(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+) -> None:
+    [(task, worktree)] = with_worktrees(client, github, session_host, project, 1)
+    (worktree / "notes.txt").write_text("not yet committed")
+    github.close_issue(REPO, 1, "completed", CLOSED_AT)
+    sync(client, project["id"])
+    moved(client, task["id"], "next")
+    (worktree / "notes.txt").unlink()
+    github.reopen_issue(REPO, 1)
+    github.close_issue(REPO, 1, "completed", RECLOSED_AT)
+
+    sync(client, project["id"])
+
+    [done] = full_board(client, project["id"])["done"]
+    assert (done["id"], done["worktree_path"]) == (task["id"], None)
     assert not worktree.exists()

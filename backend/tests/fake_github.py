@@ -1,5 +1,5 @@
 from collections.abc import Callable, Collection
-from dataclasses import replace
+from dataclasses import asdict, fields, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -24,7 +24,7 @@ class FakeGitHub:
 
     def __init__(self) -> None:
         self._open: dict[str, dict[int, Issue]] = {}
-        self._closed: dict[str, dict[int, tuple[Issue, ClosedIssue]]] = {}
+        self._closed: dict[str, dict[int, ClosedIssue]] = {}
         # Each Issue's Comments, each with whether it is hidden.
         self._comments: dict[tuple[str, int], list[tuple[Comment, bool]]] = {}
         # The Issues whose Comments have been asked for, as (repo, number), in order.
@@ -53,7 +53,9 @@ class FakeGitHub:
         self._open.setdefault(repo, {})[number] = Issue(number, title, body, labels, url)
 
     def edit_issue(self, repo: str, number: int, **changes: Any) -> None:
-        self._open[repo][number] = replace(self._open[repo][number], **changes)
+        """Edit an Issue, open or closed."""
+        issues = self._open if number in self._open[repo] else self._closed
+        issues[repo][number] = replace(issues[repo][number], **changes)
 
     def close_issue(
         self,
@@ -62,11 +64,17 @@ class FakeGitHub:
         reason: str | None = "completed",
         closed_at: datetime | None = None,
     ) -> None:
-        closed = ClosedIssue(number, reason, closed_at or datetime.now(UTC))
-        self._closed.setdefault(repo, {})[number] = (self._open[repo].pop(number), closed)
+        closed = ClosedIssue(
+            **asdict(self._open[repo].pop(number)),
+            reason=reason,
+            closed_at=closed_at or datetime.now(UTC),
+        )
+        self._closed.setdefault(repo, {})[number] = closed
 
     def reopen_issue(self, repo: str, number: int) -> None:
-        self._open[repo][number], _ = self._closed[repo].pop(number)
+        closed = self._closed[repo].pop(number)
+        content = {field.name: getattr(closed, field.name) for field in fields(Issue)}
+        self._open[repo][number] = Issue(**content)
 
     def remove_issue(self, repo: str, number: int) -> None:
         """Delete an Issue, open or closed, or transfer it away."""
@@ -125,7 +133,7 @@ class FakeGitHub:
         missing = set(tracked) - open_issues.keys()
         snapshot = Snapshot(
             open_issues=tuple(open_issues.values()),
-            closed=tuple(closed[number][1] for number in sorted(missing & closed.keys())),
+            closed=tuple(closed[number] for number in sorted(missing & closed.keys())),
             gone=frozenset(missing - closed.keys()),
         )
         hook, self.during_fetch = self.during_fetch, None

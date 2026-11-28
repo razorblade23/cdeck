@@ -270,18 +270,20 @@ def dismissed_issue_numbers(session: Session, project_id: int) -> set[int]:
 
 
 def _issue_content(issue: Issue) -> dict[str, Any]:
-    """All the Task fields an open Issue supplies. Column and order are never among them."""
+    """All the Task fields an Issue supplies, set as for a newly linked open one. Column and order
+    are never among them.
+    """
     return {"title": issue.title, "body": issue.body or None, **issue_fields(issue)}
 
 
 def update_linked_task(session: Session, task: Task, issue: Issue) -> None:
     """Bring a Linked Task's title, body, labels and URL up to date with its Issue.
 
-    The Issue state last seen is left to the caller, which decides what a change of it means.
-    The caller owns the transaction.
+    The Issue state and close time last seen are left to the caller, which decides what a change
+    of them means. The caller owns the transaction.
     """
     content = _issue_content(issue)
-    del content["issue_state"]
+    del content["issue_state"], content["issue_closed_at"]
     if any(getattr(task, field) != value for field, value in content.items()):
         task.sqlmodel_update({**content, "updated_at": utcnow()})
         session.add(task)

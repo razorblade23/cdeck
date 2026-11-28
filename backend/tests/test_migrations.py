@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 from alembic import command
@@ -122,7 +123,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0010"]
+    assert _version(engine) == ["0011"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -157,3 +158,79 @@ def test_restarting_against_up_to_date_database_changes_nothing(tmp_path: Path) 
         assert _version(engine) == before
         with engine.connect() as conn:
             assert conn.execute(text("select count(*) from project")).scalar() == 1
+
+
+def _database_with_closed_linked_tasks(url: str, working_dir: Path) -> None:
+    """A database from before close times were kept (revision 0010), with Linked Tasks whose
+    Issues Sync recorded as closed: #1 dragged out of Done into Next, #2 in Done.
+    """
+    engine = make_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0010")
+        conn.execute(
+            text(
+                "insert into project (id, name, working_dir, github_repo, archived, "
+                "parallel_sessions, created_at, updated_at) "
+                "values (1, 'p', :dir, 'octo/p', 0, 0, '2026-01-01', '2026-01-01')"
+            ),
+            {"dir": str(working_dir)},
+        )
+        for number, column, finished_at in ((1, "next", None), (2, "done", "2026-01-02 00:00:00")):
+            conn.execute(
+                text(
+                    'insert into task (project_id, title, "column", position, finished_at, '
+                    "issue_number, issue_state, issue_labels, issue_url, created_at, updated_at) "
+                    "values (1, :title, :column, 0, :finished_at, :number, 'closed', '[]', :url, "
+                    "'2026-01-01', '2026-01-01')"
+                ),
+                {
+                    "title": f"issue {number}",
+                    "column": column,
+                    "finished_at": finished_at,
+                    "number": number,
+                    "url": f"https://github.com/octo/p/issues/{number}",
+                },
+            )
+    engine.dispose()
+
+
+def test_tasks_already_recorded_as_closed_move_only_on_a_later_reclose(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _database_with_closed_linked_tasks(url, tmp_path)
+    github = FakeGitHub()
+    for number in (1, 2):
+        github.open_issue("octo/p", number, f"issue {number}")
+        github.close_issue("octo/p", number, "not_planned", datetime(2026, 2, 3, tzinfo=UTC))
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=github, session_host=FakeSessionHost())
+    ) as client:
+
+        def places() -> dict[int, tuple[str, int, str | None]]:
+            state = client.get("/api/projects/1/board", params={"all_done": True}).json()
+            return {
+                t["issue_number"]: (t["column"], t["position"], t["finished_at"])
+                for column in ("now", "next", "later", "done")
+                for t in state[column]
+            }
+
+        before = places()
+        assert before.keys() == {1, 2}
+
+        for _ in range(2):
+            assert client.post("/api/projects/1/sync").json()["last_error"] is None
+            assert places() == before
+
+        github.reopen_issue("octo/p", 1)
+        github.close_issue("octo/p", 1, "not_planned", datetime(2026, 4, 5, tzinfo=UTC))
+        github.reopen_issue("octo/p", 2)
+        github.close_issue("octo/p", 2, "completed", datetime(2026, 4, 5, tzinfo=UTC))
+        client.post("/api/projects/1/sync")
+
+        after = places()
+        assert after.keys() == {2}
+        assert after[2][:2] == ("done", 0)
+        assert after[2][2].startswith("2026-04-05T00:00:00")

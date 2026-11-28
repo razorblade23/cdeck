@@ -19,6 +19,7 @@ def issue_fields(issue: Issue | None) -> dict[str, Any]:
     return {
         "issue_number": issue.number if issue else None,
         "issue_state": state if issue else None,
+        "issue_closed_at": None,
         "issue_labels": list(issue.labels) if issue else None,
         "issue_url": issue.url if issue else None,
     }
