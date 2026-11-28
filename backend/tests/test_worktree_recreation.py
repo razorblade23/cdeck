@@ -11,15 +11,14 @@ from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlmodel import Session
 from test_parallel_sessions import switched_on, updated
 from test_resume import resume, resumed
 from test_start import start, started
 from test_tasks import make_task
 from test_worktree_failures import assert_refused
+from test_worktree_removal import removed
 from test_worktree_sessions import directory, run_once
 
-from cdeck.board.models import Task
 from cdeck.session_host import ResumedConversation
 
 
@@ -99,21 +98,8 @@ def test_a_new_branch_is_made_only_if_the_tasks_branch_is_gone(
     assert list(git.branches_of(repository)) == [git.branch_of(made)]
 
 
-def forget_worktree(client: TestClient, git: FakeGit, task_id: int, worktree: Path) -> None:
-    """Leave the Task as removing its Worktree is to: with its branch and no directory. No
-    request does that yet.
-    """
-    shutil.rmtree(worktree)
-    del git.worktrees[worktree]
-    with Session(client.app.state.engine) as db:
-        task = db.get(Task, task_id)
-        task.worktree_path = None
-        db.add(task)
-        db.commit()
-
-
 @pytest.mark.parametrize("switch", [True, False], ids=["switched on", "switched off"])
-def test_a_task_left_with_a_branch_and_no_worktree_reuses_it_only_with_the_switch_on(
+def test_a_task_whose_worktree_was_removed_reuses_its_branch_only_with_the_switch_on(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -126,7 +112,7 @@ def test_a_task_left_with_a_branch_and_no_worktree_reuses_it_only_with_the_switc
     branch = git.branch_of(old)
     git.commit(old)
     work = git.head_of(old)
-    forget_worktree(client, git, task["id"], old)
+    removed(client, task["id"])
     updated(client, project["id"], parallel_sessions=switch)
 
     resumed(client, task["id"])
