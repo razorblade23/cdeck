@@ -84,23 +84,17 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
       { stopSession, discardUnfinished },
       {
         onSuccess: onClose,
-        onError: (error) => {
-          const unfinished = unfinishedWorkRefusal(error)
-          if (unfinished === null) return
-          const question =
-            `The Worktree of "${task.title}" holds unfinished work: ${unfinished} ` +
-            'Delete the Task and discard that? Its branch is kept. This cannot be undone.'
-          // The stop stays confirmed, though the Session may have been stopped by now.
-          if (window.confirm(question)) deleteTask(stopSession, true)
-          else remove.reset() // declining cancels the deletion, so there is nothing to report
-        },
+        onError: (error) =>
+          confirmDiscard(error, task, 'Delete the Task', {
+            // The stop stays confirmed, though the Session may have been stopped by now.
+            discard: () => deleteTask(stopSession, true),
+            decline: () => remove.reset(), // which cancels the deletion: nothing to report
+          }),
       },
     )
   }
 
-  const removeError =
-    remove.error && unfinishedWorkRefusal(remove.error) === null ? remove.error.message : null
-  const error = update.error?.message ?? removeError
+  const error = update.error?.message ?? otherError(remove.error)
 
   return (
     <aside
@@ -195,17 +189,15 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
 
   function removeWorktree() {
     remove.mutate(false, {
-      onError: (error) => {
-        const unfinished = unfinishedWorkRefusal(error)
-        if (unfinished === null) return
-        const question =
-          `The Worktree of "${task.title}" holds unfinished work: ${unfinished} ` +
-          'Remove it and discard that? Its branch is kept. This cannot be undone.'
-        if (window.confirm(question)) remove.mutate(true)
-        else remove.reset() // declining changes nothing, so there is nothing to report
-      },
+      onError: (error) =>
+        confirmDiscard(error, task, 'Remove it', {
+          discard: () => remove.mutate(true),
+          decline: () => remove.reset(), // which changes nothing: nothing to report
+        }),
     })
   }
+
+  const removeError = otherError(remove.error)
 
   return (
     <section aria-label="Worktree" style={{ display: 'grid', gap: 4, marginBottom: '0.75rem' }}>
@@ -224,9 +216,9 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
           <CopyableText text={branch} copyLabel="Copy Worktree branch" />
         </div>
       )}
-      {remove.error && unfinishedWorkRefusal(remove.error) === null && (
+      {removeError && (
         <p role="alert" style={{ color: 'crimson', margin: 0, overflowWrap: 'anywhere' }}>
-          Could not remove the Worktree: {remove.error.message}
+          Could not remove the Worktree: {removeError}
         </p>
       )}
       {task.has_session === false && (
@@ -241,6 +233,31 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
       )}
     </section>
   )
+}
+
+/**
+ * If `error` refuses to discard the unfinished work in the Task's Worktree, ask whether to do
+ * what `action` says and discard it, then call `discard` or `decline`. Any other error is left
+ * alone.
+ */
+function confirmDiscard(
+  error: Error,
+  task: Task,
+  action: string,
+  answers: { discard: () => void; decline: () => void },
+) {
+  const unfinished = unfinishedWorkRefusal(error)
+  if (unfinished === null) return
+  const question =
+    `The Worktree of "${task.title}" holds unfinished work: ${unfinished} ` +
+    `${action} and discard that? Its branch is kept. This cannot be undone.`
+  if (window.confirm(question)) answers.discard()
+  else answers.decline()
+}
+
+/** An error's message to show; null for a refusal to discard unfinished work, which is asked. */
+function otherError(error: Error | null): string | null {
+  return error && unfinishedWorkRefusal(error) === null ? error.message : null
 }
 
 /** Ties a Local Task to an open Issue by its number. */
