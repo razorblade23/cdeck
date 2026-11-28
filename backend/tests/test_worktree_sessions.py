@@ -1,15 +1,17 @@
 """Sessions that run in their Task's Worktree."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from helpers import live_ids
+from helpers import live_ids, moved
+from httpx2 import Response
 from test_parallel_sessions import switched_on, updated
-from test_resume import resumed
-from test_start import started
+from test_resume import resume, resumed
+from test_start import start, started
 from test_tasks import make_task
 
 from cdeck.session_host import ResumedConversation
@@ -197,21 +199,112 @@ def test_starter_skills_are_still_listed_from_the_main_checkout(
     assert session_host.skill_listings[-1] == project["working_dir"]
 
 
-def test_stop_it_and_continue_stops_the_other_session_only_once_the_worktree_is_made(
-    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+@pytest.mark.parametrize("stopping", [False, True], ids=["plain", "Stop it and continue"])
+@pytest.mark.parametrize("request_", [start, resume], ids=["Start", "Resume"])
+def test_with_the_switch_on_several_tasks_have_sessions_at_once_each_in_its_own_worktree(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    request_: Callable[..., Response],
+    stopping: bool,
 ) -> None:
     holder = make_task(client, project["id"], "holder")
     wanted = make_task(client, project["id"], "wanted")
+    run_once(client, session_host, wanted["id"])  # so that there is something to Resume
     started(client, holder["id"])
-    running_during_add: list[list[int]] = []
-    git.during_add = lambda: running_during_add.append(live_ids(session_host))
+    holders_directory = directory(session_host)
+
+    response = request_(client, wanted["id"], stop_other_session=stopping)
+
+    assert response.status_code == 200, response.text
+    assert live_ids(session_host) == sorted([holder["id"], wanted["id"]])
+    assert directory(session_host) != holders_directory
+    assert git.branch_of(directory(session_host)) != git.branch_of(holders_directory)
+
+
+def test_a_session_left_in_the_main_checkout_runs_on_beside_one_in_a_worktree(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    updated(client, project["id"], parallel_sessions=False)
+    before = make_task(client, project["id"], "before")
+    started(client, before["id"])
+    updated(client, project["id"], parallel_sessions=True)
+    after = make_task(client, project["id"], "after")
+
+    started(client, after["id"])
+
+    assert live_ids(session_host) == [before["id"], after["id"]]
+    main_checkout, worktree = (launch.working_dir for launch in session_host.launches)
+    assert main_checkout == project["working_dir"]
+    assert worktree != main_checkout
+
+
+def test_with_the_switch_on_the_number_of_live_sessions_is_not_capped(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    tasks = [make_task(client, project["id"], title) for title in ("a", "b", "c", "d", "e")]
+    for task in tasks:
+        started(client, task["id"])
+        moved(client, task["id"], "next")  # out of the way of the WIP limit
+
+    assert live_ids(session_host) == [task["id"] for task in tasks]
+
+
+def test_with_the_switch_on_a_full_now_still_asks_for_a_swap(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    first, second, third = (
+        make_task(client, project["id"], title) for title in ("first", "second", "third")
+    )
+    started(client, first["id"])
+    started(client, second["id"])
+
+    refusal = start(client, third["id"])
+
+    assert (refusal.status_code, refusal.json()["reason"]) == (409, "wip_limit_reached")
+    started(client, third["id"], swap_out_task_id=first["id"], swap_destination="next")
+    assert live_ids(session_host) == [first["id"], second["id"], third["id"]]
+
+
+@pytest.mark.parametrize("worktrees", [False, True], ids=["main checkout", "Worktrees"])
+@pytest.mark.parametrize("request_", [start, resume], ids=["Start", "Resume"])
+def test_with_the_switch_off_a_project_with_a_session_refuses_another(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    project: dict,
+    request_: Callable[..., Response],
+    worktrees: bool,
+) -> None:
+    holder = make_task(client, project["id"], "holder")
+    wanted = make_task(client, project["id"], "wanted")
+    updated(client, project["id"], parallel_sessions=worktrees)
+    run_once(client, session_host, wanted["id"])  # which gives it its Worktree, if any
+    started(client, holder["id"])
+    updated(client, project["id"], parallel_sessions=False)
+
+    refusal = request_(client, wanted["id"])
+
+    assert (refusal.status_code, refusal.json()["reason"]) == (409, "project_busy")
+    assert refusal.json()["holding_task_id"] == holder["id"]
+    assert live_ids(session_host) == [holder["id"]]
+
+
+def test_switched_off_stop_it_and_continue_stops_every_session_of_the_project(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    first, second, wanted = (
+        make_task(client, project["id"], title) for title in ("first", "second", "wanted")
+    )
+    started(client, first["id"])
+    started(client, second["id"])
+    moved(client, second["id"], "next")
+    updated(client, project["id"], parallel_sessions=False)
+    assert live_ids(session_host) == [first["id"], second["id"]]  # switching off stops none
+    at_launch: list[list[int]] = []
+    session_host.during_open = lambda: at_launch.append(live_ids(session_host))
 
     started(client, wanted["id"], stop_other_session=True)
 
-    assert running_during_add == [[holder["id"]]]
+    assert at_launch == [[wanted["id"]]]
     assert live_ids(session_host) == [wanted["id"]]
-    assert directory(session_host) == Path(git.added[-1].path)
-    session_host.end(wanted["id"])
-    resumed(client, wanted["id"])
-    assert directory(session_host) == Path(git.added[-1].path)
-    assert len(git.added) == 2
