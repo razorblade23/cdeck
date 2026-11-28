@@ -5,7 +5,7 @@ import unicodedata
 
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task
-from cdeck.git import Git, GitError, NewWorktree
+from cdeck.git import Git, GitError, NewWorktree, directory_is_gone
 
 BRANCH_PREFIX = "cdeck/"
 MAX_SLUG_CHARACTERS = 40
@@ -26,14 +26,33 @@ def _slug(title: str) -> str:
 
 
 def needs_new_worktree(project: Project, task: Task) -> bool:
-    """Whether a Session of the Task can be opened only once a Worktree has been made for it."""
-    return task.worktree_path is None and project.parallel_sessions
+    """Whether a Session of the Task can be opened only once a Worktree has been made for it: it
+    has none and the switch calls for one, or its Worktree's directory is gone. This looks at the
+    filesystem, so the answer can change between two calls.
+    """
+    if task.worktree_path is None:
+        return project.parallel_sessions
+    return directory_is_gone(task.worktree_path)
 
 
-def add_worktree(git: Git, task_id: int, working_dir: str, branch: str) -> NewWorktree:
-    """Make a Worktree for the Task. This takes a while, so hold no lock meanwhile."""
+def add_worktree(
+    git: Git,
+    task_id: int,
+    working_dir: str,
+    new_branch: str,
+    branch: str | None,
+    old_path: str | None,
+) -> NewWorktree:
+    """Make a Worktree for the Task: with the `branch` it already has, or, if it has none or that
+    one is gone, with a new one named after `new_branch`. `old_path` is that of the Task's earlier
+    Worktree. This takes a while, so hold no lock meanwhile.
+    """
     try:
-        return git.add_worktree(working_dir, branch)
+        if branch is not None:
+            restored = git.restore_worktree(working_dir, branch, old_path)
+            if restored is not None:
+                return restored
+        return git.add_worktree(working_dir, new_branch)
     except GitError as error:
         raise RuleViolation(
             "worktree_failed",
@@ -43,14 +62,11 @@ def add_worktree(git: Git, task_id: int, working_dir: str, branch: str) -> NewWo
 
 
 def session_directory(git: Git, project: Project, task: Task, new: NewWorktree | None) -> str:
-    """The directory a Session of the Task is to run in: that of its Worktree, or of the `new`
-    one made for it if it needs that, and else the Project's working directory. A Task with a
-    Worktree never falls back to the latter: one that can't be used is refused.
+    """The directory a Session of the Task is to run in: that of the `new` Worktree made for it,
+    if it needed one, else that of its own, and else the Project's working directory. A Task with
+    a Worktree never falls back to the latter: one that can't be used is refused.
     """
-    worktree = task.worktree_path
-    if needs_new_worktree(project, task):
-        assert new is not None
-        worktree = new.path
+    worktree = task.worktree_path if new is None else new.path
     if worktree is None:
         return project.working_dir
     try:

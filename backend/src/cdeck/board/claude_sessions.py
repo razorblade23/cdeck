@@ -462,9 +462,10 @@ def _open_session(
     moved during the launch does, and a Session that another Task of the Project got since then is
     never stopped: the request is refused.
 
-    The Session runs where `session_directory` says. A Worktree the Task needs and lacks is made
-    in the request's turn, but with no lock held, once no check refuses the request; then they are
-    all made again. It becomes the Task's only if the request succeeds, and is removed otherwise.
+    The Session runs where `session_directory` says. A Worktree the Task needs and lacks, as when
+    the directory of its own is gone, is made in the request's turn, but with no lock held, once no
+    check refuses the request; then they are all made again. It becomes the Task's only if the
+    request succeeds, and is removed otherwise.
 
     With `options.stop_other_session`, a Session that another Task of the Project has is stopped
     first, and stays stopped if the launch then fails. The conversation it reports is read just
@@ -518,10 +519,17 @@ def _open_session(
                 made_here = new_worktree is not None and (
                     new_worktree.directory == project.working_dir
                 )
-                if not needs_new_worktree(project, task) or made_here:
+                # Asked once a round, as a directory can disappear between two askings.
+                needs_new = needs_new_worktree(project, task)
+                if not needs_new or made_here:
                     break
                 as_requested = as_requested or _AsRequested(column, frozenset(to_stop))
-                wanted = project.working_dir, branch_name(task)
+                wanted = (
+                    project.working_dir,
+                    branch_name(task),
+                    task.worktree_branch,
+                    task.worktree_path,
+                )
                 # Making a Worktree is slow, so no lock is held for it, and no transaction is
                 # open: nothing of the database may be read between here and the next turn round.
                 db.rollback()
@@ -530,8 +538,9 @@ def _open_session(
                     new_worktree = None
                 new_worktree = add_worktree(git, task_id, *wanted)
 
-            working_dir = session_directory(git, project, task, new_worktree)
-            uses_new = needs_new_worktree(project, task)
+            # The Worktree made by this request that the Task is to get, if it still needs one.
+            adopted = new_worktree if needs_new else None
+            working_dir = session_directory(git, project, task, adopted)
             # Taken under the same write lock as the checks, so nothing comes between them.
             hold = now_holds.take(task_id, swapped_out) if enters_now else None
             try:
@@ -567,12 +576,12 @@ def _open_session(
                     if hold is not None and now_holds.release(hold):
                         move_into_now(db, task, hold.swap_out_task_id, options.swap_destination)
                     task.conversation_id = conversation.id
-                    if uses_new:
-                        task.worktree_path = new_worktree.path
-                        task.worktree_branch = new_worktree.branch
+                    if adopted is not None:
+                        task.worktree_path = adopted.path
+                        task.worktree_branch = adopted.branch
                     db.add(task)
                     db.commit()
-                    if uses_new:
+                    if adopted is not None:
                         new_worktree = None  # the Task's now
                 except BaseException:  # an interrupt too must not leave the Session running
                     # Under the write lock still, so no other request can be opening a Session.
