@@ -21,8 +21,8 @@ class Settings(BaseSettings):
     sync_timer_enabled: bool = True
     sync_interval_seconds: float = Field(default=300, gt=0)
     # The watch that notices changes in the Session host, such as a Session ending, stores the
-    # conversations Sessions report and has open pages told of changes. It waits this long between
-    # two looks.
+    # conversations Sessions report, removes the Worktrees of Done Tasks whose Sessions ended and
+    # has open pages told of changes. It waits this long between two looks.
     session_watch_enabled: bool = True
     session_watch_interval_seconds: float = Field(default=1, gt=0)
     # How long a Session must have been Needs input or Ready before a Notification says so. The

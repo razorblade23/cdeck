@@ -166,8 +166,9 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
 }
 
 /**
- * Where a Task's Worktree is and which branch it was made on, each to copy, and, while the Task has
- * no live Session, **Remove Worktree**, which asks first if that would discard unfinished work.
+ * Where a Task's Worktree is and which branch it was made on, each to copy, whether a Done Task
+ * kept it for the unfinished work it holds, and, while the Task has no live Session, **Remove
+ * Worktree**, which asks first if that would discard unfinished work.
  */
 function WorktreeSection({ task, path }: { task: Task; path: string }) {
   const remove = useRemoveWorktree(task.id)
@@ -189,6 +190,11 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
 
   return (
     <section aria-label="Worktree" style={{ display: 'grid', gap: 4, marginBottom: '0.75rem' }}>
+      {task.worktree_unfinished && (
+        <p role="status" style={{ margin: 0, fontWeight: 'bold' }}>
+          This Worktree holds unfinished work, so it was kept.
+        </p>
+      )}
       <div>
         Worktree directory
         <CopyableText text={path} copyLabel="Copy Worktree directory" />

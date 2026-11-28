@@ -5,7 +5,8 @@ Which Sessions are live is asked of the Session host every time; the database ho
 
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
@@ -34,6 +35,7 @@ from cdeck.board.worktrees import (
     add_worktree,
     branch_name,
     needs_new_worktree,
+    remove_done_worktree,
     session_directory,
 )
 from cdeck.db import lock_out_other_changes
@@ -156,14 +158,16 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     ]
 
 
-def stop_session(db: Session, host: SessionHost, task_id: int) -> Task:
+def stop_session(db: Session, host: SessionHost, git: Git, task_id: int) -> Task:
     """Stop: end a Task's Session, if it still has one, having stored the conversation Resume is
-    to continue. The board is not changed.
+    to continue. The board is not changed. A Done Task's Worktree is then removed if it can be
+    (see `remove_done_worktree`).
     """
     lock_out_other_changes(db)  # no newer conversation is stored while this one is
     get_task(db, task_id)  # refuses a Task that doesn't exist
     end_session_storing_conversation(db, host, task_id)
     db.commit()
+    remove_done_worktree(db, host, git, task_id)
     return get_task(db, task_id)
 
 
@@ -441,6 +445,19 @@ def _last_conversation(task: Task) -> Conversation:
     return ResumedConversation(task.conversation_id)
 
 
+@contextmanager
+def _removing_done_worktrees_after(db: Session, host: SessionHost, git: Git) -> Iterator[list[int]]:
+    """Yield a list for the ids of the Tasks whose Session the caller stops, or that it brings
+    into Done. As the context ends, however it ends, `remove_done_worktree` is called for each.
+    """
+    task_ids: list[int] = []
+    try:
+        yield task_ids
+    finally:
+        for task_id in task_ids:
+            remove_done_worktree(db, host, git, task_id)
+
+
 def _open_session(
     db: Session,
     host: SessionHost,
@@ -480,13 +497,19 @@ def _open_session(
     that has left its Column stays where it was moved, with its Session, and the request moves and
     swaps nothing. A Task that was deleted, or whose Project was archived, has its new Session
     stopped and the request refused.
+
+    Once the turn is over, whether or not the request succeeds, the Worktree of each Done Task
+    whose Session it stopped, or that its Swap sent to Done, is removed if it can be (see
+    `remove_done_worktree`).
     """
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
     identity = (project_id, asked_for.created_at)  # a deleted Task's id is given out again
     prepared = prepare(asked_for)
     db.rollback()  # no transaction stays open while waiting for a turn
-    with turn_to_open(project_id):
+    # The turn comes second, so that it is given up before any Worktree is removed: that waits
+    # for a turn, which may be that of the swapped Task's Project.
+    with _removing_done_worktrees_after(db, host, git) as to_tidy, turn_to_open(project_id):
         as_requested = prepared.as_requested
         new_worktree: NewWorktree | None = None  # made by this request, and not yet the Task's
         try:
@@ -545,6 +568,7 @@ def _open_session(
                 try:
                     for other_task_id in to_stop:  # first: never two Sessions in one directory
                         end_session(host, other_task_id)
+                        to_tidy.append(other_task_id)
                     try:
                         # Whoever takes the write lock next finds the Session live.
                         host.launch(task_id, working_dir, conversation, on_open=give_up_lock)
@@ -565,15 +589,20 @@ def _open_session(
                     task = get_task(db, task_id)
                     _ensure_same_task(task, identity)
                     ensure_not_archived(get_project(db, task.project_id))
+                    swapped = None
                     # A hold that is gone means the Task was moved meanwhile, and that move wins.
                     if hold is not None and now_holds.release(hold):
-                        move_into_now(db, task, hold.swap_out_task_id, options.swap_destination)
+                        swapped = move_into_now(
+                            db, task, hold.swap_out_task_id, options.swap_destination
+                        )
                     task.conversation_id = conversation.id
                     if adopted is not None:
                         task.worktree_path = adopted.path
                         task.worktree_branch = adopted.branch
                     db.add(task)
                     db.commit()
+                    if swapped is not None and options.swap_destination == "done":
+                        to_tidy.append(swapped)
                     if adopted is not None:
                         new_worktree = None  # the Task's now
                 except BaseException:  # an interrupt too must not leave the Session running

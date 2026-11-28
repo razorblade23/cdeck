@@ -26,6 +26,7 @@ def run_watch(
     host: SessionHost,
     changed: Callable[[], object],
     looked: Callable[[frozenset[LiveSession] | None], object],
+    ended: Callable[[int], object],
     interval_seconds: float,
     stop: Event,
 ) -> None:
@@ -35,19 +36,32 @@ def run_watch(
 
     `looked` is given every answer as soon as it comes, while it still holds, the same as the one
     before or not, and None if the host couldn't be queried. It must not raise, nor take long.
+
+    `ended` is given, once, the id of each Task found without the live Session it had when the
+    host was last queried successfully; a failed query says nothing of any Session. It must not
+    raise, nor take long. A Session that ended before the watch first saw it goes unnoticed.
     """
     seen = _look(host)
     looked(seen)
+    live = _task_ids(seen) if seen is not None else frozenset()  # when last queried successfully
     _catch_up_conversations(engine, host, seen)
     while not stop.wait(interval_seconds):
         found = _look(host)
         looked(found)  # first, as what follows can take a while
+        if found is not None:
+            for task_id in sorted(live - _task_ids(found)):
+                ended(task_id)
+            live = _task_ids(found)
         # Every time, so that what could not be stored, or was overwritten by a Start as it
         # finished, is stored by a later look.
         _catch_up_conversations(engine, host, found)
         if found != seen:
             seen = found
             changed()
+
+
+def _task_ids(found: Collection[LiveSession]) -> frozenset[int]:
+    return frozenset(session.task_id for session in found)
 
 
 def _look(host: SessionHost) -> frozenset[LiveSession] | None:

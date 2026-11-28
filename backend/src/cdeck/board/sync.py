@@ -1,6 +1,7 @@
 """Sync: bringing a Project's board up to date with its Issues. It only reads from GitHub.
 
-It never ends a Session, nor removes the Task of a live one.
+It never ends a Session, nor removes the Task of a live one. The Worktree of a Task it moves to
+Done is removed if it can be, once the Sync is saved (see `remove_done_worktree`).
 """
 
 import logging
@@ -31,7 +32,9 @@ from cdeck.board.tasks import (
     update_linked_task,
 )
 from cdeck.board.unlinking import linked_tasks, make_local
+from cdeck.board.worktrees import remove_done_worktree
 from cdeck.db import lock_out_other_changes
+from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
 from cdeck.session_host import SessionHost
 
@@ -71,7 +74,7 @@ def _turn_to_sync(project_id: int, repo: str) -> Lock:
 
 
 def sync_project(
-    session: Session, github: GitHub, host: SessionHost, project_id: int
+    session: Session, github: GitHub, host: SessionHost, git: Git, project_id: int
 ) -> SyncStatus:
     """Sync one Project. A GitHub failure is saved in the status; the board stays unchanged."""
     project = get_project(session, project_id)
@@ -85,7 +88,10 @@ def sync_project(
             snapshot = github.snapshot(repo, tracked.keys())
         except GitHubError as error:
             return _record_failure(session, project_id, repo, str(error))
-        return _apply(session, host, project_id, repo, snapshot, tracked)
+        status, finished = _apply(session, host, project_id, repo, snapshot, tracked)
+    for task_id in finished:  # after the turn, as a removal can have to wait
+        remove_done_worktree(session, host, git, task_id)
+    return status
 
 
 @dataclass(frozen=True)
@@ -95,6 +101,7 @@ class BackgroundSync:
     engine: Engine
     github: GitHub
     host: SessionHost
+    git: Git
     changed: Callable[[], object]  # called once a Sync is over
 
 
@@ -112,7 +119,9 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
             if project.archived or repo is None:
                 return
             try:
-                sync_project(session, background.github, background.host, project_id)
+                sync_project(
+                    session, background.github, background.host, background.git, project_id
+                )
             except Exception as error:
                 logger.exception("Sync of Project %s failed", project_id)
                 session.rollback()
@@ -187,8 +196,9 @@ def _apply(
     repo: str,
     snapshot: Snapshot,
     tracked: dict[int, int],
-) -> SyncStatus:
-    """Apply a snapshot of `repo` in one transaction: all of it or nothing.
+) -> tuple[SyncStatus, list[int]]:
+    """Apply a snapshot of `repo` in one transaction: all of it or nothing. Returns the Sync
+    status and the ids of the Tasks it moved to Done.
 
     An outdated snapshot is discarded. The board is read afresh here, so changes made while the
     snapshot was fetched are respected. `tracked` maps each Issue number asked about to the id
@@ -196,7 +206,8 @@ def _apply(
     """
     project, outdated = _lock_to_save(session, project_id, repo)
     if outdated:
-        return _status_of(project)
+        return _status_of(project), []
+    finished: list[int] = []
     # Asked at most once, only if a Task is to be removed, and under the write lock: a Start
     # can't then open a Session between the answer and the removal.
     sessions = cache(partial(read_states, host))
@@ -211,7 +222,8 @@ def _apply(
                 update_linked_task(session, task, still_open[task.issue_number])
                 _see_open(session, task)
             elif task.issue_number in closed:
-                _close(session, task, closed[task.issue_number], sessions)
+                if _close(session, task, closed[task.issue_number], sessions):
+                    finished.append(task.id)
             elif task.issue_number in snapshot.gone:
                 make_local(session, task)
         # Both are read now, after the fetch, so deletions made during it count.
@@ -226,7 +238,7 @@ def _apply(
     except Exception:
         session.rollback()
         raise
-    return _status_of(project)
+    return _status_of(project), finished
 
 
 def _see_open(session: Session, task: Task) -> None:
@@ -241,19 +253,22 @@ def _see_open(session: Session, task: Task) -> None:
 
 def _close(
     session: Session, task: Task, issue: ClosedIssue, sessions: Callable[[], SessionStates]
-) -> None:
-    """React to an Issue seen closed. Only the change from open to closed moves anything.
+) -> bool:
+    """React to an Issue seen closed. Only the change from open to closed moves anything. Returns
+    whether the Task was moved to Done.
 
     A Task to be removed stays while it has a live Session, or while that can't be found out.
     Its Issue is then not recorded as closed, so a later Sync removes it.
     """
     if task.issue_state == "closed":
-        return
+        return False
     if issue.reason in REMOVING_REASONS:
         if sessions().has_session(task.id) is False:
             delete_without_dismissing(session, task)  # a reopened Issue comes back
-        return
+        return False
     task.issue_state = "closed"
     session.add(task)
-    if task.column != "done":
-        place_task(session, task, "done", finished_at=issue.closed_at)
+    if task.column == "done":
+        return False
+    place_task(session, task, "done", finished_at=issue.closed_at)
+    return True

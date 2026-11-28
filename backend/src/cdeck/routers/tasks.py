@@ -38,11 +38,15 @@ class TaskRead(BaseModel):
     handoff_note: HandoffNote | None  # None for a Task without one
     worktree_path: str | None  # the directory of its Worktree; None for a Task without one
     worktree_branch: str | None  # the branch that Worktree was made on; None without one
+    # Whether the Task is Done and its Worktree was kept because it holds unfinished work.
+    worktree_unfinished: bool
 
     @model_validator(mode="after")
-    def _no_branch_without_a_worktree(self) -> Self:
+    def _only_what_the_worktree_and_column_allow(self) -> Self:
         if self.worktree_path is None:
             self.worktree_branch = None
+        if self.worktree_path is None or self.column != "done":
+            self.worktree_unfinished = False
         return self
 
 
@@ -173,9 +177,13 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
 
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
-def create_task(project_id: int, body: TaskCreate, session: SessionDep, host: SessionHostDep):
+def create_task(
+    project_id: int, body: TaskCreate, session: SessionDep, host: SessionHostDep, git: GitDep
+):
     task = tasks.create_task(
         session,
+        host,
+        git,
         project_id,
         body.title,
         body.body,
@@ -245,10 +253,11 @@ def link_task(
 
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)
-def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHostDep):
+def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHostDep, git: GitDep):
     task = tasks.move_task(
         session,
         host,
+        git,
         task_id,
         body.column,
         body.position,
@@ -260,8 +269,8 @@ def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHo
 
 
 @router.post("/tasks/{task_id}/stop", response_model=TaskRead)
-def stop_session(task_id: int, session: SessionDep, host: SessionHostDep):
-    return _read_task(claude_sessions.stop_session(session, host, task_id), host)
+def stop_session(task_id: int, session: SessionDep, host: SessionHostDep, git: GitDep):
+    return _read_task(claude_sessions.stop_session(session, host, git, task_id), host)
 
 
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)

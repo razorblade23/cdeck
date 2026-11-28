@@ -14,7 +14,9 @@ from cdeck.board.session_guards import (
     live_task_ids,
 )
 from cdeck.board.unlinking import issue_fields, linked_tasks
+from cdeck.board.worktrees import remove_done_worktree
 from cdeck.db import lock_out_other_changes
+from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
 
@@ -189,11 +191,11 @@ def add_task(
     swap_destination: str | None = None,
     position: int | None = None,
     source_idea_id: int | None = None,
-) -> Task:
+) -> tuple[Task, int | None]:
     """Add a Task to a Column (bottom unless `position` is given) without committing.
 
     Now is counted across all Projects. Callers own the transaction, so several Tasks can be
-    added all-or-nothing.
+    added all-or-nothing. Returns the Task and the id of the one swapped out of Now, if one was.
     """
     ensure_not_archived(get_project(session, project_id))
     title = _clean_title(title)
@@ -201,8 +203,9 @@ def add_task(
         raise InvalidInput("column_unknown", f"Unknown Column {column!r}.")
     if position is not None and position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
+    swapped_out = None
     if column == "now":
-        _make_room_in_now(session, None, swap_out_task_id, swap_destination)
+        swapped_out = _make_room_in_now(session, None, swap_out_task_id, swap_destination)
     task = Task(
         project_id=project_id,
         title=title,
@@ -216,7 +219,7 @@ def add_task(
     session.add(task)
     _renumber(session, target)
     session.flush()  # later Tasks in the same transaction must see this one (e.g. in the Now count)
-    return task
+    return task, swapped_out
 
 
 def linked_issue_numbers(session: Session, project_id: int) -> set[int]:
@@ -295,6 +298,8 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
 
 def create_task(
     session: Session,
+    host: SessionHost,
+    git: Git,
     project_id: int,
     title: str,
     body: str | None,
@@ -302,10 +307,18 @@ def create_task(
     swap_out_task_id: int | None = None,
     swap_destination: str | None = None,
 ) -> Task:
-    """Create a Task at the bottom of its Column (Now is counted across all Projects)."""
+    """Create a Task at the bottom of its Column (Now is counted across all Projects).
+
+    Once it is saved, the Worktree of a Task a Swap sent to Done is removed if it can be (see
+    `remove_done_worktree`).
+    """
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
-    task = add_task(session, project_id, title, body, column, swap_out_task_id, swap_destination)
+    task, swapped_out = add_task(
+        session, project_id, title, body, column, swap_out_task_id, swap_destination
+    )
     session.commit()
+    if swapped_out is not None and swap_destination == "done":
+        remove_done_worktree(session, host, git, swapped_out)
     session.refresh(task)
     return task
 
@@ -386,6 +399,7 @@ def delete_task(
 def move_task(
     session: Session,
     host: SessionHost,
+    git: Git,
     task_id: int,
     column: str,
     position: int,
@@ -401,6 +415,10 @@ def move_task(
 
     A move leaves Sessions running. Only a move to Done with `stop_session` also stops the Task's
     own Session, and if that fails nothing is moved.
+
+    Once the move is saved, the Worktree of a Task it brought into Done, or whose Session it
+    stopped there, is removed if it can be (see `remove_done_worktree`), which can mean waiting
+    for a Session being opened in that Task's Project.
     """
     lock_out_other_changes(session)  # the Columns must not change before the move is saved
     task = get_task(session, task_id)
@@ -410,14 +428,19 @@ def move_task(
     if position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
     source = task.column
+    swapped_out = None
     if column == "now" and source != "now":
-        _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+        swapped_out = _make_room_in_now(session, task, swap_out_task_id, swap_destination)
     place_task(session, task, column, position)
-    if stop_session and column == "done":
+    stopping = stop_session and column == "done"
+    if stopping:
         end_session_storing_conversation(session, host, task.id)
     session.commit()
-    session.refresh(task)
-    return task
+    if column == "done" and (source != "done" or stopping):
+        remove_done_worktree(session, host, git, task_id)
+    if swapped_out is not None and swap_destination == "done":
+        remove_done_worktree(session, host, git, swapped_out)
+    return get_task(session, task_id)
 
 
 def move_into_now(
@@ -445,10 +468,12 @@ def place_task(
     """Put a Task in `column` (bottom unless `position` is given), renumbering what changes.
 
     A Task entering Done is finished at `finished_at` (now by default). The WIP limit isn't
-    checked here. The caller owns the transaction.
+    checked here. The caller owns the transaction, and, once it has committed a Task into Done,
+    is to call `remove_done_worktree`.
     """
     source = task.column
     if source != column:
+        task.worktree_unfinished = False  # what was found before says nothing any more
         now_holds.note_leaving(session, task.id)
         _renumber(
             session, [t for t in _column_tasks(session, task.project_id, source) if t.id != task.id]
