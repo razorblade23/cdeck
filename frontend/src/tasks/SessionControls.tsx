@@ -1,4 +1,3 @@
-import { useRef, useState } from 'react'
 import { TerminalLink } from '../terminal/TerminalLink'
 import {
   launchOutput,
@@ -7,6 +6,7 @@ import {
   type OpenSessionRequest,
   type Task,
 } from './api'
+import { CopyableText } from './CopyableText'
 import { SessionStateMarker } from './SessionStateMarker'
 
 /** What a Card or panel needs to offer Start and Resume. */
@@ -143,33 +143,5 @@ export function StopSession({
 
 /** The command that joins a Session from a terminal, with a button to copy it. */
 export function AttachCommand({ command }: { command: string }) {
-  const code = useRef<HTMLElement>(null)
-  const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null)
-
-  function copy() {
-    // Selected first: the fallback copies the selection, and so can the user should copying fail.
-    if (code.current) window.getSelection()?.selectAllChildren(code.current)
-    // Only a secure context (https or localhost) has navigator.clipboard. Over plain http, as on
-    // a Tailscale address, the older copy command still works.
-    if (!window.isSecureContext) {
-      setOutcome(document.execCommand('copy') ? 'copied' : 'failed')
-      return
-    }
-    void navigator.clipboard.writeText(command).then(
-      () => setOutcome('copied'),
-      () => setOutcome('failed'),
-    )
-  }
-
-  return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-      <code ref={code} style={{ userSelect: 'all', overflowWrap: 'anywhere' }}>
-        {command}
-      </code>
-      <button type="button" aria-label="Copy attach command" onClick={copy}>
-        {outcome === 'copied' ? 'Copied' : 'Copy'}
-      </button>
-      {outcome === 'failed' && <small role="status">Could not copy. Copy the selected text.</small>}
-    </div>
-  )
+  return <CopyableText text={command} copyLabel="Copy attach command" />
 }

@@ -62,54 +62,77 @@ def test_the_board_can_be_changed_while_a_worktree_is_made(
     assert titles(board(client, project["id"])["next"]) == ["other"]
 
 
-@pytest.mark.parametrize(
-    ("same_task", "reason"),
-    [(True, "task_has_session"), (False, "project_busy")],
-    ids=["one Task", "two Tasks"],
-)
-def test_two_starts_while_a_worktree_is_made_give_one_session_and_one_worktree(
-    client: TestClient,
-    git: FakeGit,
-    session_host: FakeSessionHost,
-    project: dict,
-    same_task: bool,
-    reason: str,
+def test_two_starts_of_a_task_while_its_worktree_is_made_give_one_session_and_one_worktree(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = make_task(client, project["id"])
+    other = while_adding(git, lambda: start(client, task["id"]))
+
+    started(client, task["id"])
+
+    refusal = other.response()
+    assert (refusal.status_code, refusal.json()["reason"]) == (409, "task_has_session")
+    assert live_ids(session_host) == [task["id"]]
+    assert len(git.added) == 1
+
+
+def test_starts_of_two_tasks_at_once_each_get_a_worktree_of_their_own(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
     first = make_task(client, project["id"], "first")
-    second = first if same_task else make_task(client, project["id"], "second")
+    second = make_task(client, project["id"], "second")
     other = while_adding(git, lambda: start(client, second["id"]))
 
     started(client, first["id"])
 
-    refusal = other.response()
-    assert (refusal.status_code, refusal.json()["reason"]) == (409, reason)
-    assert live_ids(session_host) == [first["id"]]
-    assert len(git.added) == 1
+    assert other.response().status_code == 200, other.response().text
+    assert live_ids(session_host) == [first["id"], second["id"]]
+    directories = {launch.task_id: launch.working_dir for launch in session_host.launches}
+    assert sorted(directories.values()) == sorted(str(path) for path in git.worktrees)
+    assert len(set(directories.values())) == 2
+    assert len(git.branches) == 2
 
 
-@pytest.mark.parametrize("had_a_holder", [False, True], ids=["free Project", "busy Project"])
-def test_a_session_appearing_while_a_worktree_is_made_is_never_stopped(
+@pytest.mark.parametrize("stopping", [False, True], ids=["plain", "Stop it and continue"])
+def test_a_session_appearing_while_a_worktree_is_made_runs_on_beside_the_new_one(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
-    had_a_holder: bool,
+    stopping: bool,
 ) -> None:
-    holder = make_task(client, project["id"], "holder")
     newcomer = make_task(client, project["id"], "newcomer")
     wanted = make_task(client, project["id"], "wanted")
-    if had_a_holder:
-        session_host.open(holder["id"])
     git.during_add = lambda: session_host.open(newcomer["id"])
 
-    response = start(client, wanted["id"], stop_other_session=True)
+    started(client, wanted["id"], stop_other_session=stopping)
+
+    assert live_ids(session_host) == [newcomer["id"], wanted["id"]]
+
+
+@pytest.mark.parametrize("stopping", [False, True], ids=["plain", "Stop it and continue"])
+def test_switched_off_while_a_worktree_is_made_no_second_session_joins_the_main_checkout(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    stopping: bool,
+) -> None:
+    switch = f"/api/projects/{project['id']}"
+    client.patch(switch, json={"parallel_sessions": False})
+    holder = make_task(client, project["id"], "holder")
+    started(client, holder["id"])  # in the main checkout
+    client.patch(switch, json={"parallel_sessions": True})
+    wanted = make_task(client, project["id"], "wanted")
+    while_adding(git, lambda: client.patch(switch, json={"parallel_sessions": False}))
+
+    response = start(client, wanted["id"], stop_other_session=stopping)
 
     assert (response.status_code, response.json()["reason"]) == (409, "project_busy")
-    assert response.json()["holding_task_id"] == newcomer["id"]
-    expected = [holder["id"]] if had_a_holder else []
-    assert live_ids(session_host) == sorted([*expected, newcomer["id"]])
-    assert session_host.launches == []
+    assert live_ids(session_host) == [holder["id"]]
+    assert [launch.task_id for launch in session_host.launches] == [holder["id"]]
     assert git.worktrees == {}
+    assert git.branches == {}
 
 
 def test_a_task_moved_while_its_worktree_is_made_stays_where_it_was_moved(

@@ -30,7 +30,7 @@ def live_task_ids(host: SessionHost) -> frozenset[int]:
 
 def session_holders(db: Session, project_id: int, live: Collection[int]) -> list[Task]:
     """The Project's Tasks that have a live Session, given the ids of all that do, oldest id
-    first. There is more than one only if cdeck didn't open them all.
+    first. There can be several, as with Parallel Sessions, or after it was switched off.
     """
     query = select(Task).where(Task.project_id == project_id, col(Task.id).in_(live))
     return list(db.exec(query.order_by(col(Task.id))))

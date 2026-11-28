@@ -333,20 +333,20 @@ The Task's last conversation is the one in which a prompt was last sent, even if
 
 **Sessions** in the header counts the live Sessions of all Projects, and those [waiting on you](#waiting-on-you), and opens a list of them, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
-A Project has at most one Session at a time. A Start or Resume in a busy Project is refused, naming the Task that holds the Session, and offers **Stop it and continue**, which after your confirmation stops that Session and opens the new one. If the new one then fails to launch, the old one stays stopped.
+A Task has at most one Session at a time, and so does a Project unless it has [Parallel Sessions](#parallel-sessions) on. With the switch off, a Start or Resume in a busy Project is refused, naming a Task that holds a Session, and offers **Stop it and continue**, which after your confirmation stops the Project's Sessions and opens the new one. If the new one then fails to launch, those stopped stay stopped.
 
 - Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text and some of its Comments, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
 
 ### Parallel Sessions
 
-**Parallel Sessions** is a switch on a Project, off by default, that gives each of its Tasks a **Worktree**: a checkout of its own, on its own branch, which the Task's Sessions run in. Several Sessions of one Project can't be live at once yet: the limit of one still applies, with the switch on too.
+**Parallel Sessions** is a switch on a Project, off by default, that gives each of its Tasks a **Worktree**: a checkout of its own, on its own branch, which the Task's Sessions run in. With it on, several Tasks of one Project can have a Session at once, with no cap of its own; the WIP limit applies as before, and a Task still has at most one Session.
 
 #### The switch
 
 Turn it on under **Edit project**; a new Project has it off. It needs a working directory in the checkout of a git repository, and is shown as unavailable, with git's reason, for the saved working directory of any other Project, so save a new directory before switching it on. While it is on, changing the working directory to one that is not in a git repository is refused: switch it off first, which can be saved together with the new directory. You can change the switch at any time, and live Sessions keep running where they are.
 
-With it on, the first **Start** or **Resume** of a Task makes its Worktree. With it off, no Worktree is made, but a Task that has one keeps using it. A Task without one runs in the Project's working directory.
+With it on, the first **Start** or **Resume** of a Task makes its Worktree, and no other Session is stopped or stands in its way, not even one still running in your main checkout from before. With it off, no Worktree is made, but a Task that has one keeps using it. A Task without one runs in the Project's working directory. New Starts and Resumes are then refused while another Task of the Project has a Session, whether in a Worktree or in the main checkout; if there are several, **Stop it and continue** names one of them and stops them all.
 
 #### Changing the working directory, and archiving
 
@@ -362,6 +362,10 @@ cdeck makes a Worktree with `git worktree add`, in a directory of its own in `$X
 
 A Worktree holds only what is committed: uncommitted changes, untracked files and ignored files, such as `.env` or installed dependencies, stay in your main checkout and are not copied. cdeck runs no setup commands. If the working directory is a subfolder of the repository, Sessions run in the same subfolder of the Worktree, and are refused if the Worktree has none, as when nothing in it is committed. [Starter skills](#settings) are still listed from the Project's working directory, so a skill that is not committed there may be offered and be unknown in a Worktree.
 
+#### In the Task panel
+
+The Task panel of a Task that has a Worktree shows the **Worktree directory** and the **Worktree branch**, each with a **Copy** button, with the switch off too. Should copying fail, the text is left selected, to copy by hand. The directory is the top of the Worktree, also when Sessions run in a subfolder of it, and the branch is the one the Worktree was made on, even if you have switched branches inside it since. A Task without a Worktree shows neither.
+
 #### Reuse and Resume
 
 A Task has one Worktree, and every later Session of it runs there, with the uncommitted changes the last one left. Its branch is fixed when it is made: renaming the Task changes nothing, and if you switch branches inside the Worktree, cdeck leaves it so.
@@ -372,7 +376,7 @@ cdeck does not yet remove Worktrees, not even when a Task is Done or deleted; re
 
 #### When a Start or Resume fails
 
-If the Worktree can't be made or used, the Start or Resume is refused with the reason: the board and the Task stay as they were, and **Stop it and continue** has stopped nothing. Making one happens after every other check, and can take a while in a large repository; it is given up after 2 minutes. Changes you make to the board meanwhile win, as during a launch.
+If the Worktree can't be made or used, the Start or Resume is refused with the reason: the board and the Task stay as they were, and no Session has been stopped. Making one happens after every other check, and can take a while in a large repository; it is given up after 2 minutes. Changes you make to the board meanwhile win, as during a launch.
 
 If making the Worktree or launching Claude Code fails, cdeck removes what that attempt made: the new Worktree, with anything written in it meanwhile, and its new branch, unless a commit was added to it. A Worktree and branch that were there before are not touched. If a request fails during or after the launch and the new Session can't be stopped, its new Worktree and branch are left, as the Session may still be running there; cdeck's log names them. Should the removal fail, or cdeck be killed in the middle of an attempt, a directory and branch may be left behind, which cdeck's log names after a failed removal; the next attempt makes new ones.
 
