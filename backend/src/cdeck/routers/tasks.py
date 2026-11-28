@@ -226,9 +226,14 @@ def set_handoff_note(task_id: int, body: HandoffNoteSet, session: SessionDep, ho
 
 @router.delete("/tasks/{task_id}", status_code=204)
 def delete_task(
-    task_id: int, session: SessionDep, host: SessionHostDep, stop_session: bool = False
+    task_id: int,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+    stop_session: bool = False,
+    discard_unfinished: bool = False,  # delete it even if its Worktree holds unfinished work
 ):
-    tasks.delete_task(session, host, task_id, stop_session)
+    tasks.delete_task(session, host, git, task_id, stop_session, discard_unfinished)
     return Response(status_code=204)
 
 

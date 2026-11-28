@@ -384,7 +384,7 @@ A Task has one Worktree, and every later Session of it runs there, with the unco
 
 **Resume** of a conversation begun in the main checkout makes a Worktree and continues the conversation there. Uncommitted changes in the main checkout stay there.
 
-cdeck removes the Worktree of a Task that is [Done](#removal-on-done), or that [Sync removes](#when-sync-removes-a-task), if nothing would be lost, but does not yet remove that of a Task you delete; remove one you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+cdeck removes the Worktree of a Task that is [Done](#removal-on-done), or that [Sync removes](#when-sync-removes-a-task), if nothing would be lost, and that of a Task you [delete or Dismiss](#deleting-or-dismissing-a-task-with-a-worktree), asking before unfinished work is discarded. Remove any other you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
 
 #### Removal on Done
 
@@ -405,6 +405,14 @@ A Worktree holds **unfinished work** if it has uncommitted changes or untracked 
 The removal is refused, with the reason, while the Task has a live Session, and while cdeck can't tell which Sessions are live, even if you confirmed. It is also refused while a Start or Resume in the Project is under way: try again once it is over. A Start or Resume asked for during a removal waits for it. If git refuses the removal, as for a locked Worktree (see `git worktree unlock`) or a file it isn't allowed to delete, it fails with git's reason and the Task keeps its Worktree. A confirmed discard overrides unfinished work but never a lock.
 
 **Link to issue** deletes the Task already holding that Issue, if there is one, so it is refused while that Task has a Worktree, even one whose directory you deleted: remove that Task's Worktree first. It is likewise refused while that Task has a live Session. A refused Link changes nothing.
+
+#### Deleting or Dismissing a Task with a Worktree
+
+**Delete** in the Task panel, which dismisses the Issue of a Linked Task, removes the Task's Worktree too, with the switch off as well, and keeps its branch. If the Worktree holds [unfinished work](#removing-a-worktree), cdeck asks a second time before discarding it; confirming that the Task's Session will be stopped does not confirm this. Declining cancels the whole deletion: the Task, its Worktree and its Session stay, and no Issue is dismissed.
+
+A live Session is stopped before the Worktree is removed. cdeck checks for unfinished work before stopping it and again afterwards, so if Claude Code leaves work behind as it stops, you are asked then: the Task and its Worktree stay, and the Session stays stopped.
+
+The deletion also fails, deleting nothing and dismissing no Issue, if git refuses the removal, as [for **Remove Worktree**](#removing-a-worktree): a confirmed discard overrides unfinished work but never a lock. A Session already stopped stays stopped, and **Resume** continues its conversation. A Task with a Worktree can't be deleted while a Start or Resume in its Project is under way: try again once it is over. A Start or Resume asked for during the deletion waits for it.
 
 #### When Sync removes a Task
 

@@ -14,7 +14,12 @@ from cdeck.board.session_guards import (
     live_task_ids,
 )
 from cdeck.board.unlinking import issue_fields, linked_tasks
-from cdeck.board.worktrees import remove_done_worktree
+from cdeck.board.worktrees import (
+    check_unfinished_work,
+    project_turn,
+    remove_done_worktree,
+    remove_worktree_in_turn,
+)
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import Issue
@@ -367,16 +372,82 @@ def set_handoff_note(session: Session, task_id: int, text: str) -> Task:
 
 
 def delete_task(
-    session: Session, host: SessionHost, task_id: int, stop_session: bool = False
+    session: Session,
+    host: SessionHost,
+    git: Git,
+    task_id: int,
+    stop_session: bool = False,
+    discard_unfinished: bool = False,
 ) -> None:
-    """Delete a Task for the user. Deleting a Linked Task also dismisses its Issue.
+    """Delete a Task for the user, removing its Worktree and keeping its branch. Deleting a Linked
+    Task also dismisses its Issue.
 
-    A Task with a live Session is only deleted with `stop_session`, which stops the Session.
+    A Task with a live Session is only deleted with `stop_session`, which stops the Session. One
+    whose Worktree holds unfinished work is only deleted with `discard_unfinished`. That is checked
+    before the Session is stopped, and again afterwards. A deletion that is refused or fails
+    deletes nothing and dismisses no Issue, though a Session it has stopped stays stopped.
+
+    A Task with a Worktree is deleted in its Project's turn, and refused if that is taken.
 
     Only for deletions the user asks for; for any other, use `delete_without_dismissing`.
     """
     lock_out_other_changes(session)  # the Task must not be linked or Started before it is deleted
     task = get_task(session, task_id)
+    if task.worktree_path is None:
+        _delete_and_dismiss(session, host, task, stop_session)
+        return
+    identity = (task.project_id, task.created_at)
+    session.rollback()  # the turn is taken before the write lock
+    with project_turn(identity[0], wait=False):
+        _delete_with_worktree(
+            session, host, git, task_id, identity, stop_session, discard_unfinished
+        )
+
+
+def _delete_with_worktree(
+    session: Session,
+    host: SessionHost,
+    git: Git,
+    task_id: int,
+    identity: tuple[int, datetime],
+    stop_session: bool,
+    discard_unfinished: bool,
+) -> None:
+    """`delete_task` for a Task that had a Worktree, in its Project's turn. git is asked with no
+    write lock held.
+    """
+    lock_out_other_changes(session)
+    task = _get_same_task(session, task_id, identity)
+    worktree = task.worktree_path
+    if worktree is not None:  # else it was removed before the turn was taken
+        _ensure_stop_confirmed(host, task, stop_session)
+        session.rollback()
+        check_unfinished_work(git, task_id, worktree, discard_unfinished)  # before any stop
+        lock_out_other_changes(session)
+        task = _get_same_task(session, task_id, identity)
+        if _ensure_stop_confirmed(host, task, stop_session):
+            end_session_storing_conversation(session, host, task_id)
+        session.commit()  # the Task keeps that conversation if its removal goes no further
+        remove_worktree_in_turn(  # which checks again
+            session, host, git, task_id, identity[0], discard_unfinished=discard_unfinished
+        )
+        lock_out_other_changes(session)
+        task = _get_same_task(session, task_id, identity)
+    _delete_and_dismiss(session, host, task, stop_session)
+
+
+def _get_same_task(session: Session, task_id: int, identity: tuple[int, datetime]) -> Task:
+    """The Task with this Project and time of creation: ids are reused after deletion."""
+    task = get_task(session, task_id)
+    if (task.project_id, task.created_at) != identity:
+        raise NotFound("task_not_found", f"Task {task_id} was deleted.")
+    return task
+
+
+def _ensure_stop_confirmed(host: SessionHost, task: Task, stop_session: bool) -> bool:
+    """Whether the Task has a live Session, refusing to delete one that does without
+    `stop_session`.
+    """
     live = task.id in live_task_ids(host)
     if live and not stop_session:
         raise RuleViolation(
@@ -386,6 +457,17 @@ def delete_task(
             task_title=task.title,
             attach_command=host.attach_command(task.id),
         )
+    return live
+
+
+def _delete_and_dismiss(
+    session: Session, host: SessionHost, task: Task, stop_session: bool
+) -> None:
+    """Delete the Task, stopping its Session if confirmed, dismiss its Issue if it has one, and
+    commit. The caller holds the write lock.
+    """
+    task_id = task.id
+    live = _ensure_stop_confirmed(host, task, stop_session)
     if task.issue_number is not None:
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
     now_holds.note_leaving(session, task.id)

@@ -1406,6 +1406,7 @@ export interface operations {
         parameters: {
             query?: {
                 stop_session?: boolean;
+                discard_unfinished?: boolean;
             };
             header?: never;
             path: {
