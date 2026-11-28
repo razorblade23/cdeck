@@ -8,14 +8,14 @@ import os
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
 from fake_git import FakeGit
 from git_repository import GitRepositories, git
 
-from cdeck.git import Git, GitCli, GitError
+from cdeck.git import Git, GitCli, GitError, NewWorktree
 
 
 @pytest.fixture(autouse=True)
@@ -217,7 +217,201 @@ def test_discarding_a_worktree_already_gone_is_not_an_error(world: World) -> Non
     assert world.worktrees() == []
 
 
+def deleted_worktree(world: World, branch: str = "cdeck/1") -> NewWorktree:
+    """A Worktree whose directory was deleted by hand, with a commit on its branch."""
+    made = world.adapter.add_worktree(str(world.repository), branch)
+    world.repositories.commit(Path(made.path))
+    shutil.rmtree(made.path)
+    return made
+
+
+@pytest.mark.parametrize("merged", [False, True], ids=["unmerged", "merged"])
+def test_a_deleted_worktree_is_made_again_with_its_branch_as_it_is(
+    world: World, merged: bool
+) -> None:
+    gone = deleted_worktree(world)
+    if merged:  # nothing is on the branch that the main checkout lacks
+        world.repositories.delete_branch(world.repository, "cdeck/1")
+        world.repositories.make_branch(world.repository, "cdeck/1")
+        world.repositories.commit(world.repository)
+    branches = world.branches()
+
+    made = world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    path = Path(made.path)
+    assert path.parent == world.worktrees_directory.resolve()
+    assert made.path != gone.path
+    assert (made.branch, made.base) == ("cdeck/1", None)
+    assert world.repositories.branch_of(path) == "cdeck/1"
+    assert world.repositories.head_of(path) == branches["cdeck/1"]
+    assert world.branches() == branches
+    assert world.worktrees() == [path]
+
+
+@pytest.mark.parametrize("under_it", [False, True], ids=["nothing", "only a branch under it"])
+def test_without_the_branch_nothing_is_restored_and_the_old_registration_goes(
+    world: World, under_it: bool
+) -> None:
+    gone = deleted_worktree(world)
+    world.repositories.delete_branch(world.repository, "cdeck/1")
+    if under_it:
+        world.repositories.make_branch(world.repository, "cdeck/1/deeper")
+    branches = world.branches()
+
+    assert world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path) is None
+
+    assert world.worktrees() == []
+    assert world.branches() == branches
+
+
+def test_restoring_leaves_the_registrations_of_other_deleted_worktrees(world: World) -> None:
+    other = deleted_worktree(world, "cdeck/2")
+    gone = deleted_worktree(world)
+
+    made = world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert sorted(world.worktrees()) == sorted([Path(other.path), Path(made.path)])
+
+
+def test_a_locked_registration_of_a_deleted_worktree_stays_and_refuses(world: World) -> None:
+    gone = deleted_worktree(world)
+    world.repositories.lock(world.repository, Path(gone.path))
+    branches = world.branches()
+
+    with pytest.raises(GitError, match="locked"):
+        world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path)
+
+    assert world.worktrees() == [Path(gone.path)]
+    assert world.branches() == branches
+    assert list(world.worktrees_directory.iterdir()) == []
+
+
+@pytest.mark.parametrize("where", ["main checkout", "another Worktree"])
+def test_a_branch_checked_out_elsewhere_is_not_restored(world: World, where: str) -> None:
+    first = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    if where == "main checkout":
+        world.adapter.discard_worktree(replace(first, base=None))
+        world.repositories.check_out(world.repository, "cdeck/1")
+    branches, worktrees = world.branches(), world.worktrees()
+
+    # `old_path` is not the one holding the branch.
+    with pytest.raises(GitError, match="already"):
+        world.adapter.restore_worktree(
+            str(world.repository), "cdeck/1", str(world.worktrees_directory / "earlier")
+        )
+
+    assert (world.branches(), world.worktrees()) == (branches, worktrees)
+    assert [path.is_dir() for path in worktrees] == [True] * len(worktrees)
+
+
+def test_the_registration_of_a_worktree_that_is_there_is_not_removed(world: World) -> None:
+    broken = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    (Path(broken.path) / ".git").unlink()
+    (Path(broken.path) / "kept.txt").write_text("kept")
+
+    with pytest.raises(GitError):
+        world.adapter.restore_worktree(str(world.repository), "cdeck/1", broken.path)
+
+    assert (Path(broken.path) / "kept.txt").read_text() == "kept"
+    assert world.worktrees() == [Path(broken.path)]
+
+
+def test_unregistering_a_deleted_worktree_frees_its_branch_and_touches_no_other(
+    world: World,
+) -> None:
+    other = deleted_worktree(world, "cdeck/2")
+    gone = deleted_worktree(world)
+    branches = world.branches()
+
+    world.adapter.unregister_deleted_worktree(str(world.repository), gone.path)
+
+    assert world.worktrees() == [Path(other.path)]
+    assert world.branches() == branches
+    assert world.adapter.restore_worktree(str(world.repository), "cdeck/1", None) is not None
+
+
+@pytest.mark.parametrize("kept", ["locked", "there", "no repository"])
+def test_a_registration_that_is_not_to_be_removed_is_left_without_an_error(
+    world: World, kept: str
+) -> None:
+    made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    directory = world.repository
+    if kept != "there":
+        shutil.rmtree(made.path)
+    if kept == "locked":
+        world.repositories.lock(world.repository, Path(made.path))
+    elif kept == "no repository":
+        directory = world.root / "missing"
+
+    world.adapter.unregister_deleted_worktree(str(directory), made.path)
+
+    assert world.worktrees() == [Path(made.path)]
+
+
+def test_a_discarded_restored_worktree_leaves_its_branch(world: World) -> None:
+    gone = deleted_worktree(world)
+    branches = world.branches()
+    made = world.adapter.restore_worktree(str(world.repository), "cdeck/1", gone.path)
+    assert made is not None
+
+    world.adapter.discard_worktree(made)
+
+    assert not Path(made.path).exists()
+    assert world.worktrees() == []
+    assert world.branches() == branches
+
+
 # What only the real adapter has to deal with.
+
+
+def untouched_branch(world: World) -> NewWorktree:
+    """A deleted Worktree whose branch is still where it began, as an empty branch is."""
+    made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    shutil.rmtree(made.path)
+    return made
+
+
+@pytest.mark.parametrize(
+    ("script", "why"), [("exit 1", "post-checkout|status"), ("sleep 30", "did not finish")]
+)
+def test_a_restoring_that_fails_half_made_leaves_the_branch(
+    real: World, script: str, why: str
+) -> None:
+    gone = untouched_branch(real)
+    branches = real.branches()
+    post_checkout_hook(real.repository, f"echo post-checkout >&2\n{script}")
+    adapter = GitCli(real.worktrees_directory, add_timeout_seconds=0.5)
+
+    with pytest.raises(GitError, match=why):
+        adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert real.branches() == branches
+    assert real.worktrees() == []
+    assert list(real.worktrees_directory.iterdir()) == []
+
+
+def test_a_worktree_is_restored_when_the_whole_worktrees_directory_was_deleted(
+    real: World,
+) -> None:
+    gone = deleted_worktree(real)
+    real.worktrees_directory.rmdir()
+
+    made = real.adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert real.worktrees() == [Path(made.path)]
+
+
+def test_a_deleted_worktree_pruned_by_the_user_is_restored(real: World) -> None:
+    gone = deleted_worktree(real)
+    git(real.repository, "worktree", "prune")
+
+    made = real.adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert real.worktrees() == [Path(made.path)]
 
 
 @pytest.mark.parametrize("kind", ["bare", "git directory"])
@@ -595,6 +789,20 @@ def test_nothing_is_copied_unless_worktreeinclude_matches_it(
     made = real.adapter.add_worktree(str(real.repository), "cdeck/1")
 
     assert files_of(made.path) == {}
+
+
+def test_a_worktree_made_again_gets_the_matched_files_and_fetches_nothing(real: World) -> None:
+    origin = add_origin(real)
+    gone = deleted_worktree(real)
+    real.repositories.commit(origin)
+    fetched = git(real.repository, "rev-parse", "refs/remotes/origin/trunk")
+    write(real.repository, {".gitignore": ".env\n", ".worktreeinclude": ".env\n", ".env": "now"})
+
+    made = real.adapter.restore_worktree(str(real.repository), "cdeck/1", gone.path)
+
+    assert made is not None
+    assert files_of(made.path) == {".env": "now"}
+    assert git(real.repository, "rev-parse", "refs/remotes/origin/trunk") == fetched
 
 
 def test_the_worktreeinclude_at_the_top_of_the_checkout_holds_for_a_folder_of_it(

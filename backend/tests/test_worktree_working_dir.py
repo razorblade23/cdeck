@@ -89,24 +89,128 @@ def test_a_worktree_deleted_by_hand_does_not_block_the_change_which_forgets_it(
     assert git.worktrees_of(other) == [made]
 
 
+def assert_still_the_tasks(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    task: dict,
+    branch: str,
+) -> None:
+    """The Task still has its deleted Worktree: even with the switch off, which leaves a Task
+    without one in the main checkout, a Resume makes it again.
+    """
+    updated(client, project["id"], parallel_sessions=False)
+    resumed(client, task["id"])
+    assert session_host.launches[-1].working_dir != project["working_dir"]
+    assert git.branch_of(directory(session_host)) == branch
+
+
+def deleted_in_a_repository_with_a_folder(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> tuple[dict, Path, Path]:
+    """A Task whose Worktree was deleted by hand, with its path, and a folder of the repository,
+    committed before the Worktree was made.
+    """
+    repository = Path(project["working_dir"])
+    git.commit_folder(repository, "apps")
+    task, worktree = worktree_of_a_new_task(client, session_host, project)
+    shutil.rmtree(worktree)
+    return task, worktree, repository / "apps"
+
+
+def test_after_a_change_within_the_repository_a_deleted_worktree_is_made_again(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    repository = Path(project["working_dir"])
+    task, _, folder = deleted_in_a_repository_with_a_folder(client, git, session_host, project)
+    [branch] = git.branches_of(repository)
+
+    updated(client, project["id"], working_dir=str(folder))
+    assert git.worktrees_of(repository) == []  # nothing stays registered for what is forgotten
+    resumed(client, task["id"])
+
+    [made] = git.worktrees_of(repository)
+    assert directory(session_host) == made / "apps"
+    assert git.branch_of(made) == branch
+
+
+def test_a_change_to_another_repository_removes_the_deleted_worktrees_registration(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    other: Path,
+) -> None:
+    repository = Path(project["working_dir"])
+    deleted_in_a_repository_with_a_folder(client, git, session_host, project)
+    branches = git.branches_of(repository)
+
+    updated(client, project["id"], working_dir=str(other))
+
+    assert git.worktrees_of(repository) == []
+    assert git.branches_of(repository) == branches
+
+
+def test_a_locked_registration_of_a_deleted_worktree_stays_and_does_not_block_the_change(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    repository = Path(project["working_dir"])
+    task, worktree, folder = deleted_in_a_repository_with_a_folder(
+        client, git, session_host, project
+    )
+    git.lock(repository, worktree)
+
+    updated(client, project["id"], working_dir=str(folder))
+    refusal = resume(client, task["id"])
+
+    assert git.worktrees_of(repository) == [worktree]
+    assert (refusal.status_code, refusal.json()["reason"]) == (409, "worktree_failed")
+    assert "already" in refusal.json()["message"]
+
+
+@pytest.mark.parametrize("refused_for", ["another Worktree", "a name that is taken"])
+def test_a_refused_change_removes_no_registration(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    tmp_path: Path,
+    refused_for: str,
+) -> None:
+    repository = Path(project["working_dir"])
+    _, _, folder = deleted_in_a_repository_with_a_folder(client, git, session_host, project)
+    changes = {"working_dir": str(folder)}
+    if refused_for == "another Worktree":
+        worktree_of_a_new_task(client, session_host, project, "kept")
+    else:
+        changes["name"] = make_project(client, tmp_path, "taken")["name"]
+    registered = git.worktrees_of(repository)
+
+    refusal = update(client, project["id"], **changes)
+
+    assert refusal.is_client_error, refusal.text
+    assert git.worktrees_of(repository) == registered
+
+
 def test_a_worktree_still_there_blocks_the_change_though_another_was_deleted_by_hand(
     client: TestClient,
+    git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
     other: Path,
 ) -> None:
     gone_task, gone = worktree_of_a_new_task(client, session_host, project, "gone")
     kept_task, _ = worktree_of_a_new_task(client, session_host, project, "kept")
+    branch = git.branch_of(gone)
     shutil.rmtree(gone)
 
     refusal = update(client, project["id"], working_dir=str(other))
 
     assert refusal.status_code == 409, refusal.text
     assert refusal.json()["task_id"] == kept_task["id"]
-    # Nothing is forgotten by a change that is refused: the deleted one still is the Task's.
-    reopening = resume(client, gone_task["id"])
-    assert reopening.json()["reason"] == "worktree_unusable"
-    assert str(gone) in reopening.json()["message"]
+    # Nothing is forgotten by a change that is refused.
+    assert_still_the_tasks(client, git, session_host, project, gone_task, branch)
 
 
 def break_it(worktree: Path) -> None:
@@ -185,16 +289,15 @@ def test_a_change_to_another_repository_forgets_the_branches_of_tasks_but_delete
 
 
 def test_saving_the_same_working_directory_forgets_nothing(
-    client: TestClient, session_host: FakeSessionHost, project: dict
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
     task, worktree = worktree_of_a_new_task(client, session_host, project)
-    branch = recorded_branch(client, task["id"])
+    branch = git.branch_of(worktree)
     shutil.rmtree(worktree)
 
     updated(client, project["id"], working_dir=project["working_dir"])
 
-    assert recorded_branch(client, task["id"]) == branch
-    assert str(worktree) in resume(client, task["id"]).json()["message"]
+    assert_still_the_tasks(client, git, session_host, project, task, branch)
 
 
 def test_with_a_worktree_other_edits_and_the_same_working_directory_are_saved(

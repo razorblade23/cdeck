@@ -12,9 +12,8 @@ from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
 from cdeck.board.turns import turn_to_open
 from cdeck.board.unlinking import unlink_all
-from cdeck.board.worktrees import deleted_by_hand
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError
+from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.session_host import SessionHost
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -149,6 +148,7 @@ def update_project(
     The working directory can be changed only while the Project has no Worktree, one deleted by
     hand not counting, and no Session is being opened in it. Such a change forgets the deleted
     Worktrees, and, unless it stays within the repository, the branches of the Project's Tasks.
+    Once it is saved, git's registrations of the forgotten Worktrees are removed where they can be.
 
     `on_new_repo` is called with the Project's id once saved, if its repo was set or changed.
     """
@@ -161,12 +161,13 @@ def update_project(
         lock_out_other_changes(session)  # a Sync or link must not add to what is unlinked
         project = get_project(session, project_id)
         old_repo = project.github_repo
+        forgotten: list[str] = []  # the paths of Worktrees deleted by hand
         if _changes_working_dir(project, changes):
             if not holding:  # another edit changed it between the two readings
                 held.enter_context(_no_session_being_opened(project_id))
             # Before anything else is changed, which the queries here would flush.
             working_dir = _check_working_dir(changes["working_dir"])
-            _forget_worktrees(session, project_id)
+            forgotten = _forget_worktrees(session, project_id)
             _forget_other_branches(session, git, project, working_dir)
         if "github_repo" in changes:  # first: its queries must not flush an unchecked name
             _set_repo(session, project, _check_github_repo(changes["github_repo"]))
@@ -186,6 +187,10 @@ def update_project(
         project.updated_at = utcnow()
         session.add(project)
         project = _commit(session, project)
+        # Only now that nothing can refuse the change, and with the write lock given up. While
+        # the paths are still known: git would hold the Tasks' branches as checked out there.
+        for path in forgotten:
+            git.unregister_deleted_worktree(old_working_dir, path)
         repo = project.github_repo
         if on_new_repo is not None and repo is not None and not same_repo(old_repo, repo):
             on_new_repo(project.id)
@@ -215,9 +220,9 @@ def _no_session_being_opened(project_id: int) -> Iterator[None]:
         turn.release()
 
 
-def _forget_worktrees(session: Session, project_id: int) -> None:
-    """Forget the Project's Worktrees that were deleted by hand, refusing if any other is left:
-    those are of the working directory the Project has.
+def _forget_worktrees(session: Session, project_id: int) -> list[str]:
+    """Forget the Project's Worktrees that were deleted by hand, and return their paths, refusing
+    if any other is left: those are of the working directory the Project has.
     """
     query = select(Task).where(Task.project_id == project_id, col(Task.worktree_path).is_not(None))
     tasks = list(session.exec(query.order_by(col(Task.id))))
@@ -230,9 +235,11 @@ def _forget_worktrees(session: Session, project_id: int) -> None:
                 project_id=project_id,
                 task_id=task.id,
             )
+    paths = [task.worktree_path for task in tasks]
     for task in tasks:
         task.worktree_path = None
         session.add(task)
+    return paths
 
 
 def _forget_other_branches(session: Session, git: Git, project: Project, new_dir: str) -> None:

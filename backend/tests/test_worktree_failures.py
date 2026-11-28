@@ -97,15 +97,16 @@ def test_a_worktree_without_the_projects_subfolder_is_refused_and_removed(
     assert git.branches == {}
 
 
-def delete_directory(worktree: Path) -> None:
-    shutil.rmtree(worktree)
-
-
 def break_it(worktree: Path) -> None:
     (worktree / ".git").unlink()
 
 
-@pytest.mark.parametrize("damage", [delete_directory, break_it], ids=["missing", "broken"])
+def put_a_file_there(worktree: Path) -> None:
+    shutil.rmtree(worktree)
+    worktree.write_text("not a directory")
+
+
+@pytest.mark.parametrize("damage", [break_it, put_a_file_there], ids=["broken", "a file"])
 @pytest.mark.parametrize("switch", [True, False], ids=["switched on", "switched off"])
 @pytest.mark.parametrize("request_", [start, resume], ids=["Start", "Resume"])
 def test_a_task_whose_worktree_cannot_be_used_is_refused_and_never_runs_elsewhere(
