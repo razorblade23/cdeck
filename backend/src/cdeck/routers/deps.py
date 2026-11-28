@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -22,6 +23,11 @@ def get_git(request: Request) -> Git:
     return request.app.state.git
 
 
+def get_changed(request: Request) -> Callable[[], object]:
+    """What tells open pages of a change made after, or apart from, the request."""
+    return request.app.state.changes.publish
+
+
 def get_push_sender(request: Request) -> PushSender:
     return request.app.state.push_sender
 
@@ -31,4 +37,5 @@ SessionDep = Annotated[Session, Depends(get_session)]
 GitHubDep = Annotated[GitHub, Depends(get_github)]
 SessionHostDep = Annotated[SessionHost, Depends(get_session_host)]
 GitDep = Annotated[Git, Depends(get_git)]
+ChangedDep = Annotated[Callable[[], object], Depends(get_changed)]
 PushSenderDep = Annotated[PushSender, Depends(get_push_sender)]

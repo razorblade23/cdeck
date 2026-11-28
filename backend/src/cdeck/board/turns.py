@@ -22,15 +22,19 @@ def turn_to_open(project_id: int) -> Lock:
     return _turns.setdefault(project_id, Lock())
 
 
+class TurnTaken(RuleViolation):
+    """The refusal of what needs a Project's turn without waiting, while something holds it."""
+
+
 @contextmanager
 def project_turn(project_id: int, *, wait: bool) -> Iterator[None]:
     """Hold the Project's turn (see `turn_to_open`). With `wait`, wait for whatever holds it,
-    which can take minutes; without it, refuse. Take it before the database's write lock, never
-    while holding that.
+    which can take minutes; without it, raise `TurnTaken` if something does. Take it before the
+    database's write lock, never while holding that.
     """
     turn = turn_to_open(project_id)
     if not turn.acquire(blocking=wait):
-        raise RuleViolation(
+        raise TurnTaken(
             "session_opening",
             "A Session is being opened, a Worktree removed or the working directory changed in "
             "this Project, so nothing was done: try again once that is through.",

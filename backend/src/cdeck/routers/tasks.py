@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks, worktrees
 from cdeck.board.claude_sessions import SessionStates
 from cdeck.board.models import ColumnName, HandoffNote, Task
-from cdeck.routers.deps import GitDep, GitHubDep, SessionDep, SessionHostDep
+from cdeck.routers.deps import ChangedDep, GitDep, GitHubDep, SessionDep, SessionHostDep
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
 
@@ -178,12 +178,18 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
 
 @router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
 def create_task(
-    project_id: int, body: TaskCreate, session: SessionDep, host: SessionHostDep, git: GitDep
+    project_id: int,
+    body: TaskCreate,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+    changed: ChangedDep,
 ):
     task = tasks.create_task(
         session,
         host,
         git,
+        changed,
         project_id,
         body.title,
         body.body,
@@ -258,11 +264,19 @@ def link_task(
 
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)
-def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHostDep, git: GitDep):
+def move_task(
+    task_id: int,
+    body: TaskMove,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+    changed: ChangedDep,
+):
     task = tasks.move_task(
         session,
         host,
         git,
+        changed,
         task_id,
         body.column,
         body.position,
@@ -274,8 +288,11 @@ def move_task(task_id: int, body: TaskMove, session: SessionDep, host: SessionHo
 
 
 @router.post("/tasks/{task_id}/stop", response_model=TaskRead)
-def stop_session(task_id: int, session: SessionDep, host: SessionHostDep, git: GitDep):
-    return _read_task(claude_sessions.stop_session(session, host, git, task_id), host)
+def stop_session(
+    task_id: int, session: SessionDep, host: SessionHostDep, git: GitDep, changed: ChangedDep
+):
+    task = claude_sessions.stop_session(session, host, git, changed, task_id)
+    return _read_task(task, host)
 
 
 @router.post("/tasks/{task_id}/start", response_model=TaskRead)
@@ -286,10 +303,11 @@ def start_session(
     github: GitHubDep,
     host: SessionHostDep,
     git: GitDep,
+    changed: ChangedDep,
 ):
     options = claude_sessions.OpenOptions(**body.model_dump(exclude={"starter_skill"}))
     task = claude_sessions.start_session(
-        session, github, host, git, task_id, options, body.starter_skill
+        session, github, host, git, changed, task_id, options, body.starter_skill
     )
     return _read_task(task, host)
 
@@ -301,7 +319,8 @@ def resume_session(
     session: SessionDep,
     host: SessionHostDep,
     git: GitDep,
+    changed: ChangedDep,
 ):
     options = claude_sessions.OpenOptions(**body.model_dump())
-    task = claude_sessions.resume_session(session, host, git, task_id, options)
+    task = claude_sessions.resume_session(session, host, git, changed, task_id, options)
     return _read_task(task, host)

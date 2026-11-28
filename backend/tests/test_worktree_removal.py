@@ -16,6 +16,7 @@ from test_start import started
 from test_sync import REPO
 from test_tasks import board, make_task
 from worktree_helpers import (
+    break_it,
     directory,
     remove,
     removed,
@@ -208,6 +209,65 @@ def test_a_removed_worktree_does_not_keep_the_working_directory_from_changing(
     removed(client, task["id"])
 
     assert updated(client, project["id"], working_dir=str(other))["working_dir"] == str(other)
+
+
+def without_git_file(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> tuple[dict, Path]:
+    """A Task whose Worktree lacks its `.git` file."""
+    task, worktree = with_worktree(client, session_host, project)
+    break_it(worktree)
+    return task, worktree
+
+
+def test_a_worktree_without_its_git_file_is_removed_once_the_discard_is_confirmed(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    repository = Path(project["working_dir"])
+    task, worktree = without_git_file(client, session_host, project)
+    branches = git.branches_of(repository)
+    assert_refused(remove(client, task["id"]), 409, "worktree_unfinished", client, task, worktree)
+    assert worktree.is_dir()
+
+    assert removed(client, task["id"], discard_unfinished=True)["worktree_path"] is None
+
+    assert not worktree.exists()
+    assert git.worktrees_of(repository) == []
+    assert git.branches_of(repository) == branches
+
+
+@pytest.mark.parametrize(
+    ("obstacle", "why"),
+    [
+        ("locked", "locked"),
+        ("unregistered", "deleted by hand"),
+        ("working directory missing", "deleted by hand"),
+    ],
+)
+def test_a_worktree_without_its_git_file_is_kept_unless_the_repository_vouches_for_it(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    obstacle: str,
+    why: str,
+) -> None:
+    repository = Path(project["working_dir"])
+    task, worktree = without_git_file(client, session_host, project)
+    if obstacle == "locked":
+        git.lock(repository, worktree)
+    elif obstacle == "unregistered":
+        del git.worktrees[worktree]
+    else:
+        repository.rename(repository.with_name("moved"))
+
+    refusal = assert_refused(
+        remove(client, task["id"], True), 409, "worktree_not_removed", client, task, worktree
+    )
+
+    assert why in refusal["message"]
+    assert worktree.is_dir()
+    assert git.removed == []
 
 
 @pytest.fixture

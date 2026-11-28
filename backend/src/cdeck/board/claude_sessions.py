@@ -165,16 +165,18 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     ]
 
 
-def stop_session(db: Session, host: SessionHost, git: Git, task_id: int) -> Task:
+def stop_session(
+    db: Session, host: SessionHost, git: Git, changed: Callable[[], object], task_id: int
+) -> Task:
     """Stop: end a Task's Session, if it still has one, having stored the conversation Resume is
     to continue. The board is not changed. A Done Task's Worktree is then removed if it can be
-    (see `remove_done_worktree`).
+    (see `remove_done_worktree`, which `changed` is for).
     """
     lock_out_other_changes(db)  # no newer conversation is stored while this one is
     get_task(db, task_id)  # refuses a Task that doesn't exist
     end_session_storing_conversation(db, host, task_id)
     db.commit()
-    remove_done_worktree(db, host, git, task_id)
+    remove_done_worktree(db, host, git, changed, task_id)
     return get_task(db, task_id)
 
 
@@ -393,6 +395,7 @@ def start_session(
     github: GitHub,
     host: SessionHost,
     git: Git,
+    changed: Callable[[], object],
     task_id: int,
     options: OpenOptions = OpenOptions(),
     starter_skill: str | None = None,
@@ -425,14 +428,21 @@ def start_session(
 
         return _Prepared(new_conversation, as_requested)
 
-    return _open_session(db, host, git, task_id, prepare, options)
+    return _open_session(db, host, git, changed, task_id, prepare, options)
 
 
 def resume_session(
-    db: Session, host: SessionHost, git: Git, task_id: int, options: OpenOptions = OpenOptions()
+    db: Session,
+    host: SessionHost,
+    git: Git,
+    changed: Callable[[], object],
+    task_id: int,
+    options: OpenOptions = OpenOptions(),
 ) -> Task:
     """Resume: open a Session that continues a Task's last conversation. See `_open_session`."""
-    return _open_session(db, host, git, task_id, lambda _: _Prepared(_last_conversation), options)
+    return _open_session(
+        db, host, git, changed, task_id, lambda _: _Prepared(_last_conversation), options
+    )
 
 
 def _last_conversation(task: Task) -> Conversation:
@@ -447,7 +457,9 @@ def _last_conversation(task: Task) -> Conversation:
 
 
 @contextmanager
-def _removing_done_worktrees_after(db: Session, host: SessionHost, git: Git) -> Iterator[list[int]]:
+def _removing_done_worktrees_after(
+    db: Session, host: SessionHost, git: Git, changed: Callable[[], object]
+) -> Iterator[list[int]]:
     """Yield a list for the ids of the Tasks whose Session the caller stops, or that it brings
     into Done. As the context ends, however it ends, `remove_done_worktree` is called for each.
     """
@@ -456,13 +468,14 @@ def _removing_done_worktrees_after(db: Session, host: SessionHost, git: Git) -> 
         yield task_ids
     finally:
         for task_id in task_ids:
-            remove_done_worktree(db, host, git, task_id)
+            remove_done_worktree(db, host, git, changed, task_id)
 
 
 def _open_session(
     db: Session,
     host: SessionHost,
     git: Git,
+    changed: Callable[[], object],
     task_id: int,
     prepare: Callable[[Task], _Prepared],
     options: OpenOptions,
@@ -501,18 +514,18 @@ def _open_session(
 
     Once the turn is over, whether or not the request succeeds, the Worktree of each Done Task
     whose Session it stopped, or that its Swap sent to Done, is removed if it can be (see
-    `remove_done_worktree`).
+    `remove_done_worktree`, which `changed` is for).
     """
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
     identity = identity_of(asked_for)  # a deleted Task's id is given out again
     prepared = prepare(asked_for)
     db.rollback()  # no transaction stays open while waiting for a turn
-    # The turn comes second, so that it is given up before any Worktree is removed: that waits
-    # for a turn, which may be that of the swapped Task's Project.
+    # The turn comes second, so that it is given up before any Worktree is removed: that needs
+    # a turn, which may be this one.
     # The Worktree attempt comes third, so that one not wanted is discarded in the turn still.
     with (
-        _removing_done_worktrees_after(db, host, git) as to_tidy,
+        _removing_done_worktrees_after(db, host, git, changed) as to_tidy,
         turn_to_open(project_id),
         _worktree_attempt(db, git, task_id) as worktree,
     ):

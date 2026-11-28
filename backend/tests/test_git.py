@@ -366,6 +366,92 @@ def test_a_registration_that_is_not_to_be_removed_is_left_without_an_error(
     assert world.worktrees() == [Path(made.path)]
 
 
+@pytest.mark.parametrize("old", [None, "another"], ids=["no old path", "another old path"])
+def test_restoring_removes_the_registration_of_a_gone_worktree_of_its_own_with_the_branch(
+    world: World, old: str | None
+) -> None:
+    other = deleted_worktree(world, "cdeck/2")
+    gone = deleted_worktree(world)
+    branches = world.branches()
+    old_path = None if old is None else str(world.worktrees_directory / old)
+
+    made = world.adapter.restore_worktree(str(world.repository), "cdeck/1", old_path)
+
+    assert made is not None and made.path != gone.path
+    assert world.repositories.head_of(Path(made.path)) == branches["cdeck/1"]
+    assert sorted(world.worktrees()) == sorted([Path(other.path), Path(made.path)])
+    assert world.branches() == branches
+
+
+def test_restoring_leaves_a_locked_registration_that_holds_the_branch_and_refuses(
+    world: World,
+) -> None:
+    gone = deleted_worktree(world)
+    world.repositories.lock(world.repository, Path(gone.path))
+    branches = world.branches()
+
+    with pytest.raises(GitError, match="already"):
+        world.adapter.restore_worktree(str(world.repository), "cdeck/1", None)
+
+    assert world.worktrees() == [Path(gone.path)]
+    assert world.branches() == branches
+    assert list(world.worktrees_directory.iterdir()) == []
+
+
+def test_restoring_leaves_a_gone_registration_outside_the_worktrees_directory(
+    world: World,
+) -> None:
+    # Made by an adapter with a directory of its own, whose name begins like the other's.
+    elsewhere = world.worktrees_directory.with_name("worktrees-elsewhere")
+    if isinstance(world.repositories, FakeGit):
+        own, world.repositories.worktrees_directory = world.worktrees_directory, elsewhere
+        gone = deleted_worktree(world)
+        world.repositories.worktrees_directory = own
+    else:
+        gone = deleted_worktree(replace(world, adapter=GitCli(elsewhere)))
+    branches = world.branches()
+
+    with pytest.raises(GitError, match="already"):
+        world.adapter.restore_worktree(str(world.repository), "cdeck/1", None)
+
+    assert world.worktrees() == [Path(gone.path)]
+    assert world.branches() == branches
+
+
+@pytest.mark.parametrize("old_path", [False, True], ids=["no old path", "old path"])
+def test_a_registration_of_its_own_whose_directory_is_there_is_left(
+    world: World, old_path: bool
+) -> None:
+    held = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+    (Path(held.path) / ".git").unlink()
+
+    with pytest.raises(GitError, match="already"):
+        world.adapter.restore_worktree(
+            str(world.repository),
+            "cdeck/1",
+            str(world.worktrees_directory / "earlier") if old_path else None,
+        )
+
+    assert Path(held.path).is_dir()
+    assert world.worktrees() == [Path(held.path)]
+
+
+def test_a_worktree_forgotten_while_the_directory_was_missing_can_be_made_again(
+    world: World,
+) -> None:
+    gone = deleted_worktree(world)
+    branches = world.branches()
+    missing = world.root / "missing"
+    world.adapter.remove_worktree(str(missing), gone.path, discard=False)
+    assert world.worktrees() == [Path(gone.path)]  # git was not told
+
+    made = world.adapter.restore_worktree(str(world.repository), "cdeck/1", None)
+
+    assert made is not None
+    assert world.worktrees() == [Path(made.path)]
+    assert world.branches() == branches
+
+
 def test_a_discarded_restored_worktree_leaves_its_branch(world: World) -> None:
     gone = deleted_worktree(world)
     branches = world.branches()
@@ -1236,14 +1322,115 @@ def test_a_worktree_is_removed_when_the_projects_folder_is_gone(world: World) ->
     assert "cdeck/1" in world.branches()
 
 
-def test_a_worktree_without_its_git_file_is_not_deleted_even_on_a_discard(world: World) -> None:
+def without_git_file(world: World) -> Path:
+    """A Worktree that lacks its `.git` file, so that it leads to no repository, with a file."""
     worktree = made(world)
-    (worktree / ".git").unlink()  # so its repository, and any lock, can't be found from it
+    (worktree / ".git").unlink()
+    (worktree / "new.txt").write_text("new")
+    return worktree
 
-    with pytest.raises(GitError):
-        world.adapter.remove_worktree(str(world.repository), str(worktree), discard=True)
 
-    assert worktree.is_dir()
+def assert_not_deleted(
+    world: World, directory: Path, worktree: Path, why: str, discard: bool = True
+) -> None:
+    registered, branches = world.worktrees(), world.branches()
+
+    with pytest.raises(GitError, match=why):
+        world.adapter.remove_worktree(str(directory), str(worktree), discard=discard)
+
+    assert (worktree / "new.txt").read_text() == "new"
+    assert (world.worktrees(), world.branches()) == (registered, branches)
+
+
+@pytest.mark.parametrize("folder", ["", "folder"], ids=["top", "a folder"])
+def test_a_worktree_without_its_git_file_is_deleted_on_a_discard_and_its_branch_kept(
+    world: World, folder: str
+) -> None:
+    other = Path(world.adapter.add_worktree(str(world.repository), "cdeck/2").path)
+    shutil.rmtree(other)  # deleted by hand, and none of the removal's business
+    worktree = without_git_file(world)
+    branches = world.branches()
+    (world.repository / folder).mkdir(exist_ok=True)
+
+    world.adapter.remove_worktree(str(world.repository / folder), str(worktree), discard=True)
+
+    assert not worktree.exists()
+    assert world.worktrees() == [other]
+    assert world.branches() == branches
+
+
+def test_a_worktree_without_its_git_file_is_not_deleted_without_a_discard(world: World) -> None:
+    worktree = without_git_file(world)
+
+    assert_not_deleted(
+        world, world.repository, worktree, "(?i)not a .*(repository|Worktree)", False
+    )
+
+
+def test_a_locked_worktree_without_its_git_file_is_not_deleted(world: World) -> None:
+    worktree = without_git_file(world)
+    world.repositories.lock(world.repository, worktree)
+
+    assert_not_deleted(world, world.repository, worktree, "locked")
+
+
+@pytest.mark.parametrize("repository", ["same", "other"])
+def test_an_unregistered_worktree_without_its_git_file_has_to_be_deleted_by_hand(
+    world: World, repository: str
+) -> None:
+    worktree = without_git_file(world)
+    directory = world.repository
+    if repository == "other":
+        directory = world.root / "other"
+        world.repositories.make_repository(directory)
+    elif isinstance(world.repositories, FakeGit):
+        del world.repositories.worktrees[worktree]
+    else:
+        git(world.repository, "worktree", "prune")
+
+    assert_not_deleted(world, directory, worktree, "registered.*deleted by hand")
+
+
+@pytest.mark.parametrize("name", ["plain", "missing"])
+def test_a_worktree_without_its_git_file_whose_repository_cannot_be_asked_is_not_deleted(
+    world: World, name: str
+) -> None:
+    (world.root / "plain").mkdir()
+    worktree = without_git_file(world)
+
+    assert_not_deleted(world, world.root / name, worktree, "can't be asked.*deleted by hand")
+
+
+def test_a_worktree_without_its_git_file_in_a_broken_repository_is_not_deleted(
+    real: World,
+) -> None:
+    worktree = without_git_file(real)
+    (real.repository / ".git" / "config").write_text("[broken")
+
+    with pytest.raises(GitError, match="deleted by hand.*config"):
+        real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
+
+    assert (worktree / "new.txt").is_file()
+
+
+def test_a_worktree_without_its_git_file_that_fails_to_delete_stays_registered(
+    real: World,
+) -> None:
+    worktree = without_git_file(real)
+    (worktree / "folder").mkdir()
+    (worktree / "folder" / "file").write_text("x")
+    (worktree / "folder").chmod(0o500)  # its file can't be deleted
+
+    try:
+        with pytest.raises(GitError, match="Could not delete"):
+            real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
+        assert real.worktrees() == [worktree]
+    finally:
+        (worktree / "folder").chmod(0o700)
+
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
+    assert not worktree.exists()
+    assert real.worktrees() == []
 
 
 def test_a_worktree_whose_repository_can_not_be_asked_is_not_deleted(real: World) -> None:

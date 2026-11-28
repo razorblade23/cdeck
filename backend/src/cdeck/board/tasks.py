@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -333,6 +333,7 @@ def create_task(
     session: Session,
     host: SessionHost,
     git: Git,
+    changed: Callable[[], object],
     project_id: int,
     title: str,
     body: str | None,
@@ -343,14 +344,14 @@ def create_task(
     """Create a Task at the bottom of its Column (Now is counted across all Projects).
 
     Once it is saved, the Worktree of a Task a Swap sent to Done is removed if it can be (see
-    `remove_done_worktree`).
+    `remove_done_worktree`, which `changed` is for).
     """
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
     task, swap = _add_task(
         session, project_id, title, body, column, swap_out_task_id, swap_destination, None, None
     )
     session.commit()
-    _remove_swapped_done_worktree(session, host, git, swap)
+    _remove_swapped_done_worktree(session, host, git, changed, swap)
     session.refresh(task)
     return task
 
@@ -502,6 +503,7 @@ def move_task(
     session: Session,
     host: SessionHost,
     git: Git,
+    changed: Callable[[], object],
     task_id: int,
     column: str,
     position: int,
@@ -519,8 +521,8 @@ def move_task(
     own Session, and if that fails nothing is moved.
 
     Once the move is saved, the Worktree of a Task it brought into Done, or whose Session it
-    stopped there, is removed if it can be (see `remove_done_worktree`), which can mean waiting
-    for a Session being opened in that Task's Project.
+    stopped there, is removed if it can be (see `remove_done_worktree`, which `changed` is
+    for).
     """
     lock_out_other_changes(session)  # the Columns must not change before the move is saved
     task = get_task(session, task_id)
@@ -539,17 +541,21 @@ def move_task(
         end_session_storing_conversation(session, host, task.id)
     session.commit()
     if column == "done" and (source != "done" or stopping):
-        remove_done_worktree(session, host, git, task_id)
-    _remove_swapped_done_worktree(session, host, git, swap)
+        remove_done_worktree(session, host, git, changed, task_id)
+    _remove_swapped_done_worktree(session, host, git, changed, swap)
     return get_task(session, task_id)
 
 
 def _remove_swapped_done_worktree(
-    session: Session, host: SessionHost, git: Git, swap: Swap | None
+    session: Session,
+    host: SessionHost,
+    git: Git,
+    changed: Callable[[], object],
+    swap: Swap | None,
 ) -> None:
     """Once a Swap is committed, remove the Worktree of the Task it sent to Done if it can be."""
     if swap is not None and swap.done_task_id is not None:
-        remove_done_worktree(session, host, git, swap.done_task_id)
+        remove_done_worktree(session, host, git, changed, swap.done_task_id)
 
 
 def move_into_now(
