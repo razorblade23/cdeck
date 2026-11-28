@@ -1,5 +1,6 @@
 """The rules for Worktrees: which directory a Task's Session runs in."""
 
+import os
 import re
 import unicodedata
 
@@ -28,6 +29,19 @@ def _slug(title: str) -> str:
 def needs_new_worktree(project: Project, task: Task) -> bool:
     """Whether a Session of the Task can be opened only once a Worktree has been made for it."""
     return task.worktree_path is None and project.parallel_sessions
+
+
+def deleted_by_hand(worktree: str) -> bool:
+    """Whether nothing is left at a Worktree's path, so it holds nothing to lose. One that is
+    broken, or can't be looked at, is still there.
+    """
+    try:
+        os.lstat(worktree)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def add_worktree(git: Git, task_id: int, working_dir: str, branch: str) -> NewWorktree:

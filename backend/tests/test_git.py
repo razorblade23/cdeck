@@ -75,6 +75,27 @@ def test_a_checkout_and_a_folder_in_it_are_in_a_repository(world: World) -> None
     world.adapter.check_repository(str(world.repository / "folder"))
 
 
+def test_the_checkouts_and_folders_of_a_repository_are_in_the_same_one(world: World) -> None:
+    (world.repository / "folder").mkdir()
+    made = world.adapter.add_worktree(str(world.repository), "cdeck/1")
+
+    for other in (world.repository / "folder", Path(made.path)):
+        assert world.adapter.same_repository(str(world.repository), str(other)) is True
+        assert world.adapter.same_repository(str(other), str(world.repository)) is True
+
+
+@pytest.mark.parametrize("name", ["elsewhere", "plain", "missing"])
+def test_nothing_else_is_in_the_same_repository(world: World, name: str) -> None:
+    other = world.root / name
+    if name == "elsewhere":
+        world.repositories.make_repository(other)
+    elif name == "plain":
+        other.mkdir()
+
+    assert world.adapter.same_repository(str(world.repository), str(other)) is False
+    assert world.adapter.same_repository(str(other), str(world.repository)) is False
+
+
 @pytest.mark.parametrize("name", ["plain", "missing"])
 def test_a_directory_in_no_repository_is_refused_with_the_reason(world: World, name: str) -> None:
     (world.root / "plain").mkdir()
