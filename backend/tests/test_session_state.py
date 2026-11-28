@@ -29,6 +29,7 @@ from hook_events import (
     monitor_started,
     notified,
     permission_asked,
+    powershell_started,
     prompt_submitted,
     session_start,
     shell_started,
@@ -210,8 +211,8 @@ def test_one_running_subagent_among_other_background_tasks_keeps_the_session_at_
 # The kinds of background task a subagent can wait on, with the event of a call that starts one.
 BACKGROUND_WORK = pytest.mark.parametrize(
     ("kind", "started"),
-    [("shell", shell_started), ("monitor", monitor_started)],
-    ids=["shell", "monitor"],
+    [("shell", shell_started), ("shell", powershell_started), ("monitor", monitor_started)],
+    ids=["shell", "powershell", "monitor"],
 )
 Started = Callable[..., dict[str, Any]]
 
@@ -222,7 +223,7 @@ def test_the_session_stays_at_work_while_a_subagent_waits_on_background_work_and
 ) -> None:
     subagent = subagent_task(SUBAGENT)
     task = background_task(kind, "b7x2")
-    # As recorded from Claude Code 2.1.332.
+    # As recorded from Claude Code 2.1.332, but for PowerShell: see `powershell_started`.
     steps = [
         prompt_submitted(),
         subagent_started(SUBAGENT),
@@ -318,11 +319,18 @@ def test_a_subagents_background_work_is_still_known_in_a_conversation_begun_sinc
     "call",
     [
         tool_ended("Bash", tool_response={"stdout": "done", "stderr": ""}, **SUBAGENT),
+        tool_ended("PowerShell", tool_response={"stdout": "done", "stderr": ""}, **SUBAGENT),
         tool_ended("TaskUpdate", tool_response={"taskId": "b7x2"}, **SUBAGENT),
         tool_ended("mcp__tracker__create", tool_response="b7x2", **SUBAGENT),
         tool_ended("Bash", "PostToolUseFailure", error="Exit code 1", **SUBAGENT),
     ],
-    ids=["foreground-command", "another-tools-task-id", "text-response", "failed-call"],
+    ids=[
+        "foreground-command",
+        "foreground-powershell-command",
+        "another-tools-task-id",
+        "text-response",
+        "failed-call",
+    ],
 )
 def test_a_subagents_call_that_starts_no_background_work_counts_for_nothing(
     session: Session, call: dict[str, Any]
