@@ -753,6 +753,8 @@ export interface components {
             worktree_path: string | null;
             /** Worktree Branch */
             worktree_branch: string | null;
+            /** Worktree Unfinished */
+            worktree_unfinished: boolean;
             /** Project Name */
             project_name: string;
         };
@@ -996,6 +998,8 @@ export interface components {
             worktree_path: string | null;
             /** Worktree Branch */
             worktree_branch: string | null;
+            /** Worktree Unfinished */
+            worktree_unfinished: boolean;
         };
         /**
          * TaskStart

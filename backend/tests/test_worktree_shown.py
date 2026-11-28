@@ -53,6 +53,7 @@ def test_the_board_shows_a_worktree_in_now_and_in_the_other_columns_with_the_swi
     [made] = git.added
     expected = (made.path, made.branch)
     updated(client, project["id"], parallel_sessions=False)
+    (Path(made.path) / "notes.txt").write_text("unfinished work, which Done keeps it for")
 
     [in_now] = board(client, project["id"])["now"]
     assert worktree_shown(in_now) == expected

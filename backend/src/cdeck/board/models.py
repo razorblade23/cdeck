@@ -110,6 +110,9 @@ class Task(SQLModel, table=True):
     # The Task's Worktree, its top directory, and the branch made for it; both empty without one.
     worktree_path: str | None = None
     worktree_branch: str | None = None
+    # Whether the Worktree was kept, when last it was to be removed from a Done Task, because it
+    # holds unfinished work. It says nothing once the Task has left Done or has no Worktree.
+    worktree_unfinished: bool = False
     # The Handoff note. Its time is that of the user's edit, or of the turn of an automatic note,
     # and tells what may replace it. A cleared note has no text, but keeps who cleared it and when.
     handoff_text: str | None = None

@@ -235,7 +235,7 @@ An open page keeps up with the board by itself, without reloading. A change made
 
 cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again, [Comments](#comments) and [listings of skills](#how-skills-are-listed) excepted. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
-`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll and stops the [Notifications](#notifications) about Sessions. [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
+`CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll, stops the [Notifications](#notifications) about Sessions and keeps cdeck from noticing such an end to [remove a Done Task's Worktree](#removal-on-done). [Handoff notes](#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
 
 ## Handoff notes
 
@@ -384,7 +384,17 @@ A Task has one Worktree, and every later Session of it runs there, with the unco
 
 **Resume** of a conversation begun in the main checkout makes a Worktree and continues the conversation there. Uncommitted changes in the main checkout stay there.
 
-[Deleting or Dismissing](#deleting-or-dismissing-a-task-with-a-worktree) a Task removes its Worktree, and so does [Sync removing one](#when-sync-removes-a-task). cdeck does not yet remove one when a Task is Done; remove one you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+cdeck removes the Worktree of a Task that is [Done](#removal-on-done), or that [Sync removes](#when-sync-removes-a-task), if nothing would be lost, and that of a Task you [delete or Dismiss](#deleting-or-dismissing-a-task-with-a-worktree), asking before unfinished work is discarded. Remove any other you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+
+#### Removal on Done
+
+A Task that enters **Done** has its Worktree removed if it holds no [unfinished work](#removing-a-worktree) and the Task has no live Session, with the switch on or off. This is so however it gets there: a move on the board or in the Focus view, a Swap that sends it to Done, or a Sync of its closed Issue. As with **Remove Worktree**, the ignored files go with the directory, the branch is kept, and a directory you deleted yourself is only forgotten. A move that is refused or fails removes nothing.
+
+With unfinished work, or if cdeck can't check, the move still succeeds, the Worktree is kept, and the Task panel says that it holds unfinished work, for as long as the Task is in Done. The Worktree is also kept, without that note, if git refuses the removal, as for a locked one, and while cdeck can't tell which Sessions are live.
+
+A Task with a live Session keeps its Worktree. When the Session of a Done Task ends, however it ends, cdeck tries the removal once on the same terms: after **Stop**, a move to Done that stops it, or **Stop it and continue**, and when it ends by itself. cdeck notices the latter only while it runs, and not with `CDECK_SESSION_WATCH_ENABLED=false`. For a Task that is not Done, a Session ending removes nothing.
+
+cdeck does not look at a kept Worktree again in the background, so the note stays after you have committed or discarded the work: remove the Worktree with [**Remove Worktree**](#removing-a-worktree), which also serves when an attempt was missed. The removal waits for any Start or Resume under way in the Task's Project, so a move or **Stop** that calls for it can take that long to answer, though the board change is saved at once.
 
 #### Removing a Worktree
 
