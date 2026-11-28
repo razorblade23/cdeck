@@ -26,6 +26,7 @@ from cdeck.board.projects import (
     require_repo,
     same_repo,
 )
+from cdeck.board.task_lookup import identity_of
 from cdeck.board.tasks import (
     add_linked_tasks,
     delete_without_dismissing,
@@ -310,9 +311,10 @@ def _remove_with_worktree(
             if task is None:
                 return
             if task.worktree_path is not None:
+                identity = identity_of(task)
                 session.rollback()  # the removal takes the write lock for itself
                 remove_worktree_in_turn(
-                    session, host, git, task_id, project_id, discard_unfinished=False
+                    session, host, git, task_id, identity, discard_unfinished=False
                 )
             task = _lock_to_remove(session, project_id, repo, task_id, issue_number)
             if task is not None and read_states(host).has_session(task_id) is False:

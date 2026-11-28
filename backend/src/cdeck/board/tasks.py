@@ -5,7 +5,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board import now_holds
-from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
+from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -13,6 +13,7 @@ from cdeck.board.session_guards import (
     end_session_storing_conversation,
     live_task_ids,
 )
+from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, identity_of
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import issue_fields, linked_tasks
 from cdeck.board.worktrees import (
@@ -34,13 +35,6 @@ def _clean_title(title: str) -> str:
     if not title:
         raise InvalidInput("title_empty", "A Task needs a title.")
     return title
-
-
-def get_task(session: Session, task_id: int) -> Task:
-    task = session.get(Task, task_id)
-    if task is None:
-        raise NotFound("task_not_found", f"Task {task_id} does not exist.")
-    return task
 
 
 def read_task(session: Session, task_id: int) -> Task:
@@ -396,7 +390,7 @@ def delete_task(
     if task.worktree_path is None:
         _delete_and_dismiss(session, host, task, _ensure_stop_confirmed(host, task, stop_session))
         return
-    identity = (task.project_id, task.created_at)
+    identity = identity_of(task)
     session.rollback()  # the turn is taken before the write lock
     with project_turn(identity[0], wait=False):
         _delete_with_worktree(
@@ -409,7 +403,7 @@ def _delete_with_worktree(
     host: SessionHost,
     git: Git,
     task_id: int,
-    identity: tuple[int, datetime],
+    identity: TaskIdentity,
     stop_session: bool,
     discard_unfinished: bool,
 ) -> None:
@@ -417,7 +411,7 @@ def _delete_with_worktree(
     write lock held.
     """
     lock_out_other_changes(session)
-    task = _get_same_task(session, task_id, identity)
+    task = get_same_task(session, task_id, identity)
     worktree = task.worktree_path
     if worktree is None:  # it was removed before the turn was taken
         _delete_and_dismiss(session, host, task, _ensure_stop_confirmed(host, task, stop_session))
@@ -426,26 +420,18 @@ def _delete_with_worktree(
     session.rollback()
     check_unfinished_work(git, task_id, worktree, discard_unfinished)  # before any stop
     lock_out_other_changes(session)
-    task = _get_same_task(session, task_id, identity)
+    task = get_same_task(session, task_id, identity)
     if _ensure_stop_confirmed(host, task, stop_session):
         end_session_storing_conversation(session, host, task_id)
     session.commit()  # the Task keeps that conversation if its removal goes no further
     remove_worktree_in_turn(  # which checks again
-        session, host, git, task_id, identity[0], discard_unfinished=discard_unfinished
+        session, host, git, task_id, identity, discard_unfinished=discard_unfinished
     )
     lock_out_other_changes(session)
-    task = _get_same_task(session, task_id, identity)
+    task = get_same_task(session, task_id, identity)
     # Nothing is asked that could refuse now that the Worktree is gone. The Task had no live
     # Session at its removal, and none can open while the turn is held.
     _delete_and_dismiss(session, host, task, live=False)
-
-
-def _get_same_task(session: Session, task_id: int, identity: tuple[int, datetime]) -> Task:
-    """The Task with this Project and time of creation: ids are reused after deletion."""
-    task = get_task(session, task_id)
-    if (task.project_id, task.created_at) != identity:
-        raise NotFound("task_not_found", f"Task {task_id} was deleted.")
-    return task
 
 
 def _ensure_stop_confirmed(host: SessionHost, task: Task, stop_session: bool) -> bool:

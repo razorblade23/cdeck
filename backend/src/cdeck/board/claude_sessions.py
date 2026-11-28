@@ -17,7 +17,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import now_holds
 from cdeck.board.comments import read_comments_for_start
-from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
+from cdeck.board.errors import RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -29,7 +29,14 @@ from cdeck.board.session_guards import (
     store_conversations,
 )
 from cdeck.board.starter_skills import is_offered
-from cdeck.board.tasks import get_task, move_into_now
+from cdeck.board.task_lookup import (
+    TaskIdentity,
+    get_same_task,
+    get_task,
+    identity_of,
+    is_same_task,
+)
+from cdeck.board.tasks import move_into_now
 from cdeck.board.turns import turn_to_open
 from cdeck.board.worktrees import (
     add_worktree,
@@ -350,12 +357,6 @@ def _openable_task(db: Session, task_id: int) -> tuple[Task, Project]:
     return task, project
 
 
-def _ensure_same_task(task: Task, identity: tuple[int, datetime]) -> None:
-    """Refuse a Task that has the id of the one asked for only because that one was deleted."""
-    if (task.project_id, task.created_at) != identity:
-        raise NotFound("task_not_found", f"Task {task.id} was deleted.")
-
-
 @dataclass(frozen=True)
 class _Prepared:
     """What was made ready for a Session before any turn or lock was taken."""
@@ -504,7 +505,7 @@ def _open_session(
     """
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
-    identity = (project_id, asked_for.created_at)  # a deleted Task's id is given out again
+    identity = identity_of(asked_for)  # a deleted Task's id is given out again
     prepared = prepare(asked_for)
     db.rollback()  # no transaction stays open while waiting for a turn
     # The turn comes second, so that it is given up before any Worktree is removed: that waits
@@ -518,7 +519,7 @@ def _open_session(
                 states = read_states(host)  # before the write lock, as the host may be slow
                 lock_out_other_changes(db)
                 # The same Task still, or the turn taken might be another Project's.
-                _ensure_same_task(get_task(db, task_id), identity)
+                get_same_task(db, task_id, identity)
                 task, project = _openable_task(db, task_id)
                 conversation = prepared.choose_conversation(task)
                 if states.error is not None:
@@ -586,8 +587,7 @@ def _open_session(
 
                 try:
                     lock_out_other_changes(db)
-                    task = get_task(db, task_id)
-                    _ensure_same_task(task, identity)
+                    task = get_same_task(db, task_id, identity)
                     ensure_not_archived(get_project(db, task.project_id))
                     swapped = None
                     # A hold that is gone means the Task was moved meanwhile, and that move wins.
@@ -643,7 +643,7 @@ def _roll_back_and_store(db: Session, unstored: dict[int, str]) -> None:
 
 
 def _stop_after_broken_launch(
-    db: Session, host: SessionHost, task_id: int, identity: tuple[int, datetime]
+    db: Session, host: SessionHost, task_id: int, identity: TaskIdentity
 ) -> bool:
     """Stop whatever Session a launch left that ended in a way the Session host doesn't answer
     for. Returns False if it may still be running. Never raises an `Exception`, as what ended the
@@ -656,7 +656,7 @@ def _stop_after_broken_launch(
     try:
         lock_out_other_changes(db)  # no Task can get the id, and so a Session, meanwhile
         task = db.get(Task, task_id)
-        if task is not None and (task.project_id, task.created_at) != identity:
+        if task is not None and not is_same_task(task, identity):
             return True
         return _stop_unwanted(host, task_id)
     except Exception:
