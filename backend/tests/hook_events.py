@@ -92,6 +92,13 @@ def shell_started(id: str, **fields: Any) -> dict[str, Any]:
     return tool_ended("Bash", tool_response=response, **fields)
 
 
+def powershell_started(id: str, **fields: Any) -> dict[str, Any]:
+    """As `shell_started`, of a command of the PowerShell tool. Not recorded from a run: the shape
+    is as read from Claude Code 2.1.332.
+    """
+    return {**shell_started(id, **fields), "tool_name": "PowerShell"}
+
+
 def monitor_started(id: str, **fields: Any) -> dict[str, Any]:
     """Claude Code's `PostToolUse` event of a `Monitor` call."""
     response = {"taskId": id, "timeoutMs": 120000, "persistent": False}

@@ -66,7 +66,11 @@ EVENTS = (
 PROMPT_NOTIFICATIONS = ("permission_prompt", "elicitation_dialog")  # its types that tell of one
 # The tools that start background work, each with the key of its response that holds the id of the
 # task a call started.
-STARTED_TASK_KEYS = {"Bash": "backgroundTaskId", "Monitor": "taskId"}
+STARTED_TASK_KEYS = {
+    "Bash": "backgroundTaskId",
+    "PowerShell": "backgroundTaskId",
+    "Monitor": "taskId",
+}
 
 TMUX_TIMEOUT_SECONDS = 2
 
