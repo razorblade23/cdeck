@@ -530,11 +530,11 @@ def _open_session(
                 column = task.column
                 moved_since = as_requested is not None and column != as_requested.column
                 enters_now = not moved_since and column != "now"
-                swapped_out = None
+                swap = None
                 if enters_now:
                     # Moved only to find out whether it can be, and rolled back once the Session
                     # is open.
-                    swapped_out = move_into_now(
+                    swap = move_into_now(
                         db, task, options.swap_out_task_id, options.swap_destination
                     )
                 db.flush()
@@ -559,7 +559,8 @@ def _open_session(
             adopted = new_worktree if needs_new else None
             working_dir = session_directory(git, project, task, adopted)
             # Taken under the same write lock as the checks, so nothing comes between them.
-            hold = now_holds.take(task_id, swapped_out) if enters_now else None
+            swap_out_task_id = None if swap is None else swap.task_id
+            hold = now_holds.take(task_id, swap_out_task_id) if enters_now else None
             try:
                 # Read while the Sessions to be stopped can still tell. Stored only as the lock
                 # is given up, since that rolls back the move into Now.
@@ -589,10 +590,10 @@ def _open_session(
                     lock_out_other_changes(db)
                     task = get_same_task(db, task_id, identity)
                     ensure_not_archived(get_project(db, task.project_id))
-                    swapped = None
+                    final_swap = None
                     # A hold that is gone means the Task was moved meanwhile, and that move wins.
                     if hold is not None and now_holds.release(hold):
-                        swapped = move_into_now(
+                        final_swap = move_into_now(
                             db, task, hold.swap_out_task_id, options.swap_destination
                         )
                     task.conversation_id = conversation.id
@@ -601,8 +602,8 @@ def _open_session(
                         task.worktree_branch = adopted.branch
                     db.add(task)
                     db.commit()
-                    if swapped is not None and options.swap_destination == "done":
-                        to_tidy.append(swapped)
+                    if final_swap is not None and final_swap.done_task_id is not None:
+                        to_tidy.append(final_swap.done_task_id)
                     if adopted is not None:
                         new_worktree = None  # the Task's now
                 except BaseException:  # an interrupt too must not leave the Session running
