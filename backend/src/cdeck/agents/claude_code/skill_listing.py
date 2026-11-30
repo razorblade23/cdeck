@@ -11,8 +11,7 @@ import os
 import subprocess
 from threading import Event
 
-from cdeck.agents.claude_code import condensing
-from cdeck.agents.claude_code.program import find_claude
+from cdeck.agents.claude_code.program import find_claude, run_claude
 from cdeck.agents.skill_lister import Skill
 from cdeck.data_dir import data_directory
 from cdeck.session_errors import SessionHostError
@@ -84,7 +83,7 @@ def list_skills(claude: str, directory: str, *, timeout_seconds: float, stop: Ev
     set meanwhile, which ends whatever it runs.
     """
     try:
-        result = condensing.run_claude(
+        result = run_claude(
             [claude, *OPTIONS], json.dumps(REQUEST) + "\n", directory, timeout_seconds, stop
         )
     except OSError as error:

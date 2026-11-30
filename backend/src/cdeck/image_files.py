@@ -1,4 +1,4 @@
-"""Part of the Session host adapter: the images pasted into Sessions, which are kept until their
+"""Part of the tmux Session host: the images pasted into Sessions, which are kept until their
 Session ends. Those of one Session are in a directory of their own, named after the Session's key.
 """
 

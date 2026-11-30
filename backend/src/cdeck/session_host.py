@@ -1,4 +1,4 @@
-"""The Session host adapter: the code that runs Sessions of the Agent in tmux, along with its
+"""The tmux Session host: the code that runs Sessions of the Agent in tmux, along with its
 other parts: `cdeck.exchange_files`, which holds the exchanges that Sessions save, and
 `cdeck.image_files`, which holds the images pasted into them. How the Agent is run is up to its
 adapter, a `cdeck.agents.launcher.Launcher`. What a Session reports, the host reads through
@@ -21,10 +21,10 @@ import sys
 import tempfile
 import termios
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import partial
+from functools import cached_property, partial
 from typing import Protocol
 from uuid import uuid4
 
@@ -362,7 +362,8 @@ class TmuxSessionHost:
                 working_dir,
                 tmux=os.path.abspath(shutil.which("tmux") or "tmux"),
                 destination=destination,
-                environment=self._agent_environment(),
+                # Asked of tmux only if the adapter reads it, and so after what it checks first.
+                environment=_OnFirstRead(self._agent_environment),
                 save_settings=partial(self._save_settings, destination.key),
             )
         )
@@ -738,6 +739,26 @@ class TmuxSessionHost:
                 break
             time.sleep(0.05 * attempt)
         return result
+
+
+class _OnFirstRead(Mapping[str, str]):
+    """What `look_up` returns, which is called only once this is first read."""
+
+    def __init__(self, look_up: Callable[[], dict[str, str]]) -> None:
+        self._look_up = look_up
+
+    @cached_property
+    def _found(self) -> dict[str, str]:
+        return self._look_up()
+
+    def __getitem__(self, name: str) -> str:
+        return self._found[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._found)
+
+    def __len__(self) -> int:
+        return len(self._found)
 
 
 class _TmuxAttachment:

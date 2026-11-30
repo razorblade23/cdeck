@@ -1,4 +1,4 @@
-"""Part of the Session host adapter: the files in which Sessions save their exchanges
+"""Part of the tmux Session host: the files in which Sessions save their exchanges
 (ADR-0006), as `cdeck.agents.reporting` writes them. Each is named after its Session's key.
 """
 
@@ -46,8 +46,7 @@ class ExchangeFiles:
     """
 
     def __init__(self, directory: str | os.PathLike[str] | None = None) -> None:
-        # Absolute, as what saves them runs in the Projects' directories.
-        self.directory = os.path.abspath(directory or _default_directory())
+        self.directory = resolve_directory(directory)
 
     def ended(self, live_keys: Callable[[], Collection[str]]) -> list[Exchange]:
         """The exchange of every Session whose key is not among the live ones, which are asked for
@@ -127,9 +126,12 @@ def remove_if_there(path: str) -> None:
         os.unlink(path)
 
 
-def _default_directory() -> str:
-    """Where exchanges are saved unless the host is told otherwise: in cdeck's data directory."""
-    return os.path.join(data_directory(), "exchanges")
+def resolve_directory(directory: str | os.PathLike[str] | None = None) -> str:
+    """The absolute path of the directory where exchanges are saved: the given one, or by default
+    one in cdeck's data directory.
+    """
+    # Absolute, as what saves them runs in the Projects' directories.
+    return os.path.abspath(directory or os.path.join(data_directory(), "exchanges"))
 
 
 def _valid_text(text: str) -> str:

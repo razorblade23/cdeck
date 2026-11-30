@@ -7,6 +7,7 @@ user's. A stand-in script takes the place of `claude`, so Claude is never run.
 import asyncio
 import contextlib
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -470,6 +471,24 @@ def test_a_missing_claude_is_reported(tmux: Tmux, tmp_path: Path) -> None:
 
     assert message == "no-such-claude is not installed or not on cdeck's PATH."
     assert tmux.session_names() == []
+
+
+def test_a_missing_claude_fails_the_launch_before_tmux_is_asked_anything(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = tmp_path / "asked"
+    recorder = tmp_path / "recorder" / "tmux"
+    recorder.parent.mkdir()
+    recorder.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(asked))}\n')
+    recorder.chmod(0o755)
+    host = tmux.host(claude_command="no-such-claude")
+
+    with monkeypatch.context() as patch:  # undone before the teardown, which needs tmux
+        patch.setenv("PATH", str(recorder.parent))
+        message = refused_launch(host, tmp_path)
+
+    assert message == "no-such-claude is not installed or not on cdeck's PATH."
+    assert not asked.exists()
 
 
 def test_a_missing_tmux_is_reported(

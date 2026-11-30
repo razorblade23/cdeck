@@ -53,22 +53,24 @@ def _context(data: Mapping) -> int | None:
     usage = window.get("current_usage")
     # None until the first response, and None or all zeros after `/compact` until the next one.
     if not isinstance(usage, dict) or not any(
-        reporting.number(n, MAX_TOKENS) for n in usage.values()
+        reporting.number_up_to(n, MAX_TOKENS) for n in usage.values()
     ):
         return None
-    used = reporting.number(window.get("used_percentage"), reporting.MAX_PERCENTAGE)
-    return None if used is None else reporting.whole(used)
+    used = reporting.number_up_to(window.get("used_percentage"), reporting.MAX_PERCENTAGE)
+    return None if used is None else reporting.whole_percentage(used)
 
 
 def _limit(window: object, now: float) -> reporting.LimitRecord | None:
     """The window of a report, if it holds one."""
     if not isinstance(window, dict):
         return None
-    used = reporting.number(window.get("used_percentage"), reporting.MAX_PERCENTAGE)
-    resets_at = reporting.number(window.get("resets_at"), reporting.MAX_TIME)
+    used = reporting.number_up_to(window.get("used_percentage"), reporting.MAX_PERCENTAGE)
+    resets_at = reporting.number_up_to(window.get("resets_at"), reporting.MAX_TIME)
     if used is None or resets_at is None:
         return None
-    return reporting.LimitRecord(used=reporting.whole(used), resets_at=resets_at, reported_at=now)
+    return reporting.LimitRecord(
+        used=reporting.whole_percentage(used), resets_at=resets_at, reported_at=now
+    )
 
 
 def record_report(tmux: str, report: bytes) -> None:
@@ -161,8 +163,8 @@ def _is_status_line(setting: object) -> bool:
     interval = setting.get("refreshInterval", 1)
     return (
         isinstance(setting.get("command"), str)
-        and reporting.number(setting.get("padding", 0), MAX_TOKENS) is not None
-        and reporting.number(interval, reporting.MAX_TIME) is not None
+        and reporting.number_up_to(setting.get("padding", 0), MAX_TOKENS) is not None
+        and reporting.number_up_to(interval, reporting.MAX_TIME) is not None
         and interval >= 1
         and isinstance(setting.get("hideVimModeIndicator", False), bool)
     )
