@@ -9,8 +9,10 @@ from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
 from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
+from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
 from cdeck.agents.condenser import Condenser
+from cdeck.agents.launcher import Launcher
 from cdeck.agents.skill_lister import SkillLister
 from cdeck.board import (
     handoff_pickup,
@@ -176,6 +178,7 @@ def create_app(
     git: Git | None = None,
     condenser: Condenser | None = None,
     skill_lister: SkillLister | None = None,
+    launcher: Launcher | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -196,7 +199,8 @@ def create_app(
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
-    app.state.session_host = session_host or TmuxSessionHost(claude_args=settings.claude_args)
+    app.state.launcher = launcher or ClaudeCodeLauncher(claude_args=settings.claude_args)
+    app.state.session_host = session_host or TmuxSessionHost(app.state.launcher)
     app.state.condenser = condenser or ClaudeCodeCondenser()
     app.state.skill_lister = skill_lister or ClaudeCodeSkillLister()
     app.state.push_sender = push_sender or WebPushSender()

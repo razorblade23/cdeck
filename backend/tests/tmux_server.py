@@ -11,6 +11,7 @@ from typing import Any
 
 from test_sync_timer import wait_until
 
+from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.session_host import NewConversation, TmuxSessionHost
 
 CONVERSATION_ID = "0b9f6a52-3c41-4f0e-9d57-6a1e2b8c4d90"
@@ -94,16 +95,21 @@ class Tmux:
         """Where the hosts of this server keep the exchanges Sessions save."""
         return self.config.parent / "exchanges"
 
-    def host(self, **options: Any) -> TmuxSessionHost:
+    def host(
+        self, *, claude_args: str = "", claude_command: str | None = None, **options: Any
+    ) -> TmuxSessionHost:
+        launcher = ClaudeCodeLauncher(
+            claude_args=claude_args, claude_command=claude_command or str(self.claude)
+        )
         return TmuxSessionHost(
+            launcher,
             **{
                 "socket_name": self.socket,
                 "config_file": str(self.config),
-                "claude_command": str(self.claude),
                 "watch_seconds": 0.2,
                 "exchange_dir": self.exchange_dir,
                 **options,
-            }
+            },
         )
 
     def run(self, *args: str, input: str | None = None) -> subprocess.CompletedProcess[str]:
