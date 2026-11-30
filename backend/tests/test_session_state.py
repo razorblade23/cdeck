@@ -423,6 +423,38 @@ def test_a_session_with_a_record_from_an_earlier_version_of_cdeck_goes_on(
     assert session.state() == "working"
 
 
+def test_a_record_too_long_for_a_tmux_command_argument_is_still_brought_up_to_date(
+    tmux: Tmux, session: Session
+) -> None:
+    # As after far more background work than tmux takes in a command, which is about 16 KiB.
+    tasks = [f"task{number:05}" for number in range(3000)]
+    long = {
+        "activity": "ready",
+        "prompts": [],
+        "failed": False,
+        "conversation": CONVERSATION_ID,
+        "prompted": False,
+        "subagent_tasks": tasks,
+    }
+    encoded = base64.b64encode(json.dumps(long).encode()).decode()
+    # Given on standard input, as it is too long to be an argument.
+    given = f"set-option -t =task-1: {RECORD} {encoded}\n"
+    assert tmux.run("source-file", "-", input=given).returncode == 0
+
+    session.report(prompt_submitted())
+
+    assert session.state() == "working"
+    assert session.listed().conversation_id == CONVERSATION_ID
+    stored = tmux.run("show-options", "-v", "-t", "=task-1:", RECORD).stdout
+    assert json.loads(base64.b64decode(stored)) == {**long, "activity": "working", "prompted": True}
+
+    # The conversation is emptied too, until a prompt is sent in the one just begun.
+    session.report(session_start("clear"))
+
+    assert session.state() == "ready"
+    assert session.listed().conversation_id is None
+
+
 @pytest.mark.parametrize("tool", ["Bash", "AskUserQuestion", "ExitPlanMode"])
 def test_a_permission_prompt_a_question_or_a_plan_to_approve_needs_input(
     session: Session, tool: str

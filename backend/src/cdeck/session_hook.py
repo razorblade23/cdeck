@@ -13,6 +13,7 @@ import copy
 import fcntl
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -361,15 +362,20 @@ def record_event(tmux: str, event: dict) -> None:
         after = record_after(before, event)
         if after is None or after == before:
             return
-        changes = ["set-option", "-t", session, RECORD, _encode_record(after)]
-        conversation = prompted_conversation(after) or ""
-        changes += [";", "set-option", "-t", session, CONVERSATION, conversation]
+        changes = {RECORD: _encode_record(after)}
+        changes[CONVERSATION] = prompted_conversation(after) or ""
         now = state_of(after)
         shown = decode_state(state)
         if shown is None or shown[0] != now:
-            encoded = encode_state(now, time.time())
-            changes += [";", "set-option", "-t", session, STATE, encoded]
-        run_tmux(tmux, *changes)
+            changes[STATE] = encode_state(now, time.time())
+        # Read by tmux from standard input, as it refuses a command with arguments past about
+        # 16 KiB, which a record can outgrow. Each word is quoted as for a shell, which suits
+        # tmux too.
+        commands = [
+            shlex.join(["set-option", "-t", session, option, value])
+            for option, value in changes.items()
+        ]
+        run_tmux(tmux, "source-file", "-", input="\n".join(commands) + "\n")
 
 
 @contextlib.contextmanager
@@ -401,10 +407,10 @@ def own_session(tmux: str, *options: str) -> Iterator[tuple[str, list[str]] | No
         os.close(turn)
 
 
-def run_tmux(tmux: str, *args: str) -> str:
+def run_tmux(tmux: str, *args: str, input: str = "") -> str:
     return subprocess.run(
         [tmux, *args],
-        stdin=subprocess.DEVNULL,
+        input=input,  # never the event the hook was given
         capture_output=True,
         text=True,
         errors="replace",

@@ -106,10 +106,10 @@ class Tmux:
             }
         )
 
-    def run(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def run(self, *args: str, input: str | None = None) -> subprocess.CompletedProcess[str]:
         """Use tmux as the user would, on the private server."""
         command = ["tmux", "-L", self.socket, "-f", str(self.config), *args]
-        return subprocess.run(command, capture_output=True, text=True, timeout=10)
+        return subprocess.run(command, input=input, capture_output=True, text=True, timeout=10)
 
     def session_names(self) -> list[str]:
         return self.run("list-sessions", "-F", "#{session_name}").stdout.split()
