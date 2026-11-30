@@ -1,6 +1,6 @@
 """The slots in Now held for Tasks whose Sessions are still opening.
 
-Start and Resume move their Task into Now only once Claude Code has stayed up for a few seconds.
+Start and Resume move their Task into Now only once the Agent has stayed up for a few seconds.
 Until then the slot, and the Swap asked for, are held, so that nothing else can take them. They are
 held in memory, as cdeck is one process. Take a hold, and count with them, only while holding the
 database's write lock.

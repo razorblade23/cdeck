@@ -1,0 +1,78 @@
+"""The Agent interface for launching it in a Session, and for what the board needs to know of it
+to do so.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Protocol
+
+from cdeck.agents.reporting import ExchangeDestination
+
+
+@dataclass(frozen=True)
+class NewConversation:
+    """A conversation that a launch begins, under an id the Agent's adapter made, by sending
+    `prompt`.
+    """
+
+    id: str  # opaque to all but the adapter
+    prompt: str
+
+
+@dataclass(frozen=True)
+class ResumedConversation:
+    """An earlier conversation that a launch continues, sending it nothing."""
+
+    id: str
+
+
+Conversation = NewConversation | ResumedConversation
+
+
+@dataclass(frozen=True)
+class Launch:
+    """What the Session host tells the adapter of a Session it is about to open."""
+
+    conversation: Conversation
+    working_dir: str  # where the Agent is to run
+    tmux: str  # the path of tmux, for the programs that report from inside the Session
+    destination: ExchangeDestination  # where the Session is to save its exchanges
+    environment: Mapping[str, str]  # what the Agent inherits, as far as it can be told
+    # Saves text that others must not read, such as settings holding secrets, in a file that
+    # stays at least while the Session is live, and returns its path. For once per launch.
+    # Raises SessionHostError if it can't.
+    save_settings: Callable[[str], str]
+
+
+@dataclass(frozen=True)
+class AgentCommand:
+    """How to run the Agent in a Session."""
+
+    argv: list[str]  # begins with the absolute path of the program
+    environment: Mapping[str, str]  # variables to set for it, besides those it inherits
+
+
+class Launcher(Protocol):
+    display_name: str  # what messages call the Agent
+    max_prompt_bytes: int  # the most a starting prompt may take, encoded in UTF-8
+
+    def new_conversation_id(self) -> str:
+        """An id for a new conversation, which no other conversation has. It holds no space or
+        line break.
+        """
+        ...
+
+    def skill_invocation(self, skill: str) -> str:
+        """What a starting prompt opens with to invoke the skill of this name, which is given the
+        rest of the prompt.
+        """
+        ...
+
+    def command(self, launch: Launch) -> AgentCommand:
+        """The command that runs the Agent in the Session, holding the conversation, with all it
+        needs to report on the Session through `cdeck.agents.reporting`.
+
+        Raises SessionHostError if there can be none, as when the Agent is not installed, its
+        settings can't be put together or the prompt can't be passed to it.
+        """
+        ...

@@ -1,5 +1,5 @@
-"""Part of the Session host adapter: the files in which Sessions save their exchanges
-(ADR-0006), as `cdeck.session_hook` writes them. Each is named after its Session's key.
+"""Part of the tmux Session host: the files in which Sessions save their exchanges
+(ADR-0006), as `cdeck.agents.reporting` writes them. Each is named after its Session's key.
 """
 
 import contextlib
@@ -11,9 +11,9 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from cdeck.agents.reporting import DRAFT_SUFFIX, EXCHANGE_SUFFIX, PROMPT_SUFFIX, SavedExchange
 from cdeck.data_dir import data_directory
 from cdeck.session_errors import SessionHostError
-from cdeck.session_hook import DRAFT_SUFFIX, EXCHANGE_SUFFIX, PROMPT_SUFFIX, SavedExchange
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +26,8 @@ SAVED_NAME = re.compile(
 
 @dataclass(frozen=True)
 class Exchange:
-    """One prompt and Claude's reply to it, from the last finished turn of the main agent in a
-    Session that has ended.
+    """One prompt and the Agent's reply to it, from the last finished turn of the Agent itself, not
+    of a subagent, in a Session that has ended.
     """
 
     task_id: int
@@ -46,8 +46,7 @@ class ExchangeFiles:
     """
 
     def __init__(self, directory: str | os.PathLike[str] | None = None) -> None:
-        # Absolute, as the hooks run in the Projects' directories.
-        self.directory = os.path.abspath(directory or _default_directory())
+        self.directory = resolve_directory(directory)
 
     def ended(self, live_keys: Callable[[], Collection[str]]) -> list[Exchange]:
         """The exchange of every Session whose key is not among the live ones, which are asked for
@@ -127,9 +126,12 @@ def remove_if_there(path: str) -> None:
         os.unlink(path)
 
 
-def _default_directory() -> str:
-    """Where exchanges are saved unless the host is told otherwise: in cdeck's data directory."""
-    return os.path.join(data_directory(), "exchanges")
+def resolve_directory(directory: str | os.PathLike[str] | None = None) -> str:
+    """The absolute path of the directory where exchanges are saved: the given one, or by default
+    one in cdeck's data directory.
+    """
+    # Absolute, as what saves them runs in the Projects' directories.
+    return os.path.abspath(directory or os.path.join(data_directory(), "exchanges"))
 
 
 def _valid_text(text: str) -> str:

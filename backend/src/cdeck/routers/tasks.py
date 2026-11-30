@@ -5,10 +5,17 @@ from typing import Any, Self
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, model_validator
 
-from cdeck.board import claude_sessions, comments, ideas, linking, sync, tasks, worktrees
-from cdeck.board.claude_sessions import SessionStates
+from cdeck.board import comments, ideas, linking, sessions, sync, tasks, worktrees
 from cdeck.board.models import ColumnName, HandoffNote, Task
-from cdeck.routers.deps import ChangedDep, GitDep, GitHubDep, SessionDep, SessionHostDep
+from cdeck.board.sessions import SessionStates
+from cdeck.routers.deps import (
+    ChangedDep,
+    GitDep,
+    GitHubDep,
+    LauncherDep,
+    SessionDep,
+    SessionHostDep,
+)
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
 
@@ -136,7 +143,7 @@ def _derived_fields(
         "has_conversation": conversation_id is not None,
         "has_session": states.has_session(task_id),
         "attach_command": states.attach_command(task_id),
-        **claude_sessions.state_fields(states.reported.get(task_id)),
+        **sessions.state_fields(states.reported.get(task_id)),
     }
 
 
@@ -154,7 +161,7 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
 
 
 def _read_task(task: Task, host: SessionHost) -> TaskRead:
-    return read_tasks([task], claude_sessions.read_states(host))[0]
+    return read_tasks([task], sessions.read_states(host))[0]
 
 
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
@@ -162,7 +169,7 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     columns = tasks.read_board(session, project_id, all_done)
     open_idea_count = ideas.count_open(session, project_id)
     sync_status = sync.read_status(session, project_id)
-    states = claude_sessions.read_states(host)
+    states = sessions.read_states(host)
     for column in ("next", "later", "done"):
         columns[column] = read_tasks(columns[column], states)
     columns["now"] = [
@@ -182,6 +189,7 @@ def create_task(
     body: TaskCreate,
     session: SessionDep,
     host: SessionHostDep,
+    launcher: LauncherDep,
     git: GitDep,
     changed: ChangedDep,
 ):
@@ -196,6 +204,7 @@ def create_task(
         body.column,
         body.swap_out_task_id,
         body.swap_destination,
+        agent_name=launcher.display_name,
     )
     return _read_task(task, host)
 
@@ -269,6 +278,7 @@ def move_task(
     body: TaskMove,
     session: SessionDep,
     host: SessionHostDep,
+    launcher: LauncherDep,
     git: GitDep,
     changed: ChangedDep,
 ):
@@ -283,6 +293,7 @@ def move_task(
         body.swap_out_task_id,
         body.swap_destination,
         body.stop_session,
+        agent_name=launcher.display_name,
     )
     return _read_task(task, host)
 
@@ -291,7 +302,7 @@ def move_task(
 def stop_session(
     task_id: int, session: SessionDep, host: SessionHostDep, git: GitDep, changed: ChangedDep
 ):
-    task = claude_sessions.stop_session(session, host, git, changed, task_id)
+    task = sessions.stop_session(session, host, git, changed, task_id)
     return _read_task(task, host)
 
 
@@ -302,12 +313,13 @@ def start_session(
     session: SessionDep,
     github: GitHubDep,
     host: SessionHostDep,
+    launcher: LauncherDep,
     git: GitDep,
     changed: ChangedDep,
 ):
-    options = claude_sessions.OpenOptions(**body.model_dump(exclude={"starter_skill"}))
-    task = claude_sessions.start_session(
-        session, github, host, git, changed, task_id, options, body.starter_skill
+    options = sessions.OpenOptions(**body.model_dump(exclude={"starter_skill"}))
+    task = sessions.start_session(
+        session, github, host, launcher, git, changed, task_id, options, body.starter_skill
     )
     return _read_task(task, host)
 
@@ -318,9 +330,10 @@ def resume_session(
     body: TaskOpenSession,
     session: SessionDep,
     host: SessionHostDep,
+    launcher: LauncherDep,
     git: GitDep,
     changed: ChangedDep,
 ):
-    options = claude_sessions.OpenOptions(**body.model_dump())
-    task = claude_sessions.resume_session(session, host, git, changed, task_id, options)
+    options = sessions.OpenOptions(**body.model_dump())
+    task = sessions.resume_session(session, host, launcher, git, changed, task_id, options)
     return _read_task(task, host)

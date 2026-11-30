@@ -8,6 +8,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
+from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
+from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
+from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
+from cdeck.agents.condenser import Condenser
+from cdeck.agents.launcher import Launcher
+from cdeck.agents.skill_lister import SkillLister
 from cdeck.board import (
     handoff_pickup,
     image_cleanup,
@@ -24,10 +30,10 @@ from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
 from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
-    claude_sessions,
     events,
     ideas,
     projects,
+    sessions,
     skills,
     tasks,
     terminal,
@@ -48,7 +54,7 @@ def health() -> dict[str, str]:
 api.include_router(projects.router)
 api.include_router(tasks.router)
 api.include_router(ideas.router)
-api.include_router(claude_sessions.router)
+api.include_router(sessions.router)
 api.include_router(events.router)
 api.include_router(skills.router)
 api.include_router(terminal.uploads)
@@ -144,6 +150,7 @@ def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextMana
         handoff_pickup.run_pickup,
         app.state.engine,
         app.state.session_host,
+        app.state.condenser,
         app.state.changes.publish,
         settings.session_watch_interval_seconds,
         settings.handoff_model if settings.handoff_summary else None,
@@ -169,6 +176,9 @@ def create_app(
     session_host: SessionHost | None = None,
     push_sender: PushSender | None = None,
     git: Git | None = None,
+    condenser: Condenser | None = None,
+    skill_lister: SkillLister | None = None,
+    launcher: Launcher | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -189,7 +199,10 @@ def create_app(
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
-    app.state.session_host = session_host or TmuxSessionHost(claude_args=settings.claude_args)
+    app.state.launcher = launcher or ClaudeCodeLauncher(claude_args=settings.claude_args)
+    app.state.session_host = session_host or TmuxSessionHost(app.state.launcher)
+    app.state.condenser = condenser or ClaudeCodeCondenser()
+    app.state.skill_lister = skill_lister or ClaudeCodeSkillLister()
     app.state.push_sender = push_sender or WebPushSender()
     app.state.git = git or GitCli()
     app.state.terminals = terminal.Terminals()

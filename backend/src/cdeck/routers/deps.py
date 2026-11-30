@@ -4,6 +4,8 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlmodel import Session
 
+from cdeck.agents.launcher import Launcher
+from cdeck.agents.skill_lister import SkillLister
 from cdeck.db import get_session
 from cdeck.git import Git
 from cdeck.github import GitHub
@@ -19,6 +21,14 @@ def get_session_host(request: Request) -> SessionHost:
     return request.app.state.session_host
 
 
+def get_launcher(request: Request) -> Launcher:
+    return request.app.state.launcher
+
+
+def get_skill_lister(request: Request) -> SkillLister:
+    return request.app.state.skill_lister
+
+
 def get_git(request: Request) -> Git:
     return request.app.state.git
 
@@ -32,10 +42,13 @@ def get_push_sender(request: Request) -> PushSender:
     return request.app.state.push_sender
 
 
-# SessionDep is a database session; SessionHostDep runs the Sessions of Claude Code.
+# SessionDep is a database session; SessionHostDep runs the Sessions of the Agent, and
+# LauncherDep is that Agent's adapter for launching it.
 SessionDep = Annotated[Session, Depends(get_session)]
 GitHubDep = Annotated[GitHub, Depends(get_github)]
 SessionHostDep = Annotated[SessionHost, Depends(get_session_host)]
+LauncherDep = Annotated[Launcher, Depends(get_launcher)]
+SkillListerDep = Annotated[SkillLister, Depends(get_skill_lister)]
 GitDep = Annotated[Git, Depends(get_git)]
 ChangedDep = Annotated[Callable[[], object], Depends(get_changed)]
 PushSenderDep = Annotated[PushSender, Depends(get_push_sender)]

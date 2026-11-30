@@ -7,7 +7,7 @@ os.environ["CDECK_SYNC_TIMER_ENABLED"] = "false"
 # Nor watches the Session host, whose listings a test may be counting on for itself.
 os.environ["CDECK_SESSION_WATCH_ENABLED"] = "false"
 # Handoff notes are condensed as by default unless a test says otherwise, whatever the user's
-# `.env` says. Only the fake Session host and stand-ins for `claude` are ever asked to.
+# `.env` says. Only the fake condenser and stand-ins for `claude` are ever asked to.
 os.environ["CDECK_HANDOFF_SUMMARY"] = "true"
 os.environ["CDECK_HANDOFF_MODEL"] = "haiku"
 # TestClient names itself "testserver" as the Host of its requests.
@@ -26,10 +26,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fake_condenser import FakeCondenser
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
+from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from hook_events import Session
 from test_sync import REPO, make_synced_project
@@ -56,6 +58,16 @@ def session_host() -> FakeSessionHost:
 
 
 @pytest.fixture
+def condenser() -> FakeCondenser:
+    return FakeCondenser()
+
+
+@pytest.fixture
+def skill_lister() -> FakeSkillLister:
+    return FakeSkillLister()
+
+
+@pytest.fixture
 def push_sender() -> FakePushSender:
     return FakePushSender()
 
@@ -79,6 +91,8 @@ def client(
     tmp_path: Path,
     github: FakeGitHub,
     session_host: FakeSessionHost,
+    condenser: FakeCondenser,
+    skill_lister: FakeSkillLister,
     push_sender: FakePushSender,
     git: FakeGit,
 ) -> Iterator[TestClient]:
@@ -92,7 +106,13 @@ def client(
     database_url = f"sqlite:///{tmp_path / 'cdeck.db'}" if on_file else "sqlite://"
     settings = Settings(database_url=database_url, frontend_dist=tmp_path / "no-dist")
     app = create_app(
-        settings, github=github, session_host=session_host, push_sender=push_sender, git=git
+        settings,
+        github=github,
+        session_host=session_host,
+        condenser=condenser,
+        skill_lister=skill_lister,
+        push_sender=push_sender,
+        git=git,
     )
     with TestClient(app) as client:
         yield client

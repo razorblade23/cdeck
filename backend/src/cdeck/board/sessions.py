@@ -1,4 +1,4 @@
-"""The rules for Sessions of Claude Code on Tasks (not to be confused with database sessions).
+"""The rules for Sessions on Tasks (not to be confused with database sessions).
 
 Which Sessions are live is asked of the Session host every time; the database holds no flag.
 """
@@ -11,10 +11,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from typing import Any
-from uuid import uuid4
 
 from sqlmodel import Session, col, select
 
+from cdeck.agents.launcher import Launcher
 from cdeck.board import now_holds
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import RuleViolation, UpstreamFailure
@@ -49,7 +49,6 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, NewWorktree
 from cdeck.github import Comment, Comments, GitHub
 from cdeck.session_host import (
-    MAX_ARGUMENT_BYTES,
     Attachment,
     Conversation,
     LiveSession,
@@ -200,7 +199,7 @@ def attach_viewer(
 
 
 def _launch_failed(why: str, output: str | None = None) -> RuleViolation:
-    """`output` is what Claude Code printed, if it exited as soon as it started."""
+    """`output` is what the Agent printed, if it exited as soon as it started."""
     return RuleViolation(
         "launch_failed", f"Could not start a Session: {why}", detail=why, output=output
     )
@@ -218,25 +217,29 @@ _COMMENTS_UNREAD = (
 
 
 def starting_prompt(
-    task: Task, comments: Comments | None = None, starter_skill: str | None = None
+    launcher: Launcher,
+    task: Task,
+    comments: Comments | None = None,
+    starter_skill: str | None = None,
 ) -> str:
-    """What Claude is first told about a Task. `comments` are those of a Linked Task's Issue, None
-    if they could not be read; a Local Task has none. With a `starter_skill`, the prompt invokes
-    it, with all the rest as what the skill is given.
+    """What the Agent is first told about a Task. `comments` are those of a Linked Task's Issue,
+    None if they could not be read; a Local Task has none. With a `starter_skill`, the prompt
+    invokes it, in the Agent's way, with all the rest as what the skill is given. It takes no more
+    of the Comments than leaves it within what the Agent takes.
 
-    It opens with fixed text or the skill's `/`, so a title is never read as a `claude` flag or
-    subcommand.
+    It opens with fixed text or the skill's invocation, so a title is never read as a flag or
+    subcommand of the Agent's.
     """
-    invocation = "" if starter_skill is None else f"/{starter_skill} "
+    invocation = "" if starter_skill is None else launcher.skill_invocation(starter_skill)
     parts = [f"{invocation}Task: {task.title}"]
     if task.issue_number is not None:
         parts.append(f"GitHub Issue #{task.issue_number}: {task.issue_url}")
     if task.body:
         parts.append(task.body)
     if task.issue_number is not None:
-        # A title or body that can't be passed to `claude` is for the launch to refuse.
+        # A title or body that can't be passed to the Agent is for the launch to refuse.
         taken = len("\n\n".join(parts).encode("utf-8", "surrogatepass"))
-        parts += _comment_parts(comments, MAX_ARGUMENT_BYTES - taken)
+        parts += _comment_parts(comments, launcher.max_prompt_bytes - taken)
     return "\n\n".join(parts)
 
 
@@ -292,7 +295,7 @@ def _more_line(count: int) -> str:
 
 def _bytes_added(part: str, room: int) -> int | None:
     """How many bytes a further part adds to the starting prompt, or None if it can't be added:
-    it takes more than `room`, or holds what can't be passed to `claude`.
+    it takes more than `room`, or holds what can't be passed to the Agent.
     """
     try:
         added = len(f"\n\n{part}".encode())
@@ -397,6 +400,7 @@ def start_session(
     db: Session,
     github: GitHub,
     host: SessionHost,
+    launcher: Launcher,
     git: Git,
     changed: Callable[[], object],
     task_id: int,
@@ -406,7 +410,7 @@ def start_session(
     """Start: open a Session with a new conversation for a Task, which `starter_skill`, if given,
     opens. See `_open_session`.
 
-    The skill must be a Starter skill for the Task's Project. Whether Claude Code still has it is
+    The skill must be a Starter skill for the Task's Project. Whether the Agent still has it is
     not checked.
 
     The Comments of a Linked Task's Issue are read from GitHub first, which can take a while.
@@ -427,16 +431,18 @@ def start_session(
                 _ensure_offered(db, task, starter_skill)
             # The Task may have been linked or unlinked while GitHub was read.
             found = comments if task.issue_url == issue_url else None
-            return NewConversation(str(uuid4()), starting_prompt(task, found, starter_skill))
+            prompt = starting_prompt(launcher, task, found, starter_skill)
+            return NewConversation(launcher.new_conversation_id(), prompt)
 
         return _Prepared(new_conversation, as_requested)
 
-    return _open_session(db, host, git, changed, task_id, prepare, options)
+    return _open_session(db, host, launcher, git, changed, task_id, prepare, options)
 
 
 def resume_session(
     db: Session,
     host: SessionHost,
+    launcher: Launcher,
     git: Git,
     changed: Callable[[], object],
     task_id: int,
@@ -444,7 +450,14 @@ def resume_session(
 ) -> Task:
     """Resume: open a Session that continues a Task's last conversation. See `_open_session`."""
     return _open_session(
-        db, host, git, changed, task_id, lambda _: _Prepared(_last_conversation), options
+        db,
+        host,
+        launcher,
+        git,
+        changed,
+        task_id,
+        lambda _: _Prepared(_last_conversation),
+        options,
     )
 
 
@@ -477,6 +490,7 @@ def _removing_done_worktrees_after(
 def _open_session(
     db: Session,
     host: SessionHost,
+    launcher: Launcher,
     git: Git,
     changed: Callable[[], object],
     task_id: int,
@@ -553,7 +567,13 @@ def _open_session(
             if enters_now:
                 # Moved only to find out whether it can be, and rolled back once the Session
                 # is open.
-                swap = move_into_now(db, task, options.swap_out_task_id, options.swap_destination)
+                swap = move_into_now(
+                    db,
+                    task,
+                    options.swap_out_task_id,
+                    options.swap_destination,
+                    agent_name=launcher.display_name,
+                )
             db.flush()
             # Asked once a round, as a directory can disappear between two askings.
             needs_new = needs_new_worktree(project, task)
@@ -600,7 +620,11 @@ def _open_session(
                 # A hold that is gone means the Task was moved meanwhile, and that move wins.
                 if hold is not None and now_holds.release(hold):
                     final_swap = move_into_now(
-                        db, task, hold.swap_out_task_id, options.swap_destination
+                        db,
+                        task,
+                        hold.swap_out_task_id,
+                        options.swap_destination,
+                        agent_name=launcher.display_name,
                     )
                 task.conversation_id = conversation.id
                 if adopted is not None:

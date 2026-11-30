@@ -25,7 +25,7 @@ from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from cdeck.board import claude_sessions, images
+from cdeck.board import images, sessions
 from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.changes import publishes_itself
 from cdeck.session_host import Attachment
@@ -136,9 +136,7 @@ async def terminal(
             await attachment.close()
         if not client_ended:
             return
-        states = await run_in_threadpool(
-            claude_sessions.read_states, websocket.app.state.session_host
-        )
+        states = await run_in_threadpool(sessions.read_states, websocket.app.state.session_host)
         if states.has_session(task_id) is False:
             await websocket.send_json({"type": "ended"})
             await websocket.close(ENDED)
@@ -198,7 +196,7 @@ def _attach(websocket: WebSocket, task_id: int, columns: int, rows: int) -> Atta
     state = websocket.app.state
     # Closed before the Terminal is used, which may be for hours.
     with Session(state.engine) as db:
-        return claude_sessions.attach_viewer(db, state.session_host, task_id, columns, rows)
+        return sessions.attach_viewer(db, state.session_host, task_id, columns, rows)
 
 
 async def _relay(websocket: WebSocket, attachment: Attachment, read_only: bool) -> bool:

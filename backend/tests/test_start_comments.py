@@ -15,9 +15,9 @@ from test_start import start, started
 from test_sync import REPO, make_synced_project, sync
 from test_tasks import board, make_task, titles
 
+from cdeck.agents.claude_code.launching import MAX_ARGUMENT_BYTES
 from cdeck.config import Settings
 from cdeck.main import create_app
-from cdeck.session_host import MAX_ARGUMENT_BYTES
 
 CAP = 50 * 1024
 HEAD = f"Task: Crash on save\n\nGitHub Issue #7: https://github.com/{REPO}/issues/7"

@@ -1,20 +1,16 @@
-"""Part of the Session host adapter: the call to a `claude` of its own that condenses an exchange
-into the text of a Handoff note.
+"""The Claude Code adapter's condensing: the call to a `claude` of its own that condenses an
+exchange into the text of a Handoff note.
 """
 
-import contextlib
 import os
 import signal
-import subprocess
-import time
 from threading import Event
 
-from cdeck.exchange_files import Exchange
+from cdeck.agents.claude_code.program import find_claude, run_claude
+from cdeck.exchange_files import Exchange, resolve_directory
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
 
 TIMEOUT_SECONDS = 60.0
-STOP_SECONDS = 1.0  # for a condensing call told to stop to end, before it is killed
-CHECK_SECONDS = 0.05  # how often a condensing call looks whether it is to stop
 # The exit statuses of a condensing call that something else ended, as when the system tells cdeck
 # and all it started to stop: ended by one of these signals, or exited as a shell reports that.
 _TERMINATIONS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
@@ -37,6 +33,34 @@ INSTRUCTIONS = (
     "else: first where the work stands, then the next step. No headings, labels, bullets or "
     "Markdown."
 )
+
+
+class ClaudeCodeCondenser:
+    """Condenses an exchange by a `claude` of its own, run in `directory`, away from any Project;
+    by default the one where Sessions save their exchanges. It gets none of the extra arguments
+    for Sessions, and is ended after `timeout_seconds`.
+    """
+
+    def __init__(
+        self,
+        *,
+        claude_command: str = "claude",
+        directory: str | os.PathLike[str] | None = None,
+        timeout_seconds: float = TIMEOUT_SECONDS,
+    ) -> None:
+        self._claude_command = claude_command
+        self._directory = resolve_directory(directory)
+        self._timeout_seconds = timeout_seconds
+
+    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
+        return condense(
+            find_claude(self._claude_command),
+            exchange,
+            model,
+            directory=self._directory,
+            timeout_seconds=self._timeout_seconds,
+            stop=stop or Event(),
+        )
 
 
 def condense(
@@ -81,64 +105,6 @@ def _material(exchange: Exchange) -> str:
     prompt = exchange.prompt[:MATERIAL_CHARACTERS]
     reply = exchange.reply[-MATERIAL_CHARACTERS:]
     return f"<prompt>\n{prompt}\n</prompt>\n<reply>\n{reply}\n</reply>\n"
-
-
-def run_claude(
-    command: list[str], material: str, directory: str, timeout_seconds: float, stop: Event
-) -> subprocess.CompletedProcess[str]:
-    """Run the command, a call to `claude` apart from the Sessions, in the directory, giving it
-    the material, and wait for it to end. Whatever it started is ended with it if it takes too
-    long or `stop` is set.
-
-    Raises SessionHostError in those two cases, and OSError if it can't be run.
-    """
-    unfinished = CondensingUnfinished("The call to Claude Code was told to stop.")
-    if stop.is_set():
-        raise unfinished
-    process = subprocess.Popen(
-        command,
-        # On standard input, as other users can read the arguments of a program.
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=directory,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        # A Ctrl+C meant for cdeck is not to fail the call. It also gives the call a process
-        # group of its own, by which all it starts can be ended.
-        start_new_session=True,
-    )
-    deadline = time.monotonic() + timeout_seconds
-    given: str | None = material  # `communicate` takes it only the first time
-    try:
-        while True:
-            try:
-                out, err = process.communicate(given, timeout=CHECK_SECONDS)
-                return subprocess.CompletedProcess(command, process.returncode, out, err)
-            except subprocess.TimeoutExpired:
-                given = None
-            if stop.is_set():
-                _signal_group(process, signal.SIGTERM)
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    process.wait(STOP_SECONDS)
-                raise unfinished
-            if time.monotonic() >= deadline:
-                raise SessionHostError(f"Claude Code did not answer within {timeout_seconds} s.")
-    finally:
-        if process.returncode is None or stop.is_set():
-            _signal_group(process, signal.SIGKILL)
-        for stream in (process.stdin, process.stdout, process.stderr):
-            assert stream is not None
-            with contextlib.suppress(OSError):  # input it never read cannot be flushed
-                stream.close()
-        process.wait()
-
-
-def _signal_group(process: subprocess.Popen[str], number: signal.Signals) -> None:
-    """Send the signal to the process group that the process leads, if any of it is left."""
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(process.pid, number)
 
 
 def _short_note(answer: str) -> str:

@@ -30,7 +30,7 @@ from worktree_helpers import (
     with_worktree,
 )
 
-from cdeck.board import claude_sessions
+from cdeck.board import sessions
 from cdeck.board.turns import project_turn, turn_to_open
 
 pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
@@ -277,7 +277,7 @@ def test_an_opening_that_stops_a_done_tasks_session_does_not_wait_for_a_taken_tu
     if not launches:
         session_host.launch_failure = "claude exited"
     kept = KeptTurn(project["id"])
-    monkeypatch.setattr(claude_sessions, "turn_to_open", lambda _: kept)
+    monkeypatch.setattr(sessions, "turn_to_open", lambda _: kept)
     published = Published(client)
     meanwhile = Meanwhile(lambda: open_(client, other["id"], stop_other_session=True))
 

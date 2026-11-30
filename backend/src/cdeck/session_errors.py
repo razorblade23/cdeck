@@ -1,4 +1,4 @@
-"""What the Session host adapter raises."""
+"""What the Session host and the Agent interfaces raise."""
 
 
 class SessionHostError(Exception):
@@ -8,7 +8,7 @@ class SessionHostError(Exception):
 
     def __init__(self, message: str, output: str | None = None) -> None:
         super().__init__(message)
-        self.output = output  # what Claude Code printed, if it exited as soon as it started
+        self.output = output  # what the Agent printed, if it exited as soon as it started
 
 
 class CondensingUnfinished(SessionHostError):

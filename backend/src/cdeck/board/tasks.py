@@ -143,6 +143,7 @@ def _make_room_in_now(
     entering: Task | None,
     swap_out_task_id: int | None,
     swap_destination: str | None,
+    agent_name: str,
 ) -> Swap | None:
     """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
 
@@ -176,22 +177,22 @@ def _make_room_in_now(
                 cap=WIP_CAP,
                 now_tasks=[_strip_entry(t, _project_names(session)) for t in now],
             )
-        raise _slot_held()
+        raise _slot_held(agent_name)
     outgoing = get_task(session, swap_out_task_id)
     if outgoing.column != "now" or outgoing.id in entering_ids:
         raise InvalidInput("swap_out_not_in_now", "The Task to swap out must be in Now.")
     ensure_not_archived(get_project(session, outgoing.project_id))
     if not fits(outgoing.id):
-        raise _slot_held()
+        raise _slot_held(agent_name)
     destination = swap_destination or "next"
     place_task(session, outgoing, destination, position=0)
     return Swap(outgoing.id, destination)
 
 
-def _slot_held() -> RuleViolation:
+def _slot_held(agent_name: str) -> RuleViolation:
     return RuleViolation(
         "now_slot_held",
-        "A slot in Now is held for a Task whose Claude Code is still starting. "
+        f"A slot in Now is held for a Task whose {agent_name} is still starting. "
         "Try again in a few seconds.",
     )
 
@@ -204,6 +205,8 @@ def add_task(
     column: str,
     position: int | None = None,
     source_idea_id: int | None = None,
+    *,
+    agent_name: str,
 ) -> Task:
     """Add a Task to a Column (bottom unless `position` is given) without committing.
 
@@ -211,7 +214,7 @@ def add_task(
     transaction, so several Tasks can be added all-or-nothing.
     """
     task, _ = _add_task(
-        session, project_id, title, body, column, None, None, position, source_idea_id
+        session, project_id, title, body, column, None, None, position, source_idea_id, agent_name
     )
     return task
 
@@ -226,6 +229,7 @@ def _add_task(
     swap_destination: str | None,
     position: int | None,
     source_idea_id: int | None,
+    agent_name: str,
 ) -> tuple[Task, Swap | None]:
     """`add_task`, with a Swap if Now is full and one is given. Returns the Task and the Swap
     made, if one was.
@@ -238,7 +242,7 @@ def _add_task(
         raise InvalidInput("position_negative", "Position cannot be negative.")
     swap = None
     if column == "now":
-        swap = _make_room_in_now(session, None, swap_out_task_id, swap_destination)
+        swap = _make_room_in_now(session, None, swap_out_task_id, swap_destination, agent_name)
     task = Task(
         project_id=project_id,
         title=title,
@@ -342,6 +346,8 @@ def create_task(
     column: str,
     swap_out_task_id: int | None = None,
     swap_destination: str | None = None,
+    *,
+    agent_name: str,
 ) -> Task:
     """Create a Task at the bottom of its Column (Now is counted across all Projects).
 
@@ -350,7 +356,16 @@ def create_task(
     """
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
     task, swap = _add_task(
-        session, project_id, title, body, column, swap_out_task_id, swap_destination, None, None
+        session,
+        project_id,
+        title,
+        body,
+        column,
+        swap_out_task_id,
+        swap_destination,
+        None,
+        None,
+        agent_name,
     )
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
@@ -496,7 +511,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     now_holds.note_leaving(session, task.id)
     session.delete(task)
     if live:
-        session.flush()  # nothing may be left to fail in the database once Claude is stopped
+        session.flush()  # nothing may be left to fail in the database once the Agent is stopped
         end_session(host, task_id)  # first: no Session may outlive its Task
     session.commit()
 
@@ -512,6 +527,8 @@ def move_task(
     swap_out_task_id: int | None = None,
     swap_destination: str | None = None,
     stop_session: bool = False,
+    *,
+    agent_name: str,
 ) -> Task:
     """Move a Task to `column` at `position` (past the end means the bottom).
 
@@ -536,7 +553,7 @@ def move_task(
     source = task.column
     swap = None
     if column == "now" and source != "now":
-        swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+        swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination, agent_name)
     place_task(session, task, column, position)
     stopping = stop_session and column == "done"
     if stopping:
@@ -561,7 +578,12 @@ def _remove_swapped_done_worktree(
 
 
 def move_into_now(
-    session: Session, task: Task, swap_out_task_id: int | None, swap_destination: str | None
+    session: Session,
+    task: Task,
+    swap_out_task_id: int | None,
+    swap_destination: str | None,
+    *,
+    agent_name: str,
 ) -> Swap | None:
     """Move a Task to the bottom of Now, with a Swap if Now is full and one is given.
 
@@ -570,7 +592,7 @@ def move_into_now(
     """
     if task.column == "now":
         return None
-    swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination)
+    swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination, agent_name)
     place_task(session, task, "now")
     return swap
 

@@ -1,0 +1,128 @@
+"""What the board gets from the Agent's launch adapter, over HTTP, with an adapter other than
+Claude Code's; and which adapter the app picks.
+"""
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fake_github import FakeGitHub
+from fake_launcher import FakeLauncher
+from fake_session_host import FakeSessionHost
+from fastapi.testclient import TestClient
+from helpers import moved
+from test_projects import make_project
+from test_resume import resumed
+from test_start import started
+from test_start_comments import HEAD, linked_task, prompt_of_start
+from test_starter_skills import switch
+from test_tasks import make_task
+from tmux_server import Tmux
+
+from cdeck.config import Settings
+from cdeck.main import create_app
+from cdeck.session_host import NewConversation, ResumedConversation
+
+
+@pytest.fixture
+def client(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> Iterator[TestClient]:
+    settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
+    app = create_app(settings, github=github, session_host=session_host, launcher=FakeLauncher())
+    with TestClient(app) as client:
+        yield client
+
+
+def test_a_new_conversation_gets_its_id_from_the_adapter_and_resume_continues_it(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = make_task(client, project["id"], "t")
+
+    started(client, task["id"])
+    session_host.end(task["id"])
+    resumed(client, task["id"])
+
+    assert [launch.conversation for launch in session_host.launches] == [
+        NewConversation("chat:1", "Task: t"),
+        ResumedConversation("chat:1"),
+    ]
+
+
+def test_the_starting_prompt_invokes_a_starter_skill_as_the_adapter_says(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = make_task(client, project["id"], "t")
+    switch(client, None, "review")
+
+    started(client, task["id"], starter_skill="review")
+
+    assert session_host.launches[-1].conversation.prompt == "use review: Task: t"
+
+
+def test_comments_are_left_out_of_the_prompt_by_the_adapters_maximum(
+    client: TestClient, github: FakeGitHub, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = linked_task(client, github, project)
+    github.comment(project["github_repo"], 7, "x" * FakeLauncher.max_prompt_bytes)
+
+    prompt = prompt_of_start(client, session_host, task)
+
+    assert prompt == (
+        f"{HEAD}\n\n1 more comment on this Issue on GitHub. Read it before implementing."
+    )
+
+
+@pytest.mark.parametrize("asked", ["create", "move", "promote", "start"])
+def test_a_held_slot_is_said_to_be_for_a_task_whose_agent_is_starting(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path, asked: str
+) -> None:
+    first, second = (make_project(client, tmp_path, name)["id"] for name in ("one", "two"))
+    moved(client, make_task(client, first, "in Now")["id"], "now")
+    opening = make_task(client, first, "opening")
+    other = make_task(client, second, "other")
+    idea = client.post("/api/ideas", json={"text": "an Idea", "project_id": second}).json()
+    requests = {
+        "create": (f"/api/projects/{second}/tasks", {"title": "new", "column": "now"}),
+        "move": (f"/api/tasks/{other['id']}/move", {"column": "now", "position": 0}),
+        "promote": (
+            f"/api/ideas/{idea['id']}/promote",
+            {"tasks": [{"title": "new", "column": "now"}]},
+        ),
+        "start": (f"/api/tasks/{other['id']}/start", {}),
+    }
+    url, body = requests[asked]
+    answers: list[dict] = []
+    session_host.during_launch = lambda: answers.append(client.post(url, json=body).json())
+
+    started(client, opening["id"])
+
+    [answer] = answers
+    assert answer["reason"] == "now_slot_held"
+    assert answer["message"] == (
+        "A slot in Now is held for a Task whose Stand-in Agent is still starting. "
+        "Try again in a few seconds."
+    )
+
+
+def test_the_app_launches_claude_code_with_the_extra_args_unless_given_another_adapter(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The app's own Session host, on the default tmux server of the fixture's socket directory.
+    monkeypatch.setenv("PATH", f"{tmux.claude.parent}:/usr/bin:/bin")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    settings = Settings(
+        database_url="sqlite://",
+        frontend_dist=tmp_path / "no-dist",
+        claude_args="--permission-mode plan",
+    )
+
+    with TestClient(create_app(settings)) as client:
+        project = make_project(client, tmp_path)
+        task = make_task(client, project["id"], "t")
+        started(client, task["id"])
+        argv = tmux.record()["argv"]
+        client.post(f"/api/tasks/{task['id']}/stop")
+
+    assert argv[0] == "--session-id"
+    assert argv[2:] == ["Task: t", "--permission-mode", "plan"]

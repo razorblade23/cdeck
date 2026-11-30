@@ -21,7 +21,7 @@ from test_start import start, started
 from test_tasks import board, make_task
 from worktree_helpers import break_it, directory, run_once, updated
 
-from cdeck.board.claude_sessions import start_session
+from cdeck.board.sessions import start_session
 
 pytestmark = pytest.mark.parallel_sessions
 
@@ -250,7 +250,15 @@ def start_interrupted(
 
     session_host.after_launch = after_launch
     with Session(client.app.state.engine) as db, pytest.raises(Interrupted):
-        start_session(db, github, session_host, git, client.app.state.changes.publish, task_id)
+        start_session(
+            db,
+            github,
+            session_host,
+            client.app.state.launcher,
+            git,
+            client.app.state.changes.publish,
+            task_id,
+        )
 
 
 def test_an_interrupt_after_the_launch_stops_the_session_before_removing_the_worktree(
@@ -345,7 +353,15 @@ def test_a_launch_broken_off_stops_the_tasks_session_before_removing_the_worktre
     break_the_launch(session_host, when, error)
 
     with Session(client.app.state.engine) as db, pytest.raises(error):
-        start_session(db, github, session_host, git, client.app.state.changes.publish, task["id"])
+        start_session(
+            db,
+            github,
+            session_host,
+            client.app.state.launcher,
+            git,
+            client.app.state.changes.publish,
+            task["id"],
+        )
 
     assert live_at_discard == [[bystander["id"]]]
     assert live_ids(session_host) == [bystander["id"]]
@@ -372,7 +388,15 @@ def test_a_launch_broken_off_whose_session_cannot_be_stopped_leaves_the_worktree
     break_the_launch(session_host, when, Interrupted, fail_stops)
 
     with Session(client.app.state.engine) as db, pytest.raises(Interrupted):
-        start_session(db, github, session_host, git, client.app.state.changes.publish, task["id"])
+        start_session(
+            db,
+            github,
+            session_host,
+            client.app.state.launcher,
+            git,
+            client.app.state.changes.publish,
+            task["id"],
+        )
 
     [made] = git.added
     assert live_ids(session_host) == [task["id"]]
@@ -402,7 +426,15 @@ def test_a_launch_broken_off_leaves_the_session_of_a_new_task_that_has_the_tasks
     break_the_launch(session_host, "during_launch", Interrupted, pass_the_id_on)
 
     with Session(client.app.state.engine) as db, pytest.raises(Interrupted):
-        start_session(db, github, session_host, git, client.app.state.changes.publish, task["id"])
+        start_session(
+            db,
+            github,
+            session_host,
+            client.app.state.launcher,
+            git,
+            client.app.state.changes.publish,
+            task["id"],
+        )
 
     assert live_ids(session_host) == [task["id"]]  # the new Task's
     assert git.worktrees == {}

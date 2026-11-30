@@ -17,7 +17,6 @@ from threading import Event, Lock
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board.claude_sessions import SessionStates, read_states
 from cdeck.board.errors import DomainError
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import (
@@ -27,6 +26,7 @@ from cdeck.board.projects import (
     require_repo,
     same_repo,
 )
+from cdeck.board.sessions import SessionStates, read_states
 from cdeck.board.task_lookup import identity_of
 from cdeck.board.tasks import (
     add_linked_tasks,

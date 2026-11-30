@@ -12,14 +12,11 @@ from time import monotonic
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from cdeck.agents.condenser import Condenser
 from cdeck.board.models import Task
 from cdeck.db import lock_out_other_changes
-from cdeck.session_host import (
-    CondensingUnfinished,
-    Exchange,
-    SessionHost,
-    SessionHostError,
-)
+from cdeck.session_errors import CondensingUnfinished, SessionHostError
+from cdeck.session_host import Exchange, SessionHost
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +28,7 @@ CALLS_STOP_SECONDS = 3.0
 def run_pickup(
     engine: Engine,
     host: SessionHost,
+    condenser: Condenser,
     changed: Callable[[], object],
     interval_seconds: float,
     model: str | None,
@@ -44,7 +42,7 @@ def run_pickup(
     for. An exchange whose call is cut short, or fails once `stop` is set, is left to be picked
     up at the next start.
     """
-    pickup = _Pickup(engine, host, changed, model, stop)
+    pickup = _Pickup(engine, host, condenser, changed, model, stop)
     while True:
         pickup.pick_up()
         if stop.wait(interval_seconds):
@@ -59,12 +57,14 @@ class _Pickup:
         self,
         engine: Engine,
         host: SessionHost,
+        condenser: Condenser,
         changed: Callable[[], object],
         model: str | None,
         stop: Event,
     ) -> None:
         self._engine = engine
         self._host = host
+        self._condenser = condenser
         self._changed = changed
         self._model = model
         self._stop = stop
@@ -131,7 +131,7 @@ class _Pickup:
         """
         try:
             try:
-                note = self._host.condense(exchange, model, self._stop)
+                note = self._condenser.condense(exchange, model, self._stop)
             except CondensingUnfinished:
                 self._unfinished.add(exchange.id)
                 return
@@ -142,7 +142,7 @@ class _Pickup:
                     "No Handoff note was written for Task %s, which keeps what it had: %s",
                     exchange.task_id,
                     error,
-                    # What the Session host did not foresee is worth a traceback.
+                    # What the condenser did not foresee is worth a traceback.
                     exc_info=not isinstance(error, SessionHostError),
                 )
             else:

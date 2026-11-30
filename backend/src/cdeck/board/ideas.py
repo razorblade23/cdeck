@@ -78,6 +78,8 @@ def promote_idea(
     idea_id: int,
     project_id: int | None,
     new_tasks: Sequence[dict[str, Any]],
+    *,
+    agent_name: str,
 ) -> tuple[Idea, list[Task]]:
     """Turn an open Idea into Tasks, all or none, in one transaction.
 
@@ -104,6 +106,7 @@ def promote_idea(
                 spec.get("column", "later"),
                 position=spec.get("position"),
                 source_idea_id=idea.id,
+                agent_name=agent_name,
             )
             for spec in new_tasks
         ]
