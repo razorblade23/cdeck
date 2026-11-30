@@ -1,11 +1,162 @@
+/* The Midnight Violet theme. cdeck is dark only, and its colours are defined here. */
 :root {
-  color-scheme: light dark;
+  --bg: #0e1020;
+  --bg-glow: radial-gradient(90rem 40rem at 20% -10%, #2a1f5c 0%, var(--bg) 60%);
+  --text: #e8e9f6;
+  --link: #8fb8ff;
+  --accent: #8b5cf6;
+  --danger: #fb7185;
+  --warning: #fbbf24;
+  --state-working: #60a5fa;
+  --state-ready: #34d399;
+  --state-needs-input: #fbbf24;
+  --button-bg: #232743;
+  --button-border: #373c63;
+  --field-bg: #0b0d1a;
+  --primary-bg: linear-gradient(135deg, var(--accent), #6366f1);
+  --primary-text: #ffffff;
+  --control-radius: 8px;
+
+  color-scheme: dark;
+  color: var(--text);
+  background: var(--bg-glow) no-repeat fixed var(--bg);
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* Base styles of links, code, buttons and fields. :where() gives them no specificity, so that
+   any other rule, those of the phone layout below included, wins over them. They set no font
+   size. The Terminal's own hidden textarea is left to xterm. */
+:where(a) {
+  color: var(--link);
+}
+
+:where(code) {
+  background: var(--field-bg);
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+}
+
+:where(button, input, select, textarea:not(.xterm-helper-textarea)) {
+  font-family: inherit;
+  color: var(--text);
+  border: 1px solid var(--button-border);
+  border-radius: var(--control-radius);
+}
+
+:where(button, select) {
+  background-color: var(--button-bg);
+  cursor: pointer;
+}
+
+:where(button) {
+  padding: 0.3rem 0.65rem;
+}
+
+:where(select) {
+  padding: 0.3rem 0.4rem;
+}
+
+:where(input:not([type='checkbox'], [type='radio']), textarea:not(.xterm-helper-textarea)) {
+  background-color: var(--field-bg);
+  padding: 0.35rem 0.6rem;
+}
+
+:where(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--accent);
+  cursor: pointer;
+  /* The same ticked or not. The phone layout's size for a checkbox wins over this one. */
+  width: 13px;
+  height: 13px;
+}
+
+/* Unchecked, the browser's own box is grey, so it is drawn here. Checked, it is the browser's, in
+   the accent colour. */
+:where(input[type='checkbox'], input[type='radio']):where(:not(:checked)) {
+  appearance: none;
+  background-color: var(--field-bg);
+}
+
+:where(input[type='checkbox']) {
+  border-radius: 3px;
+}
+
+/* Keeps the drawn checkbox level with the browser's, so that it doesn't jump as it is ticked. */
+:where(input[type='checkbox']):where(:not(:checked)) {
+  vertical-align: -3px;
+}
+
+:where(input[type='radio']) {
+  border-radius: 50%;
+}
+
+/* Hover styles only where the pointer can hover: on a touch screen they would stay after a tap. */
+@media (hover: hover) {
+  :where(
+      button,
+      select,
+      input:not([readonly]),
+      textarea:not(.xterm-helper-textarea)
+    ):where(:hover:not(:disabled)) {
+    border-color: var(--accent);
+  }
+
+  :where(button, select):where(:hover:not(:disabled)) {
+    background-color: color-mix(in srgb, var(--accent) 12%, var(--button-bg));
+  }
+}
+
+/* A pressed toggle. */
+:where(button)[aria-pressed='true'] {
+  background-color: color-mix(in srgb, var(--accent) 35%, var(--button-bg));
+  border-color: var(--accent);
+}
+
+/* The primary action: data-variant="primary". */
+:where(button)[data-variant='primary'] {
+  background: var(--primary-bg) border-box;
+  color: var(--primary-text);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  :where(button)[data-variant='primary']:hover:not(:disabled) {
+    filter: brightness(0.9);
+  }
+}
+
+/* An action that stops or removes something: data-variant="danger". */
+:where(button)[data-variant='danger'] {
+  background: transparent;
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+
+@media (hover: hover) {
+  :where(button)[data-variant='danger']:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 18%, transparent);
+    border-color: var(--danger);
+  }
+}
+
+:where(button, input, select, textarea):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:where(:not(.xterm-helper-textarea)):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Error messages. */
+[role='alert'] {
+  color: var(--danger);
 }
 
 /* No pull-to-reload, on any screen: pulling down past the top of the page, or past the end of
@@ -18,6 +169,18 @@ body {
 
 body {
   margin: 0;
+}
+
+/* The bars at the top of the phone layout: little padding on their own controls, not on those of
+   the menus and panels they open, to leave the room to the Project switcher and the titles. */
+@media (max-width: 600px) {
+  :where(header button:not(nav *, section *)) {
+    padding-inline: 0.3rem;
+  }
+
+  :where(header select:not(nav *, section *)) {
+    padding-inline: 0.2rem;
+  }
 }
 
 /* The Task panel, dialogs and forms in the phone layout: nothing in them is wider than they are,

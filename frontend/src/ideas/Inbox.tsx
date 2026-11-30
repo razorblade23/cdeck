@@ -92,7 +92,7 @@ function IdeaRow({ idea, projects }: { idea: Idea; projects: Project[] }) {
             <PromoteDialog idea={idea} projects={projects} onClose={() => setPromoting(false)} />
           )}
           {drop.error && (
-            <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+            <p role="alert" style={{ margin: 0 }}>
               {drop.error.message}
             </p>
           )}
@@ -148,12 +148,12 @@ function EditIdea(props: { idea: Idea; projects: Project[]; onDone: () => void }
         </select>
       </label>
       {update.error && (
-        <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+        <p role="alert" style={{ margin: 0 }}>
           {update.error.message}
         </p>
       )}
       <div style={{ display: 'flex', gap: 6 }}>
-        <button type="submit" disabled={update.isPending}>
+        <button type="submit" data-variant="primary" disabled={update.isPending}>
           Save
         </button>
         <button type="button" onClick={props.onDone}>

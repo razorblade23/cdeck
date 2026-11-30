@@ -62,6 +62,7 @@ export function ColumnTabs(props: {
                   color: 'inherit',
                   background: selected ? '#8882' : 'transparent',
                   border: 'none',
+                  borderRadius: 0,
                   borderBottom: selected ? '3px solid' : '3px solid #8884',
                 }}
               >

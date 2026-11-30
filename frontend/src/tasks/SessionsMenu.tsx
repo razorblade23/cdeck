@@ -86,7 +86,7 @@ export function SessionsMenu({
           </header>
           {sessions === undefined && <p>Loading…</p>}
           {sessions && sessions.error !== null && (
-            <p role="alert" style={{ color: 'crimson' }}>
+            <p role="alert">
               {sessions.error}
             </p>
           )}

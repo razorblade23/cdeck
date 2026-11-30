@@ -28,7 +28,7 @@ export function StopOnDoneDialog({ title, onConfirm, onCancel }: Props) {
           "{title}" is moving to Done while Claude Code is still running.
         </p>
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="submit" autoFocus>
+          <button type="submit" data-variant="danger" autoFocus>
             Stop
           </button>
           <button type="button" onClick={() => onConfirm(false)}>

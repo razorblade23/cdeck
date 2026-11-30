@@ -46,7 +46,7 @@ export function SyncNow({ projectId }: { projectId: number }) {
         </small>
       )}
       {error && (
-        <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
+        <p role="alert" style={{ overflowWrap: 'anywhere' }}>
           Sync failed: {error}
         </p>
       )}

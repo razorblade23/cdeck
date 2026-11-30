@@ -106,12 +106,12 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
           </select>
         </label>
         {capture.error && (
-          <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+          <p role="alert" style={{ margin: 0 }}>
             {capture.error.message}
           </p>
         )}
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="submit" disabled={capture.isPending}>
+          <button type="submit" data-variant="primary" disabled={capture.isPending}>
             Capture
           </button>
           <button type="button" onClick={onClose}>

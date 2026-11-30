@@ -152,7 +152,7 @@ export function Board(props: {
       )}
       {refusal && <SessionError {...refusal} />}
       {board.data.sessions_error && (
-        <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
+        <p role="alert" style={{ overflowWrap: 'anywhere' }}>
           Sessions are unavailable: {board.data.sessions_error}
         </p>
       )}
@@ -265,7 +265,7 @@ function MoveError({ message, scrollTo }: { message: string; scrollTo: boolean }
     if (scrollTo) alert.current?.scrollIntoView({ block: 'nearest' })
   }, [scrollTo])
   return (
-    <p ref={alert} role="alert" style={{ color: 'crimson' }}>
+    <p ref={alert} role="alert">
       Could not move the Task: {message}
     </p>
   )
@@ -491,12 +491,12 @@ function NewTask(props: {
         rows={3}
       />
       {create.error && !wipRefusal(create.error) && (
-        <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+        <p role="alert" style={{ margin: 0 }}>
           {create.error.message}
         </p>
       )}
       <div style={{ display: 'flex', gap: 6 }}>
-        <button type="submit" disabled={create.isPending}>
+        <button type="submit" data-variant="primary" disabled={create.isPending}>
           Add
         </button>
         <button type="button" onClick={props.onDone}>
