@@ -246,6 +246,8 @@ def _apply(
 ) -> tuple[SyncStatus, list[int], list[tuple[int, int]]]:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
+    The database is not queried after that commit, as a failure then would lose what is returned.
+
     Returns the Project's new status, the ids of the Tasks it moved to Done and, as (Task id,
     Issue number), the Tasks still to be removed with their Worktrees.
 
@@ -288,11 +290,12 @@ def _apply(
         project.last_synced_at = utcnow()
         project.last_sync_error = None
         session.add(project)
+        status = _status_of(project)  # now: the commit expires the Project
         session.commit()
     except Exception:
         session.rollback()
         raise
-    return _status_of(project), finished, with_worktree
+    return status, finished, with_worktree
 
 
 def _see_open(session: Session, task: Task) -> None:

@@ -3,7 +3,10 @@ Worktree has unfinished work.
 """
 
 import logging
+import sqlite3
+from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Event
 
 import pytest
 from fake_git import FakeGit
@@ -11,6 +14,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
+from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from test_archiving import archive, unarchive
 from test_sync import REPO, refuse_to_save_sync_errors, sync, sync_status, unexpected
@@ -413,3 +417,55 @@ def test_no_sync_error_is_saved_for_a_project_changed_since_the_read_began(
         assert unarchive(client, project["id"]).status_code == 200
     assert sync_status(client, project["id"])["last_error"] is None
     assert_kept(client, task, worktree)
+
+
+def fail_reads_once_a_sync_is_applied(client: TestClient) -> Event:
+    """From the commit that applies the next successful Sync until the write lock is next taken,
+    make every database read fail, as a locked database would. Returns what is set at that commit.
+    """
+    applied = Event()
+    applying = failing = False
+
+    def before_statement(conn, cursor, statement: str, *args) -> None:
+        nonlocal applying, failing
+        if statement.startswith("UPDATE project SET last_synced_at"):
+            applying = True
+        elif statement == "UPDATE project SET id = id WHERE 0":  # `lock_out_other_changes`
+            failing = False
+        elif failing and statement.startswith("SELECT"):
+            raise sqlite3.OperationalError("database is locked")
+
+    def on_commit(conn) -> None:
+        nonlocal applying, failing
+        if applying:
+            applying, failing = False, True
+            applied.set()
+
+    event.listen(client.app.state.engine, "before_cursor_execute", before_statement)
+    event.listen(client.app.state.engine, "commit", on_commit)
+    return applied
+
+
+def test_a_database_that_cannot_be_read_once_a_sync_is_applied_costs_no_worktree_removal(
+    client: TestClient, github: FakeGitHub, session_host: FakeSessionHost, project: dict
+) -> None:
+    [(done, done_worktree), (abandoned, abandoned_worktree)] = with_worktrees(
+        client, github, session_host, project, 1, 2
+    )
+    before = sync_status(client, project["id"])
+    github.close_issue(REPO, 1, "completed")
+    github.close_issue(REPO, 2, "not_planned")
+    applied = fail_reads_once_a_sync_is_applied(client)
+
+    status = sync(client, project["id"])
+
+    assert applied.is_set()
+    assert status["last_error"] is None
+    assert status == sync_status(client, project["id"])
+    last_synced_at = datetime.fromisoformat(status["last_synced_at"])
+    assert last_synced_at > datetime.fromisoformat(before["last_synced_at"])
+    assert last_synced_at.utcoffset() == timedelta(0)
+    assert client.get(f"/api/tasks/{done['id']}").json()["worktree_path"] is None
+    assert not done_worktree.exists()
+    assert client.get(f"/api/tasks/{abandoned['id']}").status_code == 404
+    assert not abandoned_worktree.exists()
