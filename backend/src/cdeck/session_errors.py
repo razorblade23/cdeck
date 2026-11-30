@@ -1,4 +1,4 @@
-"""What the Session host adapter raises."""
+"""What the Session host and the Agent interfaces raise."""
 
 
 class SessionHostError(Exception):

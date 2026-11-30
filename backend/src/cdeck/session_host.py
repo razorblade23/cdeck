@@ -1,8 +1,7 @@
-"""The Session host adapter: the only code that talks to tmux and `claude`, along with its other
-parts: `cdeck.session_hook` and `cdeck.session_status_line`, which run inside a Session,
-`cdeck.exchange_files`, which holds the exchanges that Sessions save, `cdeck.image_files`, which
-holds the images pasted into them, `cdeck.condensing`, which has `claude` condense an exchange, and
-`cdeck.skill_listing`, which has `claude` list its skills.
+"""The Session host adapter: the only code that talks to tmux and runs Sessions of `claude`, along
+with its other parts: `cdeck.session_hook` and `cdeck.session_status_line`, which run inside a
+Session, `cdeck.exchange_files`, which holds the exchanges that Sessions save, and
+`cdeck.image_files`, which holds the images pasted into them.
 
 A Session here is a Session of the glossary, one live run of Claude Code, not a database session.
 Each one is the tmux session named `task-<task id>`, for as long as Claude Code's own pane is in it.
@@ -24,14 +23,14 @@ import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from threading import Event
 from typing import Protocol
 from uuid import uuid4
 
-from cdeck import condensing, session_hook, session_status_line, skill_listing
+from cdeck import session_hook, session_status_line
+from cdeck.agents.claude_code.program import find_claude
 from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
 from cdeck.image_files import ImageFiles
-from cdeck.session_errors import CondensingUnfinished, SessionHostError
+from cdeck.session_errors import SessionHostError
 from cdeck.session_hook import (
     CLAUDE_PANE,
     CONVERSATION,
@@ -40,12 +39,11 @@ from cdeck.session_hook import (
     SessionState,
 )
 from cdeck.session_status_line import SETTING_SOURCES, USAGE
-from cdeck.skill_listing import Skill
+from cdeck.working_dirs import check_working_dir
 
 __all__ = [
     "MAX_ARGUMENT_BYTES",
     "Attachment",
-    "CondensingUnfinished",
     "Conversation",
     "Exchange",
     "LimitUse",
@@ -56,7 +54,6 @@ __all__ = [
     "SessionHost",
     "SessionHostError",
     "SessionState",
-    "Skill",
     "TmuxSessionHost",
     "Usage",
 ]
@@ -187,27 +184,6 @@ class SessionHost(Protocol):
         """Remove an exchange that has been dealt with. One already gone is not an error.
 
         Raises SessionHostError if it can't be removed.
-        """
-        ...
-
-    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
-        """Condense the exchange, with the model of this name, into the text of a Handoff note
-        of at most two short lines: where the work stands, then the next step. This takes a
-        while. Setting `stop` cuts it short, ending whatever it runs.
-
-        Raises SessionHostError if no note comes of it, as CondensingUnfinished if that is
-        because it was cut short, by `stop` or from outside.
-        """
-        ...
-
-    def list_skills(self, working_dir: str | None, stop: Event | None = None) -> list[Skill]:
-        """The skills Claude Code lists in `working_dir`, custom slash commands included and
-        those it marks as built-in left out, each name once. With no directory, those it lists
-        regardless of Project. Listing sends no prompt, saves no conversation, runs no hooks and
-        starts no MCP servers. This takes a moment. Setting `stop` cuts it short, ending whatever
-        it runs.
-
-        Raises SessionHostError if they can't be listed, as when cut short.
         """
         ...
 
@@ -365,10 +341,7 @@ class TmuxSessionHost:
     `--settings` among them is combined with cdeck's own.
     `exchange_dir` is the directory, cdeck's own, where Sessions save their exchanges; by default
     one in the user's data directory. The images pasted into Sessions are kept in `images`, next to
-    it. An exchange is condensed by a `claude` of its own, run
-    there, which gets none of `claude_args` and is ended after `condense_timeout_seconds`.
-    Skills are listed by another, which gets none of `claude_args` either and is ended after
-    `listing_timeout_seconds`; the global ones in an empty directory next to `exchange_dir`.
+    it.
     """
 
     def __init__(
@@ -380,23 +353,17 @@ class TmuxSessionHost:
         config_file: str | None = None,
         watch_seconds: float = WATCH_SECONDS,
         exchange_dir: str | os.PathLike[str] | None = None,
-        condense_timeout_seconds: float = condensing.TIMEOUT_SECONDS,
-        listing_timeout_seconds: float = skill_listing.TIMEOUT_SECONDS,
     ) -> None:
         self._claude_command = claude_command
         self._claude_args = shlex.split(claude_args)
         self._socket = [] if socket_name is None else ["-L", socket_name]
         self._config = [] if config_file is None else ["-f", config_file]
         self._watch_seconds = watch_seconds
-        self._condense_timeout_seconds = condense_timeout_seconds
-        self._listing_timeout_seconds = listing_timeout_seconds
         self._exchanges = ExchangeFiles(exchange_dir)
         data_dir = os.path.dirname(self._exchanges.directory)
         self._images = ImageFiles(os.path.join(data_dir, "images"))
         # Where the settings cdeck has combined with a file of the user's are saved.
         self._settings_dir = os.path.join(data_dir, "settings")
-        # Nothing is ever put in it, so that no Project's skills are listed there.
-        self._global_listing_dir = os.path.join(data_dir, "global-skills")
 
     def launch(
         self,
@@ -406,8 +373,8 @@ class TmuxSessionHost:
         on_open: Callable[[], object] = lambda: None,
     ) -> None:
         # tmux and exec report none of these, or not plainly, so they are checked here.
-        _check_working_dir(working_dir)
-        claude = self._find_claude()
+        check_working_dir(working_dir)
+        claude = find_claude(self._claude_command)
         destination = ExchangeDestination(
             self._exchanges.directory, uuid4().hex, task_id, time.time()
         )
@@ -464,35 +431,6 @@ class TmuxSessionHost:
     def discard_exchange(self, exchange: Exchange) -> None:
         self._exchanges.discard(exchange)
 
-    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
-        return condensing.condense(
-            self._find_claude(),
-            exchange,
-            model,
-            # Away from any Project, so that nothing of one is read.
-            directory=self._exchanges.directory,
-            timeout_seconds=self._condense_timeout_seconds,
-            stop=stop or Event(),
-        )
-
-    def list_skills(self, working_dir: str | None, stop: Event | None = None) -> list[Skill]:
-        if working_dir is None:
-            working_dir = self._global_listing_dir
-            try:
-                os.makedirs(working_dir, mode=0o700, exist_ok=True)
-            except OSError as error:
-                raise SessionHostError(
-                    f"Could not make the directory {working_dir}: {error}"
-                ) from error
-        else:
-            _check_working_dir(working_dir)
-        return skill_listing.list_skills(
-            self._find_claude(),
-            working_dir,
-            timeout_seconds=self._listing_timeout_seconds,
-            stop=stop or Event(),
-        )
-
     def attach(self, task_id: int, columns: int, rows: int) -> Attachment:
         tmux = shutil.which("tmux")
         if tmux is None:
@@ -542,18 +480,6 @@ class TmuxSessionHost:
         # `=` makes tmux match the name exactly; unquoted, zsh would expand it.
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
         return f"tmux {socket}attach -t '={_session_name(task_id)}'"
-
-    def _find_claude(self) -> str:
-        """The absolute path of `claude`.
-
-        Raises SessionHostError if there is none to run.
-        """
-        claude = shutil.which(self._claude_command)
-        if claude is None:
-            raise SessionHostError(
-                f"{self._claude_command} is not installed or not on cdeck's PATH."
-            )
-        return os.path.abspath(claude)
 
     def _claude_environment(self) -> dict[str, str]:
         """The environment a new Session's `claude` gets, as far as it can be told: that of the
@@ -1108,14 +1034,6 @@ def _reported_state(recorded: str) -> ReportedState | None:
         return None
     state, since = found
     return ReportedState(state, datetime.fromtimestamp(since, UTC))
-
-
-def _check_working_dir(working_dir: str) -> None:
-    """Refuse a working directory `claude` could not be run in."""
-    if not os.path.isdir(working_dir):
-        raise SessionHostError(f"The working directory {working_dir} does not exist.")
-    if not os.access(working_dir, os.X_OK):
-        raise SessionHostError(f"The working directory {working_dir} cannot be entered.")
 
 
 def _check_arguments(argv: list[str]) -> None:

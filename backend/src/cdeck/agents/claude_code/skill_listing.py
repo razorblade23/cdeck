@@ -1,5 +1,5 @@
-"""Part of the Session host adapter: the call to a `claude` of its own that lists the skills
-Claude Code offers in a directory.
+"""The Claude Code adapter's skill listing: the call to a `claude` of its own that lists the
+skills Claude Code offers in a directory.
 
 It speaks the control protocol of the Agent SDK, which is not a documented interface of the
 command line: one `initialize` request, answered with the commands there are. No prompt is sent,
@@ -7,12 +7,16 @@ so no model is asked.
 """
 
 import json
+import os
 import subprocess
-from dataclasses import dataclass
 from threading import Event
 
-from cdeck import condensing
+from cdeck.agents.claude_code import condensing
+from cdeck.agents.claude_code.program import find_claude
+from cdeck.agents.skill_lister import Skill
+from cdeck.data_dir import data_directory
 from cdeck.session_errors import SessionHostError
+from cdeck.working_dirs import check_working_dir
 
 TIMEOUT_SECONDS = 20.0
 MAX_ERROR_CHARACTERS = 500  # of what a failed listing printed, for the user
@@ -33,12 +37,43 @@ REQUEST = {
 }
 
 
-@dataclass(frozen=True)
-class Skill:
-    """A skill as Claude Code lists it, custom slash commands included."""
+class ClaudeCodeSkillLister:
+    """Lists skills by a `claude` of its own, which gets none of the extra arguments for Sessions
+    and is ended after `timeout_seconds`. The global ones are listed in `global_listing_dir`,
+    which is made if need be; by default one in the user's data directory.
+    """
 
-    name: str  # what follows the `/` that invokes it, such as `plugin:skill`
-    description: str
+    def __init__(
+        self,
+        *,
+        claude_command: str = "claude",
+        global_listing_dir: str | os.PathLike[str] | None = None,
+        timeout_seconds: float = TIMEOUT_SECONDS,
+    ) -> None:
+        self._claude_command = claude_command
+        # Nothing is ever put in it, so that no Project's skills are listed there.
+        self._global_listing_dir = os.path.abspath(
+            global_listing_dir or os.path.join(data_directory(), "global-skills")
+        )
+        self._timeout_seconds = timeout_seconds
+
+    def list_skills(self, working_dir: str | None, stop: Event | None = None) -> list[Skill]:
+        if working_dir is None:
+            working_dir = self._global_listing_dir
+            try:
+                os.makedirs(working_dir, mode=0o700, exist_ok=True)
+            except OSError as error:
+                raise SessionHostError(
+                    f"Could not make the directory {working_dir}: {error}"
+                ) from error
+        else:
+            check_working_dir(working_dir)
+        return list_skills(
+            find_claude(self._claude_command),
+            working_dir,
+            timeout_seconds=self._timeout_seconds,
+            stop=stop or Event(),
+        )
 
 
 def list_skills(claude: str, directory: str, *, timeout_seconds: float, stop: Event) -> list[Skill]:

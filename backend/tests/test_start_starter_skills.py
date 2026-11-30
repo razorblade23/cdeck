@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
+from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from helpers import live_ids
 from httpx2 import Response
@@ -67,7 +68,7 @@ def test_without_a_skill_the_prompt_is_unchanged(
 
 
 def test_a_start_with_a_skill_does_not_ask_claude_code_for_its_skills(
-    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+    client: TestClient, session_host: FakeSessionHost, skill_lister: FakeSkillLister, tmp_path: Path
 ) -> None:
     # Listed by nothing: the fake Claude Code has no skills at all.
     project = make_project(client, tmp_path)
@@ -77,7 +78,7 @@ def test_a_start_with_a_skill_does_not_ask_claude_code_for_its_skills(
     started(client, task["id"], starter_skill="long-gone")
 
     assert prompt(session_host) == "/long-gone Task: Mine"
-    assert session_host.skill_listings == []
+    assert skill_lister.skill_listings == []
 
 
 def test_a_skill_that_is_both_global_and_the_projects_is_accepted(

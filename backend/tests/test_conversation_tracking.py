@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fake_condenser import FakeCondenser
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
@@ -129,11 +130,18 @@ def test_stop_it_and_continue_keeps_a_switch_made_shortly_before_the_old_session
 
 
 def watching_app(
-    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, **changes: object
+    tmp_path: Path,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    condenser: FakeCondenser | None = None,
+    **changes: object,
 ) -> TestClient:
     """The app, watching the Session host closely, with no page open on it."""
     settings = make_settings(tmp_path, allowed_hosts="testserver", **changes)
-    return TestClient(create_app(settings, github=github, session_host=session_host))
+    app = create_app(
+        settings, github=github, session_host=session_host, condenser=condenser or FakeCondenser()
+    )
+    return TestClient(app)
 
 
 @pytest.fixture

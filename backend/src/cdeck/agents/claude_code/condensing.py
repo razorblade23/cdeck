@@ -1,5 +1,5 @@
-"""Part of the Session host adapter: the call to a `claude` of its own that condenses an exchange
-into the text of a Handoff note.
+"""The Claude Code adapter's condensing: the call to a `claude` of its own that condenses an
+exchange into the text of a Handoff note.
 """
 
 import contextlib
@@ -9,7 +9,8 @@ import subprocess
 import time
 from threading import Event
 
-from cdeck.exchange_files import Exchange
+from cdeck.agents.claude_code.program import find_claude
+from cdeck.exchange_files import Exchange, ExchangeFiles
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
 
 TIMEOUT_SECONDS = 60.0
@@ -37,6 +38,34 @@ INSTRUCTIONS = (
     "else: first where the work stands, then the next step. No headings, labels, bullets or "
     "Markdown."
 )
+
+
+class ClaudeCodeCondenser:
+    """Condenses an exchange by a `claude` of its own, run in `directory`, away from any Project;
+    by default the one where Sessions save their exchanges. It gets none of the extra arguments
+    for Sessions, and is ended after `timeout_seconds`.
+    """
+
+    def __init__(
+        self,
+        *,
+        claude_command: str = "claude",
+        directory: str | os.PathLike[str] | None = None,
+        timeout_seconds: float = TIMEOUT_SECONDS,
+    ) -> None:
+        self._claude_command = claude_command
+        self._directory = ExchangeFiles(directory).directory
+        self._timeout_seconds = timeout_seconds
+
+    def condense(self, exchange: Exchange, model: str, stop: Event | None = None) -> str:
+        return condense(
+            find_claude(self._claude_command),
+            exchange,
+            model,
+            directory=self._directory,
+            timeout_seconds=self._timeout_seconds,
+            stop=stop or Event(),
+        )
 
 
 def condense(
