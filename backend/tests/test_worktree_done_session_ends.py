@@ -131,7 +131,7 @@ def test_a_done_tasks_session_stopped_to_continue_with_another_removes_its_workt
     if not launches:
         session_host.launch_failure = "claude exited"
 
-    response = start(client, other["id"], stop_other_session=True)
+    response = start(client, other["id"], stop_session_task_ids=[done["id"]])
 
     assert response.status_code == (200 if launches else 409), response.text
     assert shown_worktree(client, done["id"]) == (None, False)

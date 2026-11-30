@@ -8,7 +8,7 @@ import pytest
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from helpers import moved
+from helpers import live_ids, moved
 from test_archiving import archive
 from test_projects import make_project
 from test_start import start, started
@@ -421,37 +421,49 @@ def test_a_task_moved_to_done_while_its_comments_are_read_is_not_started(
     assert session_host.launches == []
 
 
-@pytest.mark.parametrize("had_one", [False, True], ids=["none before", "another than before"])
+@pytest.mark.parametrize("earlier", ["none", "ended", "still live"])
 def test_a_session_that_appears_while_the_comments_are_read_is_not_stopped(
     client: TestClient,
     github: FakeGitHub,
     session_host: FakeSessionHost,
     project: dict,
-    had_one: bool,
+    earlier: str,
 ) -> None:
     task = linked_task(client, github, project)
     confirmed = make_task(client, project["id"], "confirmed")
     newcomer = make_task(client, project["id"], "newcomer")
-    if had_one:
+    if earlier != "none":
         session_host.open(confirmed["id"])
 
     def meanwhile() -> None:
-        if had_one:
+        if earlier == "ended":
             session_host.end(confirmed["id"])
         session_host.open(newcomer["id"])
 
     github.during_fetch = meanwhile
 
-    response = start(client, task["id"], stop_other_session=True)
+    response = start(client, task["id"], stop_session_task_ids=[confirmed["id"]])
 
     assert response.status_code == 409
     refusal = response.json()
     assert refusal["reason"] == "project_busy"
-    assert refusal["holding_task_id"] == newcomer["id"]
-    assert refusal["holding_task_title"] == "newcomer"
-    assert [s.task_id for s in session_host.live_sessions()] == [newcomer["id"]]
+    holders = [confirmed, newcomer] if earlier == "still live" else [newcomer]
+    assert refusal["holding_tasks"] == [{"id": t["id"], "title": t["title"]} for t in holders]
+    assert live_ids(session_host) == [t["id"] for t in holders]
     assert session_host.launches == []
     assert board(client, project["id"])["now"] == []
+
+
+def test_a_confirmed_task_that_gets_a_session_while_the_comments_are_read_has_it_stopped(
+    client: TestClient, github: FakeGitHub, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = linked_task(client, github, project)
+    holder = make_task(client, project["id"], "holder")
+    github.during_fetch = lambda: session_host.open(holder["id"])
+
+    started(client, task["id"], stop_session_task_ids=[holder["id"]])
+
+    assert live_ids(session_host) == [task["id"]]
 
 
 def test_a_session_that_was_there_before_the_comments_were_read_is_stopped(
@@ -461,7 +473,7 @@ def test_a_session_that_was_there_before_the_comments_were_read_is_stopped(
     holder = make_task(client, project["id"], "holder")
     session_host.open(holder["id"])
 
-    started(client, task["id"], stop_other_session=True)
+    started(client, task["id"], stop_session_task_ids=[holder["id"]])
 
     assert [s.task_id for s in session_host.live_sessions()] == [task["id"]]
 

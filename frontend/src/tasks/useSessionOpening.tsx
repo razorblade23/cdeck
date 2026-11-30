@@ -5,6 +5,7 @@ import {
   launchFailed,
   useOpenSession,
   wipRefusal,
+  type HoldingTask,
   type NowTask,
   type OpenSessionRequest,
   type SwapDestination,
@@ -18,10 +19,10 @@ type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
 /** A refused request, waiting for the user to pick a Task to swap out. */
 export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
 /**
- * A Start or Resume refused for a busy Project, waiting to hear whether to Stop the Session holding
- * it.
+ * A Start or Resume refused for a busy Project, waiting to hear whether to Stop the Sessions
+ * holding it.
  */
-type PendingStop = { holdingTitle: string; confirm: () => void }
+type PendingStop = { holdingTasks: HoldingTask[]; confirm: () => void }
 /**
  * A Start waiting to hear which of these Starter skills, if any, is to open it. `turn` tells one
  * asking from the next.
@@ -31,7 +32,7 @@ type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: numb
 /**
  * The Start and Resume flow of every page: a Start in a Project with Starter skills first asks
  * which to use, if any. Then a full Now asks for a Swap, and a busy Project whether to stop its
- * Session and continue.
+ * Sessions and continue.
  *
  * `dialogs` is to be rendered, and asks those questions; `askForSwap` has it ask for a Swap on
  * behalf of another request too, which gives up a Start still to be asked about its skill.
@@ -68,11 +69,12 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
         if (nowTasks) {
           setPendingSwap({ nowTasks, retry: (swap) => openSession({ ...request, ...swap }) })
         }
-        const holdingTitle = busyRefusal(error)
-        if (holdingTitle !== null) {
+        const holdingTasks = busyRefusal(error)
+        if (holdingTasks) {
           setPendingStop({
-            holdingTitle,
-            confirm: () => openSession({ ...request, stop_other_session: true }),
+            holdingTasks,
+            confirm: () =>
+              openSession({ ...request, stop_session_task_ids: holdingTasks.map((task) => task.id) }),
           })
         }
       },
@@ -131,7 +133,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
         taskId: task.id,
         projectId: task.project_id,
         resume,
-        stop_other_session: false,
+        stop_session_task_ids: [],
       }
       if (resume) openSession(request)
       else void start(request)
@@ -159,7 +161,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
         ),
         onStartFresh: unread.taskId === unresumed?.taskId ? startFresh : undefined,
       }
-    : session.isError && !wipRefusal(session.error) && busyRefusal(session.error) === null
+    : session.isError && !wipRefusal(session.error) && !busyRefusal(session.error)
       ? { error: session.error, onStartFresh: startFresh }
       : null
 
@@ -188,7 +190,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       )}
       {pendingStop && (
         <StopAndContinueDialog
-          holdingTitle={pendingStop.holdingTitle}
+          holdingTasks={pendingStop.holdingTasks}
           onCancel={() => setPendingStop(null)}
           onConfirm={() => {
             pendingStop.confirm()

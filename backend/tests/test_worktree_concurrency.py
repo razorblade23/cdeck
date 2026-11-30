@@ -3,6 +3,7 @@
 Requests here overlap, so the app runs on a database file, as in `test_start_concurrency`.
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -12,10 +13,11 @@ from fastapi.testclient import TestClient
 from helpers import live_ids, move
 from httpx2 import Response
 from test_projects import make_project
+from test_resume import placed
 from test_start import start, started
 from test_start_concurrency import Meanwhile
 from test_tasks import board, make_task, titles
-from worktree_helpers import shown, update, updated, while_adding
+from worktree_helpers import run_once, shown, update, updated, while_adding
 
 pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
 
@@ -77,18 +79,16 @@ def test_a_session_appearing_while_a_worktree_is_made_runs_on_beside_the_new_one
     wanted = make_task(client, project["id"], "wanted")
     git.during_add = lambda: session_host.open(newcomer["id"])
 
-    started(client, wanted["id"], stop_other_session=stopping)
+    started(client, wanted["id"], stop_session_task_ids=[newcomer["id"]] if stopping else [])
 
     assert live_ids(session_host) == [newcomer["id"], wanted["id"]]
 
 
-@pytest.mark.parametrize("stopping", [False, True], ids=["plain", "Stop it and continue"])
 def test_switched_off_while_a_worktree_is_made_no_second_session_joins_the_main_checkout(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
     project: dict,
-    stopping: bool,
 ) -> None:
     switch = f"/api/projects/{project['id']}"
     client.patch(switch, json={"parallel_sessions": False})
@@ -98,13 +98,58 @@ def test_switched_off_while_a_worktree_is_made_no_second_session_joins_the_main_
     wanted = make_task(client, project["id"], "wanted")
     while_adding(git, lambda: client.patch(switch, json={"parallel_sessions": False}))
 
-    response = start(client, wanted["id"], stop_other_session=stopping)
+    response = start(client, wanted["id"])
 
     assert (response.status_code, response.json()["reason"]) == (409, "project_busy")
     assert live_ids(session_host) == [holder["id"]]
     assert [launch.task_id for launch in session_host.launches] == [holder["id"]]
     assert git.worktrees == {}
     assert git.branches == {}
+
+
+def test_switched_off_while_a_worktree_is_made_a_confirmed_session_is_stopped(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    switch = f"/api/projects/{project['id']}"
+    client.patch(switch, json={"parallel_sessions": False})
+    holder = make_task(client, project["id"], "holder")
+    started(client, holder["id"])  # in the main checkout
+    client.patch(switch, json={"parallel_sessions": True})
+    wanted = make_task(client, project["id"], "wanted")
+    while_adding(git, lambda: client.patch(switch, json={"parallel_sessions": False}))
+
+    started(client, wanted["id"], stop_session_task_ids=[holder["id"]])
+
+    assert session_host.live_at_launches[-1] == [wanted["id"]]
+    assert session_host.launches[-1].working_dir == project["working_dir"]
+    assert git.worktrees == {}
+    assert git.branches == {}
+
+
+def test_a_session_on_an_unconfirmed_task_that_appears_while_a_worktree_is_made_is_not_stopped(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    wanted = make_task(client, project["id"], "wanted")
+    shutil.rmtree(run_once(client, session_host, wanted["id"]))  # so that one is made again
+    updated(client, project["id"], parallel_sessions=False)
+    holder = make_task(client, project["id"], "holder")
+    newcomer = make_task(client, project["id"], "newcomer")
+    started(client, holder["id"])
+    git.during_add = lambda: session_host.open(newcomer["id"])
+    before, launches = placed(client, project["id"]), list(session_host.launches)
+
+    response = start(client, wanted["id"], stop_session_task_ids=[holder["id"]])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "project_busy")
+    assert response.json()["holding_tasks"] == [
+        {"id": holder["id"], "title": "holder"},
+        {"id": newcomer["id"], "title": "newcomer"},
+    ]
+    assert live_ids(session_host) == [holder["id"], newcomer["id"]]
+    assert session_host.launches == launches
+    assert placed(client, project["id"]) == before
+    assert git.during_add is None  # the Session did appear while a Worktree was being made
+    assert git.worktrees == {}
 
 
 def test_a_task_moved_while_its_worktree_is_made_stays_where_it_was_moved(

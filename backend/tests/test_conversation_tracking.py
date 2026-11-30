@@ -98,7 +98,7 @@ def test_stop_it_and_continue_keeps_the_stopped_sessions_conversation(
     session_host.report_conversation(holder["id"], SWITCHED)
     session_host.launch_failure = "Claude Code exited." if failing else None
 
-    response = start(client, wanted["id"], stop_other_session=True)
+    response = start(client, wanted["id"], stop_session_task_ids=[holder["id"]])
 
     assert response.status_code == (409 if failing else 200), response.text
     session_host.launch_failure = None
@@ -123,7 +123,7 @@ def test_stop_it_and_continue_keeps_a_switch_made_shortly_before_the_old_session
     # Between the request's first look at the Sessions and its stopping the old one.
     session_host.during_listing = switch_after_the_next_listing
 
-    started(client, wanted["id"], stop_other_session=True)
+    started(client, wanted["id"], stop_session_task_ids=[holder["id"]])
 
     session_host.end(wanted["id"])
     assert resumed_id(client, session_host, holder["id"]) == SWITCHED

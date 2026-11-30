@@ -279,7 +279,7 @@ def test_an_opening_that_stops_a_done_tasks_session_does_not_wait_for_a_taken_tu
     kept = KeptTurn(project["id"])
     monkeypatch.setattr(sessions, "turn_to_open", lambda _: kept)
     published = Published(client)
-    meanwhile = Meanwhile(lambda: open_(client, other["id"], stop_other_session=True))
+    meanwhile = Meanwhile(lambda: open_(client, other["id"], stop_session_task_ids=[done["id"]]))
 
     meanwhile()
     answered_at_once = meanwhile.got_through
