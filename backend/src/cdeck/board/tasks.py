@@ -511,7 +511,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     now_holds.note_leaving(session, task.id)
     session.delete(task)
     if live:
-        session.flush()  # nothing may be left to fail in the database once Claude is stopped
+        session.flush()  # nothing may be left to fail in the database once the Agent is stopped
         end_session(host, task_id)  # first: no Session may outlive its Task
     session.commit()
 

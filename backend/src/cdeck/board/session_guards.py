@@ -85,7 +85,7 @@ def end_session_storing_conversation(db: Session, host: SessionHost, task_id: in
     The caller holds the database's write lock, and commits once this returns.
     """
     store_conversations(db, read_reported_conversations(host))
-    db.flush()  # nothing may be left to fail in the database once Claude is stopped
+    db.flush()  # nothing may be left to fail in the database once the Agent is stopped
     end_session(host, task_id)
 
 

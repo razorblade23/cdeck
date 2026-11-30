@@ -21,7 +21,7 @@ from test_start import start, started
 from test_tasks import board, make_task
 from worktree_helpers import break_it, directory, run_once, updated
 
-from cdeck.board.claude_sessions import start_session
+from cdeck.board.sessions import start_session
 
 pytestmark = pytest.mark.parallel_sessions
 

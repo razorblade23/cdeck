@@ -1,7 +1,7 @@
-"""The skills Claude Code lists, and which of them are switched on as Starter skills.
+"""The skills the Agent lists, and which of them are switched on as Starter skills.
 
 A Starter skill is switched on globally, for every Project, or for one Project. A skill that
-Claude Code lists globally is switched on globally or not at all: once a listing shows a skill to
+the Agent lists globally is switched on globally or not at all: once a listing shows a skill to
 be global, the Projects' own Starter skills of that name are removed.
 """
 
@@ -26,7 +26,7 @@ def list_starter_skills(session: Session) -> list[StarterSkill]:
 
 def is_offered(session: Session, project_id: int, name: str) -> bool:
     """Whether a Start in the Project offers the skill of this name: it is a Starter skill
-    globally or of that Project. Claude Code is not asked.
+    globally or of that Project. The Agent is not asked.
     """
     query = select(StarterSkill).where(
         or_(col(StarterSkill.project_id).is_(None), col(StarterSkill.project_id) == project_id),
@@ -40,7 +40,7 @@ def set_starter_skill(session: Session, project_id: int | None, name: str, on: b
     """Switch the skill of this name on or off as a Starter skill, of the Project or, with none,
     globally. Switching it to what it already is changes nothing.
 
-    Claude Code is not asked, so the skill need not be listed.
+    The Agent is not asked, so the skill need not be listed.
     """
     lock_out_other_changes(session)  # what is found must still be so when saved
     if project_id is not None:
@@ -59,7 +59,7 @@ def set_starter_skill(session: Session, project_id: int | None, name: str, on: b
 def list_global_skills(
     session: Session, lister: SkillLister, on_removal: Callable[[], object], stop: Event
 ) -> list[Skill]:
-    """The skills Claude Code lists regardless of Project. The Projects' Starter skills of those
+    """The skills the Agent lists regardless of Project. The Projects' Starter skills of those
     names are removed, and `on_removal` is called if there were any.
 
     Commits the session. Listing takes a moment, and no transaction is open meanwhile. Setting
@@ -85,7 +85,7 @@ def list_project_skills(
     on_removal: Callable[[], object],
     stop: Event,
 ) -> list[Skill]:
-    """The skills Claude Code lists in the Project's working directory only, not globally.
+    """The skills the Agent lists in the Project's working directory only, not globally.
 
     This lists the global skills too, to tell them apart, with the effects of
     `list_global_skills`. Those take place even if the Project's directory then can't be listed.

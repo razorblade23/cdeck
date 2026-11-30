@@ -20,7 +20,7 @@ from typing import Literal, NamedTuple, TypedDict, get_args
 SessionState = Literal["working", "ready", "needs_input"]
 
 # A tmux pane option holding the Task's id, which tells the Agent's pane from any the user adds.
-CLAUDE_PANE = "@cdeck_claude"
+AGENT_PANE = "@cdeck_claude"
 # A tmux session option holding the Session state and when it began, as `encode_state` writes it.
 STATE = "@cdeck_state"
 # A tmux session option holding the id of the Agent's current conversation once a prompt has been
@@ -207,7 +207,7 @@ def own_session(tmux: str, *options: str) -> Iterator[tuple[str, list[str]] | No
         fcntl.flock(turn, fcntl.LOCK_EX)
         # The name comes last, as it may hold spaces.
         values = "".join(f"#{{{option}}} " for option in options)
-        fields = f"#{{session_id}} #{{{CLAUDE_PANE}}} {values}#{{session_name}}"
+        fields = f"#{{session_id}} #{{{AGENT_PANE}}} {values}#{{session_name}}"
         found = run_tmux(tmux, "display-message", "-p", "-t", pane, fields)
         session, task_id, *read = found.rstrip("\n").split(" ", len(options) + 2)
         name = read.pop()

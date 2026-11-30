@@ -14,3 +14,4 @@ Some Claude Code assumptions stay outside the adapter, for whoever adds a second
 - Usage is a context percentage and the 5-hour and weekly plan limits.
 - An image reaches the Agent as a pasted file path.
 - A conversation has an id that is known before launch.
+- A conversation id holds no space or line break, as the generic Session host splits tmux listings on spaces.

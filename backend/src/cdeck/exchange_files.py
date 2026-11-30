@@ -26,8 +26,8 @@ SAVED_NAME = re.compile(
 
 @dataclass(frozen=True)
 class Exchange:
-    """One prompt and Claude's reply to it, from the last finished turn of the main agent in a
-    Session that has ended.
+    """One prompt and the Agent's reply to it, from the last finished turn of the Agent itself, not
+    of a subagent, in a Session that has ended.
     """
 
     task_id: int
@@ -46,7 +46,7 @@ class ExchangeFiles:
     """
 
     def __init__(self, directory: str | os.PathLike[str] | None = None) -> None:
-        # Absolute, as the hooks run in the Projects' directories.
+        # Absolute, as what saves them runs in the Projects' directories.
         self.directory = os.path.abspath(directory or _default_directory())
 
     def ended(self, live_keys: Callable[[], Collection[str]]) -> list[Exchange]:
