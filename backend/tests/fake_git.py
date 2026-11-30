@@ -46,6 +46,9 @@ class FakeGit:
         self.removed: list[Path] = []
         # Set to make every `remove_worktree` fail with this message.
         self.remove_failure: str | None = None
+        # What `remove_worktree` raises for a Worktree, by its top directory, as an unexpected
+        # error would be.
+        self.remove_crashes: dict[Path, Exception] = {}
         # Called once, as `remove_worktree` is about to remove a Worktree.
         self.during_remove: Callable[[], object] | None = None
         # Set to make every Worktree's state unable to be checked, for this reason.
@@ -247,6 +250,8 @@ class FakeGit:
         hook, self.during_remove = self.during_remove, None
         if hook is not None:
             hook()
+        if Path(worktree) in self.remove_crashes:
+            raise self.remove_crashes[Path(worktree)]
         if self.remove_failure is not None:
             raise GitError(self.remove_failure)
         path = Path(worktree)

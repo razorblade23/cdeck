@@ -2,8 +2,9 @@
 
 It never ends a Session, nor removes the Task of a live one, and it never discards work: a Task it
 would remove stays while its Worktree has unfinished work. As a removal by git can't be rolled
-back, a Task with a Worktree is removed only once the rest of the Sync is committed. Then too the
-Worktree of a Task it moved to Done is removed if it can be (see `remove_done_worktree`).
+back, a Task with a Worktree is removed only once the rest of the Sync is committed, and a removal
+that fails stops none of the others. Once the rest of the Sync is committed, the Worktree of a Task
+it moved to Done is removed too, if it can be (see `remove_done_worktree`).
 """
 
 import logging
@@ -87,39 +88,48 @@ def sync_project(
     project_id: int,
 ) -> SyncStatus:
     """Sync one Project. A failure is saved in the status, whether GitHub's or an unexpected one,
-    which is also logged. What was not yet committed is rolled back.
+    which is also logged. What was not yet committed is rolled back. An unexpected error while
+    removing a Task with its Worktree is saved once the other removals have been tried.
 
-    A refusal to Sync the Project at all is raised, as is a failure to save a failure.
-    `changed` is for `remove_done_worktree`, whose attempt may outlast the Sync.
+    A refusal to Sync the Project at all is raised, as is a failure to save a failure; the
+    Worktrees of the Tasks moved to Done are attempted even then. `changed` is for
+    `remove_done_worktree`, whose attempt may outlast the Sync. It is also called before anything
+    but such a refusal is raised, as the board may have changed.
     """
     project = get_project(session, project_id)
     ensure_not_archived(project)
     repo = require_repo(project)
-    with _turn_to_sync(project_id, repo):
+    finished: list[int] = []
+    try:
         try:
-            status, finished = _read_and_apply(session, github, host, git, project_id, repo)
-        except Exception as error:
-            logger.exception("Sync of Project %s failed", project_id)
-            session.rollback()
-            return _record_failure(
-                session,
-                project_id,
-                repo,
-                f"Sync failed unexpectedly ({type(error).__name__}). "
-                "The server log has the details.",
-            )
-    for task_id in finished:  # after the turn, as git can be slow
-        remove_done_worktree(session, host, git, changed, task_id)
+            with _turn_to_sync(project_id, repo):
+                try:
+                    status, finished, with_worktree = _read_and_apply(
+                        session, github, host, project_id, repo
+                    )
+                except Exception as error:
+                    logger.exception("Sync of Project %s failed", project_id)
+                    session.rollback()
+                    return _record_failure(session, project_id, repo, _unexpected_message(error))
+                failed = _remove_with_worktrees(session, host, git, project_id, repo, with_worktree)
+                if failed is not None:
+                    status = _record_failure(session, project_id, repo, _unexpected_message(failed))
+        finally:  # what was applied stands, even if a failure could not be saved
+            for task_id in finished:  # after the turn, as git can be slow
+                remove_done_worktree(session, host, git, changed, task_id)
+    except Exception:
+        changed()  # a request that fails publishes nothing
+        raise
     return status
 
 
 def _read_and_apply(
-    session: Session, github: GitHub, host: SessionHost, git: Git, project_id: int, repo: str
-) -> tuple[SyncStatus, list[int]]:
+    session: Session, github: GitHub, host: SessionHost, project_id: int, repo: str
+) -> tuple[SyncStatus, list[int], list[tuple[int, int]]]:
     """Read `repo` and apply what was read, in the Sync's turn. A GitHub failure is saved in the
     status, and the board stays unchanged.
 
-    Returns the Project's new status and the ids of the Tasks moved to Done.
+    Returns what `_apply` does; after a GitHub failure there are no Tasks to act on.
     """
     # Which Task holds each Issue now, before the fetch.
     tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
@@ -127,11 +137,8 @@ def _read_and_apply(
     try:
         snapshot = github.snapshot(repo, tracked.keys())
     except GitHubError as error:
-        return _record_failure(session, project_id, repo, str(error)), []
-    status, finished, with_worktree = _apply(session, host, project_id, repo, snapshot, tracked)
-    for task_id, issue_number in with_worktree:
-        _remove_with_worktree(session, host, git, project_id, repo, task_id, issue_number)
-    return status, finished
+        return _record_failure(session, project_id, repo, str(error)), [], []
+    return _apply(session, host, project_id, repo, snapshot, tracked)
 
 
 @dataclass(frozen=True)
@@ -211,6 +218,11 @@ def _lock_to_save(session: Session, project_id: int, repo: str) -> tuple[Project
     if outdated:
         session.commit()  # gives up the write lock
     return project, outdated
+
+
+def _unexpected_message(error: Exception) -> str:
+    """The Sync error saved for an unexpected error."""
+    return f"Sync failed unexpectedly ({type(error).__name__}). The server log has the details."
 
 
 def _record_failure(session: Session, project_id: int, repo: str, message: str) -> SyncStatus:
@@ -328,6 +340,30 @@ def _close(
     elif recorded_closed:  # closed again: it stays in Done, but was finished anew
         task.sqlmodel_update({"finished_at": issue.closed_at, "updated_at": utcnow()})
     return False
+
+
+def _remove_with_worktrees(
+    session: Session,
+    host: SessionHost,
+    git: Git,
+    project_id: int,
+    repo: str,
+    with_worktree: list[tuple[int, int]],
+) -> Exception | None:
+    """Try to remove each of these Tasks, given as (Task id, Issue number), with its Worktree. An
+    unexpected error on one is logged, and the others are still tried.
+
+    Returns the first such error, if there was one.
+    """
+    first: Exception | None = None
+    for task_id, issue_number in with_worktree:
+        try:
+            _remove_with_worktree(session, host, git, project_id, repo, task_id, issue_number)
+        except Exception as error:
+            logger.exception("Sync could not remove Task %s of Project %s", task_id, project_id)
+            if first is None:
+                first = error
+    return first
 
 
 def _remove_with_worktree(

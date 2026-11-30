@@ -2,6 +2,7 @@
 Worktree has unfinished work.
 """
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,9 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
-from test_sync import REPO, sync, unexpected
+from sqlalchemy.exc import IntegrityError
+from test_archiving import archive, unarchive
+from test_sync import REPO, refuse_to_save_sync_errors, sync, sync_status, unexpected
 from test_sync_state import CLOSED_AT, RECLOSED_AT, full_board
 from test_sync_timer import wait_until
 from test_tasks import board, titles
@@ -268,3 +271,145 @@ def test_a_task_that_a_reclose_returns_to_done_has_its_worktree_removed(
     [done] = full_board(client, project["id"])["done"]
     assert (done["id"], done["worktree_path"]) == (task["id"], None)
     assert not worktree.exists()
+
+
+def test_an_unexpected_error_on_one_removal_stops_no_other_and_is_the_sync_error(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    [(failing, failing_worktree), (second, second_worktree), (third, third_worktree)] = (
+        with_worktrees(client, github, session_host, project, 1, 2, 3)
+    )
+    [(done, done_worktree)] = with_worktrees(client, github, session_host, project, 4)
+    before = sync_status(client, project["id"])
+    crash = git.remove_crashes[failing_worktree] = OSError("disk on fire")
+    for number in (1, 2, 3):
+        github.close_issue(REPO, number, "not_planned")
+    github.close_issue(REPO, 4, "completed")
+    caplog.clear()
+
+    status = sync(client, project["id"])
+
+    assert status["last_error"] == unexpected("OSError")
+    assert status["last_synced_at"] > before["last_synced_at"]
+    assert sync_status(client, project["id"]) == status
+    assert_kept(client, failing, failing_worktree)
+    for task, worktree in ((second, second_worktree), (third, third_worktree)):
+        assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+        assert not worktree.exists()
+    assert client.get(f"/api/tasks/{done['id']}").json()["worktree_path"] is None
+    assert not done_worktree.exists()
+    [record] = [r for r in caplog.records if r.name == "cdeck.board.sync"]
+    assert record.levelno == logging.ERROR
+    assert f"Task {failing['id']} " in record.getMessage()
+    assert record.exc_info is not None
+    assert record.exc_info[1] is crash
+    assert record.exc_info[2] is not None
+
+
+def test_a_later_sync_tries_a_failed_removal_again_and_clears_the_sync_error(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+) -> None:
+    [(task, worktree)] = with_worktrees(client, github, session_host, project, 1)
+    git.remove_crashes[worktree] = OSError("disk on fire")
+    github.close_issue(REPO, 1, "not_planned")
+
+    first = sync(client, project["id"])
+    second = sync(client, project["id"])
+
+    assert first["last_error"] == second["last_error"] == unexpected("OSError")
+    assert second["last_synced_at"] > first["last_synced_at"]
+    assert_kept(client, task, worktree)
+
+    git.remove_crashes.clear()
+    third = sync(client, project["id"])
+
+    assert third["last_error"] is None
+    assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+    assert not worktree.exists()
+
+
+def test_the_sync_error_names_the_first_of_several_failed_removals_and_each_is_logged(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    made = with_worktrees(client, github, session_host, project, 1, 2)
+    crashes = [OSError("first"), RuntimeError("second")]
+    for number, ((_, worktree), crash) in enumerate(zip(made, crashes, strict=True), start=1):
+        git.remove_crashes[worktree] = crash
+        github.close_issue(REPO, number, "not_planned")
+    caplog.clear()
+
+    status = sync(client, project["id"])
+
+    assert status["last_error"] == unexpected("OSError")
+    records = [r for r in caplog.records if r.name == "cdeck.board.sync"]
+    assert [r.exc_info and r.exc_info[1] for r in records] == crashes
+    for record, (task, worktree) in zip(records, made, strict=True):
+        assert f"Task {task['id']} " in record.getMessage()
+        assert_kept(client, task, worktree)
+
+
+def test_done_worktrees_are_removed_even_if_the_sync_error_cannot_be_saved(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+) -> None:
+    [(failing, failing_worktree), (done, done_worktree)] = with_worktrees(
+        client, github, session_host, project, 1, 2
+    )
+    git.remove_crashes[failing_worktree] = OSError("disk on fire")
+    github.close_issue(REPO, 1, "not_planned")
+    github.close_issue(REPO, 2, "completed")
+    refuse_to_save_sync_errors(client)
+
+    # The test client raises what the server would answer with a 500.
+    with pytest.raises(IntegrityError):
+        client.post(f"/api/projects/{project['id']}/sync")
+
+    assert sync_status(client, project["id"])["last_error"] is None
+    assert_kept(client, failing, failing_worktree)
+    assert client.get(f"/api/tasks/{done['id']}").json()["worktree_path"] is None
+    assert not done_worktree.exists()
+
+
+@pytest.mark.parametrize("change", ["archived", "another repo"])
+def test_no_sync_error_is_saved_for_a_project_changed_since_the_read_began(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+    change: str,
+) -> None:
+    [(task, worktree)] = with_worktrees(client, github, session_host, project, 1)
+    git.remove_crashes[worktree] = OSError("disk on fire")
+    github.close_issue(REPO, 1, "not_planned")
+    # A change of repo has the new one synced at once, which is to succeed.
+    github.open_issue("octo/elsewhere", 9)
+    if change == "archived":
+        git.during_remove = lambda: archive(client, project["id"])
+    else:
+        git.during_remove = lambda: updated(client, project["id"], github_repo="octo/elsewhere")
+
+    status = sync(client, project["id"])
+
+    assert status["last_error"] is None
+    if change == "archived":
+        assert unarchive(client, project["id"]).status_code == 200
+    assert sync_status(client, project["id"])["last_error"] is None
+    assert_kept(client, task, worktree)

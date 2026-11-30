@@ -424,6 +424,8 @@ The deletion also fails, deleting nothing and dismissing no Issue, if git refuse
 
 **Sync** removes the Task of an Issue closed as not planned or as a duplicate. A Worktree the Task has is removed first, as by **Remove Worktree**, and its branch is kept. Sync never discards work: the Task stays, with its Worktree, while that holds [unfinished work](#removing-a-worktree), including when cdeck can't check, or if git refuses the removal, as for a locked Worktree or a file it isn't allowed to delete. It also stays while it has a live Session, while cdeck can't tell which Sessions are live, and while a Start or Resume in the Project is under way. The rest of the Sync goes on, and a later Sync removes the Task and its Worktree once nothing stands in the way. A Sync that fails to apply removes no Worktree.
 
+An unexpected error while removing a Task doesn't stop the Sync either: the other removals go ahead, as do those of the Worktrees of Tasks the Sync moved to [Done](#removal-on-done), and a later Sync tries the failed Task again. Unlike the reasons above, such an error makes the Sync fail: it shows `Sync failed unexpectedly (<error type>). The server log has the details.`, naming the type of the first one. The rest of the Sync was saved all the same, so the time of the last successful Sync is that of this one.
+
 An Issue reopened and closed again between two Syncs counts as closed anew, which Sync tells by its close time. Closed as not planned or as a duplicate, its Task is removed as above; otherwise the Task moves to **Done**, or stays there, finished at the new close time. A Linked Task's title, body and labels follow its Issue whether it is open or closed.
 
 #### Recreating a deleted Worktree

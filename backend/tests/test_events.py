@@ -22,10 +22,15 @@ import fastapi.routing
 import httpx2
 import pytest
 import uvicorn
+from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from test_sync import REPO, refuse_to_save_sync_errors
 from test_sync_timer import wait_until
+from test_sync_worktrees import with_worktrees
+from worktree_helpers import switched_on, updated
 
 from cdeck.changes import Changes, closed_on_shutdown
 from cdeck.config import Settings
@@ -307,6 +312,7 @@ def test_reading_and_refused_requests_are_not_announced(unwatched: int) -> None:
         assert client.get("/projects").is_success
         assert client.post("/ideas", json={}).status_code == 422
         assert client.post("/tasks/99/stop").status_code == 404
+        assert client.post("/projects/99/sync").status_code == 404
 
         events.expect_quiet()
 
@@ -358,6 +364,31 @@ def test_the_timers_syncs_are_announced(github: FakeGitHub, tmp_path: Path) -> N
         release.set()
 
         events.expect_message()
+
+
+def test_a_sync_now_that_fails_after_removing_worktrees_is_announced(
+    github: FakeGitHub, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    git = FakeGit(tmp_path / "data" / "worktrees")
+    settings = make_settings(tmp_path, session_watch_enabled=False, allowed_hosts="testserver")
+    app = create_app(settings, github=github, session_host=session_host, git=git)
+    with TestClient(app) as client:
+        project = switched_on(client, git, tmp_path)
+        project = updated(client, project["id"], github_repo=REPO)
+        [(_, failing), (_, done)] = with_worktrees(client, github, session_host, project, 1, 2)
+        refuse_to_save_sync_errors(client)
+    git.remove_crashes[failing] = OSError("disk on fire")
+    github.close_issue(REPO, 1, "not_planned")
+    github.close_issue(REPO, 2, "completed")
+
+    settings = make_settings(tmp_path, session_watch_enabled=False)
+    app = create_app(settings, github=github, session_host=session_host, git=git)
+    with served(app) as (_, port), api(port) as client, event_stream(port) as events:
+        response = client.post(f"/projects/{project['id']}/sync")
+
+        assert response.status_code == 500
+        events.expect_message()
+        assert not done.exists()
 
 
 @pytest.mark.parametrize(
