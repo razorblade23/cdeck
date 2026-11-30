@@ -7,10 +7,9 @@ import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
-from sqlalchemy.exc import IntegrityError
 from test_archiving import archive, unarchive
 from test_projects import make_project
-from test_sync import REPO, numbers, sync
+from test_sync import REPO, numbers, sync, unexpected
 from test_tasks import board, make_task, titles
 
 CLOSED_AT = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
@@ -343,9 +342,9 @@ def test_closes_and_removals_are_undone_if_the_rest_of_the_sync_cannot_be_applie
     github.open_issue(REPO, 4, title=None)  # cannot be stored
     before = full_board(client, project["id"])
 
-    with pytest.raises(IntegrityError):
-        client.post(f"/api/projects/{project['id']}/sync")
+    status = sync(client, project["id"])
 
+    assert status["last_error"] == unexpected("IntegrityError")
     assert full_board(client, project["id"]) == before
 
 

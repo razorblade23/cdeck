@@ -118,7 +118,7 @@ export interface paths {
         put?: never;
         /**
          * Sync Project
-         * @description Sync now. A GitHub failure is reported in the returned status, not as an HTTP error.
+         * @description Sync now. A failed Sync is reported in the returned status, not as an HTTP error.
          */
         post: operations["sync_project_api_projects__project_id__sync_post"];
         delete?: never;

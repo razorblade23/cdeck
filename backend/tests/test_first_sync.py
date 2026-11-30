@@ -7,7 +7,13 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from test_archiving import archive, unarchive
 from test_projects import make_project
-from test_sync import NEVER_SYNCED, REPO, make_synced_project, numbers
+from test_sync import (
+    NEVER_SYNCED,
+    REPO,
+    make_synced_project,
+    numbers,
+    refuse_to_save_sync_errors,
+)
 from test_tasks import board
 
 from cdeck.github import GitHubError
@@ -107,3 +113,14 @@ def test_the_save_succeeds_when_the_first_sync_fails(
         "last_synced_at": None,
         "last_error": shown,
     }
+
+
+def test_the_save_succeeds_when_even_the_first_syncs_failure_cannot_be_saved(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    github.crashes[REPO] = RuntimeError("boom")
+    refuse_to_save_sync_errors(client)
+
+    project = make_synced_project(client, tmp_path)
+
+    assert board(client, project["id"])["sync_status"] == NEVER_SYNCED
