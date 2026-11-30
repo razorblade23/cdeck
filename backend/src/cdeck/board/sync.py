@@ -86,27 +86,52 @@ def sync_project(
     changed: Callable[[], object],
     project_id: int,
 ) -> SyncStatus:
-    """Sync one Project. A GitHub failure is saved in the status; the board stays unchanged.
+    """Sync one Project. A failure is saved in the status, whether GitHub's or an unexpected one,
+    which is also logged. What was not yet committed is rolled back.
 
+    A refusal to Sync the Project at all is raised, as is a failure to save a failure.
     `changed` is for `remove_done_worktree`, whose attempt may outlast the Sync.
     """
     project = get_project(session, project_id)
     ensure_not_archived(project)
     repo = require_repo(project)
     with _turn_to_sync(project_id, repo):
-        # Which Task holds each Issue now, before the fetch.
-        tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
-        session.commit()  # no transaction stays open while GitHub is read
         try:
-            snapshot = github.snapshot(repo, tracked.keys())
-        except GitHubError as error:
-            return _record_failure(session, project_id, repo, str(error))
-        status, finished, with_worktree = _apply(session, host, project_id, repo, snapshot, tracked)
-        for task_id, issue_number in with_worktree:
-            _remove_with_worktree(session, host, git, project_id, repo, task_id, issue_number)
+            status, finished = _read_and_apply(session, github, host, git, project_id, repo)
+        except Exception as error:
+            logger.exception("Sync of Project %s failed", project_id)
+            session.rollback()
+            return _record_failure(
+                session,
+                project_id,
+                repo,
+                f"Sync failed unexpectedly ({type(error).__name__}). "
+                "The server log has the details.",
+            )
     for task_id in finished:  # after the turn, as git can be slow
         remove_done_worktree(session, host, git, changed, task_id)
     return status
+
+
+def _read_and_apply(
+    session: Session, github: GitHub, host: SessionHost, git: Git, project_id: int, repo: str
+) -> tuple[SyncStatus, list[int]]:
+    """Read `repo` and apply what was read, in the Sync's turn. A GitHub failure is saved in the
+    status, and the board stays unchanged.
+
+    Returns the Project's new status and the ids of the Tasks moved to Done.
+    """
+    # Which Task holds each Issue now, before the fetch.
+    tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
+    session.commit()  # no transaction stays open while GitHub is read
+    try:
+        snapshot = github.snapshot(repo, tracked.keys())
+    except GitHubError as error:
+        return _record_failure(session, project_id, repo, str(error)), []
+    status, finished, with_worktree = _apply(session, host, project_id, repo, snapshot, tracked)
+    for task_id, issue_number in with_worktree:
+        _remove_with_worktree(session, host, git, project_id, repo, task_id, issue_number)
+    return status, finished
 
 
 @dataclass(frozen=True)
@@ -124,36 +149,25 @@ class BackgroundSync:
 def sync_in_background(background: BackgroundSync, project_id: int) -> None:
     """Sync one Project with no request waiting for the result, as the timer and a first Sync do.
 
-    Never raises: a failure of any kind is logged and shown in the Project's Sync status. An
-    archived Project, or one without a repo, is skipped. `background.changed` is called once a
-    Sync is over, whether or not it succeeded.
+    Never raises: a failed Sync is shown in the Project's Sync status (see `sync_project`), and
+    what it raises, as when that could not be saved, is logged. An archived Project, or one
+    without a repo, is skipped. `background.changed` is called once a Sync is over, whether or
+    not it succeeded.
     """
     try:
         with Session(background.engine) as session:
             project = get_project(session, project_id)
-            repo = project.github_repo
-            if project.archived or repo is None:
+            if project.archived or project.github_repo is None:
                 return
-            try:
-                sync_project(
-                    session,
-                    background.github,
-                    background.host,
-                    background.git,
-                    background.changed,
-                    project_id,
-                )
-            except Exception as error:
-                logger.exception("Sync of Project %s failed", project_id)
-                session.rollback()
-                _record_failure(
-                    session,
-                    project_id,
-                    repo,
-                    f"Sync failed unexpectedly ({type(error).__name__}). "
-                    "The server log has the details.",
-                )
-    except Exception:  # even the failure could not be saved
+            sync_project(
+                session,
+                background.github,
+                background.host,
+                background.git,
+                background.changed,
+                project_id,
+            )
+    except Exception:
         logger.exception("Sync of Project %s failed", project_id)
     background.changed()
 
@@ -200,7 +214,7 @@ def _lock_to_save(session: Session, project_id: int, repo: str) -> tuple[Project
 
 
 def _record_failure(session: Session, project_id: int, repo: str, message: str) -> SyncStatus:
-    """Save why reading `repo` failed. The last successful Sync is kept."""
+    """Save why the Sync of `repo` failed. The last successful Sync is kept."""
     project, outdated = _lock_to_save(session, project_id, repo)
     if outdated:
         return _status_of(project)

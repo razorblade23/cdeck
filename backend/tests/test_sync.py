@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -31,6 +32,11 @@ def sync_status(client: TestClient, project_id: int) -> dict:
 
 
 NEVER_SYNCED = {"last_synced_at": None, "last_error": None}
+
+
+def unexpected(error: str) -> str:
+    """The Sync error saved for an unexpected error of this type."""
+    return f"Sync failed unexpectedly ({error}). The server log has the details."
 
 
 def test_sync_creates_a_linked_task_in_later_for_an_open_issue(
@@ -174,6 +180,7 @@ def test_sync_is_refused_for_an_archived_project_or_one_without_a_repo(
 ) -> None:
     project = make_project(client, tmp_path, github_repo=repo)
     github.open_issue(REPO, 1)
+    before = sync_status(client, project["id"])
     if archived:
         archive(client, project["id"])
 
@@ -183,6 +190,7 @@ def test_sync_is_refused_for_an_archived_project_or_one_without_a_repo(
     assert response.json()["reason"] == reason
     unarchive(client, project["id"])
     assert board(client, project["id"])["later"] == []
+    assert sync_status(client, project["id"]) == before
 
 
 def test_syncing_an_unknown_project_is_404(client: TestClient) -> None:
@@ -232,10 +240,60 @@ def test_a_sync_that_cannot_be_applied_in_full_changes_nothing(
     github.open_issue(REPO, 2, title=None)  # cannot be stored
     before = board(client, project["id"])
 
+    status = sync(client, project["id"])
+
+    assert status == {"last_synced_at": None, "last_error": unexpected("IntegrityError")}
+    assert board(client, project["id"]) == {**before, "sync_status": status}
+
+
+def test_an_unexpected_error_is_saved_as_the_sync_error_and_logged(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    make_task(client, project["id"], "mine")
+    github.open_issue(REPO, 1)
+    succeeded = sync(client, project["id"])
+    github.failure = "error connecting to api.github.com"
+    sync(client, project["id"])
+    github.crashes[REPO] = RuntimeError("boom")
+    before = board(client, project["id"])
+    caplog.clear()
+
+    status = sync(client, project["id"])
+
+    assert status == {
+        "last_synced_at": succeeded["last_synced_at"],
+        "last_error": unexpected("RuntimeError"),
+    }
+    assert board(client, project["id"]) == {**before, "sync_status": status}
+    [record] = [r for r in caplog.records if r.name == "cdeck.board.sync"]
+    assert record.levelno == logging.ERROR
+    assert record.exc_info is not None
+    assert record.exc_info[1] is github.crashes[REPO]
+
+
+def refuse_to_save_sync_errors(client: TestClient) -> None:
+    """Make the database refuse any change of a Project's Sync error."""
+    with client.app.state.engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TRIGGER refuse_sync_error BEFORE UPDATE OF last_sync_error ON project "
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
+
+
+def test_sync_now_fails_if_the_failure_cannot_be_saved(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    before = sync_status(client, project["id"])
+    github.crashes[REPO] = RuntimeError("boom")
+    refuse_to_save_sync_errors(client)
+
+    # The test client raises what the server would answer with a 500.
     with pytest.raises(IntegrityError):
         client.post(f"/api/projects/{project['id']}/sync")
 
-    assert board(client, project["id"]) == before
+    assert sync_status(client, project["id"]) == before
 
 
 @pytest.mark.parametrize("new_repo", ["octo/elsewhere", None])
@@ -281,6 +339,35 @@ def test_the_snapshot_is_discarded_if_the_project_was_archived_while_it_was_fetc
     assert status == before
     unarchive(client, project["id"])
     assert board(client, project["id"])["later"] == []
+
+
+@pytest.mark.parametrize("change", ["new repo", "no repo", "archived"])
+def test_an_unexpected_error_is_discarded_if_the_project_changed_while_github_was_read(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, change: str
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    before = sync_status(client, project["id"])
+    changed: list[dict] = []
+
+    def change_then_crash() -> None:
+        if change == "archived":
+            archive(client, project["id"])
+            changed.append(before)
+        else:
+            repo = "octo/elsewhere" if change == "new repo" else None
+            client.patch(f"/api/projects/{project['id']}", json={"github_repo": repo})
+            changed.append(sync_status(client, project["id"]))
+        raise RuntimeError("boom")
+
+    github.during_fetch = change_then_crash
+
+    status = sync(client, project["id"])
+
+    [expected] = changed
+    assert status == expected
+    if change == "archived":
+        unarchive(client, project["id"])
+    assert sync_status(client, project["id"]) == expected
 
 
 def test_a_project_never_synced_has_no_sync_status(client: TestClient, tmp_path: Path) -> None:

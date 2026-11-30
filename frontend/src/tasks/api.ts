@@ -302,7 +302,7 @@ export function useStopSession() {
   })
 }
 
-/** "Sync now". A GitHub failure arrives as `last_error` in the result, not as a failed request. */
+/** "Sync now". A failed Sync arrives as `last_error` in the result, not as a failed request. */
 export function useSyncProject(projectId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({

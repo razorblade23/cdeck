@@ -10,8 +10,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
-from sqlalchemy.exc import IntegrityError
-from test_sync import REPO, sync
+from test_sync import REPO, sync, unexpected
 from test_sync_state import CLOSED_AT, RECLOSED_AT, full_board
 from test_sync_timer import wait_until
 from test_tasks import board, titles
@@ -188,9 +187,9 @@ def test_a_sync_that_is_rolled_back_removes_nothing(
     github.close_issue(REPO, 1, "not_planned")
     github.open_issue(REPO, 2, title=None)  # cannot be stored
 
-    with pytest.raises(IntegrityError):
-        client.post(f"/api/projects/{project['id']}/sync")
+    status = sync(client, project["id"])
 
+    assert status["last_error"] == unexpected("IntegrityError")
     assert_kept(client, task, worktree)
     assert git.removed == []
 

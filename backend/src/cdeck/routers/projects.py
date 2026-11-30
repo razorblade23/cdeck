@@ -115,5 +115,5 @@ def sync_project(
     git: GitDep,
     changed: ChangedDep,
 ):
-    """Sync now. A GitHub failure is reported in the returned status, not as an HTTP error."""
+    """Sync now. A failed Sync is reported in the returned status, not as an HTTP error."""
     return sync.sync_project(session, github, host, git, changed, project_id)
