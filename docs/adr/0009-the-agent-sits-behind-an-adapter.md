@@ -15,3 +15,6 @@ Some Claude Code assumptions stay outside the adapter, for whoever adds a second
 - An image reaches the Agent as a pasted file path.
 - A conversation has an id that is known before launch.
 - A conversation id holds no space or line break, as the generic Session host splits tmux listings on spaces.
+- The Handoff note model setting defaults to `haiku`.
+- A skill's name is shown as what follows the `/` that invokes it.
+- Some route docstrings, and so the API schema, name Claude Code.

@@ -113,9 +113,11 @@ def decode_usage(value: str) -> UsageRecord | None:
         return None
     if not isinstance(found, dict):
         return None
-    context = number(found.get("context"), MAX_PERCENTAGE)
+    context = number_up_to(found.get("context"), MAX_PERCENTAGE)
     record = UsageRecord(
-        context=None if context is None else whole(context), five_hour=None, seven_day=None
+        context=None if context is None else whole_percentage(context),
+        five_hour=None,
+        seven_day=None,
     )
     for window in WINDOWS:
         record[window] = _recorded_limit(found.get(window))
@@ -125,22 +127,22 @@ def decode_usage(value: str) -> UsageRecord | None:
 def _recorded_limit(recorded: object) -> LimitRecord | None:
     if not isinstance(recorded, dict):
         return None
-    used = number(recorded.get("used"), MAX_PERCENTAGE)
-    resets_at = number(recorded.get("resets_at"), MAX_TIME)
-    reported_at = number(recorded.get("reported_at"), MAX_TIME)
+    used = number_up_to(recorded.get("used"), MAX_PERCENTAGE)
+    resets_at = number_up_to(recorded.get("resets_at"), MAX_TIME)
+    reported_at = number_up_to(recorded.get("reported_at"), MAX_TIME)
     if used is None or resets_at is None or reported_at is None:
         return None
-    return LimitRecord(used=whole(used), resets_at=resets_at, reported_at=reported_at)
+    return LimitRecord(used=whole_percentage(used), resets_at=resets_at, reported_at=reported_at)
 
 
-def number(value: object, most: float) -> float | None:
+def number_up_to(value: object, most: float) -> float | None:
     """The value, if it is a number from 0 to `most`."""
     if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= most:
         return None
     return value
 
 
-def whole(percentage: float) -> int:
+def whole_percentage(percentage: float) -> int:
     """The percentage as a whole one, as a `UsageRecord` holds it."""
     return int(percentage + 0.5)  # half up, where `round` would go to the even one
 
