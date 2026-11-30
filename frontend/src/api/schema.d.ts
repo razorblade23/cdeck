@@ -957,10 +957,10 @@ export interface components {
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /**
-             * Stop Other Session
-             * @default false
+             * Stop Session Task Ids
+             * @default []
              */
-            stop_other_session: boolean;
+            stop_session_task_ids: number[];
         };
         /** TaskRead */
         TaskRead: {
@@ -1027,10 +1027,10 @@ export interface components {
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /**
-             * Stop Other Session
-             * @default false
+             * Stop Session Task Ids
+             * @default []
              */
-            stop_other_session: boolean;
+            stop_session_task_ids: number[];
             /** Starter Skill */
             starter_skill?: string | null;
         };

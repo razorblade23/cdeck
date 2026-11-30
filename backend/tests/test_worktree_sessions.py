@@ -198,7 +198,9 @@ def test_with_the_switch_on_several_tasks_have_sessions_at_once_each_in_its_own_
     started(client, holder["id"])
     holders_directory = directory(session_host)
 
-    response = request_(client, wanted["id"], stop_other_session=stopping)
+    response = request_(
+        client, wanted["id"], stop_session_task_ids=[holder["id"]] if stopping else []
+    )
 
     assert response.status_code == 200, response.text
     assert live_ids(session_host) == sorted([holder["id"], wanted["id"]])
@@ -269,7 +271,7 @@ def test_with_the_switch_off_a_project_with_a_session_refuses_another(
     refusal = request_(client, wanted["id"])
 
     assert (refusal.status_code, refusal.json()["reason"]) == (409, "project_busy")
-    assert refusal.json()["holding_task_id"] == holder["id"]
+    assert refusal.json()["holding_tasks"] == [{"id": holder["id"], "title": "holder"}]
     assert live_ids(session_host) == [holder["id"]]
 
 
@@ -287,7 +289,7 @@ def test_switched_off_stop_it_and_continue_stops_every_session_of_the_project(
     at_launch: list[list[int]] = []
     session_host.during_open = lambda: at_launch.append(live_ids(session_host))
 
-    started(client, wanted["id"], stop_other_session=True)
+    started(client, wanted["id"], stop_session_task_ids=[first["id"], second["id"]])
 
     assert at_launch == [[wanted["id"]]]
     assert live_ids(session_host) == [wanted["id"]]

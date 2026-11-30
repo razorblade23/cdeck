@@ -52,13 +52,16 @@ export function wipRefusal(error: unknown): NowTask[] | null {
   return null
 }
 
+/** A Task whose Session keeps its Project busy. */
+export type HoldingTask = { id: number; title: string }
+
 /**
- * The title of the Task whose Session keeps the Project busy, carried by a refusal for that (409
+ * The Tasks whose Sessions keep the Project busy, carried by a refusal for that (409
  * `project_busy`), or null for any other error.
  */
-export function busyRefusal(error: unknown): string | null {
+export function busyRefusal(error: unknown): HoldingTask[] | null {
   if (error instanceof ApiError && error.status === 409 && error.reason === 'project_busy') {
-    return (error.data?.holding_task_title as string | undefined) ?? null
+    return (error.data?.holding_tasks as HoldingTask[] | undefined) ?? null
   }
   return null
 }

@@ -135,7 +135,7 @@ def test_a_refused_skill_stops_no_session_and_swaps_nothing(
         pid,
         c["id"],
         starter_skill=SKILL,
-        stop_other_session=True,
+        stop_session_task_ids=[a["id"]],
         swap_out_task_id=a["id"],
         swap_destination="later",
     )
@@ -167,7 +167,7 @@ def test_the_retries_after_a_full_now_and_a_busy_project_hold_the_skill(
     chosen: dict = {"starter_skill": SKILL}
 
     busy = refused(client, session_host, pid, c["id"], **chosen)
-    chosen["stop_other_session"] = True
+    chosen["stop_session_task_ids"] = [a["id"]]
     full = refused(client, session_host, pid, c["id"], **chosen)
     chosen.update(swap_out_task_id=a["id"], swap_destination="later")
     started(client, c["id"], **chosen)

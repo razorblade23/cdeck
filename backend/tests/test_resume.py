@@ -125,7 +125,7 @@ def test_a_task_with_no_conversation_has_nothing_to_resume(
     task = make_task(client, pid)
 
     # Said even in a busy Project, so that no Session is stopped for it.
-    for options in ({}, {"stop_other_session": True}):
+    for options in ({}, {"stop_session_task_ids": [holder["id"]]}):
         refusal = refused(client, session_host, pid, task["id"], **options)
 
         assert refusal["reason"] == "nothing_to_resume"
@@ -251,7 +251,7 @@ def test_a_refused_resume_leaves_the_other_session_running(
     started(client, holder["id"])
     prepare(client, session_host, pid, task)
 
-    refusal = refused(client, session_host, pid, task["id"], stop_other_session=True)
+    refusal = refused(client, session_host, pid, task["id"], stop_session_task_ids=[holder["id"]])
 
     assert refusal["reason"] == reason
 
@@ -266,7 +266,7 @@ def test_a_task_of_an_archived_project_cannot_be_resumed(
     assert archive(client, pid).status_code == 200
     session_host.open(holder["id"])  # opened by hand: cdeck refuses to archive over a Session
 
-    response = resume(client, task["id"], stop_other_session=True)
+    response = resume(client, task["id"], stop_session_task_ids=[holder["id"]])
 
     assert response.status_code == 409, response.text
     assert response.json()["reason"] == "project_archived"
@@ -298,9 +298,9 @@ def test_resume_in_a_busy_project_names_the_holder_and_can_stop_it(
 
     refusal = refused(client, session_host, pid, task["id"])
     assert refusal["reason"] == "project_busy"
-    assert (refusal["holding_task_id"], refusal["holding_task_title"]) == (holder["id"], "holder")
+    assert refusal["holding_tasks"] == [{"id": holder["id"], "title": "holder"}]
 
-    resumed(client, task["id"], stop_other_session=True)
+    resumed(client, task["id"], stop_session_task_ids=[holder["id"]])
 
     assert live_ids(session_host) == [task["id"]]
     assert session_host.live_at_launches[-1] == [task["id"]]  # stopped before the launch
@@ -321,7 +321,7 @@ def test_a_failed_resume_reports_claudes_output_and_changes_nothing(
     session_host.launch_output = f"No conversation found with session ID: {chosen}"
     before = placed(client, pid)
 
-    response = resume(client, task["id"], stop_other_session=True)
+    response = resume(client, task["id"], stop_session_task_ids=[holder["id"]])
 
     assert (response.status_code, response.json()["reason"]) == (409, "launch_failed")
     assert response.json()["output"] == f"No conversation found with session ID: {chosen}"

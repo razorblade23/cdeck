@@ -449,13 +449,13 @@ def test_a_confirmed_change_that_stops_the_session_during_the_watch_is_not_undon
 
 
 @pytest.mark.parametrize("when", ["during_stop", "during_launch"])
-@pytest.mark.parametrize("flag", [True, False], ids=["flagged", "unflagged"])
+@pytest.mark.parametrize("confirmed", ["first", "holder", None])
 def test_a_start_overlapping_stop_it_and_continue_never_gives_two_sessions(
     client: TestClient,
     session_host: FakeSessionHost,
     tmp_path: Path,
     when: str,
-    flag: bool,
+    confirmed: str | None,
 ) -> None:
     pid = make_project(client, tmp_path)["id"]
     holder = make_task(client, pid, "holder")
@@ -463,16 +463,19 @@ def test_a_start_overlapping_stop_it_and_continue_never_gives_two_sessions(
     second = make_task(client, pid, "second", column="next")
     started(client, holder["id"])
     swap = {"swap_out_task_id": first["id"]}  # for the Now that `first` will have filled
-    other = Meanwhile(lambda: start(client, second["id"], stop_other_session=flag, **swap))
+    tasks = {"holder": holder, "first": first}
+    listed = [] if confirmed is None else [tasks[confirmed]["id"]]
+    other = Meanwhile(lambda: start(client, second["id"], stop_session_task_ids=listed, **swap))
     setattr(session_host, when, other)
 
-    started(client, first["id"], stop_other_session=True)
+    started(client, first["id"], stop_session_task_ids=[holder["id"]])
 
     response = other.response()
-    assert response.status_code == (200 if flag else 409), response.text
-    if not flag:
+    goes_through = confirmed == "first"
+    assert response.status_code == (200 if goes_through else 409), response.text
+    if not goes_through:
         assert response.json()["reason"] == "project_busy"
-    holds = [holder, first, second] if flag else [holder, first]
+    holds = [holder, first, second] if goes_through else [holder, first]
     assert session_host.live_at_launches == [[task["id"]] for task in holds]
     assert live_ids(session_host) == [holds[-1]["id"]]
 
@@ -488,7 +491,7 @@ def test_the_board_cannot_change_between_the_checks_and_the_new_session_opening(
     session_host.during_stop = archiving
     session_host.during_launch = archiving.response
 
-    started(client, wanted["id"], stop_other_session=True)
+    started(client, wanted["id"], stop_session_task_ids=[holder["id"]])
 
     assert archiving.got_through is False
     assert archiving.response().json()["reason"] == "project_has_session"
@@ -502,7 +505,8 @@ def test_a_start_whose_task_id_passed_to_another_project_while_it_waited_stops_n
     first = make_task(client, one, "first")
     theirs = make_task(client, two, "theirs")
     wanted = make_task(client, one, "wanted")  # the highest id, so the next Task gets it again
-    waiting = Meanwhile(lambda: start(client, wanted["id"], stop_other_session=True))
+    confirmed = [first["id"], theirs["id"]]
+    waiting = Meanwhile(lambda: start(client, wanted["id"], stop_session_task_ids=confirmed))
     replacements: list[dict] = []
 
     def delete_and_create() -> Response:
@@ -684,23 +688,25 @@ def test_the_slot_a_task_is_being_opened_into_is_held_against_every_addition_to_
     assert column_titles(client, other_pid)["later"] == ["d", "e"]
 
 
-@pytest.mark.parametrize("flag", [True, False], ids=["Stop it and continue", "idle Project"])
+@pytest.mark.parametrize("busy", [True, False], ids=["Stop it and continue", "idle Project"])
 def test_now_cannot_fill_up_during_the_watch_and_refuse_the_start(
     client: TestClient,
     session_host: FakeSessionHost,
     pid: int,
     other_pid: int,
-    flag: bool,
+    busy: bool,
 ) -> None:
-    if flag:
+    confirmed = []
+    if busy:
         holder = make_task(client, pid, "holder")
         started(client, holder["id"])
         moved(client, holder["id"], "later")
+        confirmed = [holder["id"]]
     make_task(client, pid, "a", column="now")
     wanted, other = make_task(client, pid, "wanted"), make_task(client, other_pid, "o")
     attempts = during_watch(session_host, lambda: start(client, other["id"]))
 
-    started(client, wanted["id"], stop_other_session=flag)
+    started(client, wanted["id"], stop_session_task_ids=confirmed)
 
     assert [outcome(attempt) for attempt in attempts] == [HELD]
     assert live_ids(session_host) == [wanted["id"]]
@@ -910,7 +916,7 @@ def test_the_slot_is_let_go_when_the_request_fails(
     else:
         session_host.stop_failure = "tmux is stuck."
 
-    response = start(client, wanted["id"], stop_other_session=True)
+    response = start(client, wanted["id"], stop_session_task_ids=[holder["id"]])
 
     assert not response.is_success
     moved(client, d["id"], "now")

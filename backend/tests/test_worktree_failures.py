@@ -84,7 +84,12 @@ def test_a_worktree_without_the_projects_subfolder_is_refused_and_removed(
     wanted = make_task(client, project["id"], "wanted")
 
     message = assert_refused(
-        client, session_host, project, wanted, "worktree_unusable", stop_other_session=True
+        client,
+        session_host,
+        project,
+        wanted,
+        "worktree_unusable",
+        stop_session_task_ids=[holder["id"]],
     )
 
     assert "not-committed" in message
@@ -124,7 +129,7 @@ def test_a_task_whose_worktree_cannot_be_used_is_refused_and_never_runs_elsewher
         task,
         "worktree_unusable",
         request_,
-        stop_other_session=True,
+        stop_session_task_ids=[other["id"]],
     )
 
     assert str(worktree) in message

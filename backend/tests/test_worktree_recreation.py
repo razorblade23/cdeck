@@ -195,7 +195,7 @@ def test_a_worktree_that_cannot_be_made_again_refuses_with_the_reason(
         task,
         "worktree_failed",
         resume,
-        stop_other_session=True,
+        stop_session_task_ids=[holder["id"]],
     )
 
     assert reason in message

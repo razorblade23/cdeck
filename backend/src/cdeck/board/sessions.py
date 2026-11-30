@@ -5,7 +5,7 @@ Which Sessions are live is asked of the Session host every time; the database ho
 
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -23,7 +23,6 @@ from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
     end_session,
     end_session_storing_conversation,
-    holder_data,
     read_reported_conversations,
     session_holders,
     store_conversations,
@@ -304,28 +303,19 @@ def _bytes_added(part: str, room: int) -> int | None:
     return added if added <= room and "\0" not in part else None
 
 
-@dataclass(frozen=True)
-class _AsRequested:
-    """How things stood when the user asked for a Session, before something slow was done."""
-
-    column: str  # the Task's
-    session_task_ids: frozenset[int]  # of the Project's Tasks that had a live Session
-
-
 def _sessions_to_stop(
     db: Session,
     states: SessionStates,
     task: Task,
     project: Project,
-    stop_other_session: bool,
-    as_requested: _AsRequested | None,
+    confirmed_task_ids: Collection[int],
 ) -> list[int]:
     """The ids of the Tasks whose Sessions must be stopped before the Task can have one.
 
     Refuses a second Session for the Task. With Parallel Sessions on, no other Session stands in
     the way, so none is to be stopped. With it off, refuses one for the Task's Project unless
-    `stop_other_session` says to stop the Sessions it has. That doesn't cover a Session that was
-    not there `as_requested`, which the user was never asked about.
+    every Task of the Project that has a Session is among `confirmed_task_ids`, those whose
+    Sessions the user confirmed stopping. The other ids among them count for nothing.
     """
     if states.has_session(task.id):
         raise RuleViolation(
@@ -337,20 +327,25 @@ def _sessions_to_stop(
     if project.parallel_sessions:
         return []
     holders = session_holders(db, project.id, states.live_task_ids)
-    unconfirmed = [
-        holder
-        for holder in holders
-        if not stop_other_session
-        or (as_requested is not None and holder.id not in as_requested.session_task_ids)
-    ]
-    if unconfirmed:
-        holder = unconfirmed[0]
-        raise RuleViolation(
-            "project_busy",
-            f"Project {project.name!r} already has a Session, on the Task {holder.title!r}.",
-            **holder_data(holder),
-        )
+    if any(holder.id not in confirmed_task_ids for holder in holders):
+        raise _project_busy(project, holders)
     return [holder.id for holder in holders]
+
+
+def _project_busy(project: Project, holders: Sequence[Task]) -> RuleViolation:
+    """The refusal naming every Task of the Project that has a Session."""
+    *others, last = [repr(holder.title) for holder in holders]
+    on = (
+        f"Sessions, on the Tasks {', '.join(others)} and {last}"
+        if others
+        else f"a Session, on the Task {last}"
+    )
+    return RuleViolation(
+        "project_busy",
+        f"Project {project.name!r} already has {on}.",
+        project_id=project.id,
+        holding_tasks=[{"id": holder.id, "title": holder.title} for holder in holders],
+    )
 
 
 def _openable_task(db: Session, task_id: int) -> tuple[Task, Project]:
@@ -371,8 +366,9 @@ class _Prepared:
 
     # Says, under the write lock, what the Session is to hold, or refuses the Task.
     choose_conversation: Callable[[Task], Conversation]
-    # Given if making ready was slow, so that what changed meanwhile can be told apart.
-    as_requested: _AsRequested | None = None
+    # The Task's Column before making ready, given if that was slow, so that a move made
+    # meanwhile can be told.
+    column_as_requested: str | None = None
 
 
 @dataclass(frozen=True)
@@ -381,9 +377,9 @@ class OpenOptions:
 
     swap_out_task_id: int | None = None
     swap_destination: str | None = None
-    # Stop the Sessions other Tasks of the Project have, which only counts with Parallel Sessions
-    # off.
-    stop_other_session: bool = False
+    # The Tasks whose Sessions the user confirmed stopping, which only counts with Parallel
+    # Sessions off.
+    stop_session_task_ids: Collection[int] = ()
 
 
 def _ensure_offered(db: Session, task: Task, starter_skill: str) -> None:
@@ -418,12 +414,9 @@ def start_session(
 
     def prepare(asked_for: Task) -> _Prepared:
         issue_url = asked_for.issue_url
-        comments = as_requested = None
+        comments = column = None
         if asked_for.issue_number is not None:
-            column, project_id = asked_for.column, asked_for.project_id
-            live = read_states(host).live_task_ids
-            holders = session_holders(db, project_id, live)
-            as_requested = _AsRequested(column, frozenset(holder.id for holder in holders))
+            column = asked_for.column
             comments = read_comments_for_start(db, github, task_id)
 
         def new_conversation(task: Task) -> Conversation:
@@ -434,7 +427,7 @@ def start_session(
             prompt = starting_prompt(launcher, task, found, starter_skill)
             return NewConversation(launcher.new_conversation_id(), prompt)
 
-        return _Prepared(new_conversation, as_requested)
+        return _Prepared(new_conversation, column)
 
     return _open_session(db, host, launcher, git, changed, task_id, prepare, options)
 
@@ -501,9 +494,8 @@ def _open_session(
 
     `prepare` is given the Task as first read, before any turn or lock is taken, so it is the place
     for what takes long. It returns what then says what the Session is to hold, and, if it was
-    slow, how things stood before. A Task moved to another Column since then stays there, as one
-    moved during the launch does, and a Session that another Task of the Project got since then is
-    never stopped: the request is refused.
+    slow, the Column the Task was in before. A Task moved to another Column since then stays
+    there, as one moved during the launch does.
 
     The Session runs where `session_directory` says, which goes by the same reading of the Project,
     made under the write lock, as the check for other Sessions. A Worktree the Task needs and lacks,
@@ -512,11 +504,12 @@ def _open_session(
     then they are all made again. It becomes the Task's only if the request succeeds, and is
     removed otherwise.
 
-    With Parallel Sessions off, a Project has room for one Session: with
-    `options.stop_other_session`, one that another Task of the Project has is stopped first, and
-    stays stopped if the launch then fails. The conversation it reports is read just
-    before, under the write lock, and stored once that lock is first given up, whether or not the
-    launch succeeds.
+    With Parallel Sessions off, a Project has room for one Session: those that other Tasks of
+    the Project have are stopped first, and stay stopped if the launch then fails, provided that
+    `options.stop_session_task_ids` lists every one of those Tasks. Otherwise the request is
+    refused and none is stopped, as when one got a Session during a slow step. The conversation
+    each Session reports is read just before it is stopped, under the write lock, and stored once
+    that lock is first given up, whether or not the launch succeeds.
 
     Every check that can refuse comes before anything is stopped or launched, and the request
     changes neither the board nor the Task's own stored id unless the launch succeeds. (The watch
@@ -546,7 +539,7 @@ def _open_session(
         turn_to_open(project_id),
         _worktree_attempt(db, git, task_id) as worktree,
     ):
-        as_requested = prepared.as_requested
+        column_as_requested = prepared.column_as_requested
         # Round again once a Worktree has been made, as anything may have changed meanwhile.
         while True:
             states = read_states(host)  # before the write lock, as the host may be slow
@@ -557,11 +550,9 @@ def _open_session(
             conversation = prepared.choose_conversation(task)
             if states.error is not None:
                 raise _launch_failed(states.error)
-            to_stop = _sessions_to_stop(
-                db, states, task, project, options.stop_other_session, as_requested
-            )
+            to_stop = _sessions_to_stop(db, states, task, project, options.stop_session_task_ids)
             column = task.column
-            moved_since = as_requested is not None and column != as_requested.column
+            moved_since = column_as_requested is not None and column != column_as_requested
             enters_now = not moved_since and column != "now"
             swap = None
             if enters_now:
@@ -580,7 +571,7 @@ def _open_session(
             # One made in the last round will do: the turn keeps the working directory.
             if not needs_new or worktree.made is not None:
                 break
-            as_requested = as_requested or _AsRequested(column, frozenset(to_stop))
+            column_as_requested = column_as_requested or column
             worktree.make(project, task)
 
         # The Worktree made by this request that the Task is to get, if it still needs one.

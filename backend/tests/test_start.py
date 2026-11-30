@@ -223,8 +223,7 @@ def test_a_project_with_a_session_on_another_task_is_busy(
     refusal = refused(client, session_host, pid, wanted["id"], swap_out_task_id=a["id"])
 
     assert refusal["reason"] == "project_busy"
-    assert refusal["holding_task_id"] == holder["id"]
-    assert refusal["holding_task_title"] == "holder"
+    assert refusal["holding_tasks"] == [{"id": holder["id"], "title": "holder"}]
     assert "'holder'" in refusal["message"]
 
 

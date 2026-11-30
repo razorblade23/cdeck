@@ -37,7 +37,7 @@ def session_holders(db: Session, project_id: int, live: Collection[int]) -> list
 
 
 def holder_data(holder: Task) -> dict[str, Any]:
-    """What a refusal carries about the Task whose Session keeps its Project busy."""
+    """What a refusal carries about one Task whose Session stands in its way."""
     return {
         "project_id": holder.project_id,
         "holding_task_id": holder.id,

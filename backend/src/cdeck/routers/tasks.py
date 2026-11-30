@@ -111,7 +111,8 @@ class TaskOpenSession(BaseModel):
 
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
-    stop_other_session: bool = False  # stop the Session another Task of the Project has
+    # The Tasks whose Sessions the user confirmed stopping, should the Project be busy.
+    stop_session_task_ids: list[int] = []
 
 
 class TaskStart(TaskOpenSession):
