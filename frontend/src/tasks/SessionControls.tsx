@@ -44,6 +44,7 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
     return (
       <button
         type="button"
+        data-kind={label === 'Start fresh' ? undefined : 'primary'}
         disabled={pending !== null}
         onClick={() => onOpenSession(task, resume)}
         style={{ fontSize: '0.85rem' }}
@@ -128,6 +129,7 @@ export function StopSession({
     <>
       <button
         type="button"
+        data-kind="danger"
         disabled={stop.isPending}
         onClick={confirmStop}
         style={{ justifySelf: 'start' }}

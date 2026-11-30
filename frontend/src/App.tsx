@@ -19,6 +19,7 @@ import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
 import { useNarrowScreen } from './layout'
 import { HeaderMenu } from './HeaderMenu'
+import { projectHue } from './prototype/projectHue'
 import { Settings } from './settings/Settings'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
@@ -69,11 +70,13 @@ export default function App() {
   const projectSwitcher = !firstRun && current && (
     <select
       aria-label="Project"
+      className="project-switcher"
       value={current.id}
       onChange={(e) => select(Number(e.target.value))}
       // However long the name, it is cut short: in the phone layout to the room the other controls
       // leave, in the wide one to the width of the header.
       style={{
+        ...projectHue(current.id),
         textOverflow: 'ellipsis',
         ...(narrow ? { flex: '1 1 0', minWidth: 0 } : { maxWidth: '100%' }),
       }}
@@ -86,22 +89,28 @@ export default function App() {
     </select>
   )
 
-  // In the header itself, or in its menu in the phone layout.
-  const headerControls = (
+  // PROTOTYPE: the rarely used controls sit behind More in the wide layout, and last in the
+  // phone layout's menu.
+  const mainControls = (
+    <>
+      <button data-kind="primary" onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
+      <button onClick={() => setMode('inbox')}>Inbox</button>
+      <NotificationsMenu />
+    </>
+  )
+  const rareControls = (
     <>
       {!firstRun && <button onClick={() => setMode('create')}>New project</button>}
       {current && <button onClick={() => setMode('edit')}>Edit project</button>}
       <button onClick={() => setMode('archived')}>Archived projects</button>
-      <button onClick={() => setMode('inbox')}>Inbox</button>
       <button onClick={() => setMode('settings')}>Settings</button>
-      <button onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
-      <NotificationsMenu />
     </>
   )
 
   return (
     <>
       <header
+        className="app-header"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -121,13 +130,17 @@ export default function App() {
               Capture idea
             </button>
             <SessionsMenu />
-            <HeaderMenu>{headerControls}</HeaderMenu>
+            <HeaderMenu>
+              {mainControls}
+              {rareControls}
+            </HeaderMenu>
           </>
         ) : (
           <>
-            <strong>cdeck</strong>
+            <strong className="brand">cdeck</strong>
             {projectSwitcher}
-            {headerControls}
+            {mainControls}
+            <HeaderMenu label="More">{rareControls}</HeaderMenu>
             <SessionsMenu />
           </>
         )}
@@ -199,7 +212,7 @@ function ArchiveButton({ project }: { project: Project }) {
   const archive = useSetArchived(project.id)
   return (
     <>
-      <button disabled={archive.isPending} onClick={() => archive.mutate(true)}>
+      <button data-kind="danger" disabled={archive.isPending} onClick={() => archive.mutate(true)}>
         Archive project
       </button>
       {archive.error && <p role="alert">{archive.error.message}</p>}

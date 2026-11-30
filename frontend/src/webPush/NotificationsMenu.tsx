@@ -63,6 +63,7 @@ export function NotificationsMenu() {
       {open && (
         <section
           ref={panel}
+          className="popover"
           aria-label="Notifications"
           style={{
             position: 'absolute',

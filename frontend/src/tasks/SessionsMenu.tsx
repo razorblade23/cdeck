@@ -64,7 +64,7 @@ export function SessionsMenu({
       {open && (
         <section
           aria-label="Live Sessions"
-          className={narrow ? 'phone-sessions' : undefined}
+          className={narrow ? 'popover phone-sessions' : 'popover'}
           style={{
             position: 'absolute',
             top: 'calc(100% + 4px)',

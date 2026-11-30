@@ -5,7 +5,7 @@ import { LAYERS } from './layers'
  * The phone layout's menu of header controls. It closes when one of them is used, or on a press
  * anywhere else.
  */
-export function HeaderMenu({ children }: { children: ReactNode }) {
+export function HeaderMenu({ children, label = 'Menu' }: { children: ReactNode; label?: string }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
 
@@ -21,11 +21,12 @@ export function HeaderMenu({ children }: { children: ReactNode }) {
   return (
     <div ref={root} style={{ position: 'relative', flexShrink: 0 }}>
       <button aria-expanded={open} onClick={() => setOpen(!open)}>
-        Menu
+        {label}
       </button>
       {open && (
         <nav
-          aria-label="Menu"
+          aria-label={label}
+          className="popover"
           onClick={() => setOpen(false)}
           style={{
             position: 'absolute',

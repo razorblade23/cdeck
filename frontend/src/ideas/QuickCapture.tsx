@@ -68,7 +68,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
     >
       <form
         onSubmit={submit}
-        className={narrow ? 'fits-phone' : undefined}
+        className={narrow ? 'popover fits-phone' : 'popover'}
         style={{
           background: 'Canvas',
           padding: '1rem',

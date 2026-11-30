@@ -31,10 +31,10 @@ export function SessionStateMarker({
   session: Pick<Task, 'session_state' | 'session_state_since'>
 }) {
   const { session_state: state, session_state_since: since } = session
-  if (!state || !since) return <strong style={{ color: 'seagreen' }}>● Running</strong>
+  if (!state || !since) return <strong className="state" data-state="running" style={{ color: 'seagreen' }}>● Running</strong>
   const { label, style } = STATES[state]
   return (
-    <strong style={style}>
+    <strong className="state" data-state={state} style={style}>
       ● {label} · <Elapsed since={since} />
     </strong>
   )

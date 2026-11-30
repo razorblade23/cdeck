@@ -99,7 +99,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
   return (
     <aside
       aria-label="Task details"
-      className={narrow ? 'fits-phone' : undefined}
+      className={narrow ? 'panel fits-phone' : 'panel'}
       style={narrow ? FULL_SCREEN : BESIDE_BOARD}
     >
       <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
@@ -163,7 +163,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
           <button type="button" onClick={onClose}>
             Close
           </button>
-          <button type="button" onClick={confirmDelete} disabled={remove.isPending}>
+          <button type="button" data-kind="danger" onClick={confirmDelete} disabled={remove.isPending}>
             Delete
           </button>
         </div>

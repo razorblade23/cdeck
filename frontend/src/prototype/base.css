@@ -1,0 +1,144 @@
+/* PROTOTYPE, throwaway. What the looks share, all driven by variables each one sets.
+   `!important` beats the app's inline styles, which the real redesign would remove instead. */
+:root:not([data-variant='0']) {
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+
+  body { background: var(--bg-image, var(--bg)); background-attachment: fixed; min-height: 100vh; }
+  h1, h2, h3, .brand { font-family: var(--head-font, var(--font)); }
+  a { color: var(--link); }
+
+  button, input, textarea, select {
+    font: inherit;
+    font-size: 0.9rem;
+    color: var(--text);
+    border-radius: var(--control-radius);
+  }
+  button, select {
+    background: var(--button-bg);
+    border: 1px solid var(--button-border);
+    padding: 0.35rem 0.8rem;
+    cursor: pointer;
+    transition: filter 0.12s, background-color 0.12s, border-color 0.12s;
+  }
+  button:hover:not(:disabled), select:hover { filter: brightness(1.2); border-color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input, textarea {
+    background: var(--field-bg) !important;
+    border: 1px solid var(--button-border);
+    padding: 0.4rem 0.6rem;
+  }
+  input:focus, textarea:focus { border-color: var(--accent); }
+  input[type='checkbox'] { accent-color: var(--accent); }
+
+  button[data-kind='primary'], button[type='submit'] {
+    background: var(--primary-bg);
+    color: var(--primary-text);
+    border-color: var(--primary-border);
+    font-weight: 600;
+  }
+  button[data-kind='danger'] {
+    background: transparent;
+    color: var(--danger);
+    border-color: color-mix(in oklab, var(--danger) 55%, transparent);
+  }
+  button[data-kind='danger']:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--danger) 18%, transparent);
+    border-color: var(--danger);
+  }
+  button[aria-pressed='true'] {
+    border-color: var(--accent) !important;
+    background: color-mix(in oklab, var(--accent) 22%, transparent) !important;
+  }
+
+  [role='alert'] { color: var(--danger) !important; }
+  code {
+    font-size: 0.8rem;
+    background: var(--field-bg);
+    border-radius: 4px;
+    padding: 0.1rem 0.35rem;
+  }
+
+  .app-header { background: var(--header-bg); border-bottom: var(--header-line) !important; }
+  .brand { font-size: 1.15rem; }
+  .project-switcher {
+    border-color: oklch(0.72 0.15 var(--ph)) !important;
+    border-left-width: 6px !important;
+    font-weight: 600;
+  }
+
+  .popover, dialog {
+    background: var(--popover-bg) !important;
+    color: var(--text);
+    border: 1px solid var(--button-border) !important;
+    border-radius: var(--panel-radius) !important;
+    box-shadow: 0 16px 48px #000a !important;
+  }
+  .panel { background: var(--panel-bg) !important; }
+  .panel:not(.fits-phone) {
+    border: var(--panel-line) !important;
+    border-radius: var(--panel-radius);
+    padding: 1rem !important;
+  }
+
+  .column h2 { color: var(--column-heading, var(--text)); }
+  .card-main { display: block; line-height: 1.4; }
+  .card > * + * { margin-top: 0.4rem; }
+  .tag {
+    background: var(--tag-bg) !important;
+    color: var(--tag-text);
+    font-size: 0.75rem;
+    align-self: center;
+  }
+  .idea { background: var(--card-bg); border-color: var(--card-border) !important; }
+
+  .state { font-size: 0.8rem; justify-self: start; }
+  .state[data-state='working'], .state[data-state='running'] { color: var(--working) !important; }
+  .state[data-state='ready'] { color: var(--ready) !important; }
+  .state[data-state='needs_input'] {
+    background: var(--attention) !important;
+    color: #1a1000 !important;
+    padding: 0.15em 0.6em !important;
+    border-radius: var(--control-radius) !important;
+  }
+}
+
+#prototype-switcher {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 99px;
+  background: #fff;
+  color: #000;
+  font: 600 13px system-ui;
+  white-space: nowrap;
+  box-shadow: 0 4px 20px #0008, 0 0 0 2px #000;
+}
+#prototype-switcher button {
+  all: unset;
+  cursor: pointer;
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: #000;
+  color: #fff;
+}
+
+:root:not([data-variant='0']) {
+  main > button { margin: 0 0.5rem 0.75rem 0; }
+}
+
+@media (max-width: 600px) {
+  :root:not([data-variant='0']) {
+    .app-header button { padding-inline: 0.35rem; font-size: 0.78rem; }
+    .app-header .project-switcher { padding-inline: 0.25rem; min-width: 5rem !important; }
+  }
+}

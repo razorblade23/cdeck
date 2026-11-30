@@ -22,6 +22,7 @@ import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
 import { useTouchInput } from '../touch'
+import { projectHue } from '../prototype/projectHue'
 import { HandoffNotePreview } from './HandoffNote'
 import { MoveButton, type Moving } from './MoveButton'
 import { useNoteDrafts } from './noteDrafts'
@@ -295,7 +296,9 @@ function Column(props: {
     <section
       ref={setNodeRef}
       aria-label={props.label}
-      className={props.phone ? 'phone-column' : undefined}
+      className={props.phone ? 'column phone-column' : 'column'}
+      data-column={props.name}
+      data-over={props.wip?.over_target || undefined}
       hidden={props.hidden}
       style={{
         flex: 1,
@@ -384,7 +387,10 @@ function SortableCard({
   return (
     <li
       ref={setNodeRef}
+      className="card"
+      data-state={task.has_session ? (task.session_state ?? 'running') : undefined}
       style={{
+        ...projectHue(task.project_id),
         transform: CSS.Transform.toString(transform),
         transition,
         opacity: isDragging ? 0.5 : 1,
@@ -402,11 +408,12 @@ function SortableCard({
       {...listeners}
     >
       <button
+        className="card-main"
         onClick={() => onOpen(task)}
         style={{ width: '100%', textAlign: 'left', padding: '0.5rem' }}
       >
         {task.project_name && (
-          <small style={{ display: 'block', opacity: 0.7 }}>{task.project_name}</small>
+          <small className="card-project" style={{ display: 'block', opacity: 0.7 }}>{task.project_name}</small>
         )}
         {task.title}
         {/* Only in Now and Next, and only while no Session is known to be live: a live one's
@@ -436,7 +443,7 @@ function SortableCard({
             #{task.issue_number}
           </a>
           {task.issue_labels?.map((label) => (
-            <span key={label} style={{ background: '#8883', borderRadius: 4, padding: '0 0.35rem' }}>
+            <span key={label} className="tag" style={{ background: '#8883', borderRadius: 4, padding: '0 0.35rem' }}>
               {label}
             </span>
           ))}
