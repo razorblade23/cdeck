@@ -1,0 +1,240 @@
+"""The record format in which an Agent reports on a Session, which an adapter's programs inside the
+Session write and the Session host reads: the Session state, the conversation and the usage on the
+Session's own tmux session (ADR-0005), and the exchange of the last finished turn in a file
+(ADR-0006). Names saying "claude" are stored already, and so stay as they are (ADR-0009).
+
+Programs inside a Session run without installed packages. So this imports only the standard
+library, and little of it.
+"""
+
+import contextlib
+import fcntl
+import json
+import os
+import shlex
+import subprocess
+import time
+from collections.abc import Iterator, Mapping
+from typing import Literal, NamedTuple, TypedDict, get_args
+
+SessionState = Literal["working", "ready", "needs_input"]
+
+# A tmux pane option holding the Task's id, which tells the Agent's pane from any the user adds.
+CLAUDE_PANE = "@cdeck_claude"
+# A tmux session option holding the Session state and when it began, as `encode_state` writes it.
+STATE = "@cdeck_state"
+# A tmux session option holding the id of the Agent's current conversation once a prompt has been
+# sent in it; empty until then.
+CONVERSATION = "@cdeck_conversation"
+# A tmux session option holding what the Session has reported of context use and plan limits: a
+# `UsageRecord` as JSON without spaces.
+USAGE = "@cdeck_usage"
+
+# The windows of the plan limits, by the names a `UsageRecord` gives them.
+WINDOWS = ("five_hour", "seven_day")
+MAX_PERCENTAGE = 1000  # past which a figure is nonsense
+MAX_TIME = 1e11  # Unix time far enough off to be nonsense
+
+TMUX_TIMEOUT_SECONDS = 2
+
+# The files a Session saves, each named `<the Session's key><one of these>`: the exchange of the
+# last finished turn, as a `SavedExchange` in JSON, and the prompt sent last, as a JSON string,
+# which waits for its turn to finish.
+EXCHANGE_SUFFIX = ".json"
+PROMPT_SUFFIX = ".prompt"
+DRAFT_SUFFIX = ".tmp"  # of a file being written, after the id of the process writing it
+
+
+class LimitRecord(TypedDict):
+    """The use of one window of the plan limits."""
+
+    used: int  # whole percent
+    resets_at: float  # Unix time
+    reported_at: float  # Unix time; when the Session first reported these figures
+
+
+class UsageRecord(TypedDict):
+    """What a Session has reported of context use and plan limits."""
+
+    context: int | None  # whole percent used; None while unknown
+    five_hour: LimitRecord | None  # None until the Session reports the window
+    seven_day: LimitRecord | None
+
+
+class SavedExchange(TypedDict):
+    task_id: int
+    launched_at: float  # Unix time; when the Session was launched
+    prompt: str
+    reply: str
+    finished_at: float  # Unix time; when the turn finished
+
+
+class ExchangeDestination(NamedTuple):
+    """Where a Session saves its exchanges, and what they are to say of the Session. A program
+    inside the Session is given it as arguments, in this order.
+    """
+
+    directory: str
+    key: str  # the Session's own, which no other Session of any Task has
+    task_id: int
+    launched_at: float  # Unix time
+
+    def path(self, suffix: str) -> str:
+        return os.path.join(self.directory, self.key + suffix)
+
+
+def encode_state(state: SessionState, since: float) -> str:
+    """The value of the `STATE` option, for a state that began at `since`, in Unix time."""
+    return f"{state}:{since:.6f}"
+
+
+def decode_state(value: str) -> tuple[SessionState, float] | None:
+    """The state a value of the `STATE` option holds, and when it began, in Unix time; None if
+    it holds none.
+    """
+    state, _, since = value.partition(":")
+    if state not in get_args(SessionState):
+        return None
+    return state, float(since)
+
+
+def encode_usage(record: UsageRecord) -> str:
+    """The value of the `USAGE` option."""
+    return json.dumps(record, separators=(",", ":"))
+
+
+def decode_usage(value: str) -> UsageRecord | None:
+    """The record a value of the `USAGE` option holds; None if it holds none. A figure in it that
+    cannot be what cdeck wrote is left out.
+    """
+    try:
+        found = json.loads(value)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(found, dict):
+        return None
+    context = number(found.get("context"), MAX_PERCENTAGE)
+    record = UsageRecord(
+        context=None if context is None else whole(context), five_hour=None, seven_day=None
+    )
+    for window in WINDOWS:
+        record[window] = _recorded_limit(found.get(window))
+    return record
+
+
+def _recorded_limit(recorded: object) -> LimitRecord | None:
+    if not isinstance(recorded, dict):
+        return None
+    used = number(recorded.get("used"), MAX_PERCENTAGE)
+    resets_at = number(recorded.get("resets_at"), MAX_TIME)
+    reported_at = number(recorded.get("reported_at"), MAX_TIME)
+    if used is None or resets_at is None or reported_at is None:
+        return None
+    return LimitRecord(used=whole(used), resets_at=resets_at, reported_at=reported_at)
+
+
+def number(value: object, most: float) -> float | None:
+    """The value, if it is a number from 0 to `most`."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= most:
+        return None
+    return value
+
+
+def whole(percentage: float) -> int:
+    """The percentage as a whole one, as a `UsageRecord` holds it."""
+    return int(percentage + 0.5)  # half up, where `round` would go to the even one
+
+
+def save_prompt(destination: ExchangeDestination, prompt: str) -> None:
+    """Save the prompt just sent, to wait for its turn to finish."""
+    _write_private(destination, PROMPT_SUFFIX, prompt)
+
+
+def save_exchange(destination: ExchangeDestination, reply: str | None) -> None:
+    """Save the exchange of the turn that has just finished with this reply, and the prompt sent
+    last, in place of the one before. With no reply, what is saved stays.
+    """
+    finished_at = time.time()
+    if not reply or not reply.strip():
+        return
+    exchange = SavedExchange(
+        task_id=destination.task_id,
+        launched_at=destination.launched_at,
+        prompt=_pending_prompt(destination),
+        reply=reply,
+        finished_at=finished_at,
+    )
+    _write_private(destination, EXCHANGE_SUFFIX, exchange)
+
+
+def _pending_prompt(destination: ExchangeDestination) -> str:
+    """The prompt sent last; empty if none has been reported."""
+    try:
+        with open(destination.path(PROMPT_SUFFIX), encoding="ascii") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return ""
+
+
+def _write_private(destination: ExchangeDestination, suffix: str, content: object) -> None:
+    """Replace one of the Session's files, all at once, by one only the user can read."""
+    os.makedirs(destination.directory, mode=0o700, exist_ok=True)
+    os.chmod(destination.directory, 0o700)  # whatever the umask, or if it was there already
+    draft = destination.path(f".{os.getpid()}{DRAFT_SUFFIX}")
+    handle = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with open(handle, "w", encoding="ascii") as file:
+        os.fchmod(handle, 0o600)
+        json.dump(content, file)  # escapes everything that isn't ASCII
+    os.replace(draft, destination.path(suffix))
+
+
+@contextlib.contextmanager
+def own_session(tmux: str, *options: str) -> Iterator[tuple[str, list[str]] | None]:
+    """The tmux session this runs in, if it is one of cdeck's: its id and the values of the named
+    options, none of which may hold a space. None otherwise. Whatever runs inside a Session takes
+    turns to be in here.
+    """
+    server, pane = os.environ.get("TMUX"), os.environ.get("TMUX_PANE")
+    if not server or not pane:  # not in tmux: whatever server tmux would find is not ours
+        yield None
+        return
+    # Programs reporting from one Session can run in parallel. They take turns, by locking the
+    # directory of the server's socket, which needs no file of its own and is released however
+    # one ends.
+    socket = server.rsplit(",", 2)[0]
+    turn = os.open(os.path.dirname(socket), os.O_RDONLY)
+    try:
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        # The name comes last, as it may hold spaces.
+        values = "".join(f"#{{{option}}} " for option in options)
+        fields = f"#{{session_id}} #{{{CLAUDE_PANE}}} {values}#{{session_name}}"
+        found = run_tmux(tmux, "display-message", "-p", "-t", pane, fields)
+        session, task_id, *read = found.rstrip("\n").split(" ", len(options) + 2)
+        name = read.pop()
+        # cdeck's own: the Agent's pane, in the tmux session of its Task.
+        yield (session, read) if task_id and name == f"task-{task_id}" else None
+    finally:
+        os.close(turn)
+
+
+def set_options(tmux: str, session: str, values: Mapping[str, str]) -> None:
+    """Set these options on the tmux session, all in one command."""
+    # Read by tmux from standard input, as it refuses a command with arguments past about
+    # 16 KiB, which a record can outgrow. Each word is quoted as for a shell, which suits
+    # tmux too.
+    commands = [
+        shlex.join(["set-option", "-t", session, option, value]) for option, value in values.items()
+    ]
+    run_tmux(tmux, "source-file", "-", input="\n".join(commands) + "\n")
+
+
+def run_tmux(tmux: str, *args: str, input: str = "") -> str:
+    return subprocess.run(
+        [tmux, *args],
+        input=input,  # never what the reporting program was given
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=TMUX_TIMEOUT_SECONDS,
+        check=True,
+    ).stdout

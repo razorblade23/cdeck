@@ -35,6 +35,7 @@ from test_sync_timer import wait_until
 from tmux_server import Tmux, new, project_dir
 
 from cdeck import session_hook
+from cdeck.agents.claude_code.session_hook import EVENTS
 from cdeck.session_host import SessionHostError
 
 
@@ -393,7 +394,7 @@ def test_a_session_launched_by_an_earlier_version_records_its_state_and_saves_no
     run = [sys.executable, "-I", "-S", session_hook.__file__, shutil.which("tmux")]
     command = f"{shlex.join(run)} >/dev/null 2>&1 || :"
     hook = {"type": "command", "command": command, "timeout": 5}
-    settings = {"hooks": {name: [{"hooks": [hook]}] for name in session_hook.EVENTS}}
+    settings = {"hooks": {name: [{"hooks": [hook]}] for name in EVENTS}}
     directory = project_dir(tmp_path)
     opened = tmux.run(
         *("new-session", "-d", "-s", "task-1", "-c", str(directory), "--"),
