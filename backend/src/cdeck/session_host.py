@@ -1,8 +1,8 @@
 """The Session host adapter: the only code that talks to tmux and `claude`, along with its other
-parts: `cdeck.session_hook`, which runs inside a Session, `cdeck.exchange_files`, which holds the
-exchanges that Sessions save, `cdeck.image_files`, which holds the images pasted into them,
-`cdeck.condensing`, which has `claude` condense an exchange, and `cdeck.skill_listing`, which has
-`claude` list its skills.
+parts: `cdeck.session_hook` and `cdeck.session_status_line`, which run inside a Session,
+`cdeck.exchange_files`, which holds the exchanges that Sessions save, `cdeck.image_files`, which
+holds the images pasted into them, `cdeck.condensing`, which has `claude` condense an exchange, and
+`cdeck.skill_listing`, which has `claude` list its skills.
 
 A Session here is a Session of the glossary, one live run of Claude Code, not a database session.
 Each one is the tmux session named `task-<task id>`, for as long as Claude Code's own pane is in it.
@@ -28,7 +28,7 @@ from threading import Event
 from typing import Protocol
 from uuid import uuid4
 
-from cdeck import condensing, session_hook, skill_listing
+from cdeck import condensing, session_hook, session_status_line, skill_listing
 from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
 from cdeck.image_files import ImageFiles
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
@@ -39,6 +39,7 @@ from cdeck.session_hook import (
     ExchangeDestination,
     SessionState,
 )
+from cdeck.session_status_line import SETTING_SOURCES, USAGE
 from cdeck.skill_listing import Skill
 
 __all__ = [
@@ -47,6 +48,7 @@ __all__ = [
     "CondensingUnfinished",
     "Conversation",
     "Exchange",
+    "LimitUse",
     "LiveSession",
     "NewConversation",
     "ReportedState",
@@ -56,6 +58,7 @@ __all__ = [
     "SessionState",
     "Skill",
     "TmuxSessionHost",
+    "Usage",
 ]
 
 
@@ -86,12 +89,31 @@ class ReportedState:
 
 
 @dataclass(frozen=True)
+class LimitUse:
+    """How much of one window of the plan limits is used, as a Session has reported it."""
+
+    used_percentage: int
+    resets_at: datetime  # UTC
+    reported_at: datetime  # UTC; when the Session first reported these figures
+
+
+@dataclass(frozen=True)
+class Usage:
+    """What a Session has reported of its context use and of the plan limits."""
+
+    context_percentage: int | None = None  # of the context window; None while unknown
+    five_hour: LimitUse | None = None  # None until the Session reports the window
+    seven_day: LimitUse | None = None
+
+
+@dataclass(frozen=True)
 class LiveSession:
     task_id: int
     started_at: datetime  # UTC
     reported: ReportedState | None = None  # None while the Session has reported nothing
     # The id of the conversation Claude Code is in, once a prompt has been sent in it.
     conversation_id: str | None = None
+    usage: Usage | None = None  # None while the Session's status line command has not run
 
 
 class Attachment(Protocol):
@@ -229,6 +251,7 @@ WATCH_SECONDS = 3.0  # Claude Code exiting this soon after its launch makes it a
 WATCH_INTERVAL_SECONDS = 0.05
 STATUS_WAIT_SECONDS = 2.0  # for tmux to learn how a program that closed its pane ended
 MAX_OUTPUT_CHARACTERS = 4000  # of what an exited Claude Code printed, keeping the end
+SETTINGS_KEPT_SECONDS = 60.0  # for which combined settings stay, live Session or not
 # Linux refuses to run a program with a longer argument.
 MAX_ARGUMENT_BYTES = 131_071
 READ_BYTES = 65_536  # the most of a viewer's output taken at once
@@ -321,10 +344,12 @@ class _ClaudePane:
     task_id: int
     id: str  # tmux's, such as `%3`
     created: str  # when its tmux session was, in Unix time
-    # The values of the options `STATE`, `CONVERSATION` and `SESSION_KEY`, each empty unless set.
+    # The values of the options `STATE`, `CONVERSATION`, `SESSION_KEY` and `USAGE`, each empty
+    # unless set.
     state: str
     conversation: str
     key: str
+    usage: str
 
 
 class TmuxSessionHost:
@@ -336,7 +361,8 @@ class TmuxSessionHost:
 
     By default it uses the user's default tmux server, so a plain `tmux attach` works.
     `socket_name` (tmux's `-L`) and `config_file` (`-f`) point it elsewhere. `claude_args` is
-    a string of extra `claude` arguments, split as a shell would split it but run by none.
+    a string of extra `claude` arguments, split as a shell would split it but run by none. A
+    `--settings` among them is combined with cdeck's own.
     `exchange_dir` is the directory, cdeck's own, where Sessions save their exchanges; by default
     one in the user's data directory. The images pasted into Sessions are kept in `images`, next to
     it. An exchange is condensed by a `claude` of its own, run
@@ -367,6 +393,8 @@ class TmuxSessionHost:
         self._exchanges = ExchangeFiles(exchange_dir)
         data_dir = os.path.dirname(self._exchanges.directory)
         self._images = ImageFiles(os.path.join(data_dir, "images"))
+        # Where the settings cdeck has combined with a file of the user's are saved.
+        self._settings_dir = os.path.join(data_dir, "settings")
         # Nothing is ever put in it, so that no Project's skills are listed there.
         self._global_listing_dir = os.path.join(data_dir, "global-skills")
 
@@ -383,11 +411,18 @@ class TmuxSessionHost:
         destination = ExchangeDestination(
             self._exchanges.directory, uuid4().hex, task_id, time.time()
         )
+        given, claude_args = _take_option(self._claude_args, "--settings")
+        sources = _setting_sources(claude_args)
+        environment = self._claude_environment()
+        settings = _launch_settings(destination, working_dir, given, sources, environment)
+        if given is not None and not session_status_line.is_inline(given):
+            # Not as an argument, which other users could read: the file may hold secrets.
+            settings = self._save_settings(destination.key, settings)
         argv = [
             claude,
-            *("--settings", _hook_settings(destination)),
+            *("--settings", settings),
             *_conversation_args(conversation),
-            *self._claude_args,
+            *claude_args,
         ]
         _check_arguments(argv)
 
@@ -414,6 +449,7 @@ class TmuxSessionHost:
                 datetime.fromtimestamp(int(pane.created), UTC),
                 _reported_state(pane.state),
                 pane.conversation or None,
+                _reported_usage(pane.usage),
             )
             for pane in self._claude_panes()
         ]
@@ -519,6 +555,48 @@ class TmuxSessionHost:
             )
         return os.path.abspath(claude)
 
+    def _claude_environment(self) -> dict[str, str]:
+        """The environment a new Session's `claude` gets, as far as it can be told: that of the
+        tmux server, or cdeck's if none answers, as the one then started takes it on.
+        """
+        try:
+            result = self._tmux("show-environment", "-g")
+        except SessionHostError:
+            return _tmux_environment()  # the launch says what is wrong
+        if result.returncode != 0:
+            return _tmux_environment()
+        lines = result.stdout.splitlines()
+        return dict(line.split("=", 1) for line in lines if "=" in line)
+
+    def _save_settings(self, key: str, settings: str) -> str:
+        """Save the settings of the Session with this key in a file of cdeck's that only the user
+        can read, and return its path. Those of ended Sessions are removed first.
+
+        Raises SessionHostError if it can't be saved.
+        """
+        path = os.path.join(self._settings_dir, f"{key}.json")
+        try:
+            os.makedirs(self._settings_dir, mode=0o700, exist_ok=True)
+            self._remove_ended_settings()
+            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with open(handle, "w", encoding="ascii") as file:
+                file.write(settings)
+        except OSError as error:
+            raise SessionHostError(f"Could not save the settings: {error}") from error
+        return path
+
+    def _remove_ended_settings(self) -> None:
+        """Remove the settings of Sessions that have ended, as far as that is possible."""
+        # A recent file may be of a Session still being opened, which is not listed yet.
+        before = time.time() - SETTINGS_KEPT_SECONDS
+        with contextlib.suppress(OSError, SessionHostError):
+            old = [e for e in os.scandir(self._settings_dir) if e.stat().st_mtime < before]
+            if old:
+                live = {f"{pane.key}.json" for pane in self._claude_panes()}
+                for entry in old:
+                    if entry.name not in live:
+                        remove_if_there(entry.path)
+
     def _claude_panes(self) -> list[_ClaudePane]:
         """Claude's pane in every live Session.
 
@@ -526,7 +604,7 @@ class TmuxSessionHost:
         """
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
         # prints a tab as `_` in a non-UTF-8 locale.
-        names = (CLAUDE_PANE, STATE, CONVERSATION, SESSION_KEY)
+        names = (CLAUDE_PANE, STATE, CONVERSATION, SESSION_KEY, USAGE)
         options = " ".join(f"#{{{name}}}" for name in names)
         fields = f"#{{pane_dead}} #{{pane_id}} #{{session_created}} {options} #{{session_name}}"
         result = self._tmux("list-panes", "-a", "-F", fields)
@@ -536,11 +614,11 @@ class TmuxSessionHost:
             raise _tmux_failure(result)
         live: dict[int, _ClaudePane] = {}
         for line in result.stdout.splitlines():
-            dead, pane, created, marked, state, conversation, key, name = line.split(" ", 7)
+            dead, pane, created, marked, *values, name = line.split(" ", 3 + len(names))
             match = SESSION_NAME.fullmatch(name)
             if match and marked == match[1] and dead == "0":
                 task_id = int(match[1])
-                live[task_id] = _ClaudePane(task_id, pane, created, state, conversation, key)
+                live[task_id] = _ClaudePane(task_id, pane, created, *values)
         return list(live.values())
 
     def _give_key(self, pane: str) -> str:
@@ -918,19 +996,109 @@ def _conversation_args(conversation: Conversation) -> list[str]:
     return ["--session-id", conversation.id, conversation.prompt]
 
 
-def _hook_settings(destination: ExchangeDestination) -> str:
-    """The settings, for `claude --settings`, that have Claude Code report to cdeck's hook. They
-    add to the user's own settings, hooks included, and replace none.
+def _take_option(claude_args: list[str], option: str) -> tuple[str | None, list[str]]:
+    """The value of the option among the arguments, None if it has none, and the other arguments.
+    Claude Code heeds only the last `--settings` it is given, so cdeck's must be the only one.
     """
-    tmux = shutil.which("tmux") or "tmux"
+    found, others = None, []
+    words = iter(claude_args)
+    for word in words:
+        if word == "--":  # no options after this
+            others += [word, *words]
+        elif word == option:
+            value = next(words, None)
+            if value is None:
+                others.append(word)  # for `claude` to refuse
+            else:
+                found = value
+        elif word.startswith(f"{option}="):
+            found = word.removeprefix(f"{option}=")
+        else:
+            others.append(word)
+    return found, others
+
+
+def _setting_sources(claude_args: list[str]) -> list[str]:
+    """The settings files the arguments have `claude` load."""
+    given, _ = _take_option(claude_args, "--setting-sources")
+    if given is None:
+        return list(SETTING_SOURCES)
+    return [source.strip() for source in given.split(",") if source.strip() in SETTING_SOURCES]
+
+
+def _launch_settings(
+    destination: ExchangeDestination,
+    working_dir: str,
+    given: str | None,
+    sources: list[str],
+    environment: dict[str, str],
+) -> str:
+    """The settings, for `claude --settings`, that have Claude Code report to cdeck's hook and
+    status line command, added to those `given` in a `--settings` of the user's. Hooks add to the
+    user's own and replace none. The status line command replaces the user's, so it runs that in
+    turn, and takes its other options.
+
+    Raises SessionHostError if the user's can't be read or added to.
+    """
+    tmux = os.path.abspath(shutil.which("tmux") or "tmux")
+    settings: dict = {}
+    if given is not None:
+        try:
+            settings = session_status_line.read_settings(given, working_dir)
+        except (OSError, ValueError) as error:
+            raise _settings_failure(str(error)) from error
+    hooks = settings.setdefault("hooks", {})
+    if not isinstance(hooks, dict) or not all(
+        isinstance(hooks.get(event, []), list) for event in session_hook.EVENTS
+    ):
+        raise _settings_failure("Its hooks are not in the form Claude Code takes.")
+    hook = {"type": "command", "command": _hook_command(tmux, destination)}
+    hook["timeout"] = HOOK_TIMEOUT_SECONDS
+    for event in session_hook.EVENTS:
+        hooks[event] = [*hooks.get(event, []), {"hooks": [hook]}]
+    users_status_line = session_status_line.user_status_line(
+        working_dir, sources, given or "", environment
+    )
+    command = _status_line_command(tmux, working_dir, sources, given or "")
+    settings["statusLine"] = {**(users_status_line or {}), "type": "command", "command": command}
+    return json.dumps(settings)
+
+
+def _settings_failure(why: str) -> SessionHostError:
+    return SessionHostError(f"Could not add to the --settings in CDECK_CLAUDE_ARGS: {why}")
+
+
+def _hook_command(tmux: str, destination: ExchangeDestination) -> str:
     # Run by path, without site packages: quick, and sure to be found. Whatever goes wrong, even
     # with the interpreter, Claude Code sees success and is given no output, some of which it
     # would pass to Claude.
-    run = [sys.executable, "-I", "-S", session_hook.__file__, os.path.abspath(tmux)]
-    run += map(str, destination)
-    command = f"{shlex.join(run)} >/dev/null 2>&1 || :"
-    hook = {"type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECONDS}
-    return json.dumps({"hooks": {event: [{"hooks": [hook]}] for event in session_hook.EVENTS}})
+    run = [sys.executable, "-I", "-S", session_hook.__file__, tmux, *map(str, destination)]
+    return f"{shlex.join(run)} >/dev/null 2>&1 || :"
+
+
+def _status_line_command(tmux: str, working_dir: str, sources: list[str], given: str) -> str:
+    run = [sys.executable, "-I", "-S", session_status_line.__file__]
+    run += [tmux, working_dir, ",".join(sources), given]
+    # `exec`, so that what Claude Code cancels is the program itself, and then the user's.
+    return f"exec {shlex.join(run)}"
+
+
+def _reported_usage(recorded: str) -> Usage | None:
+    """The usage a status line command recorded; None if none has."""
+    found = session_status_line.decode_usage(recorded)
+    if found is None:
+        return None
+    return Usage(found["context"], _limit_use(found["five_hour"]), _limit_use(found["seven_day"]))
+
+
+def _limit_use(found: session_status_line.LimitRecord | None) -> LimitUse | None:
+    if found is None:
+        return None
+    return LimitUse(
+        found["used"],
+        datetime.fromtimestamp(found["resets_at"], UTC),
+        datetime.fromtimestamp(found["reported_at"], UTC),
+    )
 
 
 def _reported_state(recorded: str) -> ReportedState | None:

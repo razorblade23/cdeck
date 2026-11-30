@@ -118,6 +118,14 @@ _Avoid_: Done, finished, idle
 **Waiting on you**:
 Said of a Session that is in Needs input or Ready.
 
+**Context use**:
+How much of its context window the conversation in a live Session takes up, as a percentage Claude Code reports.
+_Avoid_: Context size, token count
+
+**Plan limits**:
+The caps of your Claude subscription on use within 5 hours and within a week, each over a window of time, with a percentage used and a time it resets. They belong to the account, not to a Session, and one of them alone is a plan limit.
+_Avoid_: Quota, rate limit, usage limit
+
 **Notification**:
 A message cdeck sends to your device, even with no cdeck page open, saying that a Session has become Needs input or Ready. It cannot be answered, only followed back to cdeck.
 _Avoid_: Alert, push

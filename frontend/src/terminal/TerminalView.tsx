@@ -10,6 +10,7 @@ import { SessionError, StopSession } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
+import { UsageReadout } from '../usage/UsageReadout'
 import { useNotificationTap } from '../webPush/shownNotifications'
 import { hasNoSession } from './status'
 import { READ_ONLY_COLOUR, ReadOnlyToggle } from './ReadOnlyToggle'
@@ -19,10 +20,11 @@ import { useCloseConfirmation } from './useCloseConfirmation'
 import { useKeyboardOpen } from './useKeyboardOpen'
 
 /**
- * A Task's Terminal, filling the window, under a bar that says whose Session it is and offers what
- * can be done meanwhile. There are no keyboard shortcuts here: every key is Claude Code's. While
- * the on-screen keyboard is open, the bar slims to one line that only says whose Session it is,
- * and that the Terminal is read-only if it is.
+ * A Task's Terminal, filling the window, under a bar that says whose Session it is and how much
+ * is used of its context and the plan limits, and offers what can be done meanwhile. There are no
+ * keyboard shortcuts here: every key is Claude Code's. While the on-screen keyboard is open, the
+ * bar slims to one line that only says whose Session it is, and that the Terminal is read-only if
+ * it is.
  */
 export function TerminalView({ taskId }: { taskId: number }) {
   const [status, setStatus] = useState<Status | null>(null)
@@ -111,18 +113,26 @@ export function TerminalView({ taskId }: { taskId: number }) {
         <button onClick={backToBoard} style={{ flexShrink: 0, display: slim ? 'none' : undefined }}>
           Back to board
         </button>
-        {/* Title over Session state on two lines. Otherwise each is on the bar itself. */}
-        <div style={twoLines ? { flex: '1 1 0', minWidth: 0 } : { display: 'contents' }}>
+        {/* Title over Session state on two lines, otherwise beside it. Either way they take what
+            the controls leave, so that the title is cut short before the controls wrap. */}
+        <div
+          style={{
+            flex: '1 1 0',
+            display: twoLines ? 'block' : 'flex',
+            alignItems: 'center',
+            gap: narrow || slim ? '0.5rem' : '1rem',
+            minWidth: narrow || slim ? 0 : '16rem',
+          }}
+        >
           {task && (
             <h1
               title={task.title}
               style={{
                 fontSize: '1rem',
                 margin: 0,
-                // Slim, it takes what is left. Otherwise it gives way before the controls wrap.
+                // Slim, it takes what is left, which puts the Session state at the end.
                 flex: slim ? '1 1 0' : undefined,
-                flexShrink: slim ? undefined : 1000,
-                minWidth: narrow || slim ? 0 : '8rem',
+                minWidth: 0,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -156,6 +166,10 @@ export function TerminalView({ taskId }: { taskId: number }) {
             flexBasis: twoLines ? '100%' : undefined,
           }}
         >
+          {/* In the phone layout, on a line of its own among the controls. */}
+          {!slim && (
+            <UsageReadout taskId={taskId} style={narrow ? { flexBasis: '100%' } : undefined} />
+          )}
           <ReadOnlyToggle
             readOnly={readOnly}
             disabled={status !== null}

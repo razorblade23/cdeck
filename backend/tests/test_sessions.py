@@ -12,6 +12,8 @@ from test_projects import make_project
 from test_start import started
 from test_tasks import board, make_task, titles
 
+from cdeck.session_host import LimitUse, Usage
+
 
 def stop(client: TestClient, task_id: int) -> Response:
     return client.post(f"/api/tasks/{task_id}/stop")
@@ -52,9 +54,31 @@ def test_the_live_sessions_of_all_projects_are_listed(
         "attach_command": f"fake attach task-{a['id']}",
         "session_state": None,
         "session_state_since": None,
+        "usage": None,
     }
     assert (second["task_title"], second["project_name"]) == ("b", "two")
     assert datetime.fromisoformat(first["started_at"]) == session_host.started_at(a["id"])
+
+
+def test_a_session_is_listed_with_the_usage_it_has_reported(
+    client: TestClient, session_host: FakeSessionHost, tmp_path: Path
+) -> None:
+    task = make_task(client, make_project(client, tmp_path)["id"], "a")
+    started(client, task["id"])
+    five_hour = LimitUse(23, resets_at=day(3), reported_at=day(2))
+    session_host.report_usage(task["id"], Usage(8, five_hour=five_hour))
+
+    [session] = listed(client)
+
+    assert session["usage"] == {
+        "context_percentage": 8,
+        "five_hour": {
+            "used_percentage": 23,
+            "resets_at": "2026-01-03T00:00:00Z",
+            "reported_at": "2026-01-02T00:00:00Z",
+        },
+        "seven_day": None,
+    }
 
 
 def test_nothing_is_listed_when_nothing_runs(client: TestClient) -> None:

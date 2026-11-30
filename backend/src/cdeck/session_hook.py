@@ -8,6 +8,7 @@ and little of it.
 """
 
 import base64
+import contextlib
 import copy
 import fcntl
 import json
@@ -15,6 +16,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from typing import Literal, NamedTuple, TypedDict, get_args
 
 Activity = Literal["working", "ready"]  # what Claude Code does while no prompt or failure waits
@@ -351,22 +353,10 @@ def record_event(tmux: str, event: dict) -> None:
     of cdeck's Sessions, and with it the Session state and the conversation. The state's time stays
     unless the state changes.
     """
-    server, pane = os.environ.get("TMUX"), os.environ.get("TMUX_PANE")
-    if not server or not pane:  # not in tmux: whatever server tmux would find is not ours
-        return
-    # Hooks of one Session can run in parallel. They take turns, by locking the directory of the
-    # server's socket, which needs no file of its own and is released however a hook ends.
-    socket = server.rsplit(",", 2)[0]
-    turn = os.open(os.path.dirname(socket), os.O_RDONLY)
-    try:
-        fcntl.flock(turn, fcntl.LOCK_EX)
-        # The name comes last, as it may hold spaces.
-        fields = f"#{{session_id}} #{{{CLAUDE_PANE}}} #{{{STATE}}} #{{{RECORD}}} #{{session_name}}"
-        found = _run(tmux, "display-message", "-p", "-t", pane, fields)
-        session, task_id, state, recorded, name = found.rstrip("\n").split(" ", 4)
-        # cdeck's own: Claude's pane, in the tmux session of its Task.
-        if not task_id or name != f"task-{task_id}":
+    with own_session(tmux, STATE, RECORD) as found:
+        if found is None:
             return
+        session, [state, recorded] = found
         before = _decode_record(recorded) if recorded else None
         after = record_after(before, event)
         if after is None or after == before:
@@ -379,12 +369,39 @@ def record_event(tmux: str, event: dict) -> None:
         if shown is None or shown[0] != now:
             encoded = encode_state(now, time.time())
             changes += [";", "set-option", "-t", session, STATE, encoded]
-        _run(tmux, *changes)
+        run_tmux(tmux, *changes)
+
+
+@contextlib.contextmanager
+def own_session(tmux: str, *options: str) -> Iterator[tuple[str, list[str]] | None]:
+    """The tmux session this runs in, if it is one of cdeck's: its id and the values of the named
+    options, none of which may hold a space. None otherwise. Whatever runs inside a Session takes
+    turns to be in here.
+    """
+    server, pane = os.environ.get("TMUX"), os.environ.get("TMUX_PANE")
+    if not server or not pane:  # not in tmux: whatever server tmux would find is not ours
+        yield None
+        return
+    # Hooks of one Session can run in parallel, as can its status line command. They take turns,
+    # by locking the directory of the server's socket, which needs no file of its own and is
+    # released however one ends.
+    socket = server.rsplit(",", 2)[0]
+    turn = os.open(os.path.dirname(socket), os.O_RDONLY)
+    try:
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        # The name comes last, as it may hold spaces.
+        values = "".join(f"#{{{option}}} " for option in options)
+        fields = f"#{{session_id}} #{{{CLAUDE_PANE}}} {values}#{{session_name}}"
+        found = run_tmux(tmux, "display-message", "-p", "-t", pane, fields)
+        session, task_id, *read = found.rstrip("\n").split(" ", len(options) + 2)
+        name = read.pop()
+        # cdeck's own: Claude's pane, in the tmux session of its Task.
+        yield (session, read) if task_id and name == f"task-{task_id}" else None
     finally:
         os.close(turn)
 
 
-def _run(tmux: str, *args: str) -> str:
+def run_tmux(tmux: str, *args: str) -> str:
     return subprocess.run(
         [tmux, *args],
         stdin=subprocess.DEVNULL,

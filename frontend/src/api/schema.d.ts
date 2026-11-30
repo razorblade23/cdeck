@@ -679,6 +679,21 @@ export interface components {
             /** Project Id */
             project_id?: number | null;
         };
+        /** LimitUseRead */
+        LimitUseRead: {
+            /** Used Percentage */
+            used_percentage: number;
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
+            /**
+             * Reported At
+             * Format: date-time
+             */
+            reported_at: string;
+        };
         /** LiveSessionRead */
         LiveSessionRead: {
             /** Task Id */
@@ -700,6 +715,7 @@ export interface components {
             session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */
             session_state_since: string | null;
+            usage: components["schemas"]["UsageRead"] | null;
         };
         /** NowTaskRead */
         NowTaskRead: {
@@ -1024,6 +1040,13 @@ export interface components {
             title?: string | null;
             /** Body */
             body?: string | null;
+        };
+        /** UsageRead */
+        UsageRead: {
+            /** Context Percentage */
+            context_percentage: number | null;
+            five_hour: components["schemas"]["LimitUseRead"] | null;
+            seven_day: components["schemas"]["LimitUseRead"] | null;
         };
         /** ValidationError */
         ValidationError: {

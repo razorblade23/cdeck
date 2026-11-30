@@ -31,7 +31,7 @@ Lint and test:
 
 ```sh
 make lint
-make test
+make test           # the backend's tests, and the frontend's
 ```
 
 ## Running it for real
@@ -149,6 +149,8 @@ The [Focus view](#focus-view)'s bar holds **Back to board**, **Capture idea** an
 While the current Task has a live Session, its Terminal gets nearly the whole screen. The title is cut to one line, with the Session state, **Show details** and **Done** under it. **Show details** opens the Handoff note, to read or edit, with the Task's body and the link to its Issue, and **Hide details** puts them all away again. **Read-only** and **Stop** stay above the Terminal. Without a live Session, the Handoff note shows as on a wider window, with **Start**, or **Resume** and **Start fresh**.
 
 The [Terminal](#terminal) page's bar has two lines: **Back to board** beside the title and the Session state, then **Read-only**, **Stop**, **Capture idea** and the waiting count. On a very narrow screen, or with the read-only warning, the controls take more lines.
+
+In both bars the [usage readout](#context-use-and-plan-limits) takes a line of its own while it has something to show.
 
 ### While the on-screen keyboard is open
 
@@ -335,7 +337,7 @@ The Task's last conversation is the one in which a prompt was last sent, even if
 
 A Task has at most one Session at a time, and so does a Project unless it has [Parallel Sessions](#parallel-sessions) on. With the switch off, a Start or Resume in a busy Project is refused, naming a Task that holds a Session, and offers **Stop it and continue**, which after your confirmation stops the Project's Sessions and opens the new one. If the new one then fails to launch, those stopped stay stopped.
 
-- Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text and some of its Comments, which on a public repo someone else may have written, so choose the permission mode with that in mind.
+- Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks and its [status line command](#context-use-and-plan-limits), which runs yours, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text and some of its Comments, which on a public repo someone else may have written, so choose the permission mode with that in mind.
 - `tmux` and `claude` must be on the `PATH` of the cdeck process.
 
 ### Parallel Sessions
@@ -491,6 +493,32 @@ Claude Code doesn't report everything, so a few cases mislead:
 - If a subagent's background work ends and Claude Code reports nothing after it, or a resumed subagent finishes with no turn of the main agent's following, the Session stays **Working** until the main agent's next turn ends, and no Notification is sent.
 
 There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, not follow a `/compact`, or read **Ready** while a resumed subagent works.
+
+### Context use and plan limits
+
+The bar of the [Terminal](#terminal) page and of the [Focus view](#focus-view) shows how much is used, in whole percent, such as **Context 42% · 5h 12% · Week 30%**:
+
+| Figure | Meaning |
+| --- | --- |
+| **Context** | The context window of the shown Task's Session. |
+| **5h** | Your account's 5-hour limit. |
+| **Week** | Your account's 7-day limit. |
+
+The figures are the ones Claude Code gives its [status line](https://code.claude.com/docs/en/statusline), and cdeck reads no transcript and asks no service for them. The limits are the account's, so each is taken from whichever live Session reported it last, and the Focus view shows them even while the current Task has no Session, as long as another live Session has reported them. A report counts as new for a limit only if its figures differ from the Session's last ones. Changes show [without reloading](#live-updates), and a limit goes within a few seconds of its reset time. While the [on-screen keyboard is open](#while-the-on-screen-keyboard-is-open), the readout is hidden.
+
+Anything unknown is left out, and with nothing known there is no readout:
+
+- A Session has reported nothing until you have accepted Claude Code's trust dialog.
+- **Context** is unknown until the first response of a conversation, and after a `/compact` until the next one.
+- **5h** and **Week** appear only for claude.ai subscribers, or behind a gateway with a spend limit, after a Session's first response, and either can be missing on its own.
+- A Session launched by an earlier version of cdeck reports nothing, nor does one where `disableAllHooks` or managed settings keep cdeck's status line command from running. A `statusLine` in managed settings wins over cdeck's.
+- Nothing is kept once the Sessions that reported it have ended.
+
+To get the figures, cdeck passes each Session a `statusLine` command of its own, in the same `claude --settings` as its hooks. That replaces yours for the Session, so cdeck's command records the figures on the Session's tmux session and then becomes yours: the one Claude Code would have run, from a `--settings` in `CDECK_CLAUDE_ARGS`, the local settings (`.claude/settings.local.json`, at the top of the main checkout or else in the working directory), the Project's (`.claude/settings.json`) or your own (`settings.json` in `CLAUDE_CONFIG_DIR`, or else `~/.claude`), in that order. It gets the same input and environment, and what it prints and how it exits reach Claude Code unchanged. Its other options, such as `padding` and `refreshInterval`, are those it had when the Session was launched, while edits to the command apply to a running Session. cdeck changes none of these files.
+
+With no status line of your own, cdeck's prints nothing. Claude Code still treats a status line as set up, and so hides some footer hints, such as `? for shortcuts`.
+
+Claude Code heeds only one `--settings`, so cdeck combines one in `CDECK_CLAUDE_ARGS` with its own: your hooks run beside cdeck's, and your other settings apply. A file given that way is read as the Session is launched, and the combined settings are saved, readable only by you, in `settings` beside [the exchanges](#where-a-note-comes-from), until a later launch finds that Session ended. A Start or Resume fails if it can't be read as JSON.
 
 ### Waiting on you
 

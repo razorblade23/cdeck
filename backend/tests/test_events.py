@@ -30,6 +30,7 @@ from test_sync_timer import wait_until
 from cdeck.changes import Changes, closed_on_shutdown
 from cdeck.config import Settings
 from cdeck.main import create_app
+from cdeck.session_host import Usage
 
 WATCH_INTERVAL_SECONDS = 0.02
 # Long enough for the watch to have looked several times.
@@ -197,6 +198,20 @@ def test_a_change_of_session_state_is_announced(
     events.expect_message()
 
     session_host.report(1, "ready")
+    events.expect_message()
+
+
+def test_a_change_of_usage_is_announced(session_host: FakeSessionHost, events: EventStream) -> None:
+    session_host.open(1)
+    events.expect_message()
+
+    session_host.report_usage(1, Usage(8))
+    events.expect_message()
+
+    session_host.report_usage(1, Usage(8))  # said again
+    events.expect_quiet()
+
+    session_host.report_usage(1, Usage(None))
     events.expect_message()
 
 

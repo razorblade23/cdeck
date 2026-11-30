@@ -1,16 +1,8 @@
-import { useEffect, useState } from 'react'
-
-// How often a duration on screen is brought up to date. It shows whole minutes, so it is never
-// further behind than this.
-const TICK_MS = 5_000
+import { useNow } from '../useNow'
 
 /** The time passed since a moment, which advances on screen by itself. */
 export function Elapsed({ since }: { since: string }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), TICK_MS)
-    return () => window.clearInterval(timer)
-  }, [])
+  const now = useNow()
   // `now` can lie before a moment that has just passed, as can this device's clock.
   return <time dateTime={since}>{duration(now - Date.parse(since))}</time>
 }

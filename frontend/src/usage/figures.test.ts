@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { usageFigures, type SessionUsage } from './figures.ts'
+
+const NOW = Date.parse('2026-01-10T12:00:00Z')
+const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
+
+const limit = (percentage: number, reportedHoursAgo = 1, resetsInHours = 1) => ({
+  used_percentage: percentage,
+  reported_at: at(-reportedHoursAgo),
+  resets_at: at(resetsInHours),
+})
+
+function session(taskId: number, usage: Partial<SessionUsage['usage']> | null): SessionUsage {
+  return {
+    task_id: taskId,
+    usage: usage && { context_percentage: null, five_hour: null, seven_day: null, ...usage },
+  }
+}
+
+const shown = (sessions: SessionUsage[], taskId: number | undefined, now = NOW) =>
+  usageFigures(sessions, taskId, now).map((figure) => `${figure.label} ${figure.percentage}%`)
+
+test('shows context, 5-hour and week use', () => {
+  const sessions = [
+    session(1, { context_percentage: 8, five_hour: limit(23), seven_day: limit(41) }),
+  ]
+
+  assert.deepEqual(shown(sessions, 1), ['Context 8%', '5h 23%', 'Week 41%'])
+})
+
+test('shows a figure of zero', () => {
+  assert.deepEqual(shown([session(1, { context_percentage: 0 })], 1), ['Context 0%'])
+})
+
+test('shows nothing when nothing is known', () => {
+  assert.deepEqual(shown([], 1), [])
+  assert.deepEqual(shown([session(1, null)], 1), [])
+  assert.deepEqual(shown([session(1, {})], 1), [])
+})
+
+test("shows the context of the shown Task's Session only", () => {
+  const sessions = [
+    session(1, { context_percentage: 11 }),
+    session(2, { context_percentage: 22 }),
+  ]
+
+  assert.deepEqual(shown(sessions, 1), ['Context 11%'])
+  assert.deepEqual(shown(sessions, 2), ['Context 22%'])
+  assert.deepEqual(shown(sessions, 3), [])
+  assert.deepEqual(shown(sessions, undefined), [])
+})
+
+test("shows other Sessions' limits to a Task with no Session", () => {
+  const sessions = [session(1, { context_percentage: 11, five_hour: limit(23) })]
+
+  assert.deepEqual(shown(sessions, 2), ['5h 23%'])
+  assert.deepEqual(shown(sessions, undefined), ['5h 23%'])
+})
+
+test('takes each limit from the latest report that holds it', () => {
+  const sessions = [
+    session(1, { five_hour: limit(10, 3), seven_day: limit(40, 1) }),
+    session(2, { five_hour: limit(20, 2) }),
+    session(3, { seven_day: limit(30, 2) }),
+  ]
+
+  assert.deepEqual(shown(sessions, 1), ['5h 20%', 'Week 40%'])
+  assert.deepEqual(shown([...sessions].reverse(), 2), ['5h 20%', 'Week 40%'])
+})
+
+test('drops a limit once its reset time has passed', () => {
+  const sessions = [
+    session(1, { context_percentage: 8, five_hour: limit(23, 1, 1), seven_day: limit(41, 1, 2) }),
+  ]
+
+  assert.deepEqual(shown(sessions, 1, NOW + 3_599_999), ['Context 8%', '5h 23%', 'Week 41%'])
+  assert.deepEqual(shown(sessions, 1, NOW + 3_600_000), ['Context 8%', 'Week 41%'])
+  assert.deepEqual(shown(sessions, 1, NOW + 7_200_000), ['Context 8%'])
+})
+
+test('passes over an expired report for an older one still running', () => {
+  const sessions = [
+    session(1, { five_hour: limit(90, 1, -0.5) }),
+    session(2, { five_hour: limit(10, 2, 1) }),
+  ]
+
+  assert.deepEqual(shown(sessions, 1), ['5h 10%'])
+})

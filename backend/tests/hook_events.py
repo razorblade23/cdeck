@@ -155,9 +155,22 @@ class StandIn:
 
     def send(self, *events: dict[str, Any], at_once: bool = False) -> Path:
         """Ask for the events to be reported, and return where the outcomes will appear."""
+        return self._ask({"events": events, "at_once": at_once})
+
+    def status_line(self, data: object, **env: str) -> dict[str, Any]:
+        """Have Claude Code run the status line command with `data` on standard input, as JSON
+        unless it is a string, and return how it ended.
+        """
+        given = data if isinstance(data, str) else json.dumps(data)
+        outcomes = self._ask({"status_line": given, "env": env})
+        wait_until(outcomes.exists)
+        [outcome] = json.loads(outcomes.read_text())
+        return outcome
+
+    def _ask(self, asked: dict[str, Any]) -> Path:
         request = self.directory / f"{uuid.uuid4().hex}.events"
         draft = request.with_suffix(".draft")
-        draft.write_text(json.dumps({"events": events, "at_once": at_once}))
+        draft.write_text(json.dumps(asked))
         draft.rename(request)
         return request.with_suffix(".outcomes")
 
