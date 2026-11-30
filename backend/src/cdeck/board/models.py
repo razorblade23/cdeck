@@ -83,7 +83,7 @@ class HandoffNote(BaseModel):
     """A Task's Handoff note."""
 
     text: str
-    is_excerpt: bool  # the start of Claude's last reply, not a summary of the work
+    is_excerpt: bool  # the start of the Agent's last reply, not a summary of the work
     by_user: bool
     # When the user's edit was made, or when the turn of an automatic note finished.
     at: datetime
@@ -108,7 +108,7 @@ class Task(SQLModel, table=True):
     issue_closed_at: datetime | None = None
     issue_labels: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     issue_url: str | None = None
-    # The Claude Code conversation of the last Session that launched, which Resume continues.
+    # The Agent's conversation in the last Session that launched, which Resume continues.
     conversation_id: str | None = None
     # The Task's Worktree, its top directory, and the branch made for it; both empty without one.
     worktree_path: str | None = None

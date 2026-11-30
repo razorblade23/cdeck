@@ -30,10 +30,10 @@ from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
 from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
-    claude_sessions,
     events,
     ideas,
     projects,
+    sessions,
     skills,
     tasks,
     terminal,
@@ -54,7 +54,7 @@ def health() -> dict[str, str]:
 api.include_router(projects.router)
 api.include_router(tasks.router)
 api.include_router(ideas.router)
-api.include_router(claude_sessions.router)
+api.include_router(sessions.router)
 api.include_router(events.router)
 api.include_router(skills.router)
 api.include_router(terminal.uploads)

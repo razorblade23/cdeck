@@ -1,11 +1,11 @@
-"""Requests about the Sessions of Claude Code (not to be confused with database sessions)."""
+"""Requests about Sessions (not to be confused with database sessions)."""
 
 from datetime import datetime
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from cdeck.board import claude_sessions
+from cdeck.board import sessions
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
 
@@ -38,4 +38,4 @@ class LiveSessionRead(BaseModel):
 
 @router.get("/sessions", response_model=list[LiveSessionRead])
 def list_live_sessions(session: SessionDep, host: SessionHostDep):
-    return claude_sessions.list_live(session, host)
+    return sessions.list_live(session, host)

@@ -1,4 +1,4 @@
-"""The rules for Sessions of Claude Code on Tasks (not to be confused with database sessions).
+"""The rules for Sessions on Tasks (not to be confused with database sessions).
 
 Which Sessions are live is asked of the Session host every time; the database holds no flag.
 """
@@ -199,7 +199,7 @@ def attach_viewer(
 
 
 def _launch_failed(why: str, output: str | None = None) -> RuleViolation:
-    """`output` is what Claude Code printed, if it exited as soon as it started."""
+    """`output` is what the Agent printed, if it exited as soon as it started."""
     return RuleViolation(
         "launch_failed", f"Could not start a Session: {why}", detail=why, output=output
     )
@@ -222,10 +222,10 @@ def starting_prompt(
     comments: Comments | None = None,
     starter_skill: str | None = None,
 ) -> str:
-    """What Claude is first told about a Task. `comments` are those of a Linked Task's Issue, None
-    if they could not be read; a Local Task has none. With a `starter_skill`, the prompt invokes
-    it, in the Agent's way, with all the rest as what the skill is given. It takes no more of
-    the Comments than leaves it within what the Agent takes.
+    """What the Agent is first told about a Task. `comments` are those of a Linked Task's Issue,
+    None if they could not be read; a Local Task has none. With a `starter_skill`, the prompt
+    invokes it, in the Agent's way, with all the rest as what the skill is given. It takes no more
+    of the Comments than leaves it within what the Agent takes.
 
     It opens with fixed text or the skill's invocation, so a title is never read as a flag or
     subcommand of the Agent's.
@@ -237,7 +237,7 @@ def starting_prompt(
     if task.body:
         parts.append(task.body)
     if task.issue_number is not None:
-        # A title or body that can't be passed to `claude` is for the launch to refuse.
+        # A title or body that can't be passed to the Agent is for the launch to refuse.
         taken = len("\n\n".join(parts).encode("utf-8", "surrogatepass"))
         parts += _comment_parts(comments, launcher.max_prompt_bytes - taken)
     return "\n\n".join(parts)
@@ -295,7 +295,7 @@ def _more_line(count: int) -> str:
 
 def _bytes_added(part: str, room: int) -> int | None:
     """How many bytes a further part adds to the starting prompt, or None if it can't be added:
-    it takes more than `room`, or holds what can't be passed to `claude`.
+    it takes more than `room`, or holds what can't be passed to the Agent.
     """
     try:
         added = len(f"\n\n{part}".encode())
@@ -410,7 +410,7 @@ def start_session(
     """Start: open a Session with a new conversation for a Task, which `starter_skill`, if given,
     opens. See `_open_session`.
 
-    The skill must be a Starter skill for the Task's Project. Whether Claude Code still has it is
+    The skill must be a Starter skill for the Task's Project. Whether the Agent still has it is
     not checked.
 
     The Comments of a Linked Task's Issue are read from GitHub first, which can take a while.

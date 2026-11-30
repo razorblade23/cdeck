@@ -24,7 +24,7 @@ class StarterSkillSet(BaseModel):
     on: bool
 
 
-# The listings are POSTs: they run Claude Code and can remove Starter skills, so no other website
+# The listings are POSTs: they run the Agent and can remove Starter skills, so no other website
 # may ask for one. Most remove nothing, so they publish a change only when they do.
 @router.post("/skills", response_model=list[SkillRead], dependencies=[Depends(publishes_itself)])
 def list_global_skills(request: Request, session: SessionDep, lister: SkillListerDep):
