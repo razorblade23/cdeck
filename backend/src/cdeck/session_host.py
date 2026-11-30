@@ -1,7 +1,8 @@
-"""The Session host adapter: the only code that talks to tmux and runs Sessions of `claude`, along
-with its other parts: `cdeck.session_hook` and `cdeck.session_status_line`, which run inside a
-Session, `cdeck.exchange_files`, which holds the exchanges that Sessions save, and
-`cdeck.image_files`, which holds the images pasted into them.
+"""The Session host adapter: the code that runs Sessions of `claude` in tmux, along with its other
+parts: `cdeck.exchange_files`, which holds the exchanges that Sessions save, and
+`cdeck.image_files`, which holds the images pasted into them. What a Session reports, it reads
+through `cdeck.agents.reporting`. The programs that report from inside a Session are the Claude
+Code adapter's.
 
 A Session here is a Session of the glossary, one live run of Claude Code, not a database session.
 Each one is the tmux session named `task-<task id>`, for as long as Claude Code's own pane is in it.
@@ -26,19 +27,21 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import uuid4
 
-from cdeck import session_hook, session_status_line
+from cdeck.agents import reporting
+from cdeck.agents.claude_code import session_hook, session_status_line
 from cdeck.agents.claude_code.program import find_claude
-from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
-from cdeck.image_files import ImageFiles
-from cdeck.session_errors import SessionHostError
-from cdeck.session_hook import (
+from cdeck.agents.claude_code.session_status_line import SETTING_SOURCES
+from cdeck.agents.reporting import (
     CLAUDE_PANE,
     CONVERSATION,
     STATE,
+    USAGE,
     ExchangeDestination,
     SessionState,
 )
-from cdeck.session_status_line import SETTING_SOURCES, USAGE
+from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
+from cdeck.image_files import ImageFiles
+from cdeck.session_errors import SessionHostError
 from cdeck.working_dirs import check_working_dir
 
 __all__ = [
@@ -1011,13 +1014,13 @@ def _status_line_command(tmux: str, working_dir: str, sources: list[str], given:
 
 def _reported_usage(recorded: str) -> Usage | None:
     """The usage a status line command recorded; None if none has."""
-    found = session_status_line.decode_usage(recorded)
+    found = reporting.decode_usage(recorded)
     if found is None:
         return None
     return Usage(found["context"], _limit_use(found["five_hour"]), _limit_use(found["seven_day"]))
 
 
-def _limit_use(found: session_status_line.LimitRecord | None) -> LimitUse | None:
+def _limit_use(found: reporting.LimitRecord | None) -> LimitUse | None:
     if found is None:
         return None
     return LimitUse(
@@ -1029,7 +1032,7 @@ def _limit_use(found: session_status_line.LimitRecord | None) -> LimitUse | None
 
 def _reported_state(recorded: str) -> ReportedState | None:
     """The Session state a hook recorded; None if none has."""
-    found = session_hook.decode_state(recorded)
+    found = reporting.decode_state(recorded)
     if found is None:
         return None
     state, since = found

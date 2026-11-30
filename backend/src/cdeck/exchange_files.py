@@ -1,5 +1,5 @@
 """Part of the Session host adapter: the files in which Sessions save their exchanges
-(ADR-0006), as `cdeck.session_hook` writes them. Each is named after its Session's key.
+(ADR-0006), as `cdeck.agents.reporting` writes them. Each is named after its Session's key.
 """
 
 import contextlib
@@ -11,9 +11,9 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from cdeck.agents.reporting import DRAFT_SUFFIX, EXCHANGE_SUFFIX, PROMPT_SUFFIX, SavedExchange
 from cdeck.data_dir import data_directory
 from cdeck.session_errors import SessionHostError
-from cdeck.session_hook import DRAFT_SUFFIX, EXCHANGE_SUFFIX, PROMPT_SUFFIX, SavedExchange
 
 logger = logging.getLogger(__name__)
 
