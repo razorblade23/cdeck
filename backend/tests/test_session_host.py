@@ -28,6 +28,7 @@ from test_sync_timer import wait_until
 from test_tasks import make_task
 from tmux_server import CONVERSATION_ID, Tmux, new, project_dir
 
+from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.session_host import (
@@ -421,8 +422,8 @@ def test_a_stop_that_tmux_cannot_carry_out_is_an_error(
 
 
 def test_the_attach_command_targets_exactly_the_tasks_session() -> None:
-    assert TmuxSessionHost().attach_command(1) == "tmux attach -t '=task-1'"
-    private = TmuxSessionHost(socket_name="my socket")
+    assert TmuxSessionHost(ClaudeCodeLauncher()).attach_command(1) == "tmux attach -t '=task-1'"
+    private = TmuxSessionHost(ClaudeCodeLauncher(), socket_name="my socket")
     assert private.attach_command(12) == "tmux -L 'my socket' attach -t '=task-12'"
 
 
@@ -698,9 +699,8 @@ def test_a_claude_that_cannot_be_run_is_a_failed_launch(tmux: Tmux, tmp_path: Pa
 
 def test_the_watch_lasts_a_few_seconds_unless_told_otherwise(tmux: Tmux, tmp_path: Path) -> None:
     claude = exiting_claude(tmp_path, "sleep 1.5; exit 1")
-    host = TmuxSessionHost(
-        socket_name=tmux.socket, config_file=str(tmux.config), claude_command=claude
-    )
+    launcher = ClaudeCodeLauncher(claude_command=claude)
+    host = TmuxSessionHost(launcher, socket_name=tmux.socket, config_file=str(tmux.config))
 
     error = failed_launch(host, tmp_path)
 

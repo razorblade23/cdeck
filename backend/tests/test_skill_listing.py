@@ -197,13 +197,15 @@ SERVE = """
 import sys
 from pathlib import Path
 import uvicorn
+from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
 from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.session_host import TmuxSessionHost
 
 settings = Settings(database_url="sqlite://", frontend_dist=sys.argv[3])
-host = TmuxSessionHost(claude_command=sys.argv[1], exchange_dir=sys.argv[2])
+launcher = ClaudeCodeLauncher(claude_command=sys.argv[1])
+host = TmuxSessionHost(launcher, exchange_dir=sys.argv[2])
 lister = ClaudeCodeSkillLister(
     claude_command=sys.argv[1], global_listing_dir=Path(sys.argv[2]).parent / "global-skills"
 )

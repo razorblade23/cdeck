@@ -16,7 +16,8 @@ from test_starter_skills import switch
 from test_sync import REPO
 from test_tasks import board, make_task, titles
 
-from cdeck.session_host import MAX_ARGUMENT_BYTES, ResumedConversation
+from cdeck.agents.claude_code.launching import MAX_ARGUMENT_BYTES
+from cdeck.session_host import ResumedConversation
 
 SKILL = "tools:implement"
 PREFIX = f"/{SKILL} "
