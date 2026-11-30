@@ -1,4 +1,4 @@
-"""The call with which the Session host condenses an exchange into a Handoff note.
+"""The call with which the Claude Code adapter condenses an exchange into a Handoff note.
 
 A stand-in script takes the place of `claude`, so Claude is never run and no model is asked.
 """
@@ -13,14 +13,18 @@ from pathlib import Path
 from threading import Event, Thread
 
 import pytest
+from fake_session_host import FakeSessionHost
+from fastapi.testclient import TestClient
+from test_handoff_notes import read_note
+from test_projects import make_project
 from test_sync_timer import wait_until
+from test_tasks import make_task
 
-from cdeck.session_host import (
-    CondensingUnfinished,
-    Exchange,
-    SessionHostError,
-    TmuxSessionHost,
-)
+from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
+from cdeck.config import Settings
+from cdeck.main import create_app
+from cdeck.session_errors import CondensingUnfinished, SessionHostError
+from cdeck.session_host import Exchange
 
 NOTE = "The parser is done.\nNext: wire it up."
 
@@ -49,8 +53,9 @@ print({NOTE!r})
 """
 
 
-def host(tmp_path: Path, claude: str, **options: object) -> TmuxSessionHost:
-    return TmuxSessionHost(claude_command=claude, exchange_dir=tmp_path / "exchanges", **options)
+def condenser(tmp_path: Path, claude: str, **options: object) -> ClaudeCodeCondenser:
+    directory = tmp_path / "exchanges"
+    return ClaudeCodeCondenser(claude_command=claude, directory=directory, **options)
 
 
 def exchange(prompt: str = "fix the parser", reply: str = "Fixed. Next: tests.") -> Exchange:
@@ -58,15 +63,15 @@ def exchange(prompt: str = "fix the parser", reply: str = "Fixed. Next: tests.")
     return Exchange(1, prompt, reply, now, now, "0" * 32)
 
 
-def recorded(tmp_path: Path, given: Exchange, model: str = "haiku", **options: object) -> dict:
+def recorded(tmp_path: Path, given: Exchange, model: str = "haiku") -> dict:
     """What the stand-in was run with and given to condense the exchange."""
     claude = claude_that(tmp_path, RECORDING)
-    host(tmp_path, claude, **options).condense(given, model)
+    condenser(tmp_path, claude).condense(given, model)
     return json.loads((tmp_path / "stand-in" / "record.json").read_text())
 
 
 def test_the_note_is_what_claude_prints(tmp_path: Path) -> None:
-    condensing = host(tmp_path, printing(tmp_path, NOTE + "\n"))
+    condensing = condenser(tmp_path, printing(tmp_path, NOTE + "\n"))
 
     assert condensing.condense(exchange(), "haiku") == NOTE
 
@@ -81,9 +86,8 @@ def test_the_exchange_is_given_on_standard_input_and_in_no_argument(tmp_path: Pa
 
 @pytest.mark.parametrize("model", ["haiku", "claude-sonnet-5-5"])
 def test_claude_is_asked_for_a_call_that_leaves_no_trace(tmp_path: Path, model: str) -> None:
-    # What #82 found to run no hooks, use no tools, save no session and use the chosen model. The
-    # user's extra arguments for Sessions are no part of it.
-    run = recorded(tmp_path, exchange(), model, claude_args="--permission-mode plan")
+    # What #82 found to run no hooks, use no tools, save no session and use the chosen model.
+    run = recorded(tmp_path, exchange(), model)
 
     argv = run["argv"]
     assert argv[:-1] == [
@@ -122,7 +126,7 @@ def test_only_the_start_of_a_long_prompt_and_the_end_of_a_long_reply_are_sent(
     ids=["one-line", "blank-lines", "too-many-lines", "too-long-lines", "cut-at-a-space"],
 )
 def test_the_note_is_held_to_two_short_lines(tmp_path: Path, output: str, note: str) -> None:
-    condensing = host(tmp_path, printing(tmp_path, output))
+    condensing = condenser(tmp_path, printing(tmp_path, output))
 
     assert condensing.condense(exchange(), "haiku") == note
 
@@ -130,13 +134,13 @@ def test_the_note_is_held_to_two_short_lines(tmp_path: Path, output: str, note: 
 def test_output_that_is_not_utf_8_is_replaced(tmp_path: Path) -> None:
     claude = claude_that(tmp_path, r"sys.stdout.buffer.write(b'odd \xff byte')")
 
-    assert host(tmp_path, claude).condense(exchange(), "haiku") == "odd � byte"
+    assert condenser(tmp_path, claude).condense(exchange(), "haiku") == "odd � byte"
 
 
 @pytest.mark.parametrize("output", ["", " \n\n \t\n"], ids=["nothing", "blank"])
 def test_an_empty_answer_is_a_failure(tmp_path: Path, output: str) -> None:
     with pytest.raises(SessionHostError):
-        host(tmp_path, printing(tmp_path, output)).condense(exchange(), "haiku")
+        condenser(tmp_path, printing(tmp_path, output)).condense(exchange(), "haiku")
 
 
 @pytest.mark.parametrize(
@@ -153,7 +157,7 @@ def test_a_call_that_does_not_succeed_gives_no_note(tmp_path: Path, ending: str)
     claude = claude_that(tmp_path, ending)
 
     with pytest.raises(SessionHostError) as raised:
-        host(tmp_path, claude).condense(exchange(reply="y" * 200_000), "haiku")
+        condenser(tmp_path, claude).condense(exchange(reply="y" * 200_000), "haiku")
 
     assert "Claude Code" in str(raised.value)
     assert not isinstance(raised.value, CondensingUnfinished)
@@ -175,7 +179,7 @@ def test_a_call_ended_by_a_termination_signal_is_unfinished(tmp_path: Path, endi
     claude = claude_that(tmp_path, ending)
 
     with pytest.raises(CondensingUnfinished):
-        host(tmp_path, claude).condense(exchange(), "haiku")
+        condenser(tmp_path, claude).condense(exchange(), "haiku")
 
 
 # Starts a process of its own, as `claude` may, writes down both ids, then stays. Neither heeds
@@ -209,7 +213,7 @@ def test_a_call_that_takes_too_long_fails_and_all_it_started_is_ended(tmp_path: 
     began = time.monotonic()
 
     with pytest.raises(SessionHostError, match="1.0 s") as raised:
-        host(tmp_path, claude, condense_timeout_seconds=1.0).condense(exchange(), "haiku")
+        condenser(tmp_path, claude, timeout_seconds=1.0).condense(exchange(), "haiku")
 
     assert not isinstance(raised.value, CondensingUnfinished)
     assert time.monotonic() - began < 10
@@ -220,7 +224,7 @@ def test_a_call_that_takes_too_long_fails_and_all_it_started_is_ended(tmp_path: 
 def test_a_call_told_to_stop_is_unfinished_and_all_it_started_is_ended(
     tmp_path: Path, deaf: bool
 ) -> None:
-    condensing = host(tmp_path, claude_that(tmp_path, STAYING.format(deaf=deaf)))
+    condensing = condenser(tmp_path, claude_that(tmp_path, STAYING.format(deaf=deaf)))
     stop = Event()
     raised: list[Exception] = []
 
@@ -248,7 +252,7 @@ def test_no_call_is_made_once_told_to_stop(tmp_path: Path) -> None:
     stop.set()
 
     with pytest.raises(CondensingUnfinished):
-        host(tmp_path, claude).condense(exchange(), "haiku", stop)
+        condenser(tmp_path, claude).condense(exchange(), "haiku", stop)
 
     assert not (tmp_path / "stand-in" / "record.json").exists()
 
@@ -257,7 +261,7 @@ def test_a_signal_to_cdecks_process_group_does_not_reach_the_call(tmp_path: Path
     # Such as Ctrl+C in cdeck's terminal, which must not make a failed call of one under way.
     claude = claude_that(tmp_path, "print(os.getpgrp())")
 
-    assert host(tmp_path, claude).condense(exchange(), "haiku") != str(os.getpgrp())
+    assert condenser(tmp_path, claude).condense(exchange(), "haiku") != str(os.getpgrp())
 
 
 @pytest.mark.parametrize("claude", ["no-such-claude", "not-executable"])
@@ -267,7 +271,7 @@ def test_a_claude_that_cannot_be_run_gives_no_note(tmp_path: Path, claude: str) 
         os.chmod(claude, 0o644)
 
     with pytest.raises(SessionHostError):
-        host(tmp_path, claude).condense(exchange(), "haiku")
+        condenser(tmp_path, claude).condense(exchange(), "haiku")
 
 
 def test_a_call_needs_nothing_to_have_been_saved_and_no_tmux(
@@ -276,6 +280,33 @@ def test_a_call_needs_nothing_to_have_been_saved_and_no_tmux(
     # As for an exchange handed over before a restart, with tmux gone since.
     shutil.rmtree(tmp_path / "exchanges", ignore_errors=True)
     monkeypatch.setenv("PATH", "")
-    condensing = host(tmp_path, printing(tmp_path, NOTE))
+    condensing = condenser(tmp_path, printing(tmp_path, NOTE))
 
     assert condensing.condense(exchange(), "haiku") == NOTE
+
+
+def test_the_app_condenses_with_claude_code_unless_given_another_condenser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude = claude_that(tmp_path, RECORDING + "(here / 'cwd').write_text(os.getcwd())")
+    monkeypatch.setenv("PATH", str(Path(claude).parent))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    settings = Settings(
+        database_url="sqlite://",
+        frontend_dist=tmp_path / "no-dist",
+        session_watch_interval_seconds=0.01,
+        claude_args="--permission-mode plan",  # for Sessions, and no part of condensing
+    )
+    session_host = FakeSessionHost()
+
+    with TestClient(create_app(settings, session_host=session_host)) as client:
+        task = make_task(client, make_project(client, tmp_path)["id"])
+        session_host.leave_exchange(task["id"], "half way")
+        wait_until(lambda: not session_host.ended_exchanges())
+
+        assert read_note(client, task["id"])["text"] == NOTE
+
+    run = json.loads((tmp_path / "stand-in" / "record.json").read_text())
+    assert "--permission-mode" not in run["argv"]
+    ran_in = (tmp_path / "stand-in" / "cwd").read_text()
+    assert ran_in == str(tmp_path / "data" / "cdeck" / "exchanges")

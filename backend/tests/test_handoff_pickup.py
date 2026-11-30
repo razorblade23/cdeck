@@ -11,6 +11,7 @@ from threading import Event
 
 import httpx2
 import pytest
+from fake_condenser import FakeCondenser
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
@@ -27,10 +28,10 @@ from cdeck.main import create_app
 
 @pytest.fixture
 def client(
-    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, condenser: FakeCondenser
 ) -> Iterator[TestClient]:
     """The app, watching the Session host closely."""
-    with watching_app(tmp_path, github, session_host) as client:
+    with watching_app(tmp_path, github, session_host, condenser) as client:
         yield client
 
 
@@ -363,9 +364,13 @@ def test_an_exchange_that_could_not_be_saved_does_not_hold_up_the_others(
 
 
 @pytest.fixture
-def port(tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost) -> Iterator[int]:
+def port(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, condenser: FakeCondenser
+) -> Iterator[int]:
     """The port of the app, watching the Session host closely."""
-    app = create_app(make_settings(tmp_path), github=github, session_host=session_host)
+    app = create_app(
+        make_settings(tmp_path), github=github, session_host=session_host, condenser=condenser
+    )
     with served(app) as (_, port):
         yield port
 

@@ -10,11 +10,12 @@ from threading import Event
 
 from sqlmodel import Session, col, delete, or_, select
 
+from cdeck.agents.skill_lister import Skill, SkillLister
 from cdeck.board.errors import UpstreamFailure
 from cdeck.board.models import StarterSkill
 from cdeck.board.projects import get_project
 from cdeck.db import lock_out_other_changes
-from cdeck.session_host import SessionHost, SessionHostError, Skill
+from cdeck.session_errors import SessionHostError
 
 
 def list_starter_skills(session: Session) -> list[StarterSkill]:
@@ -56,7 +57,7 @@ def set_starter_skill(session: Session, project_id: int | None, name: str, on: b
 
 
 def list_global_skills(
-    session: Session, host: SessionHost, on_removal: Callable[[], object], stop: Event
+    session: Session, lister: SkillLister, on_removal: Callable[[], object], stop: Event
 ) -> list[Skill]:
     """The skills Claude Code lists regardless of Project. The Projects' Starter skills of those
     names are removed, and `on_removal` is called if there were any.
@@ -65,7 +66,7 @@ def list_global_skills(
     `stop` cuts it short, which fails it.
     """
     session.commit()
-    skills = _list(host, None, stop)
+    skills = _list(lister, None, stop)
     removal = delete(StarterSkill).where(
         col(StarterSkill.project_id).is_not(None),
         col(StarterSkill.name).in_([skill.name for skill in skills]),
@@ -79,7 +80,7 @@ def list_global_skills(
 
 def list_project_skills(
     session: Session,
-    host: SessionHost,
+    lister: SkillLister,
     project_id: int,
     on_removal: Callable[[], object],
     stop: Event,
@@ -90,12 +91,12 @@ def list_project_skills(
     `list_global_skills`. Those take place even if the Project's directory then can't be listed.
     """
     working_dir = get_project(session, project_id).working_dir
-    shared = {skill.name for skill in list_global_skills(session, host, on_removal, stop)}
-    return [skill for skill in _list(host, working_dir, stop) if skill.name not in shared]
+    shared = {skill.name for skill in list_global_skills(session, lister, on_removal, stop)}
+    return [skill for skill in _list(lister, working_dir, stop) if skill.name not in shared]
 
 
-def _list(host: SessionHost, working_dir: str | None, stop: Event) -> list[Skill]:
+def _list(lister: SkillLister, working_dir: str | None, stop: Event) -> list[Skill]:
     try:
-        return host.list_skills(working_dir, stop)
+        return lister.list_skills(working_dir, stop)
     except SessionHostError as error:
         raise UpstreamFailure("skills_unlisted", str(error)) from error

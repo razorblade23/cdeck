@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
+from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from helpers import live_ids, moved
 from httpx2 import Response
@@ -171,14 +172,14 @@ def test_a_project_in_a_subfolder_runs_its_sessions_in_that_subfolder_of_the_wor
 
 
 def test_starter_skills_are_still_listed_from_the_main_checkout(
-    client: TestClient, session_host: FakeSessionHost, project: dict
+    client: TestClient, session_host: FakeSessionHost, skill_lister: FakeSkillLister, project: dict
 ) -> None:
     task = make_task(client, project["id"])
     started(client, task["id"])
 
     assert client.post(f"/api/projects/{project['id']}/skills").status_code == 200
 
-    assert session_host.skill_listings[-1] == project["working_dir"]
+    assert skill_lister.skill_listings[-1] == project["working_dir"]
 
 
 @pytest.mark.parametrize("stopping", [False, True], ids=["plain", "Stop it and continue"])
