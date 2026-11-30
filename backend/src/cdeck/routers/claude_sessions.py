@@ -12,6 +12,18 @@ from cdeck.session_host import SessionState
 router = APIRouter(tags=["sessions"])
 
 
+class LimitUseRead(BaseModel):
+    used_percentage: int
+    resets_at: datetime  # from then on the figure says nothing
+    reported_at: datetime  # when the Session first reported these figures
+
+
+class UsageRead(BaseModel):
+    context_percentage: int | None  # of the context window; None while unknown
+    five_hour: LimitUseRead | None  # None while the Session has not reported the window
+    seven_day: LimitUseRead | None
+
+
 class LiveSessionRead(BaseModel):
     task_id: int
     task_title: str
@@ -21,6 +33,7 @@ class LiveSessionRead(BaseModel):
     attach_command: str  # joins the Session from a terminal
     session_state: SessionState | None  # None while the Session has reported nothing
     session_state_since: datetime | None  # when that state began; None without one
+    usage: UsageRead | None  # None while the Session has reported none
 
 
 @router.get("/sessions", response_model=list[LiveSessionRead])

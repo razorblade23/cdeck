@@ -19,16 +19,18 @@ import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { BACKGROUND, type ScreenHandle } from '../terminal/TerminalScreen'
 import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
+import { UsageReadout } from '../usage/UsageReadout'
 import { CurrentTask } from './CurrentTask'
 
 /**
  * The Focus view, filling the window: only the current Task, which is the top one in Now unless you
  * switch to the other. The switch lasts while that Task stays in Now and is not kept, so a reload
  * shows the top of Now again. With Now empty, it offers the top Next Task of the Project last
- * viewed. Its bar also captures Ideas and counts the other Sessions waiting on you. Of the
- * single-key shortcuts only `i`, for quick capture, applies here, and not while typing, as in the
- * Terminal. While the on-screen keyboard is open for that Terminal, the bar and any messages
- * about moves and Sessions are hidden.
+ * viewed. Its bar also captures Ideas, counts the other Sessions waiting on you, and says how much
+ * is used of the current Task's context and the plan limits. Of the single-key shortcuts only `i`,
+ * for quick capture, applies here, and not while typing, as in the Terminal. While the on-screen
+ * keyboard is open for that Terminal, the bar and any messages about moves and Sessions are
+ * hidden.
  */
 export function FocusView() {
   const projects = useProjects()
@@ -164,6 +166,8 @@ export function FocusView() {
             ownLine={narrow}
           />
         )}
+        {/* In the phone layout, on a line of its own, last. */}
+        {narrow && <UsageReadout taskId={current?.id} style={{ order: 2, flexBasis: '100%' }} />}
         <div
           style={{
             display: 'flex',
@@ -173,6 +177,7 @@ export function FocusView() {
             flexShrink: 0,
           }}
         >
+          {!narrow && <UsageReadout taskId={current?.id} />}
           <button disabled={!canCapture} onClick={() => setCapturing(true)}>
             Capture idea
           </button>

@@ -59,6 +59,7 @@ from cdeck.session_host import (
     SessionHost,
     SessionHostError,
     SessionState,
+    Usage,
 )
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,7 @@ class ListedSession:
     attach_command: str
     session_state: SessionState | None
     session_state_since: datetime | None
+    usage: Usage | None
 
 
 def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
@@ -160,6 +162,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
             started_at=live[task.id].started_at,
             attach_command=host.attach_command(task.id),
             **state_fields(live[task.id].reported),
+            usage=live[task.id].usage,
         )
         for task, project in found
     ]

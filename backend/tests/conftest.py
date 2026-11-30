@@ -125,6 +125,8 @@ def tmux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tmux]:
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.delenv("TMUX_PANE", raising=False)
     monkeypatch.setenv("TMUX_TMPDIR", sockets)
+    # Never the user's own settings, which a Session's status line command reads.
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
     claude = tmp_path / "bin" / "claude"
     claude.parent.mkdir()
     claude.write_text(STAND_IN)

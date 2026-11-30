@@ -14,6 +14,7 @@ from cdeck.session_host import (
     SessionHostError,
     SessionState,
     Skill,
+    Usage,
 )
 
 
@@ -90,6 +91,7 @@ class FakeSessionHost:
         self._live: dict[int, datetime] = {}
         self._reported: dict[int, ReportedState] = {}
         self._conversations: dict[int, str] = {}
+        self._usage: dict[int, Usage] = {}
         # The exchange of each live Session's last finished turn, by Task id, and those of ended
         # Sessions that have not been discarded.
         self._exchanges: dict[int, Exchange] = {}
@@ -188,6 +190,12 @@ class FakeSessionHost:
         self._live[task_id] = started_at or datetime.now(UTC)
         self._reported.pop(task_id, None)  # a new Session has reported nothing
         self._conversations.pop(task_id, None)
+        self._usage.pop(task_id, None)
+
+    def report_usage(self, task_id: int, usage: Usage) -> None:
+        """Have the Task's live Session hold this report of context use and plan limits."""
+        assert task_id in self._live
+        self._usage[task_id] = usage
 
     def report(self, task_id: int, state: SessionState, since: datetime | None = None) -> None:
         """Have the Task's live Session report its state. As with a real one, the time it began
@@ -265,7 +273,11 @@ class FakeSessionHost:
             raise SessionHostError(self.listing_failure)
         return [
             LiveSession(
-                task_id, started, self._reported.get(task_id), self._conversations.get(task_id)
+                task_id,
+                started,
+                self._reported.get(task_id),
+                self._conversations.get(task_id),
+                self._usage.get(task_id),
             )
             for task_id, started in self._live.items()
         ]

@@ -18,7 +18,8 @@ CONVERSATION_ID = "0b9f6a52-3c41-4f0e-9d57-6a1e2b8c4d90"
 # Records how it was run, apart from the settings it was given, then stays until the test lets it
 # exit. Meanwhile it plays Claude Code's part in hooks: for each file of events the test puts in
 # its working directory, it runs, with `sh` as Claude Code does, the hook commands its settings
-# name for each event, and writes down how each one ended.
+# name for each event, and writes down how each one ended. For a file with a status line report, it
+# runs the settings' status line command the same way.
 STAND_IN = f"""#!{sys.executable}
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -28,7 +29,8 @@ argv = sys.argv[1:]
 settings = {{}}
 if "--settings" in argv:
     at = argv.index("--settings")
-    settings = json.loads(argv[at + 1])
+    given = argv[at + 1]  # the JSON itself, or the path of a file of it, as Claude Code takes
+    settings = json.loads(given if given.startswith("{{") else Path(given).read_text())
     del argv[at : at + 2]
 (here / "settings.json").write_text(json.dumps(settings))
 record = {{"argv": argv, "cwd": os.getcwd()}}
@@ -56,7 +58,16 @@ while not (here / "exit").exists():
     for request in Path.cwd().glob("*.events"):
         asked = json.loads(request.read_text())
         outcomes, running = [], []
-        for event in asked["events"]:
+        if "status_line" in asked:
+            ran = subprocess.run(
+                ["/bin/sh", "-c", settings["statusLine"]["command"]],
+                input=asked["status_line"], capture_output=True, text=True, timeout=10,
+                env={{**os.environ, **asked["env"]}},
+            )
+            outcomes.append(
+                {{"status": ran.returncode, "stdout": ran.stdout, "stderr": ran.stderr}}
+            )
+        for event in asked.get("events", []):
             for group in settings.get("hooks", {{}}).get(event["hook_event_name"], []):
                 for hook in group["hooks"]:
                     running.append(start(hook, event))
