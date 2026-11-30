@@ -1,6 +1,6 @@
 # cdeck
 
-A personal kanban board that tracks work across your Projects and, later, runs a Claude Code session behind each Task. Built for one user.
+A personal kanban board that tracks work across your Projects and, later, runs a Session of a coding Agent behind each Task. Built for one user.
 
 ## Language
 
@@ -87,9 +87,13 @@ _Avoid_: Focused Task, active Task
 
 ### Sessions
 
+**Agent**:
+The coding program that works on a Task in a Session. Claude Code is the only one so far.
+_Avoid_: Assistant, tool, model, subagent (a helper the Agent itself launches)
+
 **Session**:
-One live run of Claude Code working on a Task, which ends when Claude Code exits. A Task has at most one at a time, and so does a Project unless it has Parallel Sessions on.
-_Avoid_: Run, terminal, agent
+One live run of the Agent working on a Task, which ends when the Agent exits. A Task has at most one at a time, and so does a Project unless it has Parallel Sessions on.
+_Avoid_: Run, terminal
 
 **Parallel Sessions**:
 A switch on a Project, off by default and only for one in a git repository, that gives each of its Tasks a Worktree, so several can have a Session at once.
@@ -104,26 +108,26 @@ What a live Session is doing, above all whether it is waiting on you. It ends wi
 _Avoid_: Task state, status
 
 **Working**:
-The Session state while Claude Code is busy, including while subagents it launched are still running or waiting on background work they started.
+The Session state while the Agent is busy, including while subagents it launched are still running or waiting on background work they started.
 _Avoid_: Running, busy
 
 **Needs input**:
-The Session state when Claude Code cannot go on without you: a permission prompt or question is unanswered, even if other work continues, or a turn failed.
+The Session state when the Agent cannot go on without you: a permission prompt or question is unanswered, even if other work continues, or a turn failed.
 _Avoid_: Blocked, failed
 
 **Ready**:
-The Session state when a turn has ended and Claude Code awaits your next prompt.
+The Session state when a turn has ended and the Agent awaits your next prompt.
 _Avoid_: Done, finished, idle
 
 **Waiting on you**:
 Said of a Session that is in Needs input or Ready.
 
 **Context use**:
-How much of its context window the conversation in a live Session takes up, as a percentage Claude Code reports.
+How much of its context window the conversation in a live Session takes up, as a percentage the Agent reports.
 _Avoid_: Context size, token count
 
 **Plan limits**:
-The caps of your Claude subscription on use within 5 hours and within a week, each over a window of time, with a percentage used and a time it resets. They belong to the account, not to a Session, and one of them alone is a plan limit.
+The caps of your subscription to the Agent on use within 5 hours and within a week, each over a window of time, with a percentage used and a time it resets. They belong to the account, not to a Session, and one of them alone is a plan limit.
 _Avoid_: Quota, rate limit, usage limit
 
 **Notification**:
@@ -138,7 +142,7 @@ _Avoid_: Console, shell
 To open a Session with a new conversation for a Task, moving the Task into Now.
 
 **Starter skill**:
-A Claude Code skill you have switched on to be offered at Start, which then opens the new conversation.
+A skill of the Agent that you have switched on to be offered at Start, which then opens the new conversation.
 _Avoid_: Template, preset
 
 **Resume**:
