@@ -1,0 +1,145 @@
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+from sqlmodel import Session, col, select
+
+from cdeck.board.errors import NotFound
+from cdeck.board.task_lookup import get_task
+from cdeck.routers.deps import GitHubDep, RunsDep, SessionDep
+from cdeck.workflows import approval, records
+from cdeck.workflows.models import Attempt, Run, Step
+
+router = APIRouter(tags=["runs"])
+
+
+class ApprovedComment(BaseModel):
+    author: str | None
+    text: str
+
+
+class ApprovedIssue(BaseModel):
+    """The Issue as the user was shown it, which they approve by Dispatching."""
+
+    title: str
+    body: str | None = None
+    comments: list[ApprovedComment] = []
+
+
+class RunDispatch(BaseModel):
+    workflow_id: str
+    # Needed for a Linked Task, and ignored for a Local one.
+    approved: ApprovedIssue | None = None
+
+
+class AttemptRead(BaseModel):
+    id: int
+    number: int
+    state: str
+    reason: str | None
+    reset: str | None  # when the Plan limit that stopped it resets
+    conversation_id: str
+    limits: dict[str, Any]
+    cost_usd: float | None  # an estimate; None for a step that ended before it was reported
+    turns: int | None
+    duration_ms: int | None
+    tokens: dict[str, int] | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class StepRead(BaseModel):
+    id: int
+    key: str
+    type: str
+    state: str
+    output: dict[str, Any] | None
+    failure_reason: str | None
+    failure_message: str | None
+    started_at: datetime
+    finished_at: datetime | None
+    attempts: list[AttemptRead]
+
+
+class RunRead(BaseModel):
+    id: int
+    task_id: int
+    workflow_id: str
+    workflow_name: str
+    state: str
+    task_title: str
+    issue_number: int | None
+    issue_url: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    steps: list[StepRead]
+
+
+class EventsRead(BaseModel):
+    """What an Attempt has done so far, in cdeck's own vocabulary, oldest first."""
+
+    events: list[dict[str, Any]]
+
+
+def read_run(db: Session, run: Run) -> RunRead:
+    steps = db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+    reads = []
+    for step in steps:
+        attempts = db.exec(
+            select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
+        )
+        reads.append(
+            StepRead(
+                **step.model_dump(),
+                attempts=[AttemptRead(**a.model_dump()) for a in attempts],
+            )
+        )
+    return RunRead(**run.model_dump(), steps=reads)
+
+
+def _get_run(db: Session, run_id: int) -> Run:
+    run = db.get(Run, run_id)
+    if run is None:
+        raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+    return run
+
+
+@router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=201)
+def dispatch_run(
+    task_id: int, body: RunDispatch, session: SessionDep, github: GitHubDep, runs: RunsDep
+):
+    """Dispatch a Workflow on the Task, which is the Approval of a Run."""
+    approved = None
+    if body.approved is not None:
+        approved = approval.Approved(
+            title=body.approved.title,
+            body=body.approved.body or "",
+            comments=tuple((c.author, c.text) for c in body.approved.comments),
+        )
+    run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved)
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.get("/tasks/{task_id}/runs", response_model=list[RunRead])
+def list_runs(task_id: int, session: SessionDep):
+    """The Task's Runs, the newest first."""
+    get_task(session, task_id)
+    found = session.exec(select(Run).where(Run.task_id == task_id).order_by(col(Run.id).desc()))
+    return [read_run(session, run) for run in found]
+
+
+@router.get("/runs/{run_id}", response_model=RunRead)
+def get_run(run_id: int, session: SessionDep):
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.get("/runs/{run_id}/attempts/{attempt_id}/log", response_model=EventsRead)
+def get_attempt_log(run_id: int, attempt_id: int, session: SessionDep):
+    """The log of an Attempt, which is read-only and kept until the Task is deleted."""
+    attempt = session.get(Attempt, attempt_id)
+    step = session.get(Step, attempt.step_id) if attempt else None
+    if attempt is None or step is None or step.run_id != run_id:
+        raise NotFound("attempt_not_found", f"Run {run_id} has no Attempt {attempt_id}.")
+    return EventsRead(events=records.read_events(Path(attempt.directory)))

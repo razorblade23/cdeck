@@ -1,0 +1,98 @@
+"""A stand-in for `claude -p` for the tests of Agent steps, which never call the real one.
+
+`install(directory)` puts an executable `claude` in the directory, which a test puts on PATH. The
+stand-in notes how it was called in `calls.jsonl` beside it, then does what `scenario.json` beside
+it says: print the lines, and end as asked. `script(...)` writes that scenario.
+"""
+
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+from typing import Any
+
+PROGRAM = """#!{python}
+import json, os, signal, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+stdin = sys.stdin.read()
+argv = sys.argv[1:]
+settings = None
+if "--settings" in argv:
+    try:
+        settings = json.load(open(argv[argv.index("--settings") + 1]))
+    except OSError:
+        pass
+with open(os.path.join(here, "calls.jsonl"), "a") as f:
+    f.write(json.dumps({{"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
+                         "stdin": stdin, "settings": settings}}) + "\\n")
+scenario = json.load(open(os.path.join(here, "scenario.json")))
+if scenario.get("ignore_sigint"):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+if scenario.get("ignore_sigterm"):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+for name in scenario.get("leave_files", []):
+    open(name, "w").close()
+for line in scenario.get("lines", []):
+    print(line if isinstance(line, str) else json.dumps(line), flush=True)
+    time.sleep(scenario.get("pause", 0))
+if scenario.get("stderr"):
+    print(scenario["stderr"], file=sys.stderr, flush=True)
+if scenario.get("hang"):
+    time.sleep(600)
+sys.exit(scenario.get("exit_code", 0))
+"""
+
+
+def install(directory: Path) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    program = directory / "claude"
+    program.write_text(PROGRAM.format(python=sys.executable))
+    program.chmod(program.stat().st_mode | stat.S_IXUSR)
+    script(directory)
+    return directory
+
+
+def script(directory: Path, **scenario: Any) -> None:
+    (directory / "scenario.json").write_text(json.dumps(scenario))
+
+
+def calls(directory: Path) -> list[dict[str, Any]]:
+    path = directory / "calls.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def init(skills: list[str] | None = None, session_id: str = "s") -> dict[str, Any]:
+    return {
+        "type": "system",
+        "subtype": "init",
+        "session_id": session_id,
+        "skills": skills if skills is not None else ["mattpocock-skills:triage"],
+    }
+
+
+def result(structured: dict | None = None, **more: Any) -> dict[str, Any]:
+    event: dict[str, Any] = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "result": "done",
+        "session_id": "s",
+        "num_turns": 3,
+        "duration_ms": 1200,
+        "total_cost_usd": 0.0123,
+        "usage": {"input_tokens": 10, "output_tokens": 20},
+        "permission_denials": [],
+    }
+    if structured is not None:
+        event["structured_output"] = structured
+    return {**event, **more}
+
+
+def tool_use(name: str, tool_input: dict[str, Any], tool_id: str = "t1") -> dict[str, Any]:
+    block = {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}
+    return {"type": "assistant", "message": {"content": [block]}}
+
+
+def in_path(directory: Path) -> str:
+    return f"{directory}{os.pathsep}{os.environ.get('PATH', '')}"

@@ -1,0 +1,556 @@
+"""The Claude Code adapter's Agent step (ADR-0019): the builder, parser and judge that the
+supervisor loads by path, and the small class cdeck uses to find them.
+
+Only the standard library may be imported here, as the supervisor loads this file on its own.
+
+The builder turns a request, which holds intent, into the profile of ADR-0013 as the containment
+prototype found it to hold: Claude Code's sandbox, an explicit list of tools, a private temporary
+directory, no settings from the repository or the user, no hooks, and a cleaned environment.
+"""
+
+import json
+import os
+import re
+import shutil
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+FORMAT = 1
+GENTLE_SECONDS = 30.0
+TERM_SECONDS = 10.0
+TOOLS = ("Bash", "Read", "Edit", "Write", "Skill", "Agent")
+WEB_TOOLS = ("WebFetch", "WebSearch")
+# Files that Claude Code's sandbox leaves empty in a directory it ran in when it is killed hard.
+PLACEHOLDERS = (
+    ".bashrc",
+    ".bash_profile",
+    ".zshrc",
+    ".zprofile",
+    ".profile",
+    ".gitconfig",
+    ".gitmodules",
+    ".ripgreprc",
+    ".mcp.json",
+)
+SUMMARY_LENGTH = 160
+FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
+PLAN_LIMIT_MESSAGE = re.compile(
+    r"(usage|session|weekly|5-hour|five-hour) limit (reached|hit|exceeded)", re.IGNORECASE
+)
+# What a Claude Code run that cannot use its sandbox says to standard error, before any call.
+SANDBOX_MESSAGE = re.compile(r"sandbox", re.IGNORECASE)
+
+
+class AdapterError(Exception):
+    """The step can't be set up, for a reason worth showing."""
+
+
+class ClaudeCodeStepAdapter:
+    """What cdeck asks of the adapter for an Agent step outside the supervisor's run of it."""
+
+    display_name = "Claude Code"
+
+    @property
+    def module_path(self) -> str:
+        """The file of the builder, parser and judge, which the supervisor loads."""
+        return __file__
+
+    def new_conversation_id(self) -> str:
+        return str(uuid4())  # `claude --session-id` takes only a UUID
+
+    def skill_invocation(self, skill: str) -> str:
+        return f"/{skill} "
+
+
+# --- the builder ---------------------------------------------------------------------------
+
+
+def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
+    """What to run for the request: the command, its environment and directory, and what to
+    clean up after it.
+    """
+    claude = shutil.which("claude")
+    if claude is None:
+        raise AdapterError("claude is not installed or not on cdeck's PATH.")
+    directory = os.path.abspath(request["directory"])
+    changes_files = bool(request.get("changes_files"))
+    grants = request.get("grants") or {}
+    limits = request.get("limits") or {}
+
+    # Short, as a socket's path has a low length limit, and private: commands may not read /tmp.
+    temporary = tempfile.mkdtemp(prefix="cdeck-step-")
+    os.chmod(temporary, 0o700)
+    common = _common_git_directory(directory)
+    # A step that may not change files starts in an empty directory of its own and sees the
+    # working directory as an added one, which Claude Code is told to keep read-only: made the
+    # working directory itself, it makes every command fail.
+    cwd = directory
+    if not changes_files:
+        cwd = os.path.join(temporary, "start")
+        os.mkdir(cwd)
+
+    settings = _settings(directory, changes_files, grants, temporary, common, _enabled_plugins())
+    settings_path = os.path.join(attempt_directory, "settings.json")
+    with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+        json.dump(settings, file, indent=1)
+
+    tools = [*TOOLS, *(WEB_TOOLS if grants.get("web_tools") else ())]
+    argv = [
+        claude,
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--settings",
+        settings_path,
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "dontAsk",
+        "--permission-prompts",
+        "none",
+        "--tools",
+        ",".join(tools),
+        "--session-id",
+        request["conversation_id"],
+        "--add-dir",
+        directory,
+    ]
+    if limits.get("usd"):
+        argv += ["--max-budget-usd", str(limits["usd"])]
+    if limits.get("turns"):
+        argv += ["--max-turns", str(limits["turns"])]
+    if request.get("model"):
+        argv += ["--model", request["model"]]
+    if request.get("output_schema"):
+        argv += ["--json-schema", json.dumps(request["output_schema"])]
+
+    git_locks = [os.path.join(common, name) for name in ("config.lock", "config.worktree.lock")]
+    return {
+        "argv": argv,
+        "cwd": cwd,
+        "env": _environment(temporary, grants),
+        "stdin": request["prompt"],  # not an argument, which other users could read
+        "gentle_signal": "SIGINT",  # which still has Claude Code report what it cost
+        "gentle_seconds": GENTLE_SECONDS,
+        "term_seconds": TERM_SECONDS,
+        "cleanup_empty_files": [
+            *(os.path.join(directory, name) for name in PLACEHOLDERS),
+            *(git_locks if common else []),
+        ],
+        "cleanup_directories": [temporary],
+    }
+
+
+def _environment(temporary: str, grants: dict[str, Any]) -> dict[str, str]:
+    """All the Agent inherits: no `TMUX`, no `ANTHROPIC_API_KEY`, no tokens, nothing that was in
+    cdeck's own environment but what Claude Code needs to keep its login.
+    """
+    home = os.path.expanduser("~")
+    path = [os.path.expanduser(entry) for entry in FALLBACK_PATH]
+    for granted in grants.get("read", []):
+        granted = os.path.expanduser(granted)
+        path += [granted, os.path.join(granted, "bin")]
+    environment = {
+        "HOME": home,
+        "USER": os.environ.get("USER", ""),
+        "LANG": os.environ.get("LANG", "C.UTF-8"),
+        "PATH": os.pathsep.join(path),
+        "TMPDIR": temporary,
+        "CLAUDE_CODE_TMPDIR": temporary,
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+        # With the working directory added, its CLAUDE.md and rules load as instructions.
+        "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1",
+    }
+    minutes = grants.get("command_minutes")
+    if minutes:
+        milliseconds = str(int(float(minutes) * 60_000))
+        environment["BASH_DEFAULT_TIMEOUT_MS"] = milliseconds
+        environment["BASH_MAX_TIMEOUT_MS"] = milliseconds
+    return {name: value for name, value in environment.items() if value}
+
+
+def _enabled_plugins() -> dict[str, Any]:
+    """The plugins the user has enabled, which `--setting-sources ""` would otherwise drop with
+    their skills. Nothing else of the user's settings is taken.
+    """
+    try:
+        text = (Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8")
+        plugins = json.loads(text).get("enabledPlugins")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return plugins if isinstance(plugins, dict) else {}
+
+
+def _settings(
+    directory: str,
+    changes_files: bool,
+    grants: dict[str, Any],
+    temporary: str,
+    common: str,
+    plugins: dict[str, Any],
+) -> dict[str, Any]:
+    allow = ["Bash", *(WEB_TOOLS if grants.get("web_tools") else ())]
+    deny = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)"]
+    read = [temporary, *(os.path.expanduser(path) for path in grants.get("read", []))]
+    network: dict[str, Any] = {
+        "allowedDomains": list(grants.get("domains", [])),
+        "strictAllowlist": True,
+    }
+    if grants.get("unix_sockets"):
+        network["allowAllUnixSockets"] = True  # which turns the seccomp filter off
+    filesystem: dict[str, Any] = {
+        # What commands may not read: the places other programs keep their files and sockets.
+        "denyRead": [
+            "/tmp",
+            "/run",
+            "/var",
+            "/mnt",
+            "/media",
+            "/srv",
+            "~/.claude/session-env",
+            os.path.join(temporary, "cc-socks"),
+        ],
+    }
+    if changes_files:
+        allow.append(f"Edit(/{directory}/**)")
+        filesystem["denyWrite"] = [
+            os.path.join(directory, ".claude"),
+            os.path.join(directory, ".mcp.json"),
+        ]
+    else:
+        filesystem["denyWrite"] = [directory]
+        if common:
+            read.append(common)
+    filesystem["allowRead"] = read
+    return {
+        "enabledPlugins": plugins,
+        "disableClaudeAiConnectors": True,
+        "disableAllHooks": True,
+        "disableBundledSkills": True,
+        "autoMemoryEnabled": False,
+        "permissions": {
+            "blockReadsOutsideWorkingDirectories": True,
+            "blockWritesOutsideWorkingDirectories": True,
+            "deny": deny,
+            "allow": allow,
+        },
+        "sandbox": {
+            "enabled": True,
+            "failIfUnavailable": True,
+            "allowUnsandboxedCommands": False,
+            "autoAllowBashIfSandboxed": True,
+            "network": network,
+            "filesystem": filesystem,
+        },
+    }
+
+
+def _common_git_directory(directory: str) -> str:
+    """The `.git` directory shared by the working directory's Worktrees, or '' without one."""
+    try:
+        dot_git = Path(directory) / ".git"
+        if dot_git.is_dir():
+            return str(dot_git)
+        pointer = dot_git.read_text(encoding="utf-8").strip()
+        git_dir = Path(directory, pointer.removeprefix("gitdir:").strip())
+        common = git_dir / "commondir"
+        if common.is_file():
+            return str((git_dir / common.read_text(encoding="utf-8").strip()).resolve())
+        return str(git_dir.resolve())
+    except (OSError, ValueError):
+        return ""
+
+
+# --- the parser ----------------------------------------------------------------------------
+
+
+def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
+    """cdeck's own events for one line of Claude Code's stream. A line that isn't an event, or
+    is of a kind not known, gives none.
+    """
+    event = _json(line)
+    if event is None:
+        return []
+    kind = event.get("type")
+    if kind == "system" and event.get("subtype") == "init":
+        events = [{"kind": "note", "text": "Claude Code started."}]
+        if _unknown_skill(event, request):
+            events.append(
+                {
+                    "kind": "note",
+                    "text": f"There is no skill {request['skill']!r}, so the step ends.",
+                    "stop": True,
+                }
+            )
+        return events
+    if kind == "assistant":
+        return [_assistant_event(block) for block in _blocks(event) if _assistant_event(block)]
+    if kind == "user":
+        return [
+            {
+                "kind": "tool_result",
+                "id": block.get("tool_use_id"),
+                "status": "error" if block.get("is_error") else "ok",
+            }
+            for block in _blocks(event)
+            if block.get("type") == "tool_result"
+        ]
+    if kind == "rate_limit_event":
+        return [{"kind": "usage", "plan_limits": _plan_limits([event])}]
+    if kind == "result":
+        events = [
+            {
+                "kind": "permission_denial",
+                "tool": denial.get("tool_name"),
+                "summary": _summary(denial.get("tool_name", ""), denial.get("tool_input")),
+            }
+            for denial in event.get("permission_denials") or []
+            if isinstance(denial, dict)
+        ]
+        events.append(
+            {
+                "kind": "usage",
+                "cost_usd": event.get("total_cost_usd"),
+                "turns": event.get("num_turns"),
+                "tokens": _tokens(event),
+            }
+        )
+        return events
+    return []
+
+
+def _json(line: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(line)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _blocks(event: dict[str, Any]) -> list[dict[str, Any]]:
+    content = (event.get("message") or {}).get("content")
+    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+
+
+def _assistant_event(block: dict[str, Any]) -> dict[str, Any] | None:
+    if block.get("type") == "text" and block.get("text"):
+        return {"kind": "text", "text": block["text"]}
+    if block.get("type") == "tool_use":
+        name = str(block.get("name", ""))
+        return {
+            "kind": "tool_use",
+            "id": block.get("id"),
+            "name": name,
+            "summary": _summary(name, block.get("input")),
+        }
+    return None
+
+
+def _summary(name: str, tool_input: Any) -> str:
+    """One line on what a tool was asked to do."""
+    detail = ""
+    if isinstance(tool_input, dict):
+        for key in ("command", "file_path", "path", "skill", "pattern", "url", "description"):
+            if isinstance(tool_input.get(key), str):
+                detail = tool_input[key]
+                break
+    text = f"{name} {detail}".strip()
+    text = " ".join(text.split())
+    return text if len(text) <= SUMMARY_LENGTH else text[: SUMMARY_LENGTH - 1] + "…"
+
+
+def _tokens(result: dict[str, Any]) -> dict[str, int] | None:
+    usage = result.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    return {
+        name: int(usage[key])
+        for name, key in (
+            ("input", "input_tokens"),
+            ("output", "output_tokens"),
+            ("cache_read", "cache_read_input_tokens"),
+            ("cache_creation", "cache_creation_input_tokens"),
+        )
+        if isinstance(usage.get(key), int | float)
+    }
+
+
+def _skill_known(skill: str, names: list[str]) -> bool:
+    return any(
+        name == skill or (":" not in skill and name.split(":")[-1] == skill) for name in names
+    )
+
+
+def _unknown_skill(init: dict[str, Any], request: dict[str, Any]) -> bool:
+    """Whether the step asks for a skill that the init event shows Claude Code doesn't have.
+    Without it, `/name` is only text to Claude Code, which would spend on it.
+    """
+    skill = request.get("skill")
+    names = [
+        str(name).lstrip("/")
+        for key in ("skills", "slash_commands")
+        for name in (init.get(key) or [])
+    ]
+    return bool(skill) and bool(names) and not _skill_known(skill, names)
+
+
+def _plan_limits(events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The last reading of the Plan limits, as `{five_hour: {...}, seven_day: {...}}`. Its shape
+    is only third-party documented, so every part is read as loosely as can be.
+    """
+    found: dict[str, Any] = {}
+    for event in events:
+        info = event.get("rate_limit_info")
+        info = info if isinstance(info, dict) else event
+        windows = info.get("unifiedWindows") or info.get("unified_windows")
+        for key, name in (("five_hour", "five_hour"), ("seven_day", "seven_day")):
+            window = windows.get(key) if isinstance(windows, dict) else None
+            if isinstance(window, dict):
+                found[name] = {
+                    "utilization": window.get("utilization"),
+                    "resets_at": _time(window.get("resetsAt")),
+                }
+        if info.get("status"):
+            found["status"] = info["status"]
+            found["resets_at"] = _time(info.get("resetsAt"))
+    return found or None
+
+
+def _time(value: Any) -> str | None:
+    """A reset time as UTC text, whether it was given in seconds or in milliseconds."""
+    if isinstance(value, str):
+        return value
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    seconds = value / 1000 if value > 1e11 else value
+    try:
+        return datetime.fromtimestamp(seconds, UTC).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+# --- the judge -----------------------------------------------------------------------------
+
+
+def judge(
+    lines: list[str],
+    exit_code: int | None,
+    ended_by: str | None,
+    stderr: str,
+    request: dict[str, Any],
+) -> dict[str, Any]:
+    """How the Attempt ended, from what the Agent printed and how it exited. Claude Code reports
+    `success` for commands that were denied or never ran, so the exit code and the result's
+    `subtype` are not enough: a step succeeded only if it printed a result that says so, with
+    the structured output asked for.
+    """
+    events = [e for e in (_json(line) for line in lines) if e is not None]
+    init = next(
+        (e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None
+    )
+    result = next((e for e in reversed(events) if e.get("type") == "result"), None)
+    limit_events = [e for e in events if e.get("type") == "rate_limit_event"]
+    facts = _facts(result, init, limit_events)
+
+    def outcome(kind: str, reason: str | None = None, **more: Any) -> dict[str, Any]:
+        return {
+            "format": FORMAT,
+            "result": kind,
+            "reason": reason,
+            "reset": more.pop("reset", None),
+            "message": more.pop("message", None),
+            "facts": facts,
+        }
+
+    if ended_by == "cancelled":
+        return outcome("cancelled")
+    if ended_by == "time_limit":
+        return outcome("failed", "time_limit")
+    if init is not None and _unknown_skill(init, request):
+        return outcome(
+            "failed", "unknown_skill", message=f"There is no skill {request['skill']!r}."
+        )
+    stopped, reset = _plan_limit_stop(limit_events, result)
+    if stopped:
+        return outcome("stopped_by_plan_limit", reset=reset)
+    if result is None:
+        if exit_code not in (None, 0) and SANDBOX_MESSAGE.search(stderr):
+            return outcome("failed", "sandbox_unavailable", message=_tail(stderr))
+        if exit_code is None or exit_code < 0 or exit_code in (130, 137, 143):
+            return outcome("failed", "interrupted")
+        return outcome("failed", "error_result", message=_tail(stderr))
+    subtype = result.get("subtype")
+    if subtype == "error_max_turns":
+        return outcome("failed", "turn_limit")
+    if subtype == "error_max_budget_usd":
+        return outcome("failed", "spend_limit")
+    if subtype != "success" or result.get("is_error") or exit_code not in (0, None):
+        return outcome("failed", "error_result", message=_error_text(result) or _tail(stderr))
+    if request.get("output_schema") and not isinstance(result.get("structured_output"), dict):
+        return outcome("failed", "no_structured_output")
+    return outcome("succeeded")
+
+
+def _facts(
+    result: dict[str, Any] | None, init: dict[str, Any] | None, limit_events: list[dict[str, Any]]
+) -> dict[str, Any]:
+    result = result or {}
+    denials = [
+        {
+            "tool": d.get("tool_name"),
+            "summary": _summary(d.get("tool_name", ""), d.get("tool_input")),
+        }
+        for d in result.get("permission_denials") or []
+        if isinstance(d, dict)
+    ]
+    return {
+        "conversation_id": result.get("session_id") or (init or {}).get("session_id"),
+        "structured_output": result.get("structured_output"),
+        "final_text": result.get("result") if isinstance(result.get("result"), str) else None,
+        "turns": result.get("num_turns"),
+        "duration_ms": result.get("duration_ms"),
+        # Never zero when it is not known: a step ended before its result has no cost to show.
+        "cost_usd": result.get("total_cost_usd"),
+        "tokens": _tokens(result),
+        "permission_denials": denials,
+        "plan_limits": _plan_limits(limit_events),
+    }
+
+
+def _plan_limit_stop(
+    limit_events: list[dict[str, Any]], result: dict[str, Any] | None
+) -> tuple[bool, str | None]:
+    """Whether a Plan limit stopped the step, and the time it resets if that is known. It did if
+    a limit event was rejected, or the step's own words say so and it gave no structured output,
+    whatever the exit code.
+    """
+    for event in reversed(limit_events):
+        info = event.get("rate_limit_info")
+        info = info if isinstance(info, dict) else event
+        if info.get("status") == "rejected":
+            return True, _time(info.get("resetsAt"))
+    text = (result or {}).get("result")
+    if (
+        isinstance(text, str)
+        and not isinstance((result or {}).get("structured_output"), dict)
+        and PLAN_LIMIT_MESSAGE.search(text)
+    ):
+        return True, None
+    return False, None
+
+
+def _error_text(result: dict[str, Any]) -> str | None:
+    errors = result.get("errors")
+    if isinstance(errors, list) and errors:
+        return _tail("; ".join(str(e) for e in errors))
+    return _tail(result["result"]) if isinstance(result.get("result"), str) else None
+
+
+def _tail(text: str, length: int = 500) -> str:
+    text = text.strip()
+    return text if len(text) <= length else "…" + text[-length:]

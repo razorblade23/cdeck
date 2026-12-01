@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     # How long a Session must have been Needs input or Ready before a Notification says so. The
     # watch sends them, so there are none with it turned off.
     notification_delay_seconds: float = Field(default=10, gt=0, le=3600, allow_inf_nan=False)
+    # The look at the Runs, which carries each on once its Agent step has ended, or finds it was
+    # interrupted. It waits this long between two looks.
+    run_observer_enabled: bool = True
+    run_observer_interval_seconds: float = Field(default=1, gt=0)
     # Extra arguments for the `claude` of every Session, split as a shell would split them.
     claude_args: str = ""
     # Whether the last exchange of an ended Session is condensed into its Task's Handoff note, by

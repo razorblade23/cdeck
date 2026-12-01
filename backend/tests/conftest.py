@@ -6,6 +6,8 @@ os.environ.setdefault("CDECK_DATABASE_URL", "sqlite://")
 os.environ["CDECK_SYNC_TIMER_ENABLED"] = "false"
 # Nor watches the Session host, whose listings a test may be counting on for itself.
 os.environ["CDECK_SESSION_WATCH_ENABLED"] = "false"
+# Nor looks at Runs, which a test that has one asks for itself when it is ready.
+os.environ["CDECK_RUN_OBSERVER_ENABLED"] = "false"
 # Handoff notes are condensed as by default unless a test says otherwise, whatever the user's
 # `.env` says. Only the fake condenser and stand-ins for `claude` are ever asked to.
 os.environ["CDECK_HANDOFF_SUMMARY"] = "true"
@@ -26,6 +28,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import stand_in_claude
 from fake_condenser import FakeCondenser
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -174,4 +177,17 @@ def workflows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
     directory = config / "cdeck" / "workflows"
     directory.mkdir(parents=True)
+    return directory
+
+
+@pytest.fixture
+def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A stand-in `claude` first on PATH, with a home and a data directory of the test's own, so
+    that an Agent step can run. Its directory is returned: `stand_in_claude.script` says what it
+    does, and `stand_in_claude.calls` how it was called.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+    directory = stand_in_claude.install(tmp_path / "stand-in-bin")
+    monkeypatch.setenv("PATH", stand_in_claude.in_path(directory))
     return directory
