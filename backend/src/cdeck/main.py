@@ -237,6 +237,17 @@ def create_app(
         app.state.step_adapter,
         app.state.git,
         lambda: app.state.changes.publish(),
+        github=app.state.github,
+        sync=lambda project_id: sync.sync_in_background(
+            sync.BackgroundSync(
+                app.state.engine,
+                app.state.github,
+                app.state.session_host,
+                app.state.git,
+                lambda: app.state.changes.publish(),
+            ),
+            project_id,
+        ),
     )
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.
