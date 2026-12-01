@@ -11,7 +11,7 @@ from sqlmodel import Field, SQLModel
 from cdeck.board.models import utcnow
 
 RunState = Literal["queued", "running", "at_gate", "completed", "failed", "cancelled"]
-StepState = Literal["running", "succeeded", "failed", "cancelled", "skipped"]
+StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.

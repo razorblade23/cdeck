@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
+from cdeck.board.errors import InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
@@ -70,18 +70,6 @@ def unfinished_task_ids(db: Session) -> set[int]:
     return set(db.exec(query))
 
 
-def unsupported_reason(workflow: files.WorkflowFile) -> str | None:
-    """Why the engine, as built so far, can't carry out the Workflow, or None where it can."""
-    assert workflow.document is not None
-    for step in files.walk(workflow.document["steps"]):
-        if step["type"] not in ("agent", "condition", "issue", "notify"):
-            return (
-                f"Step {step['id']!r} is of a kind that is not built yet: "
-                "only Agent, Condition, Issue and Notify steps are."
-            )
-    return None
-
-
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
     """The grants a Step names, added up: domains and paths together, a switch on if any is,
     and the longest command timeout.
@@ -127,6 +115,39 @@ def fails_on_problem(fails_on: dict[str, list[str]] | None, output: Any) -> str 
         if field in output and rendering.as_text(output[field]) in values:
             return f"{field} is {rendering.as_text(output[field])}."
     return None
+
+
+def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
+    """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave, which
+    for a Gate is its `answer` and `note`.
+    """
+    values: dict[str, Any] = {"task.title": run.task_title}
+    if run.issue_number is not None:
+        values["issue"] = rendering.issue_text(
+            run.issue_number, run.issue_title, run.issue_body, run.issue_comments
+        )
+    for step in steps:
+        for name, value in (step.output or {}).items():
+            values[f"{step.key}.{name}"] = value
+    return values
+
+
+def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | None:
+    """The Step a Run At a Gate waits at, its definition and its message as the user is shown it,
+    or None for a Run that is not At a Gate.
+    """
+    if run.state != "at_gate":
+        return None
+    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
+    step = next((s for s in steps if s.type == "gate" and s.state == "waiting"), None)
+    if step is None:
+        return None
+    definition = _definition(run, step.key)
+    try:
+        message = rendering.render(definition["message"], values_of(run, steps))
+    except rendering.RenderError:  # the file's check makes this unlikely; show the text as it is
+        message = definition["message"]
+    return step, definition, message
 
 
 class Runs:
@@ -251,8 +272,6 @@ class Runs:
         reason = unusable_reason(workflow, task, project)
         if reason is not None:
             raise RuleViolation("workflow_unusable", reason)
-        if (reason := unsupported_reason(workflow)) is not None:
-            raise RuleViolation("workflow_unsupported", reason)
         return workflow
 
     def _check_task(self, db: Session, task: Task) -> None:
@@ -338,6 +357,37 @@ class Runs:
         elif step.type == "condition" and self._take_branch(db, run, step, definition, steps):
             self._begin_next(db, run, task)
         # An Issue step stays Running: it is written to GitHub when the Run is next looked at.
+        db.commit()
+        self._send_notifications()
+        self._changed()
+
+    # --- Answer --------------------------------------------------------------------------
+
+    def answer(self, db: Session, run_id: int, answer: str, note: str | None) -> None:
+        """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
+        does this, in cdeck (ADR-0016): there is no other way for a Gate to be passed.
+
+        Raises NotFound, RuleViolation or InvalidInput for what stops it.
+        """
+        if db.get(Run, run_id) is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        lock_out_other_changes(db)
+        run = db.get(Run, run_id)
+        assert run is not None
+        db.refresh(run)
+        found = waiting_gate(db, run)
+        if found is None:
+            raise RuleViolation("run_not_at_gate", "This Run is not waiting for an Answer.")
+        step, definition, _ = found
+        if answer not in definition["answers"]:
+            raise InvalidInput(
+                "answer_not_offered",
+                f"{answer!r} is not one of the answers: {', '.join(definition['answers'])}.",
+            )
+        step.output = {"answer": answer, "note": (note or "").strip()}
+        step.state, step.finished_at = "succeeded", utcnow()
+        self._forget_notifications()
+        self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
         self._send_notifications()
         self._changed()
@@ -569,6 +619,9 @@ class Runs:
             elif definition["type"] == "condition":
                 if not self._take_branch(db, run, step, definition, steps):
                     return
+            elif definition["type"] == "gate":
+                self._wait_at_gate(db, run, step)
+                return
             else:
                 break
         db.flush()
@@ -630,6 +683,15 @@ class Runs:
             attempt.finished_at = utcnow()
             self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
 
+    def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
+        """Put the Run At a Gate, where it waits for the user's Answer however long it takes. The
+        Notification names the Task only: the Gate's message is shown in cdeck.
+        """
+        step.state = "waiting"
+        run.state = "at_gate"
+        db.flush()
+        self._notify("gate", run, "A Run is waiting for your Answer.")
+
     def _send_message(
         self, run: Run, step: Step, definition: dict[str, Any], values: dict[str, Any]
     ) -> bool:
@@ -685,16 +747,7 @@ class Runs:
         return True
 
     def _values(self, run: Run, steps: list[Step]) -> dict[str, Any]:
-        """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave."""
-        values: dict[str, Any] = {"task.title": run.task_title}
-        if run.issue_number is not None:
-            values["issue"] = rendering.issue_text(
-                run.issue_number, run.issue_title, run.issue_body, run.issue_comments
-            )
-        for step in steps:
-            for name, value in (step.output or {}).items():
-                values[f"{step.key}.{name}"] = value
-        return values
+        return values_of(run, steps)
 
     def _request(
         self, db: Session, run: Run, task: Task, step: dict[str, Any], values: dict[str, Any]

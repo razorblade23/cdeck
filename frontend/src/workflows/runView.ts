@@ -203,3 +203,28 @@ export function limitsToSend(
   }
   return { limits }
 }
+
+/** What is pinned at the bottom of the drawer of a Run At a Gate. */
+export type GateDock = { stepKey: string; message: string; answers: string[] }
+
+/** The Gate a Run waits at, to ask, or null for a Run that is not At a Gate. */
+export function gateDock(run: {
+  state: string
+  gate: { step_key: string; message: string; answers: string[] } | null
+}): GateDock | null {
+  if (run.state !== 'at_gate' || !run.gate) return null
+  return { stepKey: run.gate.step_key, message: run.gate.message, answers: run.gate.answers }
+}
+
+/**
+ * What an Answer sends: the answer picked from those the Gate offers, and the note trimmed, or
+ * null if left empty. Or what is wrong, in words.
+ */
+export function answerToSend(
+  picked: string | null,
+  note: string,
+  offered: string[],
+): { answer: string; note: string | null; error?: undefined } | { error: string } {
+  if (picked === null || !offered.includes(picked)) return { error: 'Pick one of the answers.' }
+  return { answer: picked, note: note.trim() || null }
+}

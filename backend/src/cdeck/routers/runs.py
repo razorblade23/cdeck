@@ -6,11 +6,14 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from cdeck.board.errors import NotFound
+from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
+from cdeck.board.models import Task
+from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
 from cdeck.routers.deps import GitHubDep, RunsDep, SessionDep
 from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.runs import waiting_gate
 
 router = APIRouter(tags=["runs"])
 
@@ -81,6 +84,27 @@ class StepRead(BaseModel):
     attempts: list[AttemptRead]
 
 
+class GateRead(BaseModel):
+    """The Gate a Run At a Gate waits at: what the pinned dock asks."""
+
+    step_key: str
+    message: str  # with its references filled
+    answers: list[str]
+
+
+class RunAnswer(BaseModel):
+    answer: str
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class IssueChangeRead(BaseModel):
+    """Whether the Issue now differs from the copy the Run holds; None where that can't be said,
+    for a Local Task or an Issue that can't be read now.
+    """
+
+    changed: bool | None
+
+
 class RunRead(BaseModel):
     id: int
     task_id: int
@@ -93,6 +117,7 @@ class RunRead(BaseModel):
     created_at: datetime
     finished_at: datetime | None
     steps: list[StepRead]
+    gate: GateRead | None
 
 
 class EventsRead(BaseModel):
@@ -114,7 +139,11 @@ def read_run(db: Session, run: Run) -> RunRead:
                 attempts=[AttemptRead(**a.model_dump()) for a in attempts],
             )
         )
-    return RunRead(**run.model_dump(), steps=reads)
+    gate = None
+    if (found := waiting_gate(db, run)) is not None:
+        step, definition, message = found
+        gate = GateRead(step_key=step.key, message=message, answers=definition["answers"])
+    return RunRead(**run.model_dump(), steps=reads, gate=gate)
 
 
 def _get_run(db: Session, run_id: int) -> Run:
@@ -178,3 +207,33 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
         _approved(body.approved),
     )
     return read_run(session, _get_run(session, run_id))
+
+
+@router.post("/runs/{run_id}/answer", response_model=RunRead)
+def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
+    """Answer the Gate the Run waits at. The Answer is final."""
+    runs.answer(session, run_id, body.answer, body.note)
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.get("/runs/{run_id}/issue-change", response_model=IssueChangeRead)
+def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
+    """Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
+    shows as a warning that does not block its Answer.
+    """
+    run = _get_run(session, run_id)
+    task = session.get(Task, run.task_id)
+    if run.issue_number is None or task is None or task.issue_number != run.issue_number:
+        return IssueChangeRead(changed=None)
+    repo, number = require_repo(get_project(session, task.project_id)), run.issue_number
+    session.commit()  # no transaction stays open while GitHub is read
+    try:
+        read = approval.read_issue(github, repo, number)
+    except (RuleViolation, UpstreamFailure):
+        return IssueChangeRead(changed=None)
+    held = (
+        run.issue_title or "",
+        run.issue_body or "",
+        tuple((c.get("author"), c.get("text")) for c in run.issue_comments or []),
+    )
+    return IssueChangeRead(changed=(read.title, read.body, read.comments) != held)
