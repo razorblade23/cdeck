@@ -160,7 +160,7 @@ A sequence of Steps, with branches, that you write in a file for cdeck to carry 
 _Avoid_: Pipeline, automation, definition
 
 **Step**:
-One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Condition step chooses a branch, an Issue step writes to the Task's Issue, a Notify step sends a Notification, and a Gate waits for you.
+One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue, a Notify step sends a Notification, and a Gate waits for you.
 _Avoid_: Block, node, action
 
 **Gate**:

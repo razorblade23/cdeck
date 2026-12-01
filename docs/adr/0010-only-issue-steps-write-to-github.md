@@ -1,0 +1,16 @@
+# Only Issue steps write to GitHub
+
+cdeck's only writes to GitHub come from a Workflow's Issue step, which may add labels, remove labels and post a comment on the Issue of its Run's Task, and nothing else. An Agent step is to change nothing on GitHub: it returns what it would have written, even where its skill (such as `/triage`) would write by itself, because otherwise cdeck can't know what changed, guard against repeats or mark its comments. After writing, cdeck Syncs the Project, so the board still learns about Issues only through Sync, and ADR-0003's Column rule is unchanged.
+
+## Considered Options
+
+- **Let the Agent's skills write**: less to build, but cdeck is blind to what they did.
+- **Closing Issues too**: closing as not planned removes the Task, possibly under its own Run, and the first pipeline does not need it.
+- **Updating the Task's stored labels after a write**: quicker to show, but a second path from GitHub to the board.
+- **A separate bot account**: would tell cdeck's comments apart by author, but needs its own credentials. cdeck writes through your `gh` login instead, and marks each comment with a visible line and a hidden marker.
+
+## Consequences
+
+- Until something enforces it, the rule for Agent steps is only an instruction to the Agent.
+- An Issue step writes nothing unless the Task is still Linked to the same open Issue and every label it names exists. It still overrides nothing you did to the labels, so an Issue can end up with two that contradict each other.
+- A failed Issue step is neither retried nor undone. Carrying it out again within the same Run is safe, as a comment already carrying that Run and Step's marker is not posted twice.
