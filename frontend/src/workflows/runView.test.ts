@@ -169,13 +169,14 @@ test('a Failed Run pins the reason, the Step to retry from and its limits', () =
   const dock = failureDock(failedRun())
   assert.equal(dock?.stepKey, 'implement')
   assert.equal(dock?.reason, 'The step reached its spend limit.')
-  assert.equal(dock?.retryable, true)
   assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '' })
 })
 
-test('a Run that did not fail has no dock, and a failed Condition cannot be retried', () => {
+test('a Run that did not fail has no dock, and a Step with no Attempt has no limits to raise', () => {
   assert.equal(failureDock({ ...failedRun(), state: 'running' }), null)
-  assert.equal(failureDock(failedRun('condition'))?.retryable, false)
+  const run = failedRun('issue')
+  run.steps[1].attempts = []
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
 })
 
 test('limits left as they were are not sent, and raised ones are', () => {

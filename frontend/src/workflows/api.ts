@@ -87,3 +87,15 @@ export function useAttemptLog(runId: number, attemptId: number, enabled: boolean
     enabled,
   })
 }
+
+/** Retry a failed Run from its failed Step, approving the text shown and raising limits. */
+export function useRetry(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: {
+      limits: { minutes?: number; usd?: number; turns?: number }
+      approved: ApprovedIssue | null
+    }) => apiPost<Run>(`/api/runs/${runId}/retry`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}

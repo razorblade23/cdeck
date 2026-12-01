@@ -16,9 +16,12 @@ from run_helpers import (
     get_run,
 )
 from test_agent_step_runs import linked_task, succeeds
+from test_issue_steps import ASK, issue_run
 from test_projects import make_project
 from test_sync import REPO
+from test_sync_timer import wait_until
 from test_tasks import make_task
+from test_web_push import register
 from workflow_helpers import write_workflow
 
 FAILS_ON_LINE = "    changes_files: false\n    fails_on: {{outcome: [needs_info]}}\n"
@@ -154,3 +157,38 @@ def test_retry_on_a_linked_task_is_an_approval_that_checks_the_issue_as_dispatch
     assert ok.status_code == 200, ok.text
     assert finished(client, run["id"])["state"] == "completed"
     assert "Changed after the failure" in stand_in_claude.calls(claude)[1]["stdin"]
+
+
+def test_retry_of_a_failed_issue_step_writes_again_and_carries_the_run_on(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, run = issue_run(client, github, tmp_path, workflows)
+    github.failure = "GitHub says no."
+    assert finished(client, run["id"])["steps"][0]["failure_reason"] == "github_failed"
+    github.failure = None
+
+    assert retry(client, run["id"]).json()["reason"] == "approval_required"
+    response = retry(client, run["id"], approved=approved_text("issue 1"))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["steps"][0]["state"] == "running"
+    done = finished(client, run["id"])
+    assert (done["state"], done["steps"][0]["state"]) == ("completed", "succeeded")
+    assert len(done["steps"]) == 1
+    assert [w[0] for w in github.writes][-1] == "post_comment"
+
+
+def test_a_failure_on_retry_sends_the_failed_notification_again(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, push_sender
+) -> None:
+    register(client)
+    # A label the repo lacks fails the step on every try.
+    _, _, run = issue_run(client, github, tmp_path, workflows, ASK.replace("needs-info", "nope"))
+    finished(client, run["id"])
+    wait_until(lambda: len(push_sender.sent) >= 1)
+    before = len(push_sender.sent)
+
+    retry(client, run["id"], approved=approved_text("issue 1"))
+    assert finished(client, run["id"])["state"] == "failed"
+
+    wait_until(lambda: len(push_sender.sent) > before)

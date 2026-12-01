@@ -45,6 +45,7 @@ from cdeck.routers import (
     workflows,
 )
 from cdeck.session_host import SessionHost, TmuxSessionHost
+from cdeck.workflows.notifications import RunNotifier
 from cdeck.workflows.runs import Runs
 
 api = APIRouter(prefix="/api")
@@ -237,6 +238,18 @@ def create_app(
         app.state.step_adapter,
         app.state.git,
         lambda: app.state.changes.publish(),
+        RunNotifier(app.state.engine, app.state.push_sender),
+        github=app.state.github,
+        sync=lambda project_id: sync.sync_in_background(
+            sync.BackgroundSync(
+                app.state.engine,
+                app.state.github,
+                app.state.session_host,
+                app.state.git,
+                lambda: app.state.changes.publish(),
+            ),
+            project_id,
+        ),
     )
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.
