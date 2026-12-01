@@ -92,7 +92,7 @@ The coding program that works on a Task in a Session. Claude Code is the only on
 _Avoid_: Assistant, tool, model, subagent (a helper the Agent itself launches)
 
 **Session**:
-One live run of the Agent working on a Task, which ends when the Agent exits. A Task has at most one at a time, and so does a Project unless it has Parallel Sessions on.
+One live instance of the Agent working on a Task, which ends when the Agent exits. A Task has at most one at a time, and so does a Project unless it has Parallel Sessions on.
 _Avoid_: Run, terminal
 
 **Parallel Sessions**:
@@ -131,7 +131,7 @@ The caps of your subscription to the Agent on use within 5 hours and within a we
 _Avoid_: Quota, rate limit, usage limit
 
 **Notification**:
-A message cdeck sends to your device, even with no cdeck page open, saying that a Session has become Needs input or Ready. It cannot be answered, only followed back to cdeck.
+A message cdeck sends to your device, even with no cdeck page open, about a Session or a Run. A Session sends one on becoming Needs input or Ready. It cannot be answered, only followed back to cdeck.
 _Avoid_: Alert, push
 
 **Terminal**:
@@ -152,6 +152,32 @@ _Avoid_: Restart, reopen
 **Stop**:
 To end a Session from the board.
 _Avoid_: Kill, close
+
+### Workflows
+
+**Workflow**:
+A sequence of Steps, with branches, that you write in a file for cdeck to carry out on a Task.
+_Avoid_: Pipeline, automation, definition
+
+**Step**:
+One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Condition step chooses a branch, an Issue step writes to the Task's Issue, a Notify step sends a Notification, and a Gate waits for you.
+_Avoid_: Block, node, action
+
+**Gate**:
+The kind of Step where a Run waits until you answer.
+_Avoid_: Human Gate, approval, pause
+
+**Run**:
+One carrying out of a Workflow, about exactly one Task for its whole life. A Workflow that reads or writes an Issue can only have a Run on a Linked Task, and no Run begins on a Task in Done. "Workflow Run" only where "Run" alone is unclear.
+_Avoid_: Execution, job
+
+**Dispatch**:
+To begin a Run by hand.
+_Avoid_: Start (which opens a Session), launch
+
+**Trigger**:
+A rule in a Workflow, such as an Issue gaining a label, that begins a Run without you.
+_Avoid_: Webhook, event
 
 ### Inbox
 
