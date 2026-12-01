@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import {
   useArchivedProjects,
   useCreateProject,
@@ -20,6 +20,7 @@ import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
 import { useNarrowScreen } from './layout'
 import { HeaderMenu } from './HeaderMenu'
+import { headerControls, type HeaderControl } from './headerControls'
 import { Settings } from './settings/Settings'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
@@ -95,18 +96,22 @@ export default function App() {
     </select>
   )
 
-  // In the header itself, or in its menu in the phone layout.
-  const headerControls = (
-    <>
-      {!firstRun && <button onClick={() => setMode('create')}>New project</button>}
-      {current && <button onClick={() => setMode('edit')}>Edit project</button>}
-      <button onClick={() => setMode('archived')}>Archived projects</button>
-      <button onClick={() => setMode('inbox')}>Inbox</button>
-      <button onClick={() => setMode('settings')}>Settings</button>
-      <button onClick={() => navigate(FOCUS_PATH)}>Focus view</button>
-      <NotificationsMenu />
-    </>
-  )
+  const controlElements: Record<HeaderControl, ReactNode> = {
+    focusView: (
+      <button data-variant="primary" onClick={() => navigate(FOCUS_PATH)}>
+        Focus view
+      </button>
+    ),
+    inbox: <button onClick={() => setMode('inbox')}>Inbox</button>,
+    notifications: <NotificationsMenu />,
+    newProject: <button onClick={() => setMode('create')}>New project</button>,
+    editProject: <button onClick={() => setMode('edit')}>Edit project</button>,
+    archivedProjects: <button onClick={() => setMode('archived')}>Archived projects</button>,
+    settings: <button onClick={() => setMode('settings')}>Settings</button>,
+  }
+  const render = (controls: HeaderControl[]) =>
+    controls.map((control) => <Fragment key={control}>{controlElements[control]}</Fragment>)
+  const { direct, rare } = headerControls(!firstRun)
 
   return (
     <>
@@ -130,13 +135,14 @@ export default function App() {
               Capture idea
             </button>
             <SessionsMenu />
-            <HeaderMenu>{headerControls}</HeaderMenu>
+            <HeaderMenu key="menu" label="Menu">{render([...direct, ...rare])}</HeaderMenu>
           </>
         ) : (
           <>
             <strong className="brand">cdeck</strong>
             {projectSwitcher}
-            {headerControls}
+            {render(direct)}
+            <HeaderMenu key="more" label="More">{render(rare)}</HeaderMenu>
             <SessionsMenu />
           </>
         )}
