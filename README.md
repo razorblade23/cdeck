@@ -72,6 +72,10 @@ Each Project has a colour, one of six, assigned automatically: there is nothing 
 - as the tint of the Project's name on a Card that shows it, as those in **Now** do;
 - as the border of the Project switcher, wider on the left, in the colour of the Project selected in it, on every screen that shows it.
 
+## Board layout
+
+A wider window shows **Now** across the top and **Next**, **Later** and **Done** side by side below it. **Now**'s Tasks sit side by side too, the top one on the left, in columns of equal width, and a single Task takes the full width. Where the window has no room for them side by side, they wrap onto further rows. In the phone layout they stay stacked.
+
 ## Phone
 
 ### Phone layout
@@ -118,7 +122,7 @@ By touch, press and hold a Card for a moment, until it fades, then drag it. A sw
 - In the wider layout, at any width that gets it, a held Card drags between Columns as with a mouse.
 - **Done** stays in the order its Tasks were finished, the newest first.
 
-A dragged Card, by mouse or touch, drops where the pointer or finger is, wherever on the Card you picked it up: onto the Card there, taking its place, or else into the Column there, at its end. Between two Cards of a Column it takes the place of the nearer one, as it does above the top Card of its own Column. Released outside every Column, it stays where it was.
+A dragged Card, by mouse or touch, drops where the pointer or finger is, wherever on the Card you picked it up: onto the Card there, taking its place, or else into the Column there, at its end. Between two Cards of a Column it takes the place of the nearer one, as it does above the top Card of its own Column. Where Cards sit side by side, as **Now**'s can in a wider window, the nearer one is judged across or down, whichever way the Cards are apart, and the empty space after the last Card in its row counts as the Column's end, as the space below it does. Released outside every Column, it stays where it was.
 
 A move made this way is like any other: moving into a full Now offers a Swap, and moving a Task with a live Session to Done asks whether to **Stop** it. This goes by what touches the Card, at any width: a mouse drags as soon as it moves, without holding, and in a narrow window too it drags between Columns.
 
