@@ -175,6 +175,10 @@ _Avoid_: Execution, job
 To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
+**Approval**:
+What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself. What cdeck or anyone else does is never one.
+_Avoid_: Permission, consent
+
 **Cancel**:
 To end a Run by hand.
 _Avoid_: Stop (which ends a Session)
