@@ -6,6 +6,7 @@ Card, counts toward the WIP limit or stops a Session, so nothing here touches th
 """
 
 import logging
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import approval, files, records, rendering
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
+from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 
 logger = logging.getLogger(__name__)
 
@@ -66,10 +68,10 @@ def unsupported_reason(workflow: files.WorkflowFile) -> str | None:
     """Why the engine, as built so far, can't carry out the Workflow, or None where it can."""
     assert workflow.document is not None
     for step in files.walk(workflow.document["steps"]):
-        if step["type"] not in ("agent", "condition", "issue"):
+        if step["type"] not in ("agent", "condition", "issue", "notify"):
             return (
                 f"Step {step['id']!r} is of a kind that is not built yet: "
-                "only Agent, Condition and Issue steps are."
+                "only Agent, Condition, Issue and Notify steps are."
             )
         if step["type"] == "agent" and step.get("changes_files", True):
             return f"Step {step['id']!r} changes files, which is not built yet."
@@ -121,6 +123,7 @@ class Runs:
         adapter: StepAdapter,
         git: Git,
         changed: Callable[[], object],
+        notifier: RunNotifier | None = None,
         github: GitHub | None = None,
         sync: Callable[[int], object] | None = None,
     ) -> None:
@@ -133,6 +136,26 @@ class Runs:
         self._changed = changed
         self._github = github
         self._sync = sync
+        self._notifier = notifier
+        # The Notifications a thread's transaction has called for, sent once it has committed.
+        self._outgoing = threading.local()
+
+    def _notify(self, event: RunEvent, run: Run, text: str) -> None:
+        """Call for a Notification, to be sent when the transaction in hand commits."""
+        assert run.id is not None
+        queue: list[RunNotification] = getattr(self._outgoing, "queue", [])
+        queue.append(RunNotification(event, run.id, run.task_id, text))
+        self._outgoing.queue = queue
+
+    def _send_notifications(self) -> None:
+        queue: list[RunNotification] = getattr(self._outgoing, "queue", [])
+        self._outgoing.queue = []
+        for notification in queue:
+            if self._notifier is not None:
+                self._notifier.send(notification)
+
+    def _forget_notifications(self) -> None:
+        self._outgoing.queue = []
 
     # --- Dispatch ------------------------------------------------------------------------
 
@@ -185,9 +208,11 @@ class Runs:
             db.rollback()
             raise _already_has_a_run() from error
         assert run.id is not None
+        self._forget_notifications()
         self._begin_next(db, run, task)
         run_id = run.id
         db.commit()
+        self._send_notifications()
         self._changed()
         return run_id
 
@@ -244,6 +269,7 @@ class Runs:
                     return False
                 outcome = outcome or records.read_json(directory, "outcome.json") or _INTERRUPTED
             lock_out_other_changes(db)
+            self._forget_notifications()
             db.refresh(run)
             if run.state not in ("queued", "running"):
                 return False
@@ -255,6 +281,7 @@ class Runs:
                     return False
                 self._apply(db, run, attempt, outcome or _INTERRUPTED)
             db.commit()
+            self._send_notifications()
             return True
 
     def _running_attempt(self, db: Session, run_id: int) -> Attempt | None:
@@ -289,10 +316,14 @@ class Runs:
             )
             db.add(step)
             steps.append(step)
-            if definition["type"] != "condition":
+            if definition["type"] == "notify":
+                if not self._send_message(run, step, definition, self._values(run, steps)):
+                    return
+            elif definition["type"] == "condition":
+                if not self._take_branch(db, run, step, definition, steps):
+                    return
+            else:
                 break
-            if not self._take_branch(db, run, step, definition, steps):
-                return
         db.flush()
         assert step.id is not None
         if definition["type"] == "issue":
@@ -319,6 +350,21 @@ class Runs:
             attempt.state, attempt.reason = "failed", "error_result"
             attempt.finished_at = utcnow()
             self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
+
+    def _send_message(
+        self, run: Run, step: Step, definition: dict[str, Any], values: dict[str, Any]
+    ) -> bool:
+        """Settle a Notify step: render its message and call for the Notification. False where
+        the Run failed instead.
+        """
+        try:
+            text = rendering.render(definition["message"], values)
+        except rendering.RenderError as error:
+            self._fail_step(run, step, "prompt_not_rendered", str(error))
+            return False
+        self._notify("notify", run, text)
+        step.state, step.finished_at = "succeeded", utcnow()
+        return True
 
     def _take_branch(
         self, db: Session, run: Run, step: Step, definition: dict[str, Any], steps: list[Step]
@@ -420,6 +466,8 @@ class Runs:
             attempt.state = "cancelled"
             step.state, step.finished_at = "cancelled", utcnow()
             run.state, run.finished_at = "cancelled", utcnow()
+            if not records.cancelled_by_user(Path(attempt.directory)):
+                self._notify("cancelled", run, "The Run was cancelled.")
         else:
             reason = (
                 "stopped_by_plan_limit"
@@ -476,6 +524,7 @@ class Runs:
             except GitHubError as error:
                 failure = ("github_failed", str(error))
         lock_out_other_changes(db)
+        self._forget_notifications()
         db.refresh(run)
         db.refresh(step)
         if run.state not in ("queued", "running") or step.state != "running":
@@ -486,6 +535,7 @@ class Runs:
             step.state, step.finished_at = "succeeded", utcnow()
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
+        self._send_notifications()
         if wrote and self._sync is not None and project is not None:
             self._sync(project.id)
         return True
@@ -525,6 +575,7 @@ class Runs:
         step.finished_at = utcnow()
         run.state = "failed"
         run.finished_at = utcnow()
+        self._notify("failed", run, step.failure_message or "The Run failed.")
 
 
 class _LabelMissing(Exception):
