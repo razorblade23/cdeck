@@ -142,6 +142,7 @@ function NoteText({ text }: { text: string }) {
 export function HandoffNotePreview({ note }: { note: HandoffNote }) {
   return (
     <span
+      className="handoff-preview"
       style={{
         display: '-webkit-box',
         WebkitBoxOrient: 'vertical',
@@ -149,8 +150,6 @@ export function HandoffNotePreview({ note }: { note: HandoffNote }) {
         overflow: 'hidden',
         whiteSpace: 'pre-line',
         marginTop: 4,
-        fontSize: '0.85rem',
-        opacity: 0.8,
       }}
     >
       {note.is_excerpt && <ExcerptMark />}

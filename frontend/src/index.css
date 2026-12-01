@@ -27,6 +27,17 @@
   --raised-bg: #1f2340;
   --raised-border: #30355c;
   --raised-shadow: 0 2px 8px #0005;
+  --raised-hover-border: #555c94;
+  --now-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 15%, var(--panel-bg)),
+    var(--panel-bg) 70%
+  );
+  --now-border: color-mix(in srgb, var(--accent) 50%, transparent);
+  --label-bg: color-mix(in srgb, var(--accent) 20%, transparent);
+  --label-text: #cdbbff;
+  --selected-bg: color-mix(in srgb, var(--accent) 22%, transparent);
+  --state-needs-input-text: #1a1000;
   --backdrop: #0006;
 
   color-scheme: dark;
@@ -215,6 +226,157 @@
 :where(fieldset) {
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
+}
+
+/* A Column of the board. */
+:where(.column) {
+  background: var(--panel-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  padding: 0.5rem;
+}
+
+:where(.column h2) {
+  font-size: 1rem;
+  margin: 0;
+}
+
+/* The WIP limit status. */
+:where(.column h2 small) {
+  font-weight: normal;
+  margin-left: 8px;
+}
+
+:where(.column)[data-column='now'] {
+  background: var(--now-bg);
+  border-color: var(--now-border);
+}
+
+/* After Now's own border, which it replaces. */
+:where(.column)[data-over-target] {
+  border-color: var(--warning);
+}
+
+:where(.show-all) {
+  font-size: 0.85rem;
+}
+
+/* A Card: its title area, then the parts below it, if any. */
+:where(.card) {
+  background: var(--raised-bg);
+  border: 1px solid var(--raised-border);
+  border-radius: 10px;
+  box-shadow: var(--raised-shadow);
+}
+
+@media (hover: hover) {
+  :where(.card):hover {
+    border-color: var(--raised-hover-border);
+  }
+}
+
+/* The Card whose Task panel is open, hovered or not. */
+:where(.card):has(> [aria-current]) {
+  border-color: var(--accent);
+}
+
+:where(.card)[data-dragging] {
+  opacity: 0.5;
+}
+
+/* A button that reads as part of the Card, hovered or not: coming after the base button styles,
+   this wins over their hover ones too. Its border is there only to keep its size. */
+:where(.card-title) {
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Inside the Card, so that the ring doesn't cross its edge. */
+:where(.card-title):focus-visible {
+  outline-offset: -2px;
+}
+
+:where(.card-project) {
+  display: block;
+  color: var(--muted);
+}
+
+:where(.handoff-preview) {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* In line with the title, with room below the last of them. A part with nothing in it takes none. */
+:where(.card-part:not(:empty)) {
+  padding-inline: calc(0.5rem + 1px);
+}
+
+:where(.card:has(> .card-part:not(:empty))) {
+  padding-bottom: 0.5rem;
+}
+
+:where(.card-issue) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+:where(.card-part:not(:empty) + .card-issue) {
+  margin-top: 0.4rem;
+}
+
+:where(.issue-label) {
+  background: var(--label-bg);
+  color: var(--label-text);
+  border-radius: 999px;
+  padding: 0 0.55rem;
+}
+
+/* The phone layout's Column tabs: the selected one is filled and underlined in the accent. */
+:where(.column-tab) {
+  font: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid var(--line);
+  border-radius: var(--control-radius) var(--control-radius) 0 0;
+}
+
+:where(.column-tab)[aria-pressed='true'] {
+  font-weight: bold;
+  color: var(--text);
+  background: var(--selected-bg);
+  border-bottom-color: var(--accent);
+}
+
+@media (hover: hover) {
+  :where(.column-tab:not([aria-pressed='true'])):hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+}
+
+/* A Session state, in its reserved colour wherever it shows. Green only ever means Ready. */
+:where(.session-state)[data-state='working'],
+:where(.session-state)[data-state='running'] {
+  color: var(--state-working);
+}
+
+:where(.session-state)[data-state='ready'] {
+  color: var(--state-ready);
+}
+
+/* Filled, unlike the others, so that stalled work catches the eye first. */
+:where(.session-state)[data-state='needs_input'] {
+  justify-self: start;
+  padding: 0.1em 0.5em;
+  border-radius: var(--control-radius);
+  color: var(--state-needs-input-text);
+  background: var(--state-needs-input);
 }
 
 /* An Idea's row in the Inbox. */
