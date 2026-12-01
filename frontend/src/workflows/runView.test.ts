@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  answerToSend,
   attemptFigures,
   cardRunLine,
   describeEvent,
   failureDock,
   formatDuration,
+  gateDock,
   limitsToSend,
   outlineRows,
   runStateLabel,
@@ -192,4 +194,24 @@ test('a limit that is not a positive number, or turns that are not whole, are re
   assert.match(String(limitsToSend({ minutes: '0', usd: '5', turns: '' }, current).error), /minutes/)
   assert.match(String(limitsToSend({ minutes: '30', usd: 'lots', turns: '' }, current).error), /usd/i)
   assert.match(String(limitsToSend({ minutes: '30', usd: '5', turns: '2.5' }, current).error), /turns/)
+})
+
+const gated = {
+  state: 'at_gate',
+  gate: { step_key: 'ask', message: 'Post it?', answers: ['go', 'no'] },
+}
+
+test('a Run At a Gate pins its message and answers, and no other Run pins a Gate', () => {
+  assert.deepEqual(gateDock(gated), { stepKey: 'ask', message: 'Post it?', answers: ['go', 'no'] })
+  assert.equal(gateDock({ state: 'running', gate: null }), null)
+  assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
+  assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
+})
+
+test('an Answer is one of the Gate answers, and its note is optional and trimmed', () => {
+  const answers = ['go', 'no']
+  assert.deepEqual(answerToSend('go', '  with care ', answers), { answer: 'go', note: 'with care' })
+  assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
+  assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
+  assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
 })

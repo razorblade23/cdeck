@@ -644,26 +644,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/runs/{run_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cancel Run
-         * @description Cancel an unfinished Run, which stops its Agent step. It is the user's doing.
-         */
-        post: operations["cancel_run_api_runs__run_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/runs/{run_id}/attempts/{attempt_id}/log": {
         parameters: {
             query?: never;
@@ -676,6 +656,67 @@ export interface paths {
          * @description The log of an Attempt, which is read-only and kept until the Task is deleted.
          */
         get: operations["get_attempt_log_api_runs__run_id__attempts__attempt_id__log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Run
+         * @description Retry the failed Run from its failed Step: a new Attempt, which is an Approval.
+         */
+        post: operations["retry_run_api_runs__run_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Gate
+         * @description Answer the Gate the Run waits at. The Answer is final.
+         */
+        post: operations["answer_gate_api_runs__run_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/issue-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Issue Change
+         * @description Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
+         *     shows as a warning that does not block its Answer.
+         */
+        get: operations["get_issue_change_api_runs__run_id__issue_change_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -832,6 +873,18 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /**
+         * GateRead
+         * @description The Gate a Run At a Gate waits at: what the pinned dock asks.
+         */
+        GateRead: {
+            /** Step Key */
+            step_key: string;
+            /** Message */
+            message: string;
+            /** Answers */
+            answers: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -907,6 +960,15 @@ export interface components {
             text?: string | null;
             /** Project Id */
             project_id?: number | null;
+        };
+        /**
+         * IssueChangeRead
+         * @description Whether the Issue now differs from the copy the Run holds; None where that can't be said,
+         *     for a Local Task or an Issue that can't be read now.
+         */
+        IssueChangeRead: {
+            /** Changed */
+            changed: boolean | null;
         };
         /** LimitUseRead */
         LimitUseRead: {
@@ -1128,6 +1190,25 @@ export interface components {
             endpoint: string;
             keys: components["schemas"]["PushSubscriptionKeys"];
         };
+        /**
+         * RaisedLimits
+         * @description What a Retry may set for its Attempt; a limit left out stays as the last Attempt had it.
+         */
+        RaisedLimits: {
+            /** Minutes */
+            minutes?: number | null;
+            /** Usd */
+            usd?: number | null;
+            /** Turns */
+            turns?: number | null;
+        };
+        /** RunAnswer */
+        RunAnswer: {
+            /** Answer */
+            answer: string;
+            /** Note */
+            note?: string | null;
+        };
         /** RunDispatch */
         RunDispatch: {
             /** Workflow Id */
@@ -1159,12 +1240,15 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at: string | null;
-            /** Cancelled By */
-            cancelled_by: string | null;
             /** Steps */
             steps: components["schemas"]["StepRead"][];
-            /** Outline */
-            outline: components["schemas"]["OutlineStep"][];
+            gate: components["schemas"]["GateRead"] | null;
+        };
+        /** RunRetry */
+        RunRetry: {
+            /** @default {} */
+            limits: components["schemas"]["RaisedLimits"];
+            approved?: components["schemas"]["ApprovedIssue"] | null;
         };
         /**
          * RunSummary
@@ -2741,7 +2825,39 @@ export interface operations {
             };
         };
     };
-    cancel_run_api_runs__run_id__cancel_post: {
+    get_attempt_log_api_runs__run_id__attempts__attempt_id__log_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+                attempt_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_run_api_runs__run_id__retry_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -2750,7 +2866,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunRetry"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -2772,13 +2892,47 @@ export interface operations {
             };
         };
     };
-    get_attempt_log_api_runs__run_id__attempts__attempt_id__log_get: {
+    answer_gate_api_runs__run_id__answer_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 run_id: number;
-                attempt_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_issue_change_api_runs__run_id__issue_change_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
             };
             cookie?: never;
         };
@@ -2790,7 +2944,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventsRead"];
+                    "application/json": components["schemas"]["IssueChangeRead"];
                 };
             };
             /** @description Validation Error */
