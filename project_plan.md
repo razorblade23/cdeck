@@ -119,7 +119,7 @@ The browser only ever talks to the server. The server attaches to each card's tm
 6. Handoff notes and Focus view.
 7. Phone support: everything the desktop does, from a phone (#17).
 
-Deferred past the MVP: write-back to GitHub (#92) and stream-json/Agent SDK for headless tasks (#93).
+Deferred past the MVP: write-back to GitHub (#92). Headless tasks (#93) became Workflow Agent steps, specified in `docs/workflow-spec.md`.
 
 ## Open questions
 
