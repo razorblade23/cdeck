@@ -26,7 +26,7 @@ from cdeck.board.workflow_listing import project_names, unusable_reason
 from cdeck.board.worktrees import session_directory
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
-from cdeck.github import GitHub
+from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import approval, files, records, rendering
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
@@ -52,6 +52,9 @@ FAILURE_TEXT = {
     "output_not_matching_schema": "What the Agent returned does not match the step's output.",
     "condition_without_value": "The Condition reads a value that there is none of.",
     "prompt_not_rendered": "The step's text names a value that there is none of.",
+    "issue_not_writable": "The Task is no longer Linked to the open Issue the Run began with.",
+    "label_missing": "A label the step names does not exist in the repo.",
+    "github_failed": "GitHub could not be written to. What was written is not undone.",
 }
 
 
@@ -65,10 +68,10 @@ def unsupported_reason(workflow: files.WorkflowFile) -> str | None:
     """Why the engine, as built so far, can't carry out the Workflow, or None where it can."""
     assert workflow.document is not None
     for step in files.walk(workflow.document["steps"]):
-        if step["type"] not in ("agent", "condition", "notify"):
+        if step["type"] not in ("agent", "condition", "issue", "notify"):
             return (
                 f"Step {step['id']!r} is of a kind that is not built yet: "
-                "only Agent, Condition and Notify steps are."
+                "only Agent, Condition, Issue and Notify steps are."
             )
         if step["type"] == "agent" and step.get("changes_files", True):
             return f"Step {step['id']!r} changes files, which is not built yet."
@@ -121,11 +124,18 @@ class Runs:
         git: Git,
         changed: Callable[[], object],
         notifier: RunNotifier | None = None,
+        github: GitHub | None = None,
+        sync: Callable[[int], object] | None = None,
     ) -> None:
+        """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
+        the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
+        """
         self._engine = engine
         self._adapter = adapter
         self._git = git
         self._changed = changed
+        self._github = github
+        self._sync = sync
         self._notifier = notifier
         # The Notifications a thread's transaction has called for, sent once it has committed.
         self._outgoing = threading.local()
@@ -249,6 +259,8 @@ class Runs:
             attempt = self._running_attempt(db, run_id)
             if run is None:
                 return False
+            if (pending := self._running_issue_step(db, run_id)) is not None:
+                return self._carry_out_issue_step(db, run, pending)
             outcome = None
             if attempt is not None:
                 directory = Path(attempt.directory)
@@ -280,6 +292,12 @@ class Runs:
         )
         return db.exec(query).first()
 
+    def _running_issue_step(self, db: Session, run_id: int) -> Step | None:
+        query = select(Step).where(
+            Step.run_id == run_id, Step.type == "issue", Step.state == "running"
+        )
+        return db.exec(query).first()
+
     def _begin_next(self, db: Session, run: Run, task: Task) -> None:
         """Reach the Run's next Step, or complete it if there is none."""
         assert run.id is not None
@@ -308,6 +326,8 @@ class Runs:
                 break
         db.flush()
         assert step.id is not None
+        if definition["type"] == "issue":
+            return  # written to GitHub when the Run is next looked at, with no transaction open
         values = self._values(run, steps)
         try:
             request = self._request(db, run, task, definition, values)
@@ -461,6 +481,91 @@ class Runs:
             attempt.reset = outcome.get("reset")
             self._fail_step(run, step, reason, outcome.get("message"))
 
+    # --- Issue steps (ADR-0010) ---------------------------------------------------------
+
+    def _carry_out_issue_step(self, db: Session, run: Run, step: Step) -> bool:
+        """Write what the Issue step says to GitHub, then carry the Run on or fail it. Whether
+        anything changed.
+
+        A step caught halfway by a restart is run again, which is safe: labels are set rather
+        than toggled and the Comment is posted only if its marker is not on the Issue yet.
+        """
+        definition = _definition(run, step.key)
+        steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
+        task = db.get(Task, run.task_id)
+        project = db.get(Project, task.project_id) if task else None
+        repo = project.github_repo if project else None
+        failure: tuple[str, str | None] | None = None
+        comment = None
+        try:
+            if "comment" in definition:
+                comment = rendering.render(definition["comment"], self._values(run, steps))
+        except rendering.RenderError as error:
+            failure = ("prompt_not_rendered", str(error))
+        if failure is None and (
+            task is None
+            or repo is None
+            or self._github is None
+            or run.issue_number is None
+            or task.issue_number != run.issue_number
+            or task.issue_state != "open"
+        ):
+            failure = ("issue_not_writable", None)
+        wrote = False
+        if failure is None:
+            assert repo is not None and run.issue_number is not None and self._github is not None
+            run_id, number = run.id, run.issue_number
+            db.commit()  # no transaction stays open while GitHub is written to
+            try:
+                wrote = True
+                self._write_to_issue(repo, number, run_id, step.key, definition, comment)
+            except _LabelMissing as error:
+                wrote, failure = False, ("label_missing", str(error))
+            except GitHubError as error:
+                failure = ("github_failed", str(error))
+        lock_out_other_changes(db)
+        self._forget_notifications()
+        db.refresh(run)
+        db.refresh(step)
+        if run.state not in ("queued", "running") or step.state != "running":
+            return False
+        if failure is not None:
+            self._fail_step(run, step, *failure)
+        else:
+            step.state, step.finished_at = "succeeded", utcnow()
+            self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
+        if wrote and self._sync is not None and project is not None:
+            self._sync(project.id)
+        return True
+
+    def _write_to_issue(
+        self,
+        repo: str,
+        number: int,
+        run_id: int | None,
+        key: str,
+        definition: dict[str, Any],
+        comment: str | None,
+    ) -> None:
+        """The labels, then the Comment; nothing else is ever written."""
+        github = self._github
+        assert github is not None
+        add, remove = definition.get("add", []), definition.get("remove", [])
+        if add or remove:
+            missing = [name for name in (*add, *remove) if name not in github.repo_labels(repo)]
+            if missing:
+                raise _LabelMissing(f"The repo has no label {', '.join(map(repr, missing))}.")
+        if add:
+            github.add_labels(repo, number, add)
+        if remove:
+            github.remove_labels(repo, number, remove)
+        if comment is not None:
+            marker = f"<!-- cdeck run={run_id} step={key} -->"
+            if not any(marker in c.body for c in github.comments(repo, number).visible):
+                github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
+
     def _fail_step(self, run: Run, step: Step, reason: str, message: str | None) -> None:
         step.state = "failed"
         step.failure_reason = reason
@@ -471,6 +576,18 @@ class Runs:
         run.state = "failed"
         run.finished_at = utcnow()
         self._notify("failed", run, step.failure_message or "The Run failed.")
+
+
+class _LabelMissing(Exception):
+    pass
+
+
+def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:
+    """The Comment as posted: the step's text with no HTML comment of its own (which could forge
+    a marker) and no `@` that would notify anybody, then a visible line and the hidden marker.
+    """
+    text = rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
+    return f"{text}\n\n_Posted by cdeck (Run {run_id}, step {key})._\n{marker}"
 
 
 def _definition(run: Run, key: str) -> dict[str, Any]:
