@@ -64,6 +64,14 @@ This covers the whole app: API, pages and WebSockets. A request for any other ho
 
 Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale serve`, never `tailscale funnel`, which publishes it to the internet.
 
+## Project colours
+
+Each Project has a colour, one of six, assigned automatically: there is nothing to choose, and it stays the same across reloads, browsers and renames. Projects created one after another get different colours, and beyond six the colours repeat. It shows, in both layouts:
+
+- as a stripe down the left of each of the Project's Cards, in every Column;
+- as the tint of the Project's name on a Card that shows it, as those in **Now** do;
+- as the border of the Project switcher, wider on the left, in the colour of the Project selected in it, on every screen that shows it.
+
 ## Phone
 
 ### Phone layout

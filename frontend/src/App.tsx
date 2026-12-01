@@ -8,6 +8,7 @@ import {
   type Project,
 } from './projects/api'
 import { FOCUS_PATH, navigate } from './navigation'
+import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
@@ -74,12 +75,14 @@ export default function App() {
 
   const projectSwitcher = !firstRun && current && (
     <select
+      className="project-switcher"
       aria-label="Project"
       value={current.id}
       onChange={(e) => select(Number(e.target.value))}
       // However long the name, it is cut short: in the phone layout to the room the other controls
       // leave, in the wide one to the width of the header.
       style={{
+        ...projectColourStyle(current.id),
         textOverflow: 'ellipsis',
         ...(narrow ? { flex: '1 1 0', minWidth: 0 } : { maxWidth: '100%' }),
       }}
