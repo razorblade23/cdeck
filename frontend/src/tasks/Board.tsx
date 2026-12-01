@@ -21,6 +21,7 @@ import { dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
+import { projectColourStyle } from '../projects/colour'
 import { useTouchInput } from '../touch'
 import { HandoffNotePreview } from './HandoffNote'
 import { MoveButton, type Moving } from './MoveButton'
@@ -392,6 +393,7 @@ function SortableCard({
       className="card"
       data-dragging={isDragging || undefined}
       style={{
+        ...projectColourStyle(task.project_id),
         transform: CSS.Transform.toString(transform),
         transition,
         // Long unbroken titles and label names wrap rather than widen the column's Cards.

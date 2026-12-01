@@ -10,6 +10,14 @@
   --state-working: #60a5fa;
   --state-ready: #34d399;
   --state-needs-input: #fbbf24;
+  /* A Project's colour, one of six assigned by its id (projects/colour.ts). They keep clear of
+     the reserved Session state, danger and warning colours. */
+  --project-colour-1: #67e8f9;
+  --project-colour-2: #c2855a;
+  --project-colour-3: #c4b5fd;
+  --project-colour-4: #bef264;
+  --project-colour-5: #e879f9;
+  --project-colour-6: #f5d9b0;
   --button-bg: #232743;
   --button-border: #373c63;
   --field-bg: #0b0d1a;
@@ -213,6 +221,13 @@
   background: var(--backdrop);
 }
 
+/* The Project switcher, marked in the current Project's colour. After the base styles of a hovered
+   control, whose border this keeps. */
+:where(.project-switcher) {
+  border-color: var(--project-colour);
+  border-left-width: 4px;
+}
+
 /* The Task panel: opaque, and framed where it is beside the board rather than full screen. */
 :where(.task-panel) {
   background: var(--panel-bg);
@@ -261,23 +276,27 @@
   font-size: 0.85rem;
 }
 
-/* A Card: its title area, then the parts below it, if any. */
+/* A Card: its title area, then the parts below it, if any. Its left edge is a stripe in its
+   Project's colour; --card-edge colours the other three, so the stripe stays whatever they do. */
 :where(.card) {
+  --card-edge: var(--raised-border);
   background: var(--raised-bg);
-  border: 1px solid var(--raised-border);
+  border: 1px solid;
+  border-color: var(--card-edge) var(--card-edge) var(--card-edge) var(--project-colour);
+  border-left-width: 4px;
   border-radius: 10px;
   box-shadow: var(--raised-shadow);
 }
 
 @media (hover: hover) {
   :where(.card):hover {
-    border-color: var(--raised-hover-border);
+    --card-edge: var(--raised-hover-border);
   }
 }
 
 /* The Card whose Task panel is open, hovered or not. */
 :where(.card):has(> [aria-current]) {
-  border-color: var(--accent);
+  --card-edge: var(--accent);
 }
 
 :where(.card)[data-dragging] {
@@ -301,7 +320,7 @@
 
 :where(.card-project) {
   display: block;
-  color: var(--muted);
+  color: var(--project-colour);
 }
 
 :where(.handoff-preview) {
