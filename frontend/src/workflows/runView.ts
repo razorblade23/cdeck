@@ -136,3 +136,41 @@ export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
     ]),
   ])
 }
+
+/** Whether a Run is Queued, Running or At a Gate, which is what can be Cancelled. */
+export const isUnfinished = (state: string) =>
+  state === 'queued' || state === 'running' || state === 'at_gate'
+
+/** What the user is asked before a Run is Cancelled. */
+export const cancelQuestion = (run: { workflow_name: string; task_title: string }) =>
+  `Cancel the Run of ${run.workflow_name} on “${run.task_title}”? Its Agent step is stopped, ` +
+  'and what it had done stays as it is.'
+
+const CANCELLED_BY: Record<string, string> = {
+  user: 'Cancelled by you.',
+  task_done: 'Cancelled because its Task went to Done.',
+  task_deleted: 'Cancelled because its Task was deleted.',
+}
+
+/** Who Cancelled a Run, in words, or null for a Run that was not Cancelled. */
+export function cancelledNote(run: { state: string; cancelled_by: string | null }): string | null {
+  if (run.state !== 'cancelled') return null
+  return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
+}
+
+type StepSource = { key: string; state: string }
+
+/** The Steps the Run reached, in order: one a Condition passed by (Skipped) was not reached. */
+export function reachedSteps<T extends StepSource>(steps: T[]): T[] {
+  return steps.filter((step) => step.state !== 'skipped')
+}
+
+/**
+ * The Steps of the Workflow the Run did not reach, in the order of its file: those on a branch a
+ * Condition did not take, and those a Run that ended early never came to. The drawer shows them
+ * only when asked.
+ */
+export function stepsNotReached(steps: StepSource[], outline: OutlineSource[]): OutlineRow[] {
+  const reached = new Set(reachedSteps(steps).map((step) => step.key))
+  return outlineRows(outline).filter((row) => row.branch === undefined && !reached.has(row.key))
+}

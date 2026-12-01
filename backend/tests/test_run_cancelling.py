@@ -1,0 +1,218 @@
+"""Cancelling a Run, and what cancels one or refuses a change while it is unfinished."""
+
+import time
+from pathlib import Path
+
+import stand_in_claude
+from fake_github import FakeGitHub
+from fastapi.testclient import TestClient
+from helpers import moved, open_and_sync
+from run_helpers import (
+    TRIAGE,
+    TRIAGE_LOCAL,
+    approved_text,
+    attempt_directory,
+    dispatch,
+    dispatched,
+    get_run,
+)
+from sqlmodel import Session, select
+from test_projects import make_project
+from test_sync import REPO, make_synced_project, sync
+from test_tasks import make_task
+from workflow_helpers import write_workflow
+
+from cdeck.workflows import records
+from cdeck.workflows.models import Attempt
+
+
+def hanging_run(client: TestClient, tmp_path: Path, workflows: Path, claude: Path) -> tuple:
+    """A Project, a Task and its Run, whose Agent step goes on until it is ended."""
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"], "Fix the thing")
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    return project, task, dispatched(client, task["id"], "triage")
+
+
+def wait_for_supervisor_to_end(client: TestClient) -> None:
+    with Session(client.app.state.engine) as db:
+        attempts = list(db.exec(select(Attempt)))
+    deadline = time.monotonic() + 20
+    for attempt in attempts:
+        while records.supervisor_alive(attempt.supervisor_pid, Path(attempt.directory)):
+            assert time.monotonic() < deadline, "The supervisor did not end."
+            time.sleep(0.05)
+
+
+def test_cancelling_a_run_ends_it_and_its_step_and_says_the_user_did(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task, run = hanging_run(client, tmp_path, workflows, claude)
+    assert run["cancelled_by"] is None
+
+    response = client.post(f"/api/runs/{run['id']}/cancel")
+
+    assert response.status_code == 200, response.text
+    cancelled = response.json()
+    assert (cancelled["state"], cancelled["cancelled_by"]) == ("cancelled", "user")
+    assert cancelled["finished_at"] is not None
+    [step] = cancelled["steps"]
+    assert step["state"] == "cancelled"
+    assert step["attempts"][0]["state"] == "cancelled"
+    assert (attempt_directory(run) / "cancel").exists()  # which stops the supervisor
+    assert client.get(f"/api/tasks/{task['id']}").json()["has_unfinished_run"] is False
+
+
+def test_a_cancelled_run_stays_cancelled_when_its_step_has_ended_and_the_observer_looks(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = hanging_run(client, tmp_path, workflows, claude)
+    client.post(f"/api/runs/{run['id']}/cancel")
+    wait_for_supervisor_to_end(client)
+
+    client.app.state.runs.look()
+
+    after = get_run(client, run["id"])
+    assert (after["state"], after["steps"][0]["state"]) == ("cancelled", "cancelled")
+
+
+def test_a_run_that_has_ended_cannot_be_cancelled(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = hanging_run(client, tmp_path, workflows, claude)
+    client.post(f"/api/runs/{run['id']}/cancel")
+
+    again = client.post(f"/api/runs/{run['id']}/cancel")
+
+    assert again.status_code == 409
+    assert again.json()["reason"] == "run_finished"
+    assert client.post("/api/runs/999/cancel").status_code == 404
+
+
+def test_moving_a_task_to_done_cancels_its_run_as_not_the_users_doing(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task, run = hanging_run(client, tmp_path, workflows, claude)
+
+    moved(client, task["id"], "done")
+
+    after = get_run(client, run["id"])
+    assert (after["state"], after["cancelled_by"]) == ("cancelled", "task_done")
+    assert (attempt_directory(run) / "cancel").exists()
+
+
+def test_a_task_in_done_takes_no_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    moved(client, task["id"], "done")
+
+    refused = dispatch(client, task["id"], "triage")
+
+    assert refused.status_code == 409
+    assert refused.json()["reason"] == "task_done"
+
+
+def test_deleting_a_task_cancels_its_run_and_removes_it(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task, run = hanging_run(client, tmp_path, workflows, claude)
+    directory = attempt_directory(run)
+
+    assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+
+    assert client.get(f"/api/runs/{run['id']}").status_code == 404
+    assert client.get(f"/api/tasks/{task['id']}/runs").status_code == 404
+    # The step is still ending, and is told to by the file it looks for.
+    assert (directory / "cancel").exists()
+    wait_for_supervisor_to_end(client)
+
+
+def test_deleting_a_task_removes_the_records_of_its_runs_that_ended(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task, run = hanging_run(client, tmp_path, workflows, claude)
+    directory = attempt_directory(run)
+    client.post(f"/api/runs/{run['id']}/cancel")
+    wait_for_supervisor_to_end(client)
+    assert directory.exists()
+
+    client.delete(f"/api/tasks/{task['id']}")
+
+    assert not directory.exists()
+    with Session(client.app.state.engine) as db:
+        assert list(db.exec(select(Attempt))) == []
+
+
+def test_dismissing_a_linked_task_cancels_and_removes_its_run(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    [task] = open_and_sync(client, github, project, 1)
+    write_workflow(workflows, "triage", TRIAGE, projects="alpha")
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    run = dispatched(client, task["id"], "triage", approved_text("issue 1", ""))
+
+    assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+
+    assert client.get(f"/api/runs/{run['id']}").status_code == 404
+    assert (attempt_directory(run) / "cancel").exists()
+
+
+def test_an_issue_closing_moves_the_task_to_done_and_cancels_its_run_as_not_the_users_doing(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    [task] = open_and_sync(client, github, project, 1)
+    write_workflow(workflows, "triage", TRIAGE, projects="alpha")
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    run = dispatched(client, task["id"], "triage", approved_text("issue 1", ""))
+    github.close_issue(REPO, 1, "completed")
+
+    sync(client, project["id"])
+
+    after = get_run(client, run["id"])
+    assert (after["state"], after["cancelled_by"]) == ("cancelled", "task_done")
+
+
+def test_a_project_with_an_unfinished_run_is_not_archived_until_it_ends(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, _, run = hanging_run(client, tmp_path, workflows, claude)
+
+    refused = client.post(f"/api/projects/{project['id']}/archive")
+
+    assert refused.status_code == 409
+    assert refused.json()["reason"] == "project_has_run"
+    client.post(f"/api/runs/{run['id']}/cancel")
+    assert client.post(f"/api/projects/{project['id']}/archive").status_code == 200
+
+
+def test_the_working_directory_of_a_project_with_an_unfinished_run_is_not_changed(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, _, run = hanging_run(client, tmp_path, workflows, claude)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    refused = client.patch(f"/api/projects/{project['id']}", json={"working_dir": str(elsewhere)})
+
+    assert refused.status_code == 409
+    assert refused.json()["reason"] == "project_has_run"
+    renamed = client.patch(f"/api/projects/{project['id']}", json={"name": "other"})
+    assert renamed.status_code == 200  # only the working directory is held
+    client.post(f"/api/runs/{run['id']}/cancel")
+    changed = client.patch(f"/api/projects/{project['id']}", json={"working_dir": str(elsewhere)})
+    assert changed.status_code == 200, changed.text
+
+
+def test_a_run_gives_the_outline_of_the_workflow_it_began_with(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = hanging_run(client, tmp_path, workflows, claude)
+
+    assert [(s["key"], s["type"]) for s in run["outline"]] == [("triage", "agent")]
+    client.post(f"/api/runs/{run['id']}/cancel")

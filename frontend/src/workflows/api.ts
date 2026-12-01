@@ -20,7 +20,7 @@ export const SHEET_KEY = 'dispatch-sheet'
 export function useWorkflows(taskId: number, enabled: boolean) {
   return useQuery({
     queryKey: ['tasks', taskId, 'workflows'],
-    queryFn: () => apiGet<WorkflowEntry[]>(`/api/tasks/${taskId}/workflows`),
+    queryFn: () => apiGet<WorkflowEntry[]>(`/tasks/${taskId}/workflows`),
     enabled,
     // Files are read when listed, so a menu opened again lists them afresh.
     staleTime: 0,
@@ -35,7 +35,7 @@ export function useWorkflows(taskId: number, enabled: boolean) {
 export function useSheet(taskId: number, workflowId: string) {
   return useQuery({
     queryKey: [SHEET_KEY, taskId, workflowId],
-    queryFn: () => apiGet<WorkflowSheet>(`/api/tasks/${taskId}/workflows/${workflowId}/sheet`),
+    queryFn: () => apiGet<WorkflowSheet>(`/tasks/${taskId}/workflows/${workflowId}/sheet`),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -47,7 +47,7 @@ export function useDispatch(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { workflowId: string; approved: ApprovedIssue | null }) =>
-      apiPost<Run>(`/api/tasks/${taskId}/runs`, {
+      apiPost<Run>(`/tasks/${taskId}/runs`, {
         workflow_id: vars.workflowId,
         approved: vars.approved,
       }),
@@ -59,20 +59,29 @@ export function useDispatch(taskId: number) {
 export function useRunSummaries(projectId: number) {
   return useQuery({
     queryKey: ['projects', projectId, 'run-summaries'],
-    queryFn: () => apiGet<RunSummary[]>(`/api/projects/${projectId}/run-summaries`),
+    queryFn: () => apiGet<RunSummary[]>(`/projects/${projectId}/run-summaries`),
     select: (found) => new Map(found.map((summary) => [summary.task_id, summary])),
   })
 }
 
 export function useRun(runId: number) {
-  return useQuery({ queryKey: ['runs', runId], queryFn: () => apiGet<Run>(`/api/runs/${runId}`) })
+  return useQuery({ queryKey: ['runs', runId], queryFn: () => apiGet<Run>(`/runs/${runId}`) })
+}
+
+/** Cancel an unfinished Run, which stops its Agent step, and give it as it is then. */
+export function useCancelRun(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiPost<Run>(`/runs/${runId}/cancel`, undefined),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
 }
 
 /** A Task's Runs, the newest first. */
 export function useTaskRuns(taskId: number) {
   return useQuery({
     queryKey: ['tasks', taskId, 'runs'],
-    queryFn: () => apiGet<Run[]>(`/api/tasks/${taskId}/runs`),
+    queryFn: () => apiGet<Run[]>(`/tasks/${taskId}/runs`),
   })
 }
 
@@ -82,7 +91,7 @@ export function useAttemptLog(runId: number, attemptId: number, enabled: boolean
     queryKey: ['runs', runId, 'attempts', attemptId, 'log'],
     queryFn: () =>
       apiGet<{ events: { [key: string]: unknown }[] }>(
-        `/api/runs/${runId}/attempts/${attemptId}/log`,
+        `/runs/${runId}/attempts/${attemptId}/log`,
       ),
     enabled,
   })

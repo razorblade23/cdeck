@@ -26,7 +26,7 @@ from cdeck.board.worktrees import session_directory
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import GitHub
-from cdeck.workflows import approval, files, records, rendering
+from cdeck.workflows import approval, cancelling, files, records, rendering
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 
 logger = logging.getLogger(__name__)
@@ -194,6 +194,18 @@ class Runs:
             raise RuleViolation("task_done", "No Run begins on a Task in Done.")
         if task.id in unfinished_task_ids(db):
             raise _already_has_a_run()
+
+    def cancel(self, db: Session, run_id: int) -> None:
+        """Cancel the Run, at the user's bidding: refused once it has ended."""
+        lock_out_other_changes(db)
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        if run.state not in UNFINISHED_RUN_STATES:
+            raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
+        cancelling.cancel_run(db, run, cancelling.USER)
+        db.commit()
+        self._changed()
 
     # --- carrying a Run on ---------------------------------------------------------------
 
