@@ -731,6 +731,10 @@ header:has(.phone-sessions-menu) {
   border-left-color: var(--state-working);
 }
 
+.run-timeline > li[data-state='waiting'] {
+  border-left-color: var(--warning);
+}
+
 .run-timeline > li[data-state='failed'] {
   border-left-color: var(--danger);
 }
@@ -805,6 +809,20 @@ header:has(.phone-sessions-menu) {
   gap: 0.5rem;
   max-height: 45%;
   overflow-y: auto;
+}
+
+.run-dock[data-kind='gate'] {
+  border-top-color: var(--warning);
+}
+
+.run-gate-message {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.run-warning {
+  margin: 0;
+  color: var(--warning);
 }
 
 .run-dock .run-failure {

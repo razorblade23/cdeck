@@ -99,3 +99,28 @@ export function useRetry(runId: number) {
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }
+
+/** Answer the Gate a Run waits at. The Answer is final. */
+export function useAnswer(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { answer: string; note: string | null }) =>
+      apiPost<Run>(`/api/runs/${runId}/answer`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * Whether the Issue differs now from the copy the Run holds, for the warning a Gate shows. Read
+ * once as the dock opens, and not again when the server says something changed.
+ */
+export function useIssueChange(runId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'issue-change', runId],
+    queryFn: () => apiGet<{ changed: boolean | null }>(`/api/runs/${runId}/issue-change`),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
