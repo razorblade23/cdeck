@@ -102,7 +102,12 @@ function StepEntry({ runId, step }: { runId: number; step: RunStep }) {
           {step.state}
         </span>
       </div>
-      {step.failure_message && <p className="run-failure">{step.failure_message}</p>}
+      {step.type === 'condition' && step.branch && (
+        <p className="muted">
+          took <strong>{step.branch}</strong>
+        </p>
+      )}
+      {step.failure_message &&<p className="run-failure">{step.failure_message}</p>}
       {step.output && (
         <details>
           <summary>Result</summary>
