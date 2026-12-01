@@ -442,7 +442,7 @@ function SortableCard({
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <div {...noDrag} className="card-part" style={{ display: 'grid', gap: '0.4rem' }}>
-        <SessionControls task={task} opening={opening} />
+        <SessionControls task={task} opening={opening} onCard />
         {moving && <MoveButton task={task} moving={moving} />}
       </div>
       {task.issue_url && (
