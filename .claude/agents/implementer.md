@@ -30,7 +30,7 @@ Verification, matching CI — run what the slice touched:
 - Backend: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest`
   - Fix formatting with `uv run ruff format .`; lint autofixes with `uv run ruff check --fix .`.
   - While iterating, target the relevant test file, then run the full suite before finishing.
-- Frontend: `cd frontend && npm run lint && npm run build` (build includes `tsc -b`).
+- Frontend: `cd frontend && npm run lint && npm test && npm run build` (build includes `tsc -b`).
 
 ## Tests
 

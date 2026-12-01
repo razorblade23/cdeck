@@ -24,7 +24,11 @@ Backend (`backend/`, pytest via uv). Run from `backend/`:
 - Full suite: `uv run pytest -q -rfE`
 - If asked for lint too: `uv run ruff check .` and `uv run ruff format --check .`
 
-Frontend (`frontend/`): there's no unit-test runner yet. "Frontend checks" means `npm run lint` and `npm run build` (the build includes the `tsc -b` type check). Run them from `frontend/`.
+Frontend (`frontend/`, Node's built-in `node:test`, files `src/**/*.test.ts`). Run from `frontend/`:
+
+- Specific test files: `node --test <paths>`
+- Full suite: `npm test`
+- "Frontend checks" means `npm run lint`, `npm test` and `npm run build` (the build includes the `tsc -b` type check).
 
 ## Finding tests that cover a file
 
