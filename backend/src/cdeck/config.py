@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # interrupted. It waits this long between two looks.
     run_observer_enabled: bool = True
     run_observer_interval_seconds: float = Field(default=1, gt=0)
+    # How many Agent steps may run at once across cdeck (Sessions don't count, ADR-0012). The
+    # others wait Queued.
+    agent_step_limit: int = Field(default=1, ge=1)
     # Extra arguments for the `claude` of every Session, split as a shell would split them.
     claude_args: str = ""
     # Whether the last exchange of an ended Session is condensed into its Task's Handoff note, by

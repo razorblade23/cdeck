@@ -240,6 +240,8 @@ def create_app(
         lambda: app.state.changes.publish(),
         RunNotifier(app.state.engine, app.state.push_sender),
         github=app.state.github,
+        session_host=app.state.session_host,
+        agent_step_limit=settings.agent_step_limit,
         sync=lambda project_id: sync.sync_in_background(
             sync.BackgroundSync(
                 app.state.engine,
