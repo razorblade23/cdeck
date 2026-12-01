@@ -156,7 +156,7 @@ _Avoid_: Kill, close
 ### Workflows
 
 **Workflow**:
-A sequence of Steps, with branches, that you write in a file for cdeck to carry out on a Task.
+A sequence of Steps, with branches, that you write in a file for cdeck to carry out on a Task. It names the Projects it applies to.
 _Avoid_: Pipeline, automation, definition
 
 **Step**:
