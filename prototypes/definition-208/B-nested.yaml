@@ -1,0 +1,61 @@
+# PROTOTYPE, throwaway (#208). Variant B: a tree. Branches contain their Steps; no jumps,
+# ids only on Steps whose output is read. Shared grants and schemas are named once.
+version: 1
+name: triage and implement
+projects: [cdeck]
+
+grants:
+  python:
+    domains: [pypi.org, files.pythonhosted.org]
+    read: [~/.local/bin, ~/.local/share/uv/python]
+  node:
+    domains: [registry.npmjs.org]
+    read: [~/.nvm/versions/node/v24.11.0]
+
+steps:
+  - agent: triage                       # the id
+    skill: mattpocock-skills:triage
+    files: read-only
+    prompt: |
+      Triage the Issue below. Nobody can answer you during this run.
+      Change nothing on GitHub: return what you would have written.
+
+      {{ issue }}
+    grants: [python]
+    returns:                            # shorthand, cdeck builds the JSON Schema
+      outcome: ready_for_agent | needs_info | ready_for_human | wontfix | blocked
+      comment: text
+      questions: list of text, optional
+
+  - switch: "{{ triage.outcome }}"
+    needs_info:
+      - issue:
+          comment: "{{ triage.comment }}"
+          remove: [needs-triage]
+          add: [needs-info]
+      - notify: "{{ task.title }}: triage has questions"
+
+    ready_for_agent:
+      - issue:
+          comment: "{{ triage.comment }}"
+          remove: [needs-triage]
+          add: [ready-for-agent]
+      - agent: implement
+        skill: mattpocock-skills:implement
+        prompt: |
+          Implement the Issue below, following the agent brief.
+
+          {{ issue }}
+
+          ## Agent brief
+          {{ triage.comment }}
+        grants: [python, node]
+        unix_sockets: true
+        limits: { minutes: 60, usd: 10 }
+        returns:
+          outcome: done | blocked
+          summary: text
+      - notify: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }}"
+
+    otherwise:
+      - notify: "{{ task.title }}: triage says {{ triage.outcome }}, your call"

@@ -1,0 +1,101 @@
+# PROTOTYPE, throwaway (#208). Variant B revised after round 1, shaped for a later UI.
+# Where: ~/.config/cdeck/workflows/triage-and-implement.yaml  (the file name is its id)
+version: 1
+name: triage and implement
+projects: [cdeck]
+
+grants:
+  python:
+    domains: [pypi.org, files.pythonhosted.org]
+    read: [~/.local/bin, ~/.local/share/uv/python]
+  node:
+    domains: [registry.npmjs.org]
+    read: [~/.nvm/versions/node/v24.11.0]
+  tests:
+    unix_sockets: true
+    command_minutes: 15
+
+steps:
+  - id: triage
+    type: agent
+    skill: mattpocock-skills:triage
+    changes_files: false
+    grants: [python]
+    prompt: |
+      Triage the Issue below. Nobody can answer you during this run.
+      Change nothing on GitHub: return what you would have written.
+
+      {{ issue }}
+    output:
+      type: object
+      required: [outcome, category, comment]
+      properties:
+        outcome:  { type: string, enum: [ready_for_agent, needs_info, ready_for_human, wontfix, blocked] }
+        category: { type: string, enum: [bug, enhancement] }
+        comment:  { type: string, description: "Agent brief or triage notes, ready to post" }
+
+  - id: route
+    type: condition
+    value: triage.outcome
+    cases:
+      needs_info:
+        - id: category-info
+          type: condition
+          value: triage.category
+          cases:
+            bug:
+              - { id: label-bug-info, type: issue, add: [bug] }
+            enhancement:
+              - { id: label-enhancement-info, type: issue, add: [enhancement] }
+          otherwise: []
+        - id: ask
+          type: issue
+          comment: "{{ triage.comment }}"
+          remove: [needs-triage]
+          add: [needs-info]
+        - id: tell-questions
+          type: notify
+          message: "{{ task.title }}: triage has questions"
+
+      ready_for_agent:
+        - id: category-ready
+          type: condition
+          value: triage.category
+          cases:
+            bug:
+              - { id: label-bug-ready, type: issue, add: [bug] }
+            enhancement:
+              - { id: label-enhancement-ready, type: issue, add: [enhancement] }
+          otherwise: []
+        - id: approve-brief
+          type: issue
+          comment: "{{ triage.comment }}"
+          remove: [needs-triage]
+          add: [ready-for-agent]
+        - id: implement
+          type: agent
+          skill: mattpocock-skills:implement
+          grants: [python, node, tests]
+          limits: { minutes: 60, usd: 10 }
+          prompt: |
+            Implement the Issue below, following the agent brief.
+            Run one `cd` per command and do not override UV_CACHE_DIR.
+
+            {{ issue }}
+
+            ## Agent brief
+            {{ triage.comment }}
+          output:
+            type: object
+            required: [outcome, summary]
+            properties:
+              outcome: { type: string, enum: [done, blocked] }
+              summary: { type: string }
+        - id: report
+          type: notify
+          message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }}"
+
+    otherwise:
+      - id: your-call
+        type: notify
+        message: "{{ task.title }}: triage says {{ triage.outcome }}, your call"

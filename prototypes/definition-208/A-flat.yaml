@@ -1,0 +1,88 @@
+# PROTOTYPE, throwaway (#208). Variant A: a flat list of Steps; branches jump to ids.
+# Where: ~/.config/cdeck/workflows/triage-and-implement.yaml  (the file name is its id)
+version: 1
+name: triage and implement
+projects: [cdeck]
+
+# trigger: { label: needs-triage }          # syntax and behaviour belong to #211
+
+steps:
+  - id: triage
+    agent:
+      skill: mattpocock-skills:triage
+      changes_files: false
+      model: opus
+      prompt: |
+        Triage the Issue below. Nobody can answer you during this run.
+        Change nothing on GitHub: return what you would have written.
+
+        {{ issue }}
+      allow:
+        domains: [pypi.org, files.pythonhosted.org]
+        read: [~/.local/bin, ~/.local/share/uv/python]
+      limits: { minutes: 15, usd: 2 }
+      output:
+        type: object
+        required: [outcome, comment]
+        properties:
+          outcome:   { enum: [ready_for_agent, needs_info, ready_for_human, wontfix, blocked] }
+          comment:   { type: string, description: "Agent brief or triage notes, ready to post" }
+          questions: { type: array, items: { type: string } }
+
+  - id: route
+    condition:
+      value: steps.triage.outcome
+      cases:
+        needs_info: ask
+        ready_for_agent: approve-brief
+      else: unhandled
+
+  # --- needs input ---------------------------------------------------------
+  - id: ask
+    issue:
+      comment: "{{ steps.triage.comment }}"
+      remove: [needs-triage]
+      add: [needs-info]
+  - id: tell-me
+    notify: "{{ task.title }}: triage has {{ steps.triage.questions | length }} questions"
+    next: end            # or a Gate that waits for answers: #210
+
+  # --- ready ---------------------------------------------------------------
+  - id: approve-brief
+    issue:
+      comment: "{{ steps.triage.comment }}"
+      remove: [needs-triage]
+      add: [ready-for-agent]
+
+  - id: implement
+    agent:
+      skill: mattpocock-skills:implement
+      model: opus
+      prompt: |
+        Implement the Issue below, following the agent brief.
+        Run one `cd` per command and do not override UV_CACHE_DIR.
+
+        {{ issue }}
+
+        ## Agent brief
+        {{ steps.triage.comment }}
+      allow:
+        domains: [pypi.org, files.pythonhosted.org, registry.npmjs.org]
+        read: [~/.local/bin, ~/.local/share/uv/python, ~/.nvm/versions/node/v24.11.0]
+        unix_sockets: true
+        command_minutes: 15
+      limits: { minutes: 60, usd: 10 }
+      output:
+        type: object
+        required: [outcome, summary]
+        properties:
+          outcome: { enum: [done, blocked] }
+          summary: { type: string }
+
+  - id: report
+    notify: "{{ task.title }}: implement {{ steps.implement.outcome }}. {{ steps.implement.summary }}"
+    next: end
+
+  # --- anything else -------------------------------------------------------
+  - id: unhandled
+    notify: "{{ task.title }}: triage says {{ steps.triage.outcome }}, your call"
