@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from helpers import moved
 from run_helpers import TRIAGE_LOCAL, dispatched, finished
 from test_agent_step_runs import succeeds
 from test_gate_steps import GATE
@@ -48,6 +49,27 @@ def test_runs_at_a_gate_or_failed_are_listed_across_projects_and_others_are_not(
         failed_run["id"]: ("Breaks", failed_run["workflow_name"], "failed"),
     }
     assert {r["project_id"] for r in found} == {first["id"], second["id"]}
+
+
+def test_a_cancelled_run_needs_you_only_if_something_other_than_you_cancelled_it(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "gated", GATE)
+    mine, theirs = (
+        make_task(client, project["id"], "I cancel"),
+        make_task(client, project["id"], "Done"),
+    )
+    mine_run = dispatched(client, mine["id"], "gated")
+    theirs_run = dispatched(client, theirs["id"], "gated")
+    assert len(needing(client)) == 2
+
+    client.post(f"/api/runs/{mine_run['id']}/cancel")
+    assert [r["run_id"] for r in needing(client)] == [theirs_run["id"]]
+
+    moved(client, theirs["id"], "done")  # which Cancels its Run, not at your bidding
+    found = needing(client)
+    assert [(r["run_id"], r["state"]) for r in found] == [(theirs_run["id"], "cancelled")]
 
 
 def test_a_failed_run_stops_needing_you_once_the_task_has_a_newer_run(

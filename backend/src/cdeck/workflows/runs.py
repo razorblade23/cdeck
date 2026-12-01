@@ -835,7 +835,11 @@ class Runs:
             attempt.state = "cancelled"
             step.state, step.finished_at = "cancelled", utcnow()
             run.state, run.finished_at = "cancelled", utcnow()
-            if not records.cancelled_by_user(Path(attempt.directory)):
+            # A step ended by a file nobody here wrote about, as after a restart.
+            if records.cancelled_by_user(Path(attempt.directory)):
+                run.cancelled_by = cancelling.USER
+            else:
+                run.cancelled_by = cancelling.OTHER
                 self._notify("cancelled", run, "The Run was cancelled.")
         else:
             reason = (

@@ -17,6 +17,7 @@ from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 USER = "user"
 TASK_DONE = "task_done"
 TASK_DELETED = "task_deleted"
+OTHER = "other"  # a Run whose step was ended by a `cancel` file not saying the user wrote it
 
 # What `Session.info` holds, as (run id, task id), for each Run cancelled by something other than
 # the user in a transaction: a Notification is due once that commits (see Runs).

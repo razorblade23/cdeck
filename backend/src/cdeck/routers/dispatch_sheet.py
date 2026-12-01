@@ -13,7 +13,7 @@ from cdeck.board.projects import get_project, require_repo
 from cdeck.routers.deps import GitHubDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.runs import ApprovedComment, ApprovedIssue
-from cdeck.workflows import approval, files
+from cdeck.workflows import approval, cancelling, files
 from cdeck.workflows.models import Run, Step
 
 router = APIRouter(tags=["runs"])
@@ -110,9 +110,11 @@ class RunNeedingYou(BaseModel):
 
 
 def needs_you(run: Run) -> bool:
-    """Whether a Run is At a Gate, Failed, or (once Runs record who cancelled them) Cancelled by
-    something other than you. The one place that decides; the frontend only shows the list.
+    """Whether a Run is At a Gate, Failed, or Cancelled by something other than you. The one place
+    that decides; the frontend only shows the list.
     """
+    if run.state == "cancelled":
+        return run.cancelled_by != cancelling.USER
     return run.state in ("at_gate", "failed")
 
 
