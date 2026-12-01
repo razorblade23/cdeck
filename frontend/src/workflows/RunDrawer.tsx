@@ -19,6 +19,7 @@ import {
   describeEvent,
   failureDock,
   limitsToSend,
+  planLimitLines,
   runStateLabel,
   type LimitFields,
 } from './runView'
@@ -215,9 +216,14 @@ function AttemptFold({ runId, attempt }: { runId: number; attempt: RunAttempt })
         {figures.spend}
       </summary>
       <p className="muted">
-        {figures.turns}
-        {attempt.reset && ` · the Plan limit resets ${attempt.reset}`}
+        {figures.turns} · {figures.tokens}
+        {attempt.reset && ` · the Plan limit resets ${new Date(attempt.reset).toLocaleString()}`}
       </p>
+      {planLimitLines(attempt.plan_limits).map((line) => (
+        <p key={line} className="muted">
+          {line}
+        </p>
+      ))}
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
       <ol className="run-log" aria-label="Log">
         {lines.map((line, index) => (

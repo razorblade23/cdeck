@@ -60,6 +60,8 @@ class AttemptRead(BaseModel):
     turns: int | None
     duration_ms: int | None
     tokens: dict[str, int] | None
+    # The Plan limit readings the Agent gave, as {start, end}; None if it gave none.
+    plan_limits: dict[str, Any] | None
     started_at: datetime
     finished_at: datetime | None
 

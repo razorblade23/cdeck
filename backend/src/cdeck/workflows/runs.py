@@ -561,6 +561,11 @@ class Runs:
         attempt.turns = facts.get("turns")
         attempt.duration_ms = facts.get("duration_ms")
         attempt.tokens = facts.get("tokens")
+        if facts.get("plan_limits") or facts.get("plan_limits_start"):
+            attempt.plan_limits = {
+                "start": facts.get("plan_limits_start"),
+                "end": facts.get("plan_limits"),
+            }
         attempt.finished_at = utcnow()
         result = outcome.get("result")
         if result == "succeeded":
@@ -595,7 +600,10 @@ class Runs:
             )
             attempt.reason = None if result == "stopped_by_plan_limit" else reason
             attempt.reset = outcome.get("reset")
-            self._fail_step(run, step, reason, outcome.get("message"))
+            message = outcome.get("message")
+            if result == "stopped_by_plan_limit" and attempt.reset:
+                message = f"It resets at {attempt.reset}."
+            self._fail_step(run, step, reason, message)
 
     # --- Issue steps (ADR-0010) ---------------------------------------------------------
 
