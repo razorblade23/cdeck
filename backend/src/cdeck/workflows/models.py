@@ -51,6 +51,9 @@ class Run(SQLModel, table=True):
     issue_comments: list[dict[str, Any]] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
+    # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when Sync saw it.
+    trigger_label: str | None = None
+    trigger_detected_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 
@@ -101,3 +104,44 @@ class Attempt(SQLModel, table=True):
     tokens: dict[str, int] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+
+
+class OwnLabel(SQLModel, table=True):
+    """A label cdeck's own Issue step wrote (ADR-0018). The next Sync that sees it on the Issue
+    takes it into the baseline without a Trigger firing, and drops this record.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(index=True)
+    issue_number: int
+    label: str  # case folded: GitHub does not tell labels apart by case
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class TriggerFiring(SQLModel, table=True):
+    """A label gain Sync saw that a live Trigger names, not yet carried into a Run or dropped. It
+    holds the Issue text as Sync read it at detection (ADR-0018); the Comments are read when the
+    Run begins. It exists so that a gain is not lost between the Sync and the Run.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(index=True)
+    task_id: int
+    issue_number: int
+    label: str  # as the Issue has it
+    workflow_id: str
+    detected_at: datetime
+    title: str
+    body: str
+
+
+class TriggerNote(SQLModel, table=True):
+    """The note left on a Task's Card by a gain that was dropped, until it is dismissed."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(index=True)
+    workflow_name: str
+    label: str
+    reason: str  # a code
+    message: str
+    created_at: datetime = Field(default_factory=utcnow)
