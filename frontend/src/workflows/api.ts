@@ -124,3 +124,13 @@ export function useIssueChange(runId: number, enabled: boolean) {
     retry: false,
   })
 }
+
+/** Resume an Attempt's conversation in a Session, once its Run has ended. A refusal says why. */
+export function useResumeAttempt(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (attemptId: number) =>
+      apiPost(`/api/runs/${runId}/attempts/${attemptId}/resume`, {}),
+    onSettled: () => queryClient.invalidateQueries(),
+  })
+}
