@@ -796,3 +796,27 @@ header:has(.phone-sessions-menu) {
   background: color-mix(in srgb, var(--danger) 20%, var(--button-bg));
   border-color: var(--danger);
 }
+
+/* Pinned below `.run-body`: what a Failed Run needs of you. */
+.run-dock {
+  border-top: 2px solid var(--danger);
+  padding: 0.6rem 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+  max-height: 45%;
+  overflow-y: auto;
+}
+
+.run-dock .run-failure {
+  margin: 0;
+}
+
+.run-limit {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.8rem;
+}
+
+.run-limit input {
+  width: 5.5rem;
+}

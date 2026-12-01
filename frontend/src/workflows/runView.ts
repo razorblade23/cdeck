@@ -136,3 +136,70 @@ export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
     ]),
   ])
 }
+
+type DockStep = {
+  key: string
+  type: string
+  state: string
+  failure_reason?: string | null
+  failure_message?: string | null
+  attempts: { number: number; limits: { [key: string]: unknown } }[]
+}
+
+/** What the pinned dock of a Failed Run shows. The fields are the limits as text to edit. */
+export type FailureDock = {
+  stepKey: string
+  reason: string
+  fields: LimitFields
+}
+
+export type LimitFields = { minutes: string; usd: string; turns: string }
+
+const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
+
+/**
+ * What is pinned at the bottom of the drawer of a Run that failed: the reason, the Step to Retry
+ * from and the limits its last Attempt ran under, to raise. Null for any other Run. A Step that
+ * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise.
+ */
+export function failureDock(run: { state: string; steps: DockStep[] }): FailureDock | null {
+  if (run.state !== 'failed') return null
+  const step = run.steps.find((s) => s.state === 'failed')
+  if (!step) return null
+  const last = step.attempts.at(-1)?.limits ?? {}
+  return {
+    stepKey: step.key,
+    reason: step.failure_message || step.failure_reason?.replaceAll('_', ' ') || 'The Run failed.',
+    fields: { minutes: asField(last.minutes), usd: asField(last.usd), turns: asField(last.turns) },
+  }
+}
+
+/**
+ * The limits a Retry sends: only those the user changed from what the last Attempt had, each a
+ * positive number, turns a whole one. Or the first thing wrong, in words.
+ */
+export function limitsToSend(
+  fields: LimitFields,
+  current: { [key: string]: unknown },
+): { limits: { minutes?: number; usd?: number; turns?: number }; error?: undefined } | {
+  limits?: undefined
+  error: string
+} {
+  const limits: { minutes?: number; usd?: number; turns?: number } = {}
+  for (const name of ['minutes', 'usd', 'turns'] as const) {
+    const text = fields[name].trim()
+    if (text === asField(current[name])) continue
+    if (text === '') continue // a limit cannot be taken away, only raised
+    const value = Number(text)
+    if (!Number.isFinite(value) || value <= 0 || (name === 'turns' && !Number.isInteger(value))) {
+      return {
+        error:
+          name === 'turns'
+            ? 'turns must be a whole number above 0.'
+            : `${name} must be a number above 0.`,
+      }
+    }
+    limits[name] = value
+  }
+  return { limits }
+}

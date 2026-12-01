@@ -4,14 +4,24 @@ import { useNarrowScreen } from '../layout'
 import { LAYERS } from '../layers'
 import {
   useAttemptLog,
+  useRetry,
   useRun,
+  useSheet,
   useTaskRuns,
   type Run,
   type RunAttempt,
   type RunStep,
 } from './api'
 import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
-import { attemptFigures, describeEvent, runStateLabel } from './runView'
+import { ApprovedText } from './DispatchSheet'
+import {
+  attemptFigures,
+  describeEvent,
+  failureDock,
+  limitsToSend,
+  runStateLabel,
+  type LimitFields,
+} from './runView'
 
 /** The drawer of the Run that is open, if one is. */
 export function RunDrawerHost() {
@@ -89,7 +99,77 @@ function RunView({ run }: { run: Run }) {
         </ol>
         {run.steps.length === 0 && <p className="muted">Nothing has begun yet.</p>}
       </div>
+      <FailureDock run={run} />
     </>
+  )
+}
+
+/**
+ * Pinned at the bottom of a Failed Run: the reason, and **Retry from** the Step that failed, with
+ * its limits to raise. Retrying is an Approval, so for a Linked Task it shows the Issue text as it
+ * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
+ */
+function FailureDock({ run }: { run: Run }) {
+  const dock = failureDock(run)
+  return dock ? <FailureDockBody run={run} dock={dock} /> : null
+}
+
+function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof failureDock>> }) {
+  const retry = useRetry(run.id)
+  const [edited, setEdited] = useState<Partial<LimitFields>>({})
+  const [problem, setProblem] = useState<string | null>(null)
+  const linked = run.issue_number !== null
+  const sheet = useSheet(run.task_id, run.workflow_id)
+  const fields = { ...dock.fields, ...edited }
+  const last = run.steps.find((s) => s.key === dock.stepKey)?.attempts.at(-1)?.limits ?? {}
+  const waiting = linked && !sheet.data
+
+  function submit() {
+    const sending = limitsToSend(fields, last)
+    if (sending.error !== undefined) return setProblem(sending.error)
+    setProblem(null)
+    retry.mutate({ limits: sending.limits, approved: sheet.data?.approved ?? null })
+  }
+
+  return (
+    <footer className="run-dock" aria-label="Failed">
+      <p className="run-failure" role="alert">
+        <strong>Failed at {dock.stepKey}.</strong> {dock.reason}
+      </p>
+      {linked && (
+        <details>
+          <summary>Text you approve by retrying</summary>
+          {sheet.isPending && <p>Reading…</p>}
+          {sheet.error && <p role="alert">{sheet.error.message}</p>}
+          {sheet.data && <ApprovedText approved={sheet.data.approved} />}
+        </details>
+      )}
+      <form
+        className="run-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        {dock.fields.minutes + dock.fields.usd + dock.fields.turns !== '' &&
+          (['minutes', 'usd', 'turns'] as const).map((name) => (
+            <label key={name} className="run-limit">
+              {name}
+              <input
+                inputMode="decimal"
+                value={fields[name]}
+                placeholder={name === 'turns' ? 'no limit' : ''}
+                onChange={(e) => setEdited({ ...edited, [name]: e.target.value })}
+              />
+            </label>
+          ))}
+        <button type="submit" data-variant="primary" disabled={waiting || retry.isPending}>
+          Retry from {dock.stepKey}
+        </button>
+      </form>
+      {problem && <p role="alert">{problem}</p>}
+      {retry.error && <p role="alert">{retry.error.message}</p>}
+    </footer>
   )
 }
 
