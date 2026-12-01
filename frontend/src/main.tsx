@@ -3,11 +3,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { Root } from './Root.tsx'
+import { installPrototype } from './prototype/install'
 import { handleShownNotifications } from './webPush/shownNotifications'
-import { renewSubscription } from './webPush/subscription'
 
 // Changes are pushed to the page (see useLiveUpdates). Should that connection break, this slow
 // poll keeps the board moving.
+installPrototype() // PROTOTYPE (#212)
+
 const SLOW_POLL_MS = 60_000
 
 const queryClient = new QueryClient({
@@ -25,5 +27,3 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-// An enabled browser registers its push subscription again on each load.
-renewSubscription()

@@ -21,6 +21,7 @@ import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from '.
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
+import { RunCard } from '../prototype/mounts'
 import { projectColourStyle } from '../projects/colour'
 import { useTouchInput } from '../touch'
 import { HandoffNotePreview } from './HandoffNote'
@@ -443,6 +444,7 @@ function SortableCard({
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <div {...noDrag} className="card-part" style={{ display: 'grid', gap: '0.4rem' }}>
         <SessionControls task={task} opening={opening} onCard />
+        <RunCard task={task} onOpen={() => onOpen(task)} />
         {moving && <MoveButton task={task} moving={moving} />}
       </div>
       {task.issue_url && (

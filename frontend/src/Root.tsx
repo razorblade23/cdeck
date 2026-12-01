@@ -1,5 +1,7 @@
 import { useLiveUpdates } from './api/useLiveUpdates'
 import App from './App'
+import { useTrackRuns } from './prototype/install'
+import { RunOverlay } from './prototype/mounts'
 import { FocusView } from './focus/FocusView'
 import { useIsFocusView, useTerminalTaskId } from './navigation'
 import { useWaitingTitle } from './tasks/useWaitingTitle'
@@ -12,8 +14,14 @@ import { TerminalView } from './terminal/TerminalView'
 export function Root() {
   useLiveUpdates() // here, which stays mounted, so that a page holds one stream throughout
   useWaitingTitle() // here too, so that the title keeps its count on every page
+  useTrackRuns()
   const taskId = useTerminalTaskId()
   const focusView = useIsFocusView()
   if (taskId !== null) return <TerminalView key={taskId} taskId={taskId} />
-  return focusView ? <FocusView /> : <App />
+  return (
+    <>
+      {focusView ? <FocusView /> : <App />}
+      <RunOverlay />
+    </>
+  )
 }

@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
+import { RunPanel } from '../prototype/mounts'
 import { useProjects } from '../projects/api'
 import {
   unfinishedWorkRefusal,
@@ -109,6 +110,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
         </div>
       )}
       {alerts}
+      <RunPanel task={task} />
       {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
       <div style={{ marginBottom: '0.75rem' }}>
         <HandoffNoteSection task={task} drafts={noteDrafts} />

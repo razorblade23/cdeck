@@ -21,6 +21,7 @@ import { useShortcut } from './shortcuts'
 import { useNarrowScreen } from './layout'
 import { HeaderMenu } from './HeaderMenu'
 import { headerControls, type HeaderControl } from './headerControls'
+import { RunHeader, usePanelRequest } from './prototype/mounts'
 import { Settings } from './settings/Settings'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
@@ -61,6 +62,8 @@ export default function App() {
     select(projectId)
     setOpenTaskId(taskId)
   }
+
+  usePanelRequest(openTaskIn)
 
   if (projects.isPending) return <main style={{ padding: '2rem' }}>Loading…</main>
   // A failed refetch, as while cdeck restarts, keeps what was last loaded, and any open drafts.
@@ -134,6 +137,7 @@ export default function App() {
             >
               Capture idea
             </button>
+            <RunHeader />
             <SessionsMenu />
             <HeaderMenu key="menu" label="Menu">{render([...direct, ...rare])}</HeaderMenu>
           </>
@@ -143,6 +147,7 @@ export default function App() {
             {projectSwitcher}
             {render(direct)}
             <HeaderMenu key="more" label="More">{render(rare)}</HeaderMenu>
+            <RunHeader />
             <SessionsMenu />
           </>
         )}
@@ -197,7 +202,7 @@ export default function App() {
                 <SyncNow key={`sync-${current.id}`} projectId={current.id} />
               )}
               <Board
-                key={current.id}
+                key={`${current.id}-${openTaskId}`}
                 projectId={current.id}
                 initialOpenTaskId={openTaskId}
                 onOpenInProject={openTaskIn}
