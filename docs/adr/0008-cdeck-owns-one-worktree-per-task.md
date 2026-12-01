@@ -4,6 +4,8 @@ A Project with Parallel Sessions on gives each Task its own Worktree, which lift
 
 cdeck never discards work on its own. It removes a Worktree when its Task is Done or deleted, but keeps one holding uncommitted or untracked files, or commits on no branch, until you confirm, and it never deletes a branch.
 
+A Worktree deleted by hand leaves git's registration of it, which can alone hold commits: a detached HEAD, the commit a rebase or bisect began at, or the autostash of a rebase or merge. Before cdeck removes such a registration, it keeps each of these that no local branch contains on a new branch, `cdeck/<Worktree directory name>-autostash` for an autostash and `-rescued` for the others, numbered if the name is taken. If it can't, the registration stays, and the error says how to remove it by hand.
+
 ## Considered Options
 
 - **Claude Code's `--worktree`**: far less to build, but its cleanup is made for someone at the keyboard. It can remove a clean worktree and its branch on exit or stop to prompt, and using it with `--session-id` is undocumented.
