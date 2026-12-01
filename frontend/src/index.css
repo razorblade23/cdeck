@@ -731,6 +731,10 @@ header:has(.phone-sessions-menu) {
   border-left-color: var(--state-working);
 }
 
+.run-timeline > li[data-state='waiting'] {
+  border-left-color: var(--warning);
+}
+
 .run-timeline > li[data-state='failed'] {
   border-left-color: var(--danger);
 }
@@ -795,4 +799,42 @@ header:has(.phone-sessions-menu) {
 .run-card-line[data-tone='failed'] {
   background: color-mix(in srgb, var(--danger) 20%, var(--button-bg));
   border-color: var(--danger);
+}
+
+/* Pinned below `.run-body`: what a Failed Run needs of you. */
+.run-dock {
+  border-top: 2px solid var(--danger);
+  padding: 0.6rem 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+  max-height: 45%;
+  overflow-y: auto;
+}
+
+.run-dock[data-kind='gate'] {
+  border-top-color: var(--warning);
+}
+
+.run-gate-message {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.run-warning {
+  margin: 0;
+  color: var(--warning);
+}
+
+.run-dock .run-failure {
+  margin: 0;
+}
+
+.run-limit {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.8rem;
+}
+
+.run-limit input {
+  width: 5.5rem;
 }

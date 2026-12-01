@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board.errors import NotFound, RuleViolation
+from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
@@ -51,6 +51,7 @@ FAILURE_TEXT = {
     "interrupted": "The step was interrupted before it finished, such as by a reboot.",
     "stopped_by_plan_limit": "The Agent could not go on because a Plan limit was reached.",
     "output_not_matching_schema": "What the Agent returned does not match the step's output.",
+    "fails_on": "The step's outcome is one the Workflow says fails it.",
     "condition_without_value": "The Condition reads a value that there is none of.",
     "prompt_not_rendered": "The step's text names a value that there is none of.",
     "issue_not_writable": "The Task is no longer Linked to the open Issue the Run began with.",
@@ -69,11 +70,6 @@ def unsupported_reason(workflow: files.WorkflowFile) -> str | None:
     """Why the engine, as built so far, can't carry out the Workflow, or None where it can."""
     assert workflow.document is not None
     for step in files.walk(workflow.document["steps"]):
-        if step["type"] not in ("agent", "condition", "issue", "notify"):
-            return (
-                f"Step {step['id']!r} is of a kind that is not built yet: "
-                "only Agent, Condition, Issue and Notify steps are."
-            )
         if step["type"] == "agent" and step.get("changes_files", True):
             return f"Step {step['id']!r} changes files, which is not built yet."
     return None
@@ -111,6 +107,52 @@ def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
         return None
     where = "".join(f"[{part}]" for part in error.absolute_path)
     return f"{where}: {error.message}" if where else error.message
+
+
+def fails_on_problem(fails_on: dict[str, list[str]] | None, output: Any) -> str | None:
+    """Which field of the output has a value the step's `fails_on` names, in words, or None.
+
+    Values are matched as text, as a Condition matches its cases.
+    """
+    if not fails_on or not isinstance(output, dict):
+        return None
+    for field, values in fails_on.items():
+        if field in output and rendering.as_text(output[field]) in values:
+            return f"{field} is {rendering.as_text(output[field])}."
+    return None
+
+
+def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
+    """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave, which
+    for a Gate is its `answer` and `note`.
+    """
+    values: dict[str, Any] = {"task.title": run.task_title}
+    if run.issue_number is not None:
+        values["issue"] = rendering.issue_text(
+            run.issue_number, run.issue_title, run.issue_body, run.issue_comments
+        )
+    for step in steps:
+        for name, value in (step.output or {}).items():
+            values[f"{step.key}.{name}"] = value
+    return values
+
+
+def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | None:
+    """The Step a Run At a Gate waits at, its definition and its message as the user is shown it,
+    or None for a Run that is not At a Gate.
+    """
+    if run.state != "at_gate":
+        return None
+    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
+    step = next((s for s in steps if s.type == "gate" and s.state == "waiting"), None)
+    if step is None:
+        return None
+    definition = _definition(run, step.key)
+    try:
+        message = rendering.render(definition["message"], values_of(run, steps))
+    except rendering.RenderError:  # the file's check makes this unlikely; show the text as it is
+        message = definition["message"]
+    return step, definition, message
 
 
 class Runs:
@@ -251,8 +293,12 @@ class Runs:
         if task.id in unfinished_task_ids(db):
             raise _already_has_a_run()
 
+    # --- Cancel --------------------------------------------------------------------------
+
     def cancel(self, db: Session, run_id: int) -> None:
-        """Cancel the Run, at the user's bidding: refused once it has ended."""
+        """Cancel the Run, at the user's bidding: refused once it has ended. A Run At a Gate is
+        cancelled too, its waiting Gate with it.
+        """
         lock_out_other_changes(db)
         run = db.get(Run, run_id)
         if run is None:
@@ -261,6 +307,118 @@ class Runs:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
         cancelling.cancel_run(db, run, cancelling.USER)
         db.commit()
+        self._changed()
+
+    # --- Retry ---------------------------------------------------------------------------
+
+    def retry(
+        self,
+        db: Session,
+        github: GitHub,
+        run_id: int,
+        limits: dict[str, Any],
+        approved: approval.Approved | None,
+    ) -> None:
+        """Begin a new Attempt of the Step that failed the Run, which the user approved by
+        Retrying: a Linked Task's Issue is read again and must be as approved, and that text is
+        what the Run then holds. `limits` raise (or set) what the Attempt may spend.
+
+        Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
+        """
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        task = get_task(db, run.task_id)
+        issue = None
+        if run.issue_number is not None:
+            if task.issue_number != run.issue_number:
+                raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
+            repo = require_repo(get_project(db, task.project_id))
+            number = run.issue_number
+            db.commit()  # no transaction stays open while GitHub is read
+            issue = approval.read_issue(github, repo, number)
+            approval.check_approved(issue, approved)
+
+        lock_out_other_changes(db)
+        db.refresh(run)
+        task = get_task(db, run.task_id)
+        if run.state != "failed":
+            raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
+        if task.issue_number != run.issue_number:
+            raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+        self._check_task(db, task)
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
+        )
+        step = next(s for s in steps if s.state == "failed")
+        last = db.exec(
+            select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
+        ).first()
+        base = last.limits if last is not None else DEFAULT_LIMITS
+        if issue is not None:
+            run.task_title = issue.title
+            run.issue_title, run.issue_body = issue.title, issue.body
+            run.issue_comments = issue.as_comments()
+        step.state, step.finished_at = "running", None
+        step.failure_reason = step.failure_message = step.output = None
+        run.state, run.finished_at = "running", None
+        try:
+            db.flush()
+        except IntegrityError as error:  # an unfinished Run another request began meanwhile
+            db.rollback()
+            raise _already_has_a_run() from error
+        definition = _definition(run, step.key)
+        self._forget_notifications()
+        if step.type == "agent":
+            self._launch(
+                db,
+                run,
+                task,
+                step,
+                definition,
+                steps,
+                (last.number if last else 0) + 1,
+                {**base, **limits},
+            )
+        elif step.type == "notify":
+            if self._send_message(run, step, definition, self._values(run, steps)):
+                self._begin_next(db, run, task)
+        elif step.type == "condition" and self._take_branch(db, run, step, definition, steps):
+            self._begin_next(db, run, task)
+        # An Issue step stays Running: it is written to GitHub when the Run is next looked at.
+        db.commit()
+        self._send_notifications()
+        self._changed()
+
+    # --- Answer --------------------------------------------------------------------------
+
+    def answer(self, db: Session, run_id: int, answer: str, note: str | None) -> None:
+        """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
+        does this, in cdeck (ADR-0016): there is no other way for a Gate to be passed.
+
+        Raises NotFound, RuleViolation or InvalidInput for what stops it.
+        """
+        if db.get(Run, run_id) is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        lock_out_other_changes(db)
+        run = db.get(Run, run_id)
+        assert run is not None
+        db.refresh(run)
+        found = waiting_gate(db, run)
+        if found is None:
+            raise RuleViolation("run_not_at_gate", "This Run is not waiting for an Answer.")
+        step, definition, _ = found
+        if answer not in definition["answers"]:
+            raise InvalidInput(
+                "answer_not_offered",
+                f"{answer!r} is not one of the answers: {', '.join(definition['answers'])}.",
+            )
+        step.output = {"answer": answer, "note": (note or "").strip()}
+        step.state, step.finished_at = "succeeded", utcnow()
+        self._forget_notifications()
+        self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
         self._changed()
 
     # --- carrying a Run on ---------------------------------------------------------------
@@ -351,22 +509,42 @@ class Runs:
             elif definition["type"] == "condition":
                 if not self._take_branch(db, run, step, definition, steps):
                     return
+            elif definition["type"] == "gate":
+                self._wait_at_gate(db, run, step)
+                return
             else:
                 break
         db.flush()
-        assert step.id is not None
         if definition["type"] == "issue":
             return  # written to GitHub when the Run is next looked at, with no transaction open
-        values = self._values(run, steps)
+        self._launch(db, run, task, step, definition, steps, 1, {})
+
+    def _launch(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+    ) -> None:
+        """Begin Attempt `number` of an Agent step, in a conversation of its own, under its
+        limits as the Workflow gives them with `limits` raised or set over them.
+        """
+        assert run.id is not None and step.id is not None
+        values = self._values(run, [s for s in steps if s is not step])
         try:
             request = self._request(db, run, task, definition, values)
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
-        directory = records.attempt_directory(run.id, step.id, 1)
+        request["limits"] = {**request["limits"], **limits}
+        directory = records.attempt_directory(run.id, step.id, number)
         attempt = Attempt(
             step_id=step.id,
-            number=1,
+            number=number,
             conversation_id=request["conversation_id"],
             directory=str(directory),
             limits=request["limits"],
@@ -379,6 +557,15 @@ class Runs:
             attempt.state, attempt.reason = "failed", "error_result"
             attempt.finished_at = utcnow()
             self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
+
+    def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
+        """Put the Run At a Gate, where it waits for the user's Answer however long it takes. The
+        Notification names the Task only: the Gate's message is shown in cdeck.
+        """
+        step.state = "waiting"
+        run.state = "at_gate"
+        db.flush()
+        self._notify("gate", run, "A Run is waiting for your Answer.")
 
     def _send_message(
         self, run: Run, step: Step, definition: dict[str, Any], values: dict[str, Any]
@@ -435,16 +622,7 @@ class Runs:
         return True
 
     def _values(self, run: Run, steps: list[Step]) -> dict[str, Any]:
-        """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave."""
-        values: dict[str, Any] = {"task.title": run.task_title}
-        if run.issue_number is not None:
-            values["issue"] = rendering.issue_text(
-                run.issue_number, run.issue_title, run.issue_body, run.issue_comments
-            )
-        for step in steps:
-            for name, value in (step.output or {}).items():
-                values[f"{step.key}.{name}"] = value
-        return values
+        return values_of(run, steps)
 
     def _request(
         self, db: Session, run: Run, task: Task, step: dict[str, Any], values: dict[str, Any]
@@ -487,8 +665,12 @@ class Runs:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
                 self._fail_step(run, step, "output_not_matching_schema", problem)
                 return
-            attempt.state = "succeeded"
             step.output = output
+            if (failing := fails_on_problem(definition.get("fails_on"), output)) is not None:
+                attempt.state, attempt.reason = "failed", "fails_on"
+                self._fail_step(run, step, "fails_on", failing)
+                return
+            attempt.state = "succeeded"
             step.state, step.finished_at = "succeeded", utcnow()
             self._begin_next(db, run, get_task(db, run.task_id))
         elif result == "cancelled":

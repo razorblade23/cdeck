@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  answerToSend,
   attemptFigures,
   cardRunLine,
   describeEvent,
   cancelQuestion,
   cancelledNote,
-  formatDuration,
   isUnfinished,
+  failureDock,
+  formatDuration,
+  gateDock,
+  limitsToSend,
   outlineRows,
   reachedSteps,
   stepsNotReached,
@@ -204,4 +208,74 @@ test('the outline lists Steps in order, a Condition followed by its branches one
       [1, 'otherwise'],
     ],
   )
+})
+
+const failedRun = (
+  stepType = 'agent',
+  limits: { [key: string]: unknown } = { minutes: 30, usd: 5, turns: null },
+) => ({
+  state: 'failed',
+  steps: [
+    { key: 'triage', type: 'agent', state: 'succeeded', failure_message: null, attempts: [] },
+    {
+      key: 'implement',
+      type: stepType,
+      state: 'failed',
+      failure_reason: 'spend_limit',
+      failure_message: 'The step reached its spend limit.',
+      attempts: [
+        { number: 1, limits },
+        { number: 2, limits },
+      ],
+    },
+  ],
+})
+
+test('a Failed Run pins the reason, the Step to retry from and its limits', () => {
+  const dock = failureDock(failedRun())
+  assert.equal(dock?.stepKey, 'implement')
+  assert.equal(dock?.reason, 'The step reached its spend limit.')
+  assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '' })
+})
+
+test('a Run that did not fail has no dock, and a Step with no Attempt has no limits to raise', () => {
+  assert.equal(failureDock({ ...failedRun(), state: 'running' }), null)
+  const run = failedRun('issue')
+  run.steps[1].attempts = []
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
+})
+
+test('limits left as they were are not sent, and raised ones are', () => {
+  const current = { minutes: 30, usd: 5, turns: null }
+  assert.deepEqual(limitsToSend({ minutes: '30', usd: '5', turns: '' }, current), { limits: {} })
+  assert.deepEqual(limitsToSend({ minutes: '60', usd: '7.5', turns: '40' }, current), {
+    limits: { minutes: 60, usd: 7.5, turns: 40 },
+  })
+})
+
+test('a limit that is not a positive number, or turns that are not whole, are refused', () => {
+  const current = { minutes: 30, usd: 5, turns: null }
+  assert.match(String(limitsToSend({ minutes: '0', usd: '5', turns: '' }, current).error), /minutes/)
+  assert.match(String(limitsToSend({ minutes: '30', usd: 'lots', turns: '' }, current).error), /usd/i)
+  assert.match(String(limitsToSend({ minutes: '30', usd: '5', turns: '2.5' }, current).error), /turns/)
+})
+
+const gated = {
+  state: 'at_gate',
+  gate: { step_key: 'ask', message: 'Post it?', answers: ['go', 'no'] },
+}
+
+test('a Run At a Gate pins its message and answers, and no other Run pins a Gate', () => {
+  assert.deepEqual(gateDock(gated), { stepKey: 'ask', message: 'Post it?', answers: ['go', 'no'] })
+  assert.equal(gateDock({ state: 'running', gate: null }), null)
+  assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
+  assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
+})
+
+test('an Answer is one of the Gate answers, and its note is optional and trimmed', () => {
+  const answers = ['go', 'no']
+  assert.deepEqual(answerToSend('go', '  with care ', answers), { answer: 'go', note: 'with care' })
+  assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
+  assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
+  assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
 })

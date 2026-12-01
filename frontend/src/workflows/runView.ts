@@ -174,3 +174,95 @@ export function stepsNotReached(steps: StepSource[], outline: OutlineSource[]): 
   const reached = new Set(reachedSteps(steps).map((step) => step.key))
   return outlineRows(outline).filter((row) => row.branch === undefined && !reached.has(row.key))
 }
+
+type DockStep = {
+  key: string
+  type: string
+  state: string
+  failure_reason?: string | null
+  failure_message?: string | null
+  attempts: { number: number; limits: { [key: string]: unknown } }[]
+}
+
+/** What the pinned dock of a Failed Run shows. The fields are the limits as text to edit. */
+export type FailureDock = {
+  stepKey: string
+  reason: string
+  fields: LimitFields
+}
+
+export type LimitFields = { minutes: string; usd: string; turns: string }
+
+const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
+
+/**
+ * What is pinned at the bottom of the drawer of a Run that failed: the reason, the Step to Retry
+ * from and the limits its last Attempt ran under, to raise. Null for any other Run. A Step that
+ * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise.
+ */
+export function failureDock(run: { state: string; steps: DockStep[] }): FailureDock | null {
+  if (run.state !== 'failed') return null
+  const step = run.steps.find((s) => s.state === 'failed')
+  if (!step) return null
+  const last = step.attempts.at(-1)?.limits ?? {}
+  return {
+    stepKey: step.key,
+    reason: step.failure_message || step.failure_reason?.replaceAll('_', ' ') || 'The Run failed.',
+    fields: { minutes: asField(last.minutes), usd: asField(last.usd), turns: asField(last.turns) },
+  }
+}
+
+/**
+ * The limits a Retry sends: only those the user changed from what the last Attempt had, each a
+ * positive number, turns a whole one. Or the first thing wrong, in words.
+ */
+export function limitsToSend(
+  fields: LimitFields,
+  current: { [key: string]: unknown },
+): { limits: { minutes?: number; usd?: number; turns?: number }; error?: undefined } | {
+  limits?: undefined
+  error: string
+} {
+  const limits: { minutes?: number; usd?: number; turns?: number } = {}
+  for (const name of ['minutes', 'usd', 'turns'] as const) {
+    const text = fields[name].trim()
+    if (text === asField(current[name])) continue
+    if (text === '') continue // a limit cannot be taken away, only raised
+    const value = Number(text)
+    if (!Number.isFinite(value) || value <= 0 || (name === 'turns' && !Number.isInteger(value))) {
+      return {
+        error:
+          name === 'turns'
+            ? 'turns must be a whole number above 0.'
+            : `${name} must be a number above 0.`,
+      }
+    }
+    limits[name] = value
+  }
+  return { limits }
+}
+
+/** What is pinned at the bottom of the drawer of a Run At a Gate. */
+export type GateDock = { stepKey: string; message: string; answers: string[] }
+
+/** The Gate a Run waits at, to ask, or null for a Run that is not At a Gate. */
+export function gateDock(run: {
+  state: string
+  gate: { step_key: string; message: string; answers: string[] } | null
+}): GateDock | null {
+  if (run.state !== 'at_gate' || !run.gate) return null
+  return { stepKey: run.gate.step_key, message: run.gate.message, answers: run.gate.answers }
+}
+
+/**
+ * What an Answer sends: the answer picked from those the Gate offers, and the note trimmed, or
+ * null if left empty. Or what is wrong, in words.
+ */
+export function answerToSend(
+  picked: string | null,
+  note: string,
+  offered: string[],
+): { answer: string; note: string | null; error?: undefined } | { error: string } {
+  if (picked === null || !offered.includes(picked)) return { error: 'Pick one of the answers.' }
+  return { answer: picked, note: note.trim() || null }
+}

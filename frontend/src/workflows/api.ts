@@ -96,3 +96,40 @@ export function useAttemptLog(runId: number, attemptId: number, enabled: boolean
     enabled,
   })
 }
+
+/** Retry a failed Run from its failed Step, approving the text shown and raising limits. */
+export function useRetry(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: {
+      limits: { minutes?: number; usd?: number; turns?: number }
+      approved: ApprovedIssue | null
+    }) => apiPost<Run>(`/api/runs/${runId}/retry`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** Answer the Gate a Run waits at. The Answer is final. */
+export function useAnswer(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { answer: string; note: string | null }) =>
+      apiPost<Run>(`/api/runs/${runId}/answer`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * Whether the Issue differs now from the copy the Run holds, for the warning a Gate shows. Read
+ * once as the dock opens, and not again when the server says something changed.
+ */
+export function useIssueChange(runId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'issue-change', runId],
+    queryFn: () => apiGet<{ changed: boolean | null }>(`/api/runs/${runId}/issue-change`),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}

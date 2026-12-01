@@ -3,24 +3,34 @@ import { useBackToClose } from '../navigation'
 import { useNarrowScreen } from '../layout'
 import { LAYERS } from '../layers'
 import {
+  useAnswer,
   useAttemptLog,
   useCancelRun,
+  useIssueChange,
+  useRetry,
   useRun,
+  useSheet,
   useTaskRuns,
   type Run,
   type RunAttempt,
   type RunStep,
 } from './api'
 import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
+import { ApprovedText } from './DispatchSheet'
 import {
   attemptFigures,
   cancelledNote,
   cancelQuestion,
   describeEvent,
+  answerToSend,
+  failureDock,
+  gateDock,
   isUnfinished,
+  limitsToSend,
   reachedSteps,
   runStateLabel,
   stepsNotReached,
+  type LimitFields,
 } from './runView'
 
 /** The drawer of the Run that is open, if one is. */
@@ -137,7 +147,126 @@ function RunView({ run }: { run: Run }) {
           </ol>
         )}
       </div>
+      <FailureDock run={run} />
+      <GateDock run={run} />
     </>
+  )
+}
+
+/**
+ * Pinned at the bottom of a Failed Run: the reason, and **Retry from** the Step that failed, with
+ * its limits to raise. Retrying is an Approval, so for a Linked Task it shows the Issue text as it
+ * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
+ */
+function FailureDock({ run }: { run: Run }) {
+  const dock = failureDock(run)
+  return dock ? <FailureDockBody run={run} dock={dock} /> : null
+}
+
+function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof failureDock>> }) {
+  const retry = useRetry(run.id)
+  const [edited, setEdited] = useState<Partial<LimitFields>>({})
+  const [problem, setProblem] = useState<string | null>(null)
+  const linked = run.issue_number !== null
+  const sheet = useSheet(run.task_id, run.workflow_id)
+  const fields = { ...dock.fields, ...edited }
+  const last = run.steps.find((s) => s.key === dock.stepKey)?.attempts.at(-1)?.limits ?? {}
+  const waiting = linked && !sheet.data
+
+  function submit() {
+    const sending = limitsToSend(fields, last)
+    if (sending.error !== undefined) return setProblem(sending.error)
+    setProblem(null)
+    retry.mutate({ limits: sending.limits, approved: sheet.data?.approved ?? null })
+  }
+
+  return (
+    <footer className="run-dock" aria-label="Failed">
+      <p className="run-failure" role="alert">
+        <strong>Failed at {dock.stepKey}.</strong> {dock.reason}
+      </p>
+      {linked && (
+        <details>
+          <summary>Text you approve by retrying</summary>
+          {sheet.isPending && <p>Reading…</p>}
+          {sheet.error && <p role="alert">{sheet.error.message}</p>}
+          {sheet.data && <ApprovedText approved={sheet.data.approved} />}
+        </details>
+      )}
+      <form
+        className="run-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        {dock.fields.minutes + dock.fields.usd + dock.fields.turns !== '' &&
+          (['minutes', 'usd', 'turns'] as const).map((name) => (
+            <label key={name} className="run-limit">
+              {name}
+              <input
+                inputMode="decimal"
+                value={fields[name]}
+                placeholder={name === 'turns' ? 'no limit' : ''}
+                onChange={(e) => setEdited({ ...edited, [name]: e.target.value })}
+              />
+            </label>
+          ))}
+        <button type="submit" data-variant="primary" disabled={waiting || retry.isPending}>
+          Retry from {dock.stepKey}
+        </button>
+      </form>
+      {problem && <p role="alert">{problem}</p>}
+      {retry.error && <p role="alert">{retry.error.message}</p>}
+    </footer>
+  )
+}
+
+/**
+ * Pinned at the bottom of a Run At a Gate: the message, the answers, an optional note and, if the
+ * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
+ */
+function GateDock({ run }: { run: Run }) {
+  const dock = gateDock(run)
+  return dock ? <GateDockBody run={run} dock={dock} /> : null
+}
+
+function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof gateDock>> }) {
+  const answer = useAnswer(run.id)
+  const change = useIssueChange(run.id, run.issue_number !== null)
+  const [note, setNote] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+
+  function submit(picked: string) {
+    const sending = answerToSend(picked, note, dock.answers)
+    if (sending.error !== undefined) return setProblem(sending.error)
+    setProblem(null)
+    answer.mutate({ answer: sending.answer, note: sending.note })
+  }
+
+  return (
+    <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
+      <p className="run-gate-message">{dock.message}</p>
+      {change.data?.changed && (
+        <p className="run-warning" role="status">
+          The Issue has changed since you approved it. You can still answer.
+        </p>
+      )}
+      <label className="run-limit">
+        Note (optional)
+        <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      <div className="run-row">
+        {dock.answers.map((text) => (
+          <button key={text} type="button" disabled={answer.isPending} onClick={() => submit(text)}>
+            {text}
+          </button>
+        ))}
+      </div>
+      <p className="muted">Your Answer is final.</p>
+      {problem && <p role="alert">{problem}</p>}
+      {answer.error && <p role="alert">{answer.error.message}</p>}
+    </footer>
   )
 }
 

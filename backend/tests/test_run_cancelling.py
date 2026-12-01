@@ -18,6 +18,7 @@ from run_helpers import (
     get_run,
 )
 from sqlmodel import Session, select
+from test_gate_steps import at_a_gate
 from test_projects import make_project
 from test_run_notifications import sent
 from test_sync import REPO, make_synced_project, sync
@@ -152,6 +153,50 @@ def test_a_run_you_cancel_sends_no_notification(
     time.sleep(0.3)
 
     assert push_sender.sent == []
+
+
+def test_a_run_at_a_gate_is_cancelled_by_the_user_with_its_gate_and_sends_nothing_more(
+    client: TestClient, tmp_path: Path, workflows: Path, push_sender: FakePushSender
+) -> None:
+    _, task, run = at_a_gate(client, tmp_path, workflows)
+    assert run["state"] == "at_gate"
+    sent(push_sender)  # the one for reaching the Gate
+
+    response = client.post(f"/api/runs/{run['id']}/cancel")
+
+    assert response.status_code == 200, response.text
+    cancelled = response.json()
+    assert (cancelled["state"], cancelled["cancelled_by"]) == ("cancelled", "user")
+    assert [(s["key"], s["state"]) for s in cancelled["steps"]] == [("ask", "cancelled")]
+    assert cancelled["gate"] is None
+    assert client.get(f"/api/tasks/{task['id']}").json()["has_unfinished_run"] is False
+    time.sleep(0.3)
+    assert len(push_sender.sent) == 1
+
+
+def test_a_run_at_a_gate_is_cancelled_by_its_task_going_to_done_and_that_notifies(
+    client: TestClient, tmp_path: Path, workflows: Path, push_sender: FakePushSender
+) -> None:
+    _, task, run = at_a_gate(client, tmp_path, workflows)
+    sent(push_sender)
+
+    moved(client, task["id"], "done")
+
+    after = get_run(client, run["id"])
+    assert (after["state"], after["cancelled_by"]) == ("cancelled", "task_done")
+    assert [s["state"] for s in after["steps"]] == ["cancelled"]
+    messages = sent(push_sender, 2)
+    assert (messages[1]["event"], messages[1]["run_id"]) == ("cancelled", run["id"])
+
+
+def test_deleting_a_task_whose_run_is_at_a_gate_removes_the_run(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, task, run = at_a_gate(client, tmp_path, workflows)
+
+    assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+
+    assert client.get(f"/api/runs/{run['id']}").status_code == 404
 
 
 def test_a_task_in_done_takes_no_run(

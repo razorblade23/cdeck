@@ -3,15 +3,18 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from cdeck.board.errors import NotFound
+from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
+from cdeck.board.models import Task
+from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
 from cdeck.routers.deps import GitHubDep, RunsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.runs import waiting_gate
 
 router = APIRouter(tags=["runs"])
 
@@ -32,6 +35,20 @@ class ApprovedIssue(BaseModel):
 class RunDispatch(BaseModel):
     workflow_id: str
     # Needed for a Linked Task, and ignored for a Local one.
+    approved: ApprovedIssue | None = None
+
+
+class RaisedLimits(BaseModel):
+    """What a Retry may set for its Attempt; a limit left out stays as the last Attempt had it."""
+
+    minutes: float | None = Field(default=None, gt=0)
+    usd: float | None = Field(default=None, gt=0)
+    turns: int | None = Field(default=None, ge=1)
+
+
+class RunRetry(BaseModel):
+    limits: RaisedLimits = RaisedLimits()
+    # Needed for a Linked Task, as at Dispatch, since Retrying is an Approval too.
     approved: ApprovedIssue | None = None
 
 
@@ -68,6 +85,27 @@ class StepRead(BaseModel):
     attempts: list[AttemptRead]
 
 
+class GateRead(BaseModel):
+    """The Gate a Run At a Gate waits at: what the pinned dock asks."""
+
+    step_key: str
+    message: str  # with its references filled
+    answers: list[str]
+
+
+class RunAnswer(BaseModel):
+    answer: str
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class IssueChangeRead(BaseModel):
+    """Whether the Issue now differs from the copy the Run holds; None where that can't be said,
+    for a Local Task or an Issue that can't be read now.
+    """
+
+    changed: bool | None
+
+
 class RunRead(BaseModel):
     id: int
     task_id: int
@@ -82,6 +120,7 @@ class RunRead(BaseModel):
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
     cancelled_by: str | None
     steps: list[StepRead]
+    gate: GateRead | None
     # The Steps of the Workflow as the Run began with it, so that the drawer can show those not
     # reached, which `steps` leaves out.
     outline: list[OutlineStep]
@@ -106,7 +145,13 @@ def read_run(db: Session, run: Run) -> RunRead:
                 attempts=[AttemptRead(**a.model_dump()) for a in attempts],
             )
         )
-    return RunRead(**run.model_dump(), steps=reads, outline=outline(run.workflow["steps"]))
+    gate = None
+    if (found := waiting_gate(db, run)) is not None:
+        step, definition, message = found
+        gate = GateRead(step_key=step.key, message=message, answers=definition["answers"])
+    return RunRead(
+        **run.model_dump(), steps=reads, gate=gate, outline=outline(run.workflow["steps"])
+    )
 
 
 def _get_run(db: Session, run_id: int) -> Run:
@@ -116,18 +161,22 @@ def _get_run(db: Session, run_id: int) -> Run:
     return run
 
 
+def _approved(issue: ApprovedIssue | None) -> approval.Approved | None:
+    if issue is None:
+        return None
+    return approval.Approved(
+        title=issue.title,
+        body=issue.body or "",
+        comments=tuple((c.author, c.text) for c in issue.comments),
+    )
+
+
 @router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=201)
 def dispatch_run(
     task_id: int, body: RunDispatch, session: SessionDep, github: GitHubDep, runs: RunsDep
 ):
     """Dispatch a Workflow on the Task, which is the Approval of a Run."""
-    approved = None
-    if body.approved is not None:
-        approved = approval.Approved(
-            title=body.approved.title,
-            body=body.approved.body or "",
-            comments=tuple((c.author, c.text) for c in body.approved.comments),
-        )
+    approved = _approved(body.approved)
     run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved)
     return read_run(session, _get_run(session, run_id))
 
@@ -160,3 +209,46 @@ def get_attempt_log(run_id: int, attempt_id: int, session: SessionDep):
     if attempt is None or step is None or step.run_id != run_id:
         raise NotFound("attempt_not_found", f"Run {run_id} has no Attempt {attempt_id}.")
     return EventsRead(events=records.read_events(Path(attempt.directory)))
+
+
+@router.post("/runs/{run_id}/retry", response_model=RunRead)
+def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDep, runs: RunsDep):
+    """Retry the failed Run from its failed Step: a new Attempt, which is an Approval."""
+    runs.retry(
+        session,
+        github,
+        run_id,
+        body.limits.model_dump(exclude_none=True),
+        _approved(body.approved),
+    )
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.post("/runs/{run_id}/answer", response_model=RunRead)
+def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
+    """Answer the Gate the Run waits at. The Answer is final."""
+    runs.answer(session, run_id, body.answer, body.note)
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.get("/runs/{run_id}/issue-change", response_model=IssueChangeRead)
+def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
+    """Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
+    shows as a warning that does not block its Answer.
+    """
+    run = _get_run(session, run_id)
+    task = session.get(Task, run.task_id)
+    if run.issue_number is None or task is None or task.issue_number != run.issue_number:
+        return IssueChangeRead(changed=None)
+    repo, number = require_repo(get_project(session, task.project_id)), run.issue_number
+    session.commit()  # no transaction stays open while GitHub is read
+    try:
+        read = approval.read_issue(github, repo, number)
+    except (RuleViolation, UpstreamFailure):
+        return IssueChangeRead(changed=None)
+    held = (
+        run.issue_title or "",
+        run.issue_body or "",
+        tuple((c.get("author"), c.get("text")) for c in run.issue_comments or []),
+    )
+    return IssueChangeRead(changed=(read.title, read.body, read.comments) != held)

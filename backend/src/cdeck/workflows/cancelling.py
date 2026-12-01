@@ -29,7 +29,9 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
     """
     assert run.id is not None
     now = utcnow()
-    steps = db.exec(select(Step).where(Step.run_id == run.id, Step.state == "running")).all()
+    steps = db.exec(
+        select(Step).where(Step.run_id == run.id, col(Step.state).in_(("running", "waiting")))
+    ).all()
     for step in steps:
         step.state, step.finished_at = "cancelled", now
         db.add(step)
