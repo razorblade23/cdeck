@@ -1,0 +1,231 @@
+"""The supervisor of one Agent step's Attempt (ADR-0019, ADR-0015).
+
+It runs as a program of its own, apart from cdeck, which starts it and may then stop or restart
+without ending the step. It imports only the standard library, and knows nothing of any Agent: the
+Agent's adapter, a module it loads by path, says what to run, how to read what it prints and how
+to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`, it reads
+`request.json` in the directory and writes these beside it, which cdeck reads:
+
+- `status.json`: the process id, the start, and the exit code once the Agent has ended
+- `raw.jsonl` and `stderr.txt`: what the Agent printed, as it printed it
+- `events.jsonl`: cdeck's own vocabulary of the same, as the adapter's parser gives it
+- `outcome.json`: how the Attempt ended, written last and only once
+- `cancel`: written by cdeck, to end the Attempt early
+
+Formats only grow. A reader ignores the fields it doesn't know.
+
+The adapter has three functions:
+
+- `build(request, attempt_directory) -> spec`: a dict with `argv`, `env`, `cwd`, `stdin` (text, or
+  None), `gentle_signal` (a signal's name), `gentle_seconds` and `term_seconds` (how long each of
+  the first two stages of ending the step waits), `cleanup_empty_files` (paths of empty files the
+  Agent may leave behind, to be removed if they are still empty) and `cleanup_directories`.
+- `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
+  the step at once.
+- `judge(lines, exit_code, ended_by, stderr, request) -> outcome`: a dict. `ended_by` is None, or
+  `time_limit`, `cancelled` or `stopped`.
+"""
+
+import contextlib
+import importlib.util
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import UTC, datetime
+from types import ModuleType
+from typing import Any
+
+FORMAT = 1
+CHECK_SECONDS = 0.05  # how often the supervisor looks whether the step is to be ended
+DEFAULT_GENTLE_SECONDS = 30.0
+DEFAULT_TERM_SECONDS = 10.0
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _write_json(path: str, content: dict[str, Any]) -> None:
+    """Write the file whole or not at all, so that a reader never finds half of it."""
+    temporary = f"{path}.tmp"
+    with open(temporary, "w", encoding="utf-8") as file:
+        json.dump(content, file)
+    os.replace(temporary, path)
+
+
+def _load(path: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location("cdeck_step_adapter", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _signal_group(process: subprocess.Popen, number: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, number)
+
+
+def _end(process: subprocess.Popen, spec: dict[str, Any]) -> None:
+    """End the Agent and all it started, in stages: the Agent's own gentle signal, which lets it
+    report what it cost, then SIGTERM, then SIGKILL.
+    """
+    stages = (
+        (getattr(signal, spec.get("gentle_signal", "SIGINT")), spec.get("gentle_seconds")),
+        (signal.SIGTERM, spec.get("term_seconds")),
+    )
+    defaults = (DEFAULT_GENTLE_SECONDS, DEFAULT_TERM_SECONDS)
+    for (number, seconds), default in zip(stages, defaults, strict=True):
+        _signal_group(process, number)
+        try:
+            process.wait(default if seconds is None else seconds)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+    _signal_group(process, signal.SIGKILL)
+    process.wait()
+
+
+def _clean_up(spec: dict[str, Any]) -> None:
+    """Remove what a step ended hard leaves behind: lock files and empty placeholder files."""
+    for path in spec.get("cleanup_empty_files", []):
+        with contextlib.suppress(OSError):
+            if os.path.isfile(path) and os.path.getsize(path) == 0:
+                os.remove(path)
+    for path in spec.get("cleanup_directories", []):
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _read_lines(path: str) -> list[str]:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            return file.read().splitlines()
+    except OSError:
+        return []
+
+
+def _failed(message: str) -> dict[str, Any]:
+    return {
+        "format": FORMAT,
+        "result": "failed",
+        "reason": "error_result",
+        "reset": None,
+        "message": message,
+        "facts": {},
+    }
+
+
+def run(directory: str, adapter_path: str) -> None:
+    """Carry out the Attempt in this directory, from its request to its outcome."""
+
+    def path(name: str) -> str:
+        return os.path.join(directory, name)
+
+    status: dict[str, Any] = {
+        "format": FORMAT,
+        "pid": os.getpid(),
+        "started_at": _now(),
+        "exit_code": None,
+    }
+    _write_json(path("status.json"), status)
+    try:
+        with open(path("request.json"), encoding="utf-8") as file:
+            request = json.load(file)
+        adapter = _load(adapter_path)
+        spec = adapter.build(request, directory)
+    except Exception as error:  # whatever it was, the step ends with a reason
+        _write_json(path("outcome.json"), _failed(f"The step could not be set up: {error}"))
+        return
+
+    stop = threading.Event()
+    with (
+        open(path("raw.jsonl"), "a", encoding="utf-8") as raw,
+        open(path("events.jsonl"), "a", encoding="utf-8") as events,
+        open(path("stderr.txt"), "ab") as stderr,
+    ):
+        try:
+            process = subprocess.Popen(
+                spec["argv"],
+                cwd=spec["cwd"],
+                env=spec["env"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=stderr,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                # A group of its own, to end it and all it starts, and a signal meant for cdeck
+                # is not to reach it.
+                start_new_session=True,
+            )
+        except OSError as error:
+            _write_json(path("outcome.json"), _failed(f"The Agent could not be run: {error}"))
+            _clean_up(spec)
+            return
+
+        def feed() -> None:
+            with contextlib.suppress(OSError):
+                if spec.get("stdin"):
+                    process.stdin.write(spec["stdin"])
+                process.stdin.close()
+
+        def read() -> None:
+            for line in process.stdout:
+                raw.write(line if line.endswith("\n") else line + "\n")
+                raw.flush()
+                try:
+                    found = adapter.parse(line, request)
+                except Exception as error:  # one line must not end the step
+                    found = [{"kind": "note", "text": f"A line could not be read: {error}"}]
+                for event in found:
+                    events.write(json.dumps({"at": _now(), **event}) + "\n")
+                    events.flush()
+                    if event.get("stop"):
+                        stop.set()
+
+        threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=read)]
+        for thread in threads:
+            thread.start()
+        minutes = (request.get("limits") or {}).get("minutes")
+        deadline = time.monotonic() + minutes * 60 if minutes else None
+        ended_by = None
+        while process.poll() is None:
+            if deadline is not None and time.monotonic() >= deadline:
+                ended_by = "time_limit"
+            elif os.path.exists(path("cancel")):
+                ended_by = "cancelled"
+            elif stop.is_set():
+                ended_by = "stopped"
+            if ended_by:
+                _end(process, spec)
+                break
+            time.sleep(CHECK_SECONDS)
+        # Whatever the step started and left running ends with it.
+        _signal_group(process, signal.SIGKILL)
+        threads[1].join(timeout=5)
+
+    exit_code = process.returncode
+    _clean_up(spec)
+    try:
+        outcome = adapter.judge(
+            _read_lines(path("raw.jsonl")),
+            exit_code,
+            ended_by,
+            "\n".join(_read_lines(path("stderr.txt"))),
+            request,
+        )
+    except Exception as error:
+        outcome = _failed(f"The outcome could not be judged: {error}")
+    status["exit_code"] = exit_code
+    status["ended_at"] = _now()
+    _write_json(path("status.json"), status)
+    _write_json(path("outcome.json"), outcome)
+
+
+if __name__ == "__main__":
+    run(sys.argv[1], sys.argv[2])

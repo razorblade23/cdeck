@@ -1,0 +1,95 @@
+"""What cdeck stores of Runs (ADR-0015): each Run, the Steps it has reached, and each Attempt of
+an Agent step. The event log of an Attempt is a file, in the directory the Attempt names.
+"""
+
+from datetime import datetime
+from typing import Any, Literal
+
+from sqlalchemy import JSON, Column, Index, text
+from sqlmodel import Field, SQLModel
+
+from cdeck.board.models import utcnow
+
+RunState = Literal["queued", "running", "at_gate", "completed", "failed", "cancelled"]
+StepState = Literal["running", "succeeded", "failed", "cancelled"]
+AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
+
+# An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
+UNFINISHED_RUN_STATES: tuple[RunState, ...] = ("queued", "running", "at_gate")
+
+
+class Run(SQLModel, table=True):
+    """One carrying out of a Workflow, about one Task. It keeps the copy of the Workflow file it
+    began with and, for a Linked Task, the Issue text that was approved, which Steps are given.
+    """
+
+    __table_args__ = (
+        # The rule that a Task never has more than one unfinished Run, held by the database.
+        Index(
+            "ix_run_one_unfinished_per_task",
+            "task_id",
+            unique=True,
+            sqlite_where=text("state IN ('queued', 'running', 'at_gate')"),
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(foreign_key="task.id", index=True)
+    workflow_id: str  # the file name without `.yaml`
+    workflow_name: str
+    # The Workflow file as it was read at Dispatch, parsed.
+    workflow: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    state: str = "queued"
+    # What `{{ task.title }}` renders: the Task's title, or for a Linked Task the Issue's.
+    task_title: str
+    # The Issue's text as approved: empty for a Local Task. The Comments are those not hidden, as
+    # {author, text} each, oldest first, and kept as read, with their HTML comments.
+    issue_number: int | None = None
+    issue_url: str | None = None
+    issue_title: str | None = None
+    issue_body: str | None = None
+    issue_comments: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    created_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+
+
+class Step(SQLModel, table=True):
+    """A Step the Run has reached."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="run.id", index=True)
+    key: str  # its `id` in the Workflow file
+    position: int  # among the steps of the file, from 0
+    type: str
+    state: str = "running"
+    # What an Agent step returned, as its `output` schema describes.
+    output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    failure_reason: str | None = None  # a code
+    failure_message: str | None = None  # for the user
+    started_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+
+
+class Attempt(SQLModel, table=True):
+    """One carrying out of an Agent step, with its own conversation, record, cost and limits."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    step_id: int = Field(foreign_key="step.id", index=True)
+    number: int  # from 1; a Retry is the next
+    state: str = "running"
+    reason: str | None = None  # why it failed, as a code, or None
+    reset: str | None = None  # when the Plan limit that stopped it resets, as UTC text
+    conversation_id: str
+    directory: str  # of its record
+    supervisor_pid: int | None = None
+    # The limits it ran under, `minutes`, `usd` and `turns`.
+    limits: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    # As the Agent reported, an estimate: None for a step that ended before it said.
+    cost_usd: float | None = None
+    turns: int | None = None
+    duration_ms: int | None = None
+    tokens: dict[str, int] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    started_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None

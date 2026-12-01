@@ -1,0 +1,59 @@
+"""Filling the `{{ ... }}` references of a Step's text (docs/workflow-spec.md).
+
+A reference is plain: `issue`, `task.title` or `<step>.<field>`, with no filters or logic. The
+Issue's text appears only where `{{ issue }}` is written.
+"""
+
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from cdeck.workflows.files import REFERENCE
+
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+class RenderError(Exception):
+    """A reference names a value there is none of. The message is meant for the user."""
+
+
+def issue_text(
+    number: int | None,
+    title: str | None,
+    body: str | None,
+    comments: list[dict[str, Any]] | None,
+) -> str:
+    """The approved Issue as a Step is given it: its title, body and the visible Comments, with
+    each Comment's author kept and every HTML comment, which GitHub doesn't show, left out.
+    """
+    parts = [f"Issue #{number}: {_visible(title)}"]
+    if _visible(body):
+        parts.append(_visible(body))
+    for comment in comments or []:
+        author = comment.get("author") or "a deleted account"
+        parts.append(f"Comment by {author}:\n{_visible(comment.get('text'))}")
+    return "\n\n".join(parts)
+
+
+def _visible(text: str | None) -> str:
+    return HTML_COMMENT.sub("", text or "").strip()
+
+
+def render(text: str, values: Mapping[str, Any]) -> str:
+    """The text with each reference replaced by its value, a list one item to a line.
+
+    `values` maps `issue` and `task.title`, and each `<step>.<field>`, to what they stand for.
+    """
+
+    def fill(match: re.Match[str]) -> str:
+        name = match.group(1).strip()
+        if name not in values:
+            raise RenderError(f"{{{{ {name} }}}} has no value.")
+        value = values[name]
+        if isinstance(value, list):
+            return "\n".join(str(item) for item in value)
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        return "" if value is None else str(value)
+
+    return REFERENCE.sub(fill, text)

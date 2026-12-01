@@ -11,9 +11,11 @@ from cdeck.access import AccessMiddleware
 from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
+from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
 from cdeck.agents.condenser import Condenser
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.skill_lister import SkillLister
+from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import (
     handoff_pickup,
     image_cleanup,
@@ -33,6 +35,7 @@ from cdeck.routers import (
     events,
     ideas,
     projects,
+    runs,
     sessions,
     skills,
     tasks,
@@ -41,6 +44,7 @@ from cdeck.routers import (
     workflows,
 )
 from cdeck.session_host import SessionHost, TmuxSessionHost
+from cdeck.workflows.runs import Runs
 
 api = APIRouter(prefix="/api")
 
@@ -61,6 +65,7 @@ api.include_router(skills.router)
 api.include_router(terminal.uploads)
 api.include_router(web_push.router)
 api.include_router(workflows.router)
+api.include_router(runs.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -172,6 +177,20 @@ def cleanup_of_images(app: FastAPI, settings: Settings) -> AbstractContextManage
     return background_thread("image-cleanup", run)
 
 
+def run_observer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
+    """Look at the Runs while the app runs, unless that is turned off, so that each is carried
+    on when its Agent step has ended, as it was started apart from the app.
+    """
+    if not settings.run_observer_enabled:
+        return nullcontext()
+
+    def run(stop: Event) -> None:
+        while not stop.wait(settings.run_observer_interval_seconds):
+            app.state.runs.look()
+
+    return background_thread("run-observer", run)
+
+
 def create_app(
     settings: Settings | None = None,
     github: GitHub | None = None,
@@ -181,6 +200,7 @@ def create_app(
     condenser: Condenser | None = None,
     skill_lister: SkillLister | None = None,
     launcher: Launcher | None = None,
+    step_adapter: StepAdapter | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -195,6 +215,7 @@ def create_app(
             session_watch(app, settings),
             pickup_of_exchanges(app, settings),
             cleanup_of_images(app, settings),
+            run_observer(app, settings),
         ):
             yield
 
@@ -208,6 +229,13 @@ def create_app(
     app.state.push_sender = push_sender or WebPushSender()
     app.state.git = git or GitCli()
     app.state.terminals = terminal.Terminals()
+    app.state.step_adapter = step_adapter or ClaudeCodeStepAdapter()
+    app.state.runs = Runs(
+        app.state.engine,
+        app.state.step_adapter,
+        app.state.git,
+        lambda: app.state.changes.publish(),
+    )
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.
     app.add_middleware(AccessMiddleware, allowed_hosts=settings.allowed_hosts.split(","))

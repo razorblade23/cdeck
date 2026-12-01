@@ -1,0 +1,382 @@
+"""Runs: Dispatch, and carrying a Run through its Steps (ADR-0011, ADR-0012, ADR-0015).
+
+An Agent step is put in the hands of a supervisor that outlives cdeck, so cdeck only starts it and
+then looks, now and when it is back up, at what the supervisor has recorded. A Run never moves a
+Card, counts toward the WIP limit or stops a Session, so nothing here touches those.
+"""
+
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
+from sqlalchemy import Engine
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, col, select
+
+from cdeck.agents.step_adapter import StepAdapter
+from cdeck.board.errors import NotFound, RuleViolation
+from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.projects import get_project, require_repo
+from cdeck.board.task_lookup import get_task
+from cdeck.board.workflow_listing import project_names, unusable_reason
+from cdeck.board.worktrees import session_directory
+from cdeck.db import lock_out_other_changes
+from cdeck.git import Git
+from cdeck.github import GitHub
+from cdeck.workflows import approval, files, records, rendering
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
+
+logger = logging.getLogger(__name__)
+
+# What an Agent step is held to when its file names no limit: the time and spend limit can never
+# be dropped (ADR-0013).
+DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
+
+# Why a Step failed, in words for the user, by the code of its reason.
+FAILURE_TEXT = {
+    "error_result": "The Agent reported an error.",
+    "no_structured_output": "The Agent finished without the structured output the step asks for.",
+    "unknown_skill": "The Agent has no such skill.",
+    "abandoned_background_work": "The Agent left work running in the background.",
+    "sandbox_unavailable": "The sandbox could not be used, so nothing was run.",
+    "time_limit": "The step ran out of time.",
+    "spend_limit": "The step reached its spend limit.",
+    "turn_limit": "The step reached its limit of turns.",
+    "interrupted": "The step was interrupted before it finished, such as by a reboot.",
+    "stopped_by_plan_limit": "The Agent could not go on because a Plan limit was reached.",
+    "output_not_matching_schema": "What the Agent returned does not match the step's output.",
+    "prompt_not_rendered": "The step's text names a value that there is none of.",
+}
+
+
+def unfinished_task_ids(db: Session) -> set[int]:
+    """The ids of the Tasks that have an unfinished Run."""
+    query = select(Run.task_id).where(col(Run.state).in_(UNFINISHED_RUN_STATES))
+    return set(db.exec(query))
+
+
+def unsupported_reason(workflow: files.WorkflowFile) -> str | None:
+    """Why the engine, as built so far, can't carry out the Workflow, or None where it can."""
+    assert workflow.document is not None
+    for step in workflow.document["steps"]:
+        if step["type"] != "agent":
+            return f"Step {step['id']!r} is of a kind that is not built yet: only Agent steps are."
+        if step.get("changes_files", True):
+            return f"Step {step['id']!r} changes files, which is not built yet."
+    return None
+
+
+def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
+    """The grants a Step names, added up: domains and paths together, a switch on if any is,
+    and the longest command timeout.
+    """
+    merged: dict[str, Any] = {
+        "domains": [],
+        "read": [],
+        "web_tools": False,
+        "unix_sockets": False,
+        "command_minutes": None,
+    }
+    for name in names:
+        grant = document.get("grants", {}).get(name, {})
+        for key in ("domains", "read"):
+            merged[key] += [item for item in grant.get(key, []) if item not in merged[key]]
+        merged["web_tools"] = merged["web_tools"] or bool(grant.get("web_tools"))
+        merged["unix_sockets"] = merged["unix_sockets"] or bool(grant.get("unix_sockets"))
+        minutes = grant.get("command_minutes")
+        if minutes is not None:
+            merged["command_minutes"] = max(minutes, merged["command_minutes"] or 0)
+    return merged
+
+
+def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
+    """What is wrong with the output by the step's `output` schema, or None if nothing is."""
+    if not schema:
+        return None
+    error = best_match(Draft202012Validator(schema).iter_errors(output))
+    if error is None:
+        return None
+    where = "".join(f"[{part}]" for part in error.absolute_path)
+    return f"{where}: {error.message}" if where else error.message
+
+
+class Runs:
+    """Dispatches Runs and carries them on. `changed` tells open pages of a change made apart
+    from a request.
+    """
+
+    def __init__(
+        self, engine: Engine, adapter: StepAdapter, git: Git, changed: Callable[[], object]
+    ) -> None:
+        self._engine = engine
+        self._adapter = adapter
+        self._git = git
+        self._changed = changed
+
+    # --- Dispatch ------------------------------------------------------------------------
+
+    def dispatch(
+        self,
+        db: Session,
+        github: GitHub,
+        task_id: int,
+        workflow_id: str,
+        approved: approval.Approved | None,
+    ) -> int:
+        """Begin a Run of the Workflow on the Task, which the user approved by Dispatching it,
+        and return its id. The Workflow file is read afresh, and so is the Task's Issue, which
+        must be as approved.
+
+        Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
+        """
+        task = get_task(db, task_id)
+        workflow = self._read_workflow(db, task, workflow_id)
+        issue = None
+        if task.issue_number is not None:
+            repo = require_repo(get_project(db, task.project_id))
+            number = task.issue_number
+            db.commit()  # no transaction stays open while GitHub is read
+            issue = approval.read_issue(github, repo, number)
+            approval.check_approved(issue, approved)
+
+        lock_out_other_changes(db)
+        task = get_task(db, task_id)
+        if task.issue_number != (issue.number if issue else None):
+            raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+        self._check_task(db, task)
+        assert workflow.document is not None
+        run = Run(
+            task_id=task_id,
+            workflow_id=workflow.id,
+            workflow_name=workflow.name,
+            workflow=workflow.document,
+            task_title=issue.title if issue else task.title,
+            issue_number=issue.number if issue else None,
+            issue_url=issue.url if issue else None,
+            issue_title=issue.title if issue else None,
+            issue_body=issue.body if issue else None,
+            issue_comments=issue.as_comments() if issue else None,
+        )
+        db.add(run)
+        try:
+            db.flush()
+        except IntegrityError as error:  # an unfinished Run another request began meanwhile
+            db.rollback()
+            raise _already_has_a_run() from error
+        assert run.id is not None
+        self._begin_next(db, run, task)
+        run_id = run.id
+        db.commit()
+        self._changed()
+        return run_id
+
+    def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
+        project = get_project(db, task.project_id)
+        workflow = files.read(workflow_id, project_names(db))
+        if workflow is None or not workflow.names_project(project.name):
+            raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
+        reason = unusable_reason(workflow, task, project)
+        if reason is not None:
+            raise RuleViolation("workflow_unusable", reason)
+        if (reason := unsupported_reason(workflow)) is not None:
+            raise RuleViolation("workflow_unsupported", reason)
+        return workflow
+
+    def _check_task(self, db: Session, task: Task) -> None:
+        if task.column == "done":
+            raise RuleViolation("task_done", "No Run begins on a Task in Done.")
+        if task.id in unfinished_task_ids(db):
+            raise _already_has_a_run()
+
+    # --- carrying a Run on ---------------------------------------------------------------
+
+    def look(self) -> None:
+        """Look at every unfinished Run and carry on those whose Step has ended. A Run is carried
+        on however long cdeck was down.
+        """
+        records.reap_children()
+        with Session(self._engine) as db:
+            run_ids = list(db.exec(select(Run.id).where(col(Run.state).in_(("queued", "running")))))
+        changed = False
+        for run_id in run_ids:
+            try:
+                changed |= self._look_at(run_id)
+            except Exception:
+                logger.exception("Looking at Run %s", run_id)
+        if changed:
+            self._changed()
+
+    def _look_at(self, run_id: int) -> bool:
+        """Carry the Run on if it can be. Whether anything changed."""
+        with Session(self._engine) as db:
+            run = db.get(Run, run_id)
+            attempt = self._running_attempt(db, run_id)
+            if run is None:
+                return False
+            outcome = None
+            if attempt is not None:
+                directory = Path(attempt.directory)
+                outcome = records.read_json(directory, "outcome.json")
+                if outcome is None and records.supervisor_alive(attempt.supervisor_pid, directory):
+                    return False
+                outcome = outcome or records.read_json(directory, "outcome.json") or _INTERRUPTED
+            lock_out_other_changes(db)
+            db.refresh(run)
+            if run.state not in ("queued", "running"):
+                return False
+            if attempt is None:
+                self._begin_next(db, run, get_task(db, run.task_id))
+            else:
+                db.refresh(attempt)
+                if attempt.state != "running":
+                    return False
+                self._apply(db, run, attempt, outcome or _INTERRUPTED)
+            db.commit()
+            return True
+
+    def _running_attempt(self, db: Session, run_id: int) -> Attempt | None:
+        query = (
+            select(Attempt)
+            .join(Step, col(Step.id) == col(Attempt.step_id))
+            .where(Step.run_id == run_id, Attempt.state == "running")
+        )
+        return db.exec(query).first()
+
+    def _begin_next(self, db: Session, run: Run, task: Task) -> None:
+        """Reach the Run's next Step, or complete it if there is none."""
+        assert run.id is not None
+        steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
+        definitions = run.workflow["steps"]
+        if len(steps) >= len(definitions):
+            run.state = "completed"
+            run.finished_at = utcnow()
+            return
+        definition = definitions[len(steps)]
+        run.state = "running"
+        step = Step(run_id=run.id, key=definition["id"], position=len(steps), type="agent")
+        db.add(step)
+        db.flush()
+        assert step.id is not None
+        values = self._values(run, steps)
+        try:
+            request = self._request(db, run, task, definition, values)
+        except rendering.RenderError as error:
+            self._fail_step(run, step, "prompt_not_rendered", str(error))
+            return
+        directory = records.attempt_directory(run.id, step.id, 1)
+        attempt = Attempt(
+            step_id=step.id,
+            number=1,
+            conversation_id=request["conversation_id"],
+            directory=str(directory),
+            limits=request["limits"],
+        )
+        db.add(attempt)
+        try:
+            records.write_request(directory, request)
+            attempt.supervisor_pid = records.start_supervisor(directory, self._adapter.module_path)
+        except OSError as error:
+            attempt.state, attempt.reason = "failed", "error_result"
+            attempt.finished_at = utcnow()
+            self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
+
+    def _values(self, run: Run, steps: list[Step]) -> dict[str, Any]:
+        """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave."""
+        values: dict[str, Any] = {"task.title": run.task_title}
+        if run.issue_number is not None:
+            values["issue"] = rendering.issue_text(
+                run.issue_number, run.issue_title, run.issue_body, run.issue_comments
+            )
+        for step in steps:
+            for name, value in (step.output or {}).items():
+                values[f"{step.key}.{name}"] = value
+        return values
+
+    def _request(
+        self, db: Session, run: Run, task: Task, step: dict[str, Any], values: dict[str, Any]
+    ) -> dict[str, Any]:
+        project: Project = get_project(db, task.project_id)
+        prompt = rendering.render(step.get("prompt", ""), values)
+        skill = step.get("skill")
+        if skill:
+            prompt = self._adapter.skill_invocation(skill) + prompt
+        return {
+            "format": 1,
+            "conversation_id": self._adapter.new_conversation_id(),
+            "prompt": prompt,
+            "skill": skill,
+            # Where a Session of the Task would run; a step that changes files will need the
+            # Worktree, which is for a later slice.
+            "directory": session_directory(self._git, project, task, None),
+            "changes_files": step.get("changes_files", True),
+            "grants": merged_grants(run.workflow, step.get("grants", [])),
+            "output_schema": step.get("output"),
+            "limits": {**DEFAULT_LIMITS, **step.get("limits", {})},
+            "model": step.get("model"),
+        }
+
+    def _apply(self, db: Session, run: Run, attempt: Attempt, outcome: dict[str, Any]) -> None:
+        """Record how the Attempt ended, and carry the Run on or end it."""
+        step = db.get(Step, attempt.step_id)
+        assert step is not None
+        facts = outcome.get("facts") or {}
+        attempt.cost_usd = facts.get("cost_usd")
+        attempt.turns = facts.get("turns")
+        attempt.duration_ms = facts.get("duration_ms")
+        attempt.tokens = facts.get("tokens")
+        attempt.finished_at = utcnow()
+        result = outcome.get("result")
+        if result == "succeeded":
+            output = facts.get("structured_output")
+            definition = run.workflow["steps"][step.position]
+            if (problem := schema_problem(definition.get("output"), output)) is not None:
+                attempt.state, attempt.reason = "failed", "output_not_matching_schema"
+                self._fail_step(run, step, "output_not_matching_schema", problem)
+                return
+            attempt.state = "succeeded"
+            step.output = output
+            step.state, step.finished_at = "succeeded", utcnow()
+            self._begin_next(db, run, get_task(db, run.task_id))
+        elif result == "cancelled":
+            attempt.state = "cancelled"
+            step.state, step.finished_at = "cancelled", utcnow()
+            run.state, run.finished_at = "cancelled", utcnow()
+        else:
+            reason = (
+                "stopped_by_plan_limit"
+                if result == "stopped_by_plan_limit"
+                else outcome.get("reason") or "error_result"
+            )
+            attempt.state = (
+                "stopped_by_plan_limit" if result == "stopped_by_plan_limit" else "failed"
+            )
+            attempt.reason = None if result == "stopped_by_plan_limit" else reason
+            attempt.reset = outcome.get("reset")
+            self._fail_step(run, step, reason, outcome.get("message"))
+
+    def _fail_step(self, run: Run, step: Step, reason: str, message: str | None) -> None:
+        step.state = "failed"
+        step.failure_reason = reason
+        step.failure_message = " ".join(
+            part for part in (FAILURE_TEXT.get(reason), message) if part
+        )
+        step.finished_at = utcnow()
+        run.state = "failed"
+        run.finished_at = utcnow()
+
+
+_INTERRUPTED = {
+    "format": 1,
+    "result": "failed",
+    "reason": "interrupted",
+    "reset": None,
+    "message": None,
+    "facts": {},
+}
+
+
+def _already_has_a_run() -> RuleViolation:
+    return RuleViolation("run_unfinished", "This Task already has an unfinished Run.")

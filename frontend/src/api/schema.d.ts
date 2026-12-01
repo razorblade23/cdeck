@@ -603,10 +603,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Runs
+         * @description The Task's Runs, the newest first.
+         */
+        get: operations["list_runs_api_tasks__task_id__runs_get"];
+        put?: never;
+        /**
+         * Dispatch Run
+         * @description Dispatch a Workflow on the Task, which is the Approval of a Run.
+         */
+        post: operations["dispatch_run_api_tasks__task_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run */
+        get: operations["get_run_api_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/attempts/{attempt_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Attempt Log
+         * @description The log of an Attempt, which is read-only and kept until the Task is deleted.
+         */
+        get: operations["get_attempt_log_api_runs__run_id__attempts__attempt_id__log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ApprovedComment */
+        ApprovedComment: {
+            /** Author */
+            author: string | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * ApprovedIssue
+         * @description The Issue as the user was shown it, which they approve by Dispatching.
+         */
+        ApprovedIssue: {
+            /** Title */
+            title: string;
+            /** Body */
+            body?: string | null;
+            /**
+             * Comments
+             * @default []
+             */
+            comments: components["schemas"]["ApprovedComment"][];
+        };
+        /** AttemptRead */
+        AttemptRead: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: number;
+            /** State */
+            state: string;
+            /** Reason */
+            reason: string | null;
+            /** Reset */
+            reset: string | null;
+            /** Conversation Id */
+            conversation_id: string;
+            /** Limits */
+            limits: {
+                [key: string]: unknown;
+            };
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Turns */
+            turns: number | null;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Tokens */
+            tokens: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
         /** BoardRead */
         BoardRead: {
             /** Now */
@@ -642,6 +761,16 @@ export interface components {
             comments: components["schemas"]["CommentRead"][];
             /** Hidden Count */
             hidden_count: number;
+        };
+        /**
+         * EventsRead
+         * @description What an Attempt has done so far, in cdeck's own vocabulary, oldest first.
+         */
+        EventsRead: {
+            /** Events */
+            events: {
+                [key: string]: unknown;
+            }[];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -811,6 +940,11 @@ export interface components {
             worktree_branch: string | null;
             /** Worktree Unfinished */
             worktree_unfinished: boolean;
+            /**
+             * Has Unfinished Run
+             * @default false
+             */
+            has_unfinished_run: boolean;
             /** Project Name */
             project_name: string;
         };
@@ -916,6 +1050,40 @@ export interface components {
             endpoint: string;
             keys: components["schemas"]["PushSubscriptionKeys"];
         };
+        /** RunDispatch */
+        RunDispatch: {
+            /** Workflow Id */
+            workflow_id: string;
+            approved?: components["schemas"]["ApprovedIssue"] | null;
+        };
+        /** RunRead */
+        RunRead: {
+            /** Id */
+            id: number;
+            /** Task Id */
+            task_id: number;
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** State */
+            state: string;
+            /** Task Title */
+            task_title: string;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Issue Url */
+            issue_url: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Steps */
+            steps: components["schemas"]["StepRead"][];
+        };
         /** SkillRead */
         SkillRead: {
             /** Name */
@@ -938,6 +1106,34 @@ export interface components {
             name: string;
             /** On */
             on: boolean;
+        };
+        /** StepRead */
+        StepRead: {
+            /** Id */
+            id: number;
+            /** Key */
+            key: string;
+            /** Type */
+            type: string;
+            /** State */
+            state: string;
+            /** Output */
+            output: {
+                [key: string]: unknown;
+            } | null;
+            /** Failure Reason */
+            failure_reason: string | null;
+            /** Failure Message */
+            failure_message: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Attempts */
+            attempts: components["schemas"]["AttemptRead"][];
         };
         /** SyncStatusRead */
         SyncStatusRead: {
@@ -1056,6 +1252,11 @@ export interface components {
             worktree_branch: string | null;
             /** Worktree Unfinished */
             worktree_unfinished: boolean;
+            /**
+             * Has Unfinished Run
+             * @default false
+             */
+            has_unfinished_run: boolean;
         };
         /**
          * TaskStart
@@ -2323,6 +2524,135 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_runs_api_tasks__task_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dispatch_run_api_tasks__task_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunDispatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_api_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_attempt_log_api_runs__run_id__attempts__attempt_id__log_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+                attempt_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
