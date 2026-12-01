@@ -165,3 +165,13 @@ def tmux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tmux]:
 @pytest.fixture
 def session(tmux: Tmux, tmp_path: Path) -> Session:
     return Session(tmux, project_dir(tmp_path))
+
+
+@pytest.fixture
+def workflows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The directory of Workflow files, which is empty and not the user's own."""
+    config = tmp_path / "config"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    directory = config / "cdeck" / "workflows"
+    directory.mkdir(parents=True)
+    return directory

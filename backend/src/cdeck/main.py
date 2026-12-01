@@ -38,6 +38,7 @@ from cdeck.routers import (
     tasks,
     terminal,
     web_push,
+    workflows,
 )
 from cdeck.session_host import SessionHost, TmuxSessionHost
 
@@ -59,6 +60,7 @@ api.include_router(events.router)
 api.include_router(skills.router)
 api.include_router(terminal.uploads)
 api.include_router(web_push.router)
+api.include_router(workflows.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
