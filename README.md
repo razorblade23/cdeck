@@ -120,7 +120,7 @@ In the [phone layout](#phone-layout), tapping a Card opens its Task panel full s
 
 The dialogs, which ask for a [Starter skill](#starter-skills-at-start), for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
 
-A wider window shows the panel beside the board, as before.
+A wider window shows the panel beside the board, as before. The Card of the Task it shows has a violet border.
 
 ### Back button
 
@@ -461,10 +461,12 @@ A running Card, in the Now strip too, the Task panel and each entry of the **Ses
 | State | Meaning |
 | --- | --- |
 | **Working** | Claude Code is busy with a prompt, with subagents it launched that are still running or waiting on background work they started, or with a `/compact` of yours. |
-| **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. It is shown as a filled label, to stand out. |
+| **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. |
 | **Ready** | A turn has ended with no subagent still running and no background work of a subagent's still going, a `/compact` of yours has finished, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
 
-A Session that has reported nothing has no Session state, and shows just **Running**, as cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other.
+Each state has its own colour, wherever it is shown: **Working** is blue, **Ready** green, and **Needs input** a filled amber label, to stand out. Green only ever means **Ready**.
+
+A Session that has reported nothing has no Session state, and shows just **Running**, in the **Working** blue, as cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other.
 
 The state is what Claude Code reports through its hooks. It says nothing about whether the Task is finished, never moves a Task between Columns, and goes when the Session ends.
 

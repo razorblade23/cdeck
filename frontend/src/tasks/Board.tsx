@@ -188,6 +188,8 @@ export function Board(props: {
       style={{
         display: 'grid',
         gap: '1rem',
+        // Keeps Now off what is above it, by the gap between Columns.
+        marginTop: '1rem',
         // In the phone layout nothing may widen the page, a Card dragged sideways included.
         ...(narrow && { gridTemplateColumns: 'minmax(0, 1fr)', overflowX: 'clip' }),
       }}
@@ -201,6 +203,7 @@ export function Board(props: {
         onWipRefused={askForSwap}
         opening={opening}
         moving={moving}
+        openedTaskId={openedTask?.id}
         wip={board.data.wip}
         phone={narrow}
       />
@@ -229,6 +232,7 @@ export function Board(props: {
               onWipRefused={askForSwap}
               opening={opening}
               moving={moving}
+              openedTaskId={openedTask?.id}
               allDone={allDone}
               onToggleAllDone={() => setAllDone((value) => !value)}
               phone={narrow}
@@ -280,6 +284,8 @@ function Column(props: {
   onWipRefused: (swap: PendingSwap) => void
   opening: Opening
   moving: Moving
+  /** The Task whose panel is open, if any. */
+  openedTaskId: number | undefined
   allDone?: boolean
   onToggleAllDone?: () => void
   /** Only the Now strip carries the WIP status. */
@@ -295,22 +301,17 @@ function Column(props: {
     <section
       ref={setNodeRef}
       aria-label={props.label}
-      className={props.phone ? 'phone-column' : undefined}
+      className={props.phone ? 'column phone-column' : 'column'}
+      data-column={props.name}
+      data-over-target={props.wip?.over_target || undefined}
       hidden={props.hidden}
-      style={{
-        flex: 1,
-        minWidth: 0,
-        background: props.wip?.over_target ? '#f59e0b33' : '#8881',
-        border: props.wip?.over_target ? '1px solid #f59e0b' : '1px solid transparent',
-        borderRadius: 6,
-        padding: '0.5rem',
-      }}
+      style={{ flex: 1, minWidth: 0 }}
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ fontSize: '1rem', margin: 0 }}>
+        <h2>
           {props.label}
           {props.wip && (
-            <small style={{ marginLeft: 8, fontWeight: 'normal' }}>
+            <small className={props.wip.over_target ? 'warning' : undefined}>
               {props.wip.count} of {props.wip.target}
               {props.wip.over_target && ' (over target)'}
             </small>
@@ -321,7 +322,7 @@ function Column(props: {
         </button>
       </header>
       {props.name === 'done' && (
-        <label style={{ fontSize: '0.85rem' }}>
+        <label className="show-all">
           <input type="checkbox" checked={props.allDone} onChange={props.onToggleAllDone} /> Show
           all (default: last 14 days)
         </label>
@@ -341,6 +342,7 @@ function Column(props: {
             <SortableCard
               key={task.id}
               task={task}
+              open={task.id === props.openedTaskId}
               onOpen={props.onOpen}
               opening={props.opening}
               moving={props.phone ? props.moving : undefined}
@@ -363,12 +365,15 @@ function Column(props: {
 
 function SortableCard({
   task,
+  open,
   onOpen,
   opening,
   moving,
   hidden,
 }: {
   task: CardTask
+  /** Its panel is open. */
+  open: boolean
   onOpen: (task: CardTask) => void
   opening: Opening
   /** Given in the phone layout, for the Card's **Move**. */
@@ -384,10 +389,11 @@ function SortableCard({
   return (
     <li
       ref={setNodeRef}
+      className="card"
+      data-dragging={isDragging || undefined}
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
-        opacity: isDragging ? 0.5 : 1,
         // Long unbroken titles and label names wrap rather than widen the column's Cards.
         minWidth: 0,
         overflowWrap: 'anywhere',
@@ -402,12 +408,11 @@ function SortableCard({
       {...listeners}
     >
       <button
+        className="card-title"
+        aria-current={open || undefined}
         onClick={() => onOpen(task)}
-        style={{ width: '100%', textAlign: 'left', padding: '0.5rem' }}
       >
-        {task.project_name && (
-          <small style={{ display: 'block', opacity: 0.7 }}>{task.project_name}</small>
-        )}
+        {task.project_name && <small className="card-project">{task.project_name}</small>}
         {task.title}
         {/* Only in Now and Next, and only while no Session is known to be live: a live one's
             state shows instead, and an older note must never stand in for it. */}
@@ -416,15 +421,12 @@ function SortableCard({
           task.handoff_note && <HandoffNotePreview note={task.handoff_note} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
-      <div {...noDrag} style={{ display: 'grid', gap: '0.4rem' }}>
+      <div {...noDrag} className="card-part" style={{ display: 'grid', gap: '0.4rem' }}>
         <SessionControls task={task} opening={opening} />
         {moving && <MoveButton task={task} moving={moving} />}
       </div>
       {task.issue_url && (
-        <div
-          className="card-issue"
-          style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.85rem' }}
-        >
+        <div className="card-part card-issue">
           {/* Outside the button: a link can't nest in it. Pressing it must not start a drag. */}
           <a
             href={task.issue_url}
@@ -436,7 +438,7 @@ function SortableCard({
             #{task.issue_number}
           </a>
           {task.issue_labels?.map((label) => (
-            <span key={label} style={{ background: '#8883', borderRadius: 4, padding: '0 0.35rem' }}>
+            <span key={label} className="issue-label">
               {label}
             </span>
           ))}

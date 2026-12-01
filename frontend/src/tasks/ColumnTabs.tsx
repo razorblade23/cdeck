@@ -53,18 +53,8 @@ export function ColumnTabs(props: {
                 type="button"
                 aria-pressed={selected}
                 onClick={() => props.onSelect(tab.name)}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  minHeight: '2.75rem',
-                  font: 'inherit',
-                  fontWeight: selected ? 'bold' : 'normal',
-                  color: 'inherit',
-                  background: selected ? '#8882' : 'transparent',
-                  border: 'none',
-                  borderRadius: 0,
-                  borderBottom: selected ? '3px solid' : '3px solid #8884',
-                }}
+                className="column-tab"
+                style={{ flex: 1, minWidth: 0, minHeight: '2.75rem' }}
               >
                 {tab.label} ({tab.count})
               </button>
