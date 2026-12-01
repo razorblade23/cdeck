@@ -32,6 +32,7 @@ from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
 from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
+    dispatch_sheet,
     events,
     ideas,
     projects,
@@ -66,6 +67,7 @@ api.include_router(terminal.uploads)
 api.include_router(web_push.router)
 api.include_router(workflows.router)
 api.include_router(runs.router)
+api.include_router(dispatch_sheet.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:

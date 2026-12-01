@@ -1,8 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
-import { apiGet } from '../api/client'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiGet, apiPost } from '../api/client'
 import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
+export type WorkflowSheet = components['schemas']['SheetRead']
+export type ApprovedIssue = components['schemas']['ApprovedIssue']
+export type Run = components['schemas']['RunRead']
+export type RunStep = components['schemas']['StepRead']
+export type RunAttempt = components['schemas']['AttemptRead']
+export type RunSummary = components['schemas']['RunSummary']
+
+/** Queries under this key are not read again when the server says something changed. */
+export const SHEET_KEY = 'dispatch-sheet'
 
 /**
  * The Workflows a Task's `▷ Workflow` menu lists, read from their files when asked. Pass `false`
@@ -16,5 +25,65 @@ export function useWorkflows(taskId: number, enabled: boolean) {
     // Files are read when listed, so a menu opened again lists them afresh.
     staleTime: 0,
     gcTime: 0,
+  })
+}
+
+/**
+ * The Step outline of a Workflow and the Issue text Dispatching it would approve. Read once, as
+ * the sheet opens, and never again behind the user's back: the text on screen is what is sent.
+ */
+export function useSheet(taskId: number, workflowId: string) {
+  return useQuery({
+    queryKey: [SHEET_KEY, taskId, workflowId],
+    queryFn: () => apiGet<WorkflowSheet>(`/api/tasks/${taskId}/workflows/${workflowId}/sheet`),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** Dispatch a Workflow on a Task, approving the text the sheet showed, and give the new Run. */
+export function useDispatch(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { workflowId: string; approved: ApprovedIssue | null }) =>
+      apiPost<Run>(`/api/tasks/${taskId}/runs`, {
+        workflow_id: vars.workflowId,
+        approved: vars.approved,
+      }),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** The latest Run of each Task of a Project that has had one, for the Cards. */
+export function useRunSummaries(projectId: number) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'run-summaries'],
+    queryFn: () => apiGet<RunSummary[]>(`/api/projects/${projectId}/run-summaries`),
+    select: (found) => new Map(found.map((summary) => [summary.task_id, summary])),
+  })
+}
+
+export function useRun(runId: number) {
+  return useQuery({ queryKey: ['runs', runId], queryFn: () => apiGet<Run>(`/api/runs/${runId}`) })
+}
+
+/** A Task's Runs, the newest first. */
+export function useTaskRuns(taskId: number) {
+  return useQuery({
+    queryKey: ['tasks', taskId, 'runs'],
+    queryFn: () => apiGet<Run[]>(`/api/tasks/${taskId}/runs`),
+  })
+}
+
+/** The log of an Attempt, read-only, while it is open. */
+export function useAttemptLog(runId: number, attemptId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['runs', runId, 'attempts', attemptId, 'log'],
+    queryFn: () =>
+      apiGet<{ events: { [key: string]: unknown }[] }>(
+        `/api/runs/${runId}/attempts/${attemptId}/log`,
+      ),
+    enabled,
   })
 }
