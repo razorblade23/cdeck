@@ -1,0 +1,22 @@
+# Triggers are label gains seen by Sync, and never cdeck's own
+
+A Trigger names one label. It fires when a Sync finds that label on an Issue whose Task did not have it stored at the previous Sync, so detection is a comparison of state and nothing is read from GitHub's timeline. A label that was already stored is never a gain, so enabling a Trigger, adding a Workflow to a Project or restarting never runs on existing Issues. An Issue first seen already carrying the label is a gain, except in a Project's first Sync, which only sets the baseline. A gain detected late, after downtime or failed Syncs, still fires with no time window, and the Run holds the Issue text as Sync read it at detection.
+
+A label that cdeck's own Issue step wrote is never a gain: cdeck records each label it writes, and the next Sync takes it into the baseline without firing. What cdeck does is never an Approval (ADR-0013), so no loop can form and Workflows cannot be chained through labels. Only a label you add, or a Dispatch, begins a Run.
+
+Each observed gain is one occurrence, so removing and re-adding a label is how you run a Task again. A label that stays on fires nothing more. An occurrence on a Task that has an unfinished Run, is in Done or is no longer Linked is dropped, not queued, and leaves a dismissible note on the Card. Every other match gets its own Run, Queued in Issue-number order behind the cap of one Agent step and the Plan threshold, with no further cap.
+
+A Trigger is live when its file is valid, unless it says `enabled: false`. Two enabled Workflows naming the same label on the same Project both stop firing and are reported as clashing; Dispatch still works. A triggered Run records the label, the time of detection and the text it holds.
+
+## Considered Options
+
+- **Reading `labeled` events from the timeline**: gives the time and the actor, so it could close the gap between labelling and detection, but costs a call per Issue and a second path from GitHub to the board. It still cannot tell cdeck's writes from yours, as both use your `gh` login.
+- **Firing on every Sync while the label is present**: needs a record of what already ran, and makes a label a standing order.
+- **Queueing an occurrence behind an unfinished Run**: it would fire later on text you never saw. Re-adding the label is cheap.
+- **Allowing cdeck's labels to chain Workflows**: needs loop limits and lets one Run approve the next.
+- **Switching a Trigger on inside cdeck**: a second place for state, when the file is already hand-edited.
+
+## Consequences
+
+- Between two Syncs a label added and removed again is never seen, and the text can change between your labelling and detection. Dispatch avoids both.
+- Sync gains a record of labels cdeck wrote, used once and dropped.

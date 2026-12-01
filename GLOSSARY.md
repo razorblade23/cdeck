@@ -220,7 +220,7 @@ To let a Run carry on past an Agent step that failed only because branches or ta
 _Avoid_: Approve (Approval lets a Run begin), ignore
 
 **Trigger**:
-A rule in a Workflow, such as an Issue gaining a label, that begins a Run without you.
+A rule in a Workflow, that an Issue gaining a label you add begins a Run without you. A label that cdeck wrote never counts.
 _Avoid_: Webhook, event
 
 ### Inbox
