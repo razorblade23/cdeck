@@ -859,6 +859,10 @@ export interface components {
             tokens: {
                 [key: string]: number;
             } | null;
+            /** Plan Limits */
+            plan_limits: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Started At
              * Format: date-time

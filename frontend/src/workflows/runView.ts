@@ -59,6 +59,7 @@ type AttemptSource = {
   turns: number | null
   duration_ms: number | null
   limits: { [key: string]: unknown }
+  tokens?: { [key: string]: number } | null
 }
 
 const usd = (amount: number) => `$${amount.toFixed(2)}`
@@ -71,6 +72,7 @@ export function attemptFigures(attempt: AttemptSource): {
   time: string
   spend: string
   turns: string
+  tokens: string
 } {
   const { minutes, usd: maxUsd, turns: maxTurns } = attempt.limits
   const of = (value: string, limit: string | null) => (limit ? `${value} of ${limit}` : value)
@@ -85,7 +87,57 @@ export function attemptFigures(attempt: AttemptSource): {
       typeof maxTurns === 'number'
         ? `${turns} of ${maxTurns} turns`
         : `${turns} ${turns === 1 ? 'turn' : 'turns'}`,
+    tokens: tokenText(attempt.tokens),
   }
+}
+
+const TOKEN_NAMES: [string, string][] = [
+  ['input', 'in'],
+  ['output', 'out'],
+  ['cache_read', 'cache read'],
+  ['cache_creation', 'cache write'],
+]
+
+function tokenText(tokens: { [key: string]: number } | null | undefined): string {
+  const parts = TOKEN_NAMES.flatMap(([key, name]) =>
+    typeof tokens?.[key] === 'number' ? `${tokens[key].toLocaleString('en-US')} ${name}` : [],
+  )
+  return parts.length > 0 ? parts.join(' · ') : 'tokens unknown'
+}
+
+type Window = { utilization?: number | null; resets_at?: string | null }
+type Reading = { five_hour?: Window | null; seven_day?: Window | null; status?: string } | null | undefined
+
+/** A utilization as a percentage: the Agent's stream gives a fraction, a status line a percent. */
+const percent = (utilization: number | null | undefined) =>
+  typeof utilization === 'number'
+    ? `${Math.round(utilization <= 1 ? utilization * 100 : utilization)}%`
+    : null
+
+/**
+ * What the Attempt's Plan limit readings say, a line to a limit, with the figure at the start and
+ * at the end where both are known. Never given as the Attempt's own use, as the Sessions of the
+ * user draw on the same limits. Nothing where no percentage was read.
+ */
+export function planLimitLines(
+  readings: { start?: Reading; end?: Reading } | null | undefined,
+): string[] {
+  const lines = (
+    [
+      ['five_hour', '5-hour limit'],
+      ['seven_day', 'Weekly limit'],
+    ] as const
+  ).flatMap(([key, name]) => {
+    const start = percent(readings?.start?.[key]?.utilization)
+    const end = percent(readings?.end?.[key]?.utilization)
+    if (start && end) return `${name}: ${start} at the start, ${end} at the end`
+    if (end) return `${name}: ${end} at the end`
+    if (start) return `${name}: ${start} at the start`
+    return []
+  })
+  return lines.length > 0
+    ? [...lines, 'Your Sessions draw on these limits too, so the change is not only this Attempt.']
+    : []
 }
 
 export type LogLine = { kind: string; text: string }
@@ -181,13 +233,15 @@ type DockStep = {
   state: string
   failure_reason?: string | null
   failure_message?: string | null
-  attempts: { number: number; limits: { [key: string]: unknown } }[]
+  attempts: { number: number; limits: { [key: string]: unknown }; reset?: string | null }[]
 }
 
 /** What the pinned dock of a Failed Run shows. The fields are the limits as text to edit. */
 export type FailureDock = {
   stepKey: string
   reason: string
+  /** When the Plan limit that stopped the Step resets, as UTC text; null for any other failure. */
+  planLimitReset: string | null
   fields: LimitFields
 }
 
@@ -205,9 +259,19 @@ export function failureDock(run: { state: string; steps: DockStep[] }): FailureD
   const step = run.steps.find((s) => s.state === 'failed')
   if (!step) return null
   const last = step.attempts.at(-1)?.limits ?? {}
+  const stopped = step.failure_reason === 'stopped_by_plan_limit'
+  const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
+  const reason = stopped
+    ? `Stopped by Plan limit. ${
+        planLimitReset
+          ? `The limit resets ${new Date(planLimitReset).toLocaleString()}.`
+          : 'When the limit resets is not known.'
+      }`
+    : step.failure_message || step.failure_reason?.replaceAll('_', ' ') || 'The Run failed.'
   return {
     stepKey: step.key,
-    reason: step.failure_message || step.failure_reason?.replaceAll('_', ' ') || 'The Run failed.',
+    reason,
+    planLimitReset,
     fields: { minutes: asField(last.minutes), usd: asField(last.usd), turns: asField(last.turns) },
   }
 }

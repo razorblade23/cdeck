@@ -31,6 +31,7 @@ import {
   isUnfinished,
   limitsToSend,
   reachedSteps,
+  planLimitLines,
   runStateLabel,
   stepsNotReached,
   type LimitFields,
@@ -317,9 +318,14 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         {figures.spend}
       </summary>
       <p className="muted">
-        {figures.turns}
-        {attempt.reset && ` · the Plan limit resets ${attempt.reset}`}
+        {figures.turns} · {figures.tokens}
+        {attempt.reset && ` · the Plan limit resets ${new Date(attempt.reset).toLocaleString()}`}
       </p>
+      {planLimitLines(attempt.plan_limits).map((line) => (
+        <p key={line} className="muted">
+          {line}
+        </p>
+      ))}
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
       {canResumeAttempt(run.state) && (
         <p>

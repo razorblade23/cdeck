@@ -518,6 +518,9 @@ def _facts(
         "cost_usd": result.get("total_cost_usd"),
         "tokens": _tokens(result),
         "permission_denials": denials,
+        # The reading nearest the start of the step, and the last one. Their difference is not
+        # the step's own use, since the user's Sessions draw on the same limits.
+        "plan_limits_start": _plan_limits(limit_events[:1]),
         "plan_limits": _plan_limits(limit_events),
     }
 

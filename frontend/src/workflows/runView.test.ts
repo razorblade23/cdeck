@@ -17,6 +17,7 @@ import {
   outlineRows,
   reachedSteps,
   stepsNotReached,
+  planLimitLines,
   runStateLabel,
   type OutlineSource,
 } from './runView.ts'
@@ -86,6 +87,7 @@ test('an Attempt shows its time and spend against its limits, the spend as an es
     time: '1 min 30 s of 30 min',
     spend: '$0.01 of $5.00 (estimate)',
     turns: '3 turns',
+    tokens: 'tokens unknown',
   })
 })
 
@@ -260,6 +262,50 @@ test('a limit that is not a positive number, or turns that are not whole, are re
   assert.match(String(limitsToSend({ minutes: '0', usd: '5', turns: '' }, current).error), /minutes/)
   assert.match(String(limitsToSend({ minutes: '30', usd: 'lots', turns: '' }, current).error), /usd/i)
   assert.match(String(limitsToSend({ minutes: '30', usd: '5', turns: '2.5' }, current).error), /turns/)
+})
+
+const reading = (five: number, seven: number, resets = '2027-01-15T08:00:00+00:00') => ({
+  five_hour: { utilization: five, resets_at: resets },
+  seven_day: { utilization: seven, resets_at: resets },
+})
+
+test('tokens are shown as the Agent counted them, and none given are said to be unknown', () => {
+  const none = { cost_usd: null, turns: null, duration_ms: null, limits: {}, tokens: null }
+  const figures = attemptFigures({ ...none, tokens: { input: 1200, output: 30, cache_read: 5 } })
+  assert.equal(figures.tokens, '1,200 in · 30 out · 5 cache read')
+  assert.equal(attemptFigures(none).tokens, 'tokens unknown')
+})
+
+test('the Plan limit readings show the change over an Attempt, said not to be its own use', () => {
+  const lines = planLimitLines({ start: reading(0.4, 0.1), end: reading(0.45, 0.12) })
+  assert.deepEqual(lines, [
+    '5-hour limit: 40% at the start, 45% at the end',
+    'Weekly limit: 10% at the start, 12% at the end',
+    'Your Sessions draw on these limits too, so the change is not only this Attempt.',
+  ])
+})
+
+test('a Plan limit reading with only an end, or one in percent, or none, is told as it is', () => {
+  assert.deepEqual(planLimitLines({ start: null, end: reading(55, 3) }).slice(0, 2), [
+    '5-hour limit: 55% at the end',
+    'Weekly limit: 3% at the end',
+  ])
+  assert.deepEqual(planLimitLines(null), [])
+  assert.deepEqual(planLimitLines({ start: null, end: { status: 'rejected' } }), [])
+})
+
+test('a Run stopped by a Plan limit pins when the limit resets, and is retried like any other', () => {
+  const run = failedRun()
+  run.steps[1].failure_reason = 'stopped_by_plan_limit'
+  run.steps[1].failure_message = 'It resets at 2027-01-15T08:00:00+00:00.'
+  run.steps[1].attempts = [
+    { number: 1, limits: { minutes: 30 }, reset: '2027-01-15T08:00:00+00:00' } as never,
+  ]
+  const dock = failureDock(run)
+  assert.match(String(dock?.reason), /^Stopped by Plan limit\. The limit resets /)
+  assert.equal(dock?.planLimitReset, '2027-01-15T08:00:00+00:00')
+  assert.equal(dock?.stepKey, 'implement')
+  assert.equal(failureDock(failedRun())?.planLimitReset, null)
 })
 
 const gated = {

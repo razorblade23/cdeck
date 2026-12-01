@@ -102,5 +102,11 @@ class Attempt(SQLModel, table=True):
     turns: int | None = None
     duration_ms: int | None = None
     tokens: dict[str, int] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    # The Plan limit readings in the Agent's stream, as {start, end}, each `{five_hour, seven_day,
+    # status, resets_at}` as far as it gave them; None if it gave none. Never the Attempt's own
+    # use: the user's Sessions draw on the same limits.
+    plan_limits: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
