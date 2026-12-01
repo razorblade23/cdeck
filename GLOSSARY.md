@@ -215,6 +215,10 @@ _Avoid_: Stop (which ends a Session)
 To carry on a Failed or Cancelled Run, by hand, from the Step where it ended.
 _Avoid_: Resume (which opens a Session), rerun
 
+**Attempt**:
+One carrying out of an Agent step. A Step has one, and another for each Retry, each with its own conversation, record, cost and limits.
+_Avoid_: Try, execution
+
 **Accept**:
 To let a Run carry on past an Agent step that failed only because branches or tags changed, taking those changes as they are.
 _Avoid_: Approve (Approval lets a Run begin), ignore
