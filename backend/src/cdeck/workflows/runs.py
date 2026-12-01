@@ -18,16 +18,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board.errors import NotFound, RuleViolation
+from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project, require_repo
-from cdeck.board.task_lookup import get_task
+from cdeck.board.session_guards import live_task_ids
+from cdeck.board.task_lookup import get_same_task, get_task, identity_of
+from cdeck.board.turns import TurnTaken, project_turn
 from cdeck.board.workflow_listing import project_names, unusable_reason
-from cdeck.board.worktrees import session_directory
+from cdeck.board.worktrees import add_worktree, branch_name, needs_new_worktree, session_directory
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError
-from cdeck.workflows import approval, files, records, rendering
+from cdeck.session_host import SessionHost
+from cdeck.workflows import approval, files, occupancy, records, rendering
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 
@@ -56,6 +59,8 @@ FAILURE_TEXT = {
     "issue_not_writable": "The Task is no longer Linked to the open Issue the Run began with.",
     "label_missing": "A label the step names does not exist in the repo.",
     "github_failed": "GitHub could not be written to. What was written is not undone.",
+    "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
+    "worktree_failed": "The Task's Worktree could not be made or used.",
 }
 
 
@@ -74,8 +79,6 @@ def unsupported_reason(workflow: files.WorkflowFile) -> str | None:
                 f"Step {step['id']!r} is of a kind that is not built yet: "
                 "only Agent, Condition, Issue and Notify steps are."
             )
-        if step["type"] == "agent" and step.get("changes_files", True):
-            return f"Step {step['id']!r} changes files, which is not built yet."
     return None
 
 
@@ -140,9 +143,15 @@ class Runs:
         notifier: RunNotifier | None = None,
         github: GitHub | None = None,
         sync: Callable[[int], object] | None = None,
+        session_host: SessionHost | None = None,
+        agent_step_limit: int = 1,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
+
+        `session_host` tells which Tasks have a Session, which an Agent step waits for;
+        `agent_step_limit` is how many Agent steps may run at once (ADR-0012). Without a host,
+        no Task has a Session.
         """
         self._engine = engine
         self._adapter = adapter
@@ -151,6 +160,8 @@ class Runs:
         self._github = github
         self._sync = sync
         self._notifier = notifier
+        self._session_host = session_host
+        self._agent_step_limit = agent_step_limit
         # The Notifications a thread's transaction has called for, sent once it has committed.
         self._outgoing = threading.local()
 
@@ -227,6 +238,8 @@ class Runs:
         run_id = run.id
         db.commit()
         self._send_notifications()
+        if run.state == "queued":  # may only be waiting for its Worktree to be made
+            self._try_to_start(db, run_id)
         self._changed()
         return run_id
 
@@ -337,7 +350,13 @@ class Runs:
         """
         records.reap_children()
         with Session(self._engine) as db:
-            run_ids = list(db.exec(select(Run.id).where(col(Run.state).in_(("queued", "running")))))
+            run_ids = list(
+                db.exec(
+                    select(Run.id)
+                    .where(col(Run.state).in_(("queued", "running")))
+                    .order_by(col(Run.id))  # the oldest Run first for a free place
+                )
+            )
         changed = False
         for run_id in run_ids:
             try:
@@ -356,6 +375,8 @@ class Runs:
                 return False
             if (pending := self._running_issue_step(db, run_id)) is not None:
                 return self._carry_out_issue_step(db, run, pending)
+            if attempt is None and (waiting := self._waiting_step(db, run)) is not None:
+                return self._start_waiting(db, run, waiting)
             outcome = None
             if attempt is not None:
                 directory = Path(attempt.directory)
@@ -386,6 +407,137 @@ class Runs:
             .where(Step.run_id == run_id, Attempt.state == "running")
         )
         return db.exec(query).first()
+
+    def _waiting_step(self, db: Session, run: Run) -> Step | None:
+        """The Agent step a Queued Run waits to start, if there is one."""
+        if run.state != "queued":
+            return None
+        query = select(Step).where(
+            Step.run_id == run.id, Step.type == "agent", Step.state == "running"
+        )
+        return db.exec(query).first()
+
+    def _try_to_start(self, db: Session, run_id: int) -> None:
+        """Start the Run's waiting step if it can be, as when it waited only for a Worktree."""
+        try:
+            db.expire_all()
+            run = db.get(Run, run_id)
+            step = self._waiting_step(db, run) if run is not None else None
+            if run is not None and step is not None:
+                self._start_waiting(db, run, step)
+        except Exception:
+            logger.exception("Starting the step of Run %s", run_id)
+            db.rollback()
+
+    def _start_waiting(self, db: Session, run: Run, step: Step) -> bool:
+        """Start the Attempt the Agent step waits to start, as soon as nothing holds it up: its
+        Task has no Session, there is room under the cap and a step that changes files has its
+        Task's Worktree, which is made now if it has none. Whether anything changed.
+        """
+        assert run.id is not None and step.id is not None
+        run_id, step_id, task_id = run.id, step.id, run.task_id
+        definition = _definition(run, step.key)
+        failure: str | None = None
+        task = get_task(db, task_id)
+        project = get_project(db, task.project_id)
+        if (
+            definition.get("changes_files", True)
+            and project.parallel_sessions
+            and needs_new_worktree(project, task)
+            and not self._held_up(db, task)
+        ):
+            try:
+                self._make_worktree(db, task)
+            except TurnTaken:
+                db.rollback()
+                return False  # whatever holds the Project's turn is through by the next look
+            except RuleViolation as error:
+                failure = error.message
+        lock_out_other_changes(db)
+        self._forget_notifications()
+        db.refresh(run)
+        db.refresh(step)
+        attempts = self._attempts_of(db, step_id)
+        if (
+            run.state != "queued"
+            or step.state != "running"
+            or any(a.state == "running" for a in attempts)
+        ):
+            db.rollback()
+            return False
+        if failure is not None:
+            self._fail_step(run, step, "worktree_failed", failure)
+        else:
+            steps = list(
+                db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
+            )
+            self._launch(
+                db,
+                run,
+                get_task(db, task_id),
+                step,
+                definition,
+                steps,
+                len(attempts) + 1,
+                step.waiting_limits or {},
+            )
+        if run.state == "queued":  # still held up
+            db.rollback()
+            return False
+        db.commit()
+        self._send_notifications()
+        return True
+
+    def _attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
+        return list(db.exec(select(Attempt).where(Attempt.step_id == step_id)))
+
+    def _make_worktree(self, db: Session, task: Task) -> None:
+        """Make the Task a Worktree, as a Session would be given, and store it on the Task. It
+        takes the Project's turn without waiting, raising `TurnTaken` if that is taken, and holds
+        no write lock while git works. Raises RuleViolation if one can't be made.
+        """
+        task_id, project_id = task.id, task.project_id
+        assert task_id is not None
+        db.rollback()
+        with project_turn(project_id, wait=False):
+            lock_out_other_changes(db)
+            task = get_task(db, task_id)
+            project = get_project(db, project_id)
+            if not needs_new_worktree(project, task):
+                db.rollback()
+                return
+            identity = identity_of(task)
+            wanted = (
+                project.working_dir,
+                branch_name(task),
+                task.worktree_branch,
+                task.worktree_path,
+            )
+            db.rollback()  # git is slow, so no write lock is held for it
+            made = add_worktree(self._git, task_id, *wanted)
+            try:
+                lock_out_other_changes(db)
+                task = get_same_task(db, task_id, identity)
+                if (task.worktree_branch, task.worktree_path) != wanted[2:]:
+                    raise RuleViolation("task_changed", "The Task's Worktree changed meanwhile.")
+                task.worktree_path, task.worktree_branch = made.path, made.branch
+                db.add(task)
+                db.commit()
+            except BaseException:
+                db.rollback()
+                self._git.discard_worktree(made)
+                raise
+
+    def _held_up(self, db: Session, task: Task) -> bool:
+        """Whether an Agent step of the Task has to wait for the cap or for a Session to end."""
+        if occupancy.running_step_count(db) >= self._agent_step_limit:
+            return True
+        if self._session_host is None:
+            return False
+        try:
+            return task.id in live_task_ids(self._session_host)
+        except UpstreamFailure:  # it can't be told that there is none
+            return True
 
     def _running_issue_step(self, db: Session, run_id: int) -> Step | None:
         query = select(Step).where(
@@ -439,11 +591,26 @@ class Runs:
         limits as the Workflow gives them with `limits` raised or set over them.
         """
         assert run.id is not None and step.id is not None
+        project = get_project(db, task.project_id)
+        changes_files = definition.get("changes_files", True)
+        if changes_files and not project.parallel_sessions:
+            # It was refused at Dispatch where they were off; the switch went off since.
+            self._fail_step(run, step, "parallel_sessions_off", None)
+            return
+        if self._held_up(db, task) or (changes_files and needs_new_worktree(project, task)):
+            # Waits for the cap, for the Task's Session to end, or for its Worktree to be made,
+            # which the next look at the Run does; it then starts by itself (ADR-0012).
+            run.state, step.waiting_limits = "queued", limits
+            return
+        run.state, step.waiting_limits = "running", None
         values = self._values(run, [s for s in steps if s is not step])
         try:
             request = self._request(db, run, task, definition, values)
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
+            return
+        except RuleViolation as error:  # the Task's Worktree can't be used
+            self._fail_step(run, step, "worktree_failed", error.message)
             return
         request["limits"] = {**request["limits"], **limits}
         directory = records.attempt_directory(run.id, step.id, number)
@@ -542,8 +709,8 @@ class Runs:
             "conversation_id": self._adapter.new_conversation_id(),
             "prompt": prompt,
             "skill": skill,
-            # Where a Session of the Task would run; a step that changes files will need the
-            # Worktree, which is for a later slice.
+            # Where a Session of the Task would run: its Worktree, which a step that changes
+            # files always has (see `_launch`).
             "directory": session_directory(self._git, project, task, None),
             "changes_files": step.get("changes_files", True),
             "grants": merged_grants(run.workflow, step.get("grants", [])),

@@ -59,6 +59,7 @@ from cdeck.session_host import (
     SessionState,
     Usage,
 )
+from cdeck.workflows.occupancy import refuse_while_step_runs
 
 logger = logging.getLogger(__name__)
 
@@ -547,6 +548,7 @@ def _open_session(
             # The same Task still, or the turn taken might be another Project's.
             get_same_task(db, task_id, identity)
             task, project = _openable_task(db, task_id)
+            refuse_while_step_runs(db, task_id, "open a Session on it")
             conversation = prepared.choose_conversation(task)
             if states.error is not None:
                 raise _launch_failed(states.error)

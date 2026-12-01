@@ -33,6 +33,8 @@ if scenario.get("ignore_sigterm"):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 for name in scenario.get("leave_files", []):
     open(name, "w").close()
+while scenario.get("wait_for") and not os.path.exists(scenario["wait_for"]):
+    time.sleep(0.02)
 for line in scenario.get("lines", []):
     print(line if isinstance(line, str) else json.dumps(line), flush=True)
     time.sleep(scenario.get("pause", 0))

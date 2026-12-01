@@ -22,6 +22,7 @@ from cdeck.board.turns import TurnTaken, project_turn
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, NewWorktree, deleted_by_hand
 from cdeck.session_host import SessionHost
+from cdeck.workflows.occupancy import refuse_while_step_runs
 
 logger = logging.getLogger(__name__)
 
@@ -274,6 +275,7 @@ def _remove_worktree_in_turn(
             task_id=task_id,
             attach_command=host.attach_command(task_id),
         )
+    refuse_while_step_runs(db, task_id, "remove its Worktree")
     working_dir = get_project(db, task.project_id).working_dir
     db.rollback()  # git can be slow, so the write lock is given up
     unfinished = check_unfinished_work(git, task_id, worktree, discard_unfinished)
