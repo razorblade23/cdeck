@@ -52,6 +52,7 @@ export function FocusTerminal({
   return (
     <>
       <div
+        className="terminal-controls"
         style={{
           display: keyboardOpen && !readOnly ? 'none' : 'flex',
           flexWrap: 'wrap',
@@ -59,7 +60,6 @@ export function FocusTerminal({
           alignItems: 'center',
           gap: '1rem',
           padding: '0.25rem 1rem',
-          borderTop: '1px solid #8884',
         }}
       >
         <ReadOnlyToggle

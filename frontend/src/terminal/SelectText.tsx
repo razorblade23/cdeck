@@ -31,25 +31,30 @@ export function SelectText({ text, onClose }: { text: string; onClose: () => voi
     <div
       role="dialog"
       aria-label="Select text"
+      className="full-view"
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: LAYERS.selectText,
         display: 'flex',
         flexDirection: 'column',
-        background: BACKGROUND,
       }}
     >
       <div
+        className="view-bar"
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: '0.75rem',
           padding: '0.5rem 0.75rem',
-          borderBottom: '1px solid #8884',
         }}
       >
-        <button type="button" style={{ minHeight: '2.5rem' }} onClick={() => void copyAll()}>
+        <button
+          type="button"
+          data-variant="primary"
+          style={{ minHeight: '2.5rem' }}
+          onClick={() => void copyAll()}
+        >
           Copy all
         </button>
         {outcome?.copied && <span role="status">Copied</span>}
@@ -79,6 +84,9 @@ export function SelectText({ text, onClose }: { text: string; onClose: () => voi
           fontSize: FONT_SIZE,
           lineHeight: 1.25,
           userSelect: 'text',
+          // On the terminal area's background, as the text was.
+          background: BACKGROUND,
+          color: '#eeeeee',
         }}
       >
         {text}

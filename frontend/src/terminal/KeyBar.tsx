@@ -22,14 +22,6 @@ const AFTER_CTRL: KeyButton[] = [
 
 const BUTTON: CSSProperties = { flexShrink: 0, minWidth: '2.75rem', minHeight: '2.5rem' }
 
-const ARMED: CSSProperties = {
-  background: '#eeeeee',
-  color: '#111111',
-  border: '1px solid #eeeeee',
-  borderRadius: 4,
-  fontWeight: 'bold',
-}
-
 // Keeps the focus where it is, and so the on-screen keyboard open or closed, as it was. Touch
 // events are left alone, so that the row still scrolls.
 const keepFocus = (event: SyntheticEvent) => event.preventDefault()
@@ -108,6 +100,7 @@ export function KeyBar({
       {/* Over the Terminal, which so keeps its size. */}
       {problem && !disabled && (
         <div
+          className="terminal-strip"
           style={{
             position: 'absolute',
             bottom: '100%',
@@ -118,8 +111,6 @@ export function KeyBar({
             alignItems: 'center',
             gap: '0.75rem',
             padding: '0.5rem 0.75rem',
-            background: '#222222',
-            borderTop: '1px solid #8886',
           }}
         >
           <span role="alert" style={{ flex: 1, overflowWrap: 'anywhere' }}>
@@ -133,13 +124,13 @@ export function KeyBar({
       <div
         role="toolbar"
         aria-label="Terminal keys"
+        className="key-bar"
         style={{
           display: 'flex',
           gap: 6,
           overflowX: 'auto',
           overscrollBehaviorX: 'contain',
           padding: '0.35rem 0.5rem',
-          borderTop: '1px solid #8884',
         }}
       >
         <button type="button" style={BUTTON} onClick={() => tap(onSelectText)}>
@@ -150,7 +141,7 @@ export function KeyBar({
           type="button"
           aria-pressed={ctrlArmed}
           disabled={disabled}
-          style={ctrlArmed ? { ...BUTTON, ...ARMED } : BUTTON}
+          style={BUTTON}
           onClick={() => tap(onCtrl)}
         >
           Ctrl

@@ -1,5 +1,3 @@
-export const READ_ONLY_COLOUR = '#ffbf00'
-
 /**
  * Switches a Terminal between interactive and read-only, and says when it is the latter. With
  * `warningOnly`, it only says so, with no switch.
@@ -26,7 +24,7 @@ export function ReadOnlyToggle({
       }}
     >
       {readOnly && (
-        <strong role="status" style={{ color: READ_ONLY_COLOUR }}>
+        <strong role="status" className="warning">
           Read-only: typing does nothing
         </strong>
       )}

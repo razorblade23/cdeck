@@ -75,6 +75,7 @@ export function CurrentTask({
   return (
     <>
       <div
+        className="task-title-row"
         style={{
           display: 'flex',
           flexWrap: slim ? undefined : 'wrap',
@@ -100,7 +101,7 @@ export function CurrentTask({
               : { fontSize: '1.1rem', overflowWrap: 'anywhere' }),
           }}
         >
-          <span style={{ fontWeight: 'normal' }}>{task.project_name} · </span>
+          <span className="bar-project">{task.project_name} · </span>
           {task.title}
         </h1>
         {live && task.has_session && <SessionStateMarker session={task} />}
