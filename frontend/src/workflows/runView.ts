@@ -1,0 +1,138 @@
+/** What the Dispatch sheet, the Run drawer and the Card say of Runs, as pure functions. */
+
+const STATE_LABEL: Record<string, string> = {
+  queued: 'Queued',
+  running: 'Running',
+  at_gate: 'At a Gate',
+  completed: 'Completed',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+}
+
+/** A Run's state as the glossary names it. */
+export const runStateLabel = (state: string) => STATE_LABEL[state] ?? state
+
+type SummarySource = { run_id: number; state: string; step_key: string | null }
+
+export type CardRunLine = {
+  runId: number
+  /** `active` while Queued or Running; `gate` and `failed` are banners; `quiet` is Last Run. */
+  tone: 'active' | 'gate' | 'failed' | 'quiet'
+  text: string
+}
+
+/**
+ * What a Card says of its Task's latest Run: the name of the Step while it is Queued or Running, a
+ * quiet "Last Run" line once it ended, and for a Run that needs you a banner. Nothing for a Task
+ * that has had no Run.
+ */
+export function cardRunLine(run: SummarySource | undefined): CardRunLine | null {
+  if (!run) return null
+  const runId = run.run_id
+  switch (run.state) {
+    case 'queued':
+    case 'running':
+      return { runId, tone: 'active', text: run.step_key ?? runStateLabel(run.state) }
+    case 'at_gate':
+      return { runId, tone: 'gate', text: runStateLabel(run.state) }
+    case 'failed':
+      return { runId, tone: 'failed', text: runStateLabel(run.state) }
+    default:
+      return { runId, tone: 'quiet', text: `Last Run: ${runStateLabel(run.state)}` }
+  }
+}
+
+/** A length of time as seconds, or minutes, or hours; `null` is a time that was not recorded. */
+export function formatDuration(milliseconds: number | null): string {
+  if (milliseconds === null) return 'unknown'
+  if (milliseconds < 60_000) return `${(milliseconds / 1000).toFixed(1)} s`
+  const minutes = Math.floor(milliseconds / 60_000)
+  if (minutes < 60) {
+    const seconds = Math.floor((milliseconds % 60_000) / 1000)
+    return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`
+  }
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+type AttemptSource = {
+  cost_usd: number | null
+  turns: number | null
+  duration_ms: number | null
+  limits: { [key: string]: unknown }
+}
+
+const usd = (amount: number) => `$${amount.toFixed(2)}`
+
+/**
+ * The figures of an Attempt against the limits it ran under. The spend is always an estimate, and
+ * one that was never reported is unknown, never nothing.
+ */
+export function attemptFigures(attempt: AttemptSource): {
+  time: string
+  spend: string
+  turns: string
+} {
+  const { minutes, usd: maxUsd, turns: maxTurns } = attempt.limits
+  const of = (value: string, limit: string | null) => (limit ? `${value} of ${limit}` : value)
+  const turns = attempt.turns ?? 0
+  return {
+    time: of(formatDuration(attempt.duration_ms), typeof minutes === 'number' ? `${minutes} min` : null),
+    spend:
+      attempt.cost_usd === null
+        ? of('unknown', typeof maxUsd === 'number' ? usd(maxUsd) : null)
+        : `${of(usd(attempt.cost_usd), typeof maxUsd === 'number' ? usd(maxUsd) : null)} (estimate)`,
+    turns:
+      typeof maxTurns === 'number'
+        ? `${turns} of ${maxTurns} turns`
+        : `${turns} ${turns === 1 ? 'turn' : 'turns'}`,
+  }
+}
+
+export type LogLine = { kind: string; text: string }
+
+/** One line of an Attempt's log, or null for an event that is not shown there. */
+export function describeEvent(event: { [key: string]: unknown }): LogLine | null {
+  const kind = String(event.kind)
+  const text = (value: unknown) => (typeof value === 'string' ? value : '')
+  switch (kind) {
+    case 'text':
+    case 'note':
+      return { kind, text: text(event.text) }
+    case 'tool_use':
+      return { kind, text: text(event.summary) }
+    case 'tool_result':
+      return { kind, text: event.status === 'error' ? 'The tool failed.' : 'The tool finished.' }
+    case 'permission_denial':
+      return { kind, text: `Denied: ${text(event.summary)}` }
+    default:
+      return null
+  }
+}
+
+export type OutlineSource = {
+  key: string
+  type: string
+  detail: string | null
+  branches: { name: string; steps: OutlineSource[] }[]
+}
+
+/** A line of the Step outline: a Step, or the name of a Condition's branch. */
+export type OutlineRow = {
+  depth: number
+  key: string
+  type: string
+  detail: string | null
+  /** Set on the line that names a branch. */
+  branch?: string
+}
+
+/** The Steps in order, each Condition followed by its branches, a level deeper each. */
+export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
+  return steps.flatMap((step) => [
+    { depth, key: step.key, type: step.type, detail: step.detail },
+    ...step.branches.flatMap((branch) => [
+      { depth: depth + 1, key: step.key, type: 'branch', detail: null, branch: branch.name },
+      ...outlineRows(branch.steps, depth + 2),
+    ]),
+  ])
+}
