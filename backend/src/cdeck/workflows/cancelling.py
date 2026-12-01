@@ -34,6 +34,7 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
     ).all()
     for step in steps:
         step.state, step.finished_at = "cancelled", now
+        step.waiting_limits = None  # a step waiting to start has no Attempt, and now none will
         db.add(step)
         for attempt in db.exec(
             select(Attempt).where(Attempt.step_id == step.id, Attempt.state == "running")

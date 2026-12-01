@@ -27,7 +27,7 @@ from test_web_push import register
 from workflow_helpers import write_workflow
 
 from cdeck.workflows import records
-from cdeck.workflows.models import Attempt
+from cdeck.workflows.models import Attempt, Step
 
 
 def hanging_run(client: TestClient, tmp_path: Path, workflows: Path, claude: Path) -> tuple:
@@ -197,6 +197,31 @@ def test_deleting_a_task_whose_run_is_at_a_gate_removes_the_run(
     assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
 
     assert client.get(f"/api/runs/{run['id']}").status_code == 404
+
+
+def test_a_queued_run_that_waits_for_the_cap_is_cancelled_with_its_waiting_step(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, _, first = hanging_run(client, tmp_path, workflows, claude)
+    other = make_task(client, project["id"], "Waits its turn")
+    waiting = dispatched(client, other["id"], "triage")
+    assert waiting["state"] == "queued"
+    assert waiting["steps"][0]["attempts"] == []
+
+    response = client.post(f"/api/runs/{waiting['id']}/cancel")
+
+    assert response.status_code == 200, response.text
+    cancelled = response.json()
+    assert (cancelled["state"], cancelled["cancelled_by"]) == ("cancelled", "user")
+    assert [s["state"] for s in cancelled["steps"]] == ["cancelled"]
+    with Session(client.app.state.engine) as db:
+        assert [s.waiting_limits for s in db.exec(select(Step)) if s.run_id == waiting["id"]] == [
+            None
+        ]
+    client.post(f"/api/runs/{first['id']}/cancel")  # which frees the cap, to no one's use
+    client.app.state.runs.look()
+    assert get_run(client, waiting["id"])["steps"][0]["attempts"] == []
+    assert client.get(f"/api/tasks/{other['id']}").json()["has_unfinished_run"] is False
 
 
 def test_a_task_in_done_takes_no_run(

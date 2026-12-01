@@ -74,6 +74,11 @@ class Step(SQLModel, table=True):
     took_otherwise: bool = False
     failure_reason: str | None = None  # a code
     failure_message: str | None = None  # for the user
+    # Of an Agent step waiting to start its next Attempt, which holds the limits that Attempt is
+    # to have, over the Workflow's own (a Retry may raise them). None otherwise.
+    waiting_limits: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 

@@ -644,6 +644,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Run
+         * @description Cancel an unfinished Run, which stops its Agent step. It is the user's doing.
+         */
+        post: operations["cancel_run_api_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/attempts/{attempt_id}/log": {
         parameters: {
             query?: never;
@@ -757,6 +777,26 @@ export interface paths {
          * @description The latest Run of each Task of the Project that has had one.
          */
         get: operations["read_run_summaries_api_projects__project_id__run_summaries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs-needing-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Runs Needing You
+         * @description The Runs that need you, across all Projects: each Task's latest Run, if it needs you.
+         */
+        get: operations["read_runs_needing_you_api_runs_needing_you_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1215,6 +1255,24 @@ export interface components {
             workflow_id: string;
             approved?: components["schemas"]["ApprovedIssue"] | null;
         };
+        /**
+         * RunNeedingYou
+         * @description A Run that needs you, for the header's `◆ n` and the list it opens.
+         */
+        RunNeedingYou: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Project Id */
+            project_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** State */
+            state: string;
+        };
         /** RunRead */
         RunRead: {
             /** Id */
@@ -1240,9 +1298,13 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at: string | null;
+            /** Cancelled By */
+            cancelled_by: string | null;
             /** Steps */
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;
+            /** Outline */
+            outline: components["schemas"]["OutlineStep"][];
         };
         /** RunRetry */
         RunRetry: {
@@ -2825,6 +2887,37 @@ export interface operations {
             };
         };
     };
+    cancel_run_api_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_attempt_log_api_runs__run_id__attempts__attempt_id__log_get: {
         parameters: {
             query?: never;
@@ -3017,6 +3110,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_runs_needing_you_api_runs_needing_you_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNeedingYou"][];
                 };
             };
         };

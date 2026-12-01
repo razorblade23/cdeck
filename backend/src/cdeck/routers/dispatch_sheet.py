@@ -8,7 +8,7 @@ from sqlmodel import col, select
 
 from cdeck.board import task_lookup, workflow_listing
 from cdeck.board.errors import NotFound
-from cdeck.board.models import Task
+from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.routers.deps import GitHubDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
@@ -96,3 +96,46 @@ def read_run_summaries(project_id: int, session: SessionDep):
             )
         )
     return summaries
+
+
+class RunNeedingYou(BaseModel):
+    """A Run that needs you, for the header's `◆ n` and the list it opens."""
+
+    run_id: int
+    task_id: int
+    project_id: int
+    task_title: str
+    workflow_name: str
+    state: str
+
+
+def needs_you(run: Run) -> bool:
+    """Whether a Run is At a Gate, Failed, or (once Runs record who cancelled them) Cancelled by
+    something other than you. The one place that decides; the frontend only shows the list.
+    """
+    return run.state in ("at_gate", "failed")
+
+
+@router.get("/runs-needing-you", response_model=list[RunNeedingYou])
+def read_runs_needing_you(session: SessionDep):
+    """The Runs that need you, across all Projects: each Task's latest Run, if it needs you."""
+    rows = session.exec(
+        select(Run, Task, Project)
+        .join(Task, col(Task.id) == col(Run.task_id))
+        .join(Project, col(Project.id) == col(Task.project_id))
+        .where(col(Project.archived).is_(False))
+        .order_by(col(Run.id))
+    )
+    latest = {run.task_id: (run, task) for run, task, _ in rows}  # the highest id of each Task wins
+    return [
+        RunNeedingYou(
+            run_id=run.id,
+            task_id=task.id,
+            project_id=task.project_id,
+            task_title=run.task_title,
+            workflow_name=run.workflow_name,
+            state=run.state,
+        )
+        for run, task in latest.values()
+        if needs_you(run)
+    ]
