@@ -88,11 +88,11 @@ _Avoid_: Focused Task, active Task
 ### Sessions
 
 **Agent**:
-The coding program that works on a Task in a Session. Claude Code is the only one so far.
+The coding program that works on a Task, in a Session or in a Run's Agent step. Claude Code is the only one so far.
 _Avoid_: Assistant, tool, model, subagent (a helper the Agent itself launches)
 
 **Session**:
-One live instance of the Agent working on a Task, which ends when the Agent exits. A Task has at most one at a time, and so does a Project unless it has Parallel Sessions on.
+One live instance of the Agent working on a Task that you attend through a Terminal, which ends when the Agent exits. A Run's Agent step is not a Session. A Task has at most one at a time, and so does a Project unless it has Parallel Sessions on.
 _Avoid_: Run, terminal
 
 **Parallel Sessions**:
@@ -146,7 +146,7 @@ A skill of the Agent that you have switched on to be offered at Start, which the
 _Avoid_: Template, preset
 
 **Resume**:
-To open a Session that continues the Task's last conversation, moving the Task into Now.
+To open a Session that continues a conversation of the Task, its last one or that of an ended Run's Agent step, moving the Task into Now.
 _Avoid_: Restart, reopen
 
 **Stop**:
@@ -174,6 +174,10 @@ _Avoid_: Execution, job
 **Dispatch**:
 To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
+
+**Cancel**:
+To end a Run by hand.
+_Avoid_: Stop (which ends a Session)
 
 **Trigger**:
 A rule in a Workflow, such as an Issue gaining a label, that begins a Run without you.
