@@ -11,7 +11,7 @@ from sqlmodel import Field, SQLModel
 from cdeck.board.models import utcnow
 
 RunState = Literal["queued", "running", "at_gate", "completed", "failed", "cancelled"]
-StepState = Literal["running", "succeeded", "failed", "cancelled"]
+StepState = Literal["running", "succeeded", "failed", "cancelled", "skipped"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
@@ -56,16 +56,19 @@ class Run(SQLModel, table=True):
 
 
 class Step(SQLModel, table=True):
-    """A Step the Run has reached."""
+    """A Step the Run has reached, or one a Condition passed by, which is Skipped."""
 
     id: int | None = Field(default=None, primary_key=True)
     run_id: int = Field(foreign_key="run.id", index=True)
     key: str  # its `id` in the Workflow file
-    position: int  # among the steps of the file, from 0
+    position: int  # in the order the Run recorded its Steps, from 0
     type: str
     state: str = "running"
     # What an Agent step returned, as its `output` schema describes.
     output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    # Of a Condition step: the case it matched, or None with took_otherwise where none did.
+    branch: str | None = None
+    took_otherwise: bool = False
     failure_reason: str | None = None  # a code
     failure_message: str | None = None  # for the user
     started_at: datetime = Field(default_factory=utcnow)
