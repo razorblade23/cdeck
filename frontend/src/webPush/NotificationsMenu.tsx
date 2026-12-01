@@ -63,6 +63,7 @@ export function NotificationsMenu() {
       {open && (
         <section
           ref={panel}
+          className="popover"
           aria-label="Notifications"
           style={{
             position: 'absolute',
@@ -70,10 +71,6 @@ export function NotificationsMenu() {
             zIndex: LAYERS.headerMenu,
             width: '20rem',
             maxWidth: '80vw',
-            background: 'Canvas',
-            border: '1px solid #8884',
-            borderRadius: 6,
-            boxShadow: '0 4px 16px #0004',
             padding: '0.75rem',
           }}
         >

@@ -30,8 +30,7 @@ type Props = {
 const BESIDE_BOARD: CSSProperties = {
   width: '22rem',
   flexShrink: 0,
-  borderLeft: '1px solid #8884',
-  paddingLeft: '1rem',
+  padding: '1rem',
 }
 
 const FULL_SCREEN: CSSProperties = {
@@ -41,7 +40,6 @@ const FULL_SCREEN: CSSProperties = {
   overflowY: 'auto',
   overscrollBehavior: 'contain',
   overflowWrap: 'anywhere',
-  background: 'Canvas',
   padding: '1rem',
 }
 
@@ -99,7 +97,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
   return (
     <aside
       aria-label="Task details"
-      className={narrow ? 'fits-phone' : undefined}
+      className={narrow ? 'task-panel fits-phone' : 'task-panel'}
       style={narrow ? FULL_SCREEN : BESIDE_BOARD}
     >
       <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
@@ -207,7 +205,7 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
   return (
     <section aria-label="Worktree" style={{ display: 'grid', gap: 4, marginBottom: '0.75rem' }}>
       {task.worktree_unfinished && (
-        <p role="status" style={{ margin: 0, fontWeight: 'bold' }}>
+        <p role="status" className="warning" style={{ margin: 0, fontWeight: 'bold' }}>
           This Worktree holds unfinished work, so it was kept.
         </p>
       )}

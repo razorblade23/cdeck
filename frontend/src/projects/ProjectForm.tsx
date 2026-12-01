@@ -70,7 +70,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
         />
       </label>
       {droppedRepo && (
-        <p role="status" style={{ color: 'darkorange', margin: 0 }}>
+        <p role="status" className="warning" style={{ margin: 0 }}>
           Saving unlinks {droppedRepo}: this Project&apos;s Linked Tasks become Local Tasks, and its
           dismissed Issues and Sync status are forgotten.
         </p>
@@ -125,7 +125,7 @@ function ParallelSessionsSwitch(props: {
       </label>
       <small>Each Task&apos;s Sessions run in a Worktree of its own, on its own branch.</small>
       {availability.data && !availability.data.available && (
-        <small role="status" style={{ overflowWrap: 'anywhere' }}>
+        <small role="status" className="warning" style={{ overflowWrap: 'anywhere' }}>
           Unavailable for the saved working directory: {reason}
         </small>
       )}

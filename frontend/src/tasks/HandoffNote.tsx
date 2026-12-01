@@ -72,7 +72,7 @@ export function HandoffNoteSection({
       <h3 style={{ fontSize: '0.85rem', margin: 0 }}>
         Handoff note
         {note && (
-          <small style={{ marginLeft: 8, fontWeight: 'normal', opacity: 0.7 }}>
+          <small className="muted" style={{ marginLeft: 8, fontWeight: 'normal' }}>
             {note.is_excerpt && <ExcerptMark />}
             <Elapsed since={note.at} /> ago
           </small>
