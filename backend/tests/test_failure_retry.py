@@ -1,0 +1,156 @@
+"""A failed Step fails the Run, and Retry from it begins a new Attempt (ADR-0013, ADR-0015)."""
+
+from pathlib import Path
+
+import stand_in_claude
+from fake_github import FakeGitHub
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from run_helpers import (
+    GOOD_OUTPUT,
+    TRIAGE,
+    TRIAGE_LOCAL,
+    approved_text,
+    dispatched,
+    finished,
+    get_run,
+)
+from test_agent_step_runs import linked_task, succeeds
+from test_projects import make_project
+from test_sync import REPO
+from test_tasks import make_task
+from workflow_helpers import write_workflow
+
+FAILS_ON_LINE = "    changes_files: false\n    fails_on: {{outcome: [needs_info]}}\n"
+FAILS_ON = TRIAGE_LOCAL.replace("    changes_files: false\n", FAILS_ON_LINE)
+FAILS_ON_LINKED = TRIAGE.replace("    changes_files: false\n", FAILS_ON_LINE)
+
+
+def retry(client: TestClient, run_id: int, **body) -> Response:
+    return client.post(f"/api/runs/{run_id}/retry", json=body)
+
+
+def failed_run(client: TestClient, tmp_path: Path, workflows: Path, claude: Path) -> dict:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", FAILS_ON, projects="mine")
+    task = make_task(client, project["id"])
+    succeeds(claude)
+    return finished(client, dispatched(client, task["id"], "triage")["id"])
+
+
+def test_an_outcome_named_in_fails_on_fails_the_step_and_the_run_and_says_why(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+
+    assert done["state"] == "failed"
+    [step] = done["steps"]
+    assert (step["state"], step["failure_reason"]) == ("failed", "fails_on")
+    assert "outcome" in step["failure_message"] and "needs_info" in step["failure_message"]
+    assert step["attempts"][0]["state"] == "failed"
+    assert step["output"] == GOOD_OUTPUT  # kept, to show what the Agent said
+
+
+def test_an_outcome_not_named_in_fails_on_goes_on(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", FAILS_ON, projects="mine")
+    task = make_task(client, project["id"])
+    succeeds(claude, {"outcome": "ready_for_agent", "comment": "ok"})
+
+    done = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert done["state"] == "completed"
+
+
+def test_retry_begins_a_new_attempt_with_its_own_conversation_and_raised_limits(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+    client.app.state.runs.look()
+    assert len(stand_in_claude.calls(claude)) == 1  # nothing retried by itself
+    succeeds(claude, {"outcome": "ready_for_agent", "comment": "ok"})
+
+    response = retry(client, done["id"], limits={"usd": 9.5, "minutes": 60})
+
+    assert response.status_code == 200, response.text
+    running = response.json()
+    assert running["state"] == "running"
+    [step] = running["steps"]
+    assert (step["state"], step["failure_reason"], step["output"]) == ("running", None, None)
+    first, second = step["attempts"]
+    assert (first["number"], first["state"]) == (1, "failed")
+    assert (second["number"], second["state"]) == (2, "running")
+    assert second["conversation_id"] != first["conversation_id"]
+    assert (second["limits"]["usd"], second["limits"]["minutes"]) == (9.5, 60)
+    assert first["limits"]["usd"] == 5.0
+
+    again = finished(client, done["id"])
+
+    assert again["state"] == "completed"
+    assert [a["state"] for a in again["steps"][0]["attempts"]] == ["failed", "succeeded"]
+    assert again["steps"][0]["attempts"][1]["cost_usd"] == 0.0123
+    assert len(stand_in_claude.calls(claude)) == 2
+
+
+def test_retry_without_new_limits_keeps_those_the_attempt_had(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+
+    running = retry(client, done["id"]).json()
+
+    assert running["steps"][0]["attempts"][1]["limits"] == done["steps"][0]["attempts"][0]["limits"]
+
+
+def test_retry_refuses_non_positive_limits_and_a_run_that_has_not_failed(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+
+    assert retry(client, done["id"], limits={"usd": 0}).status_code == 422
+    assert retry(client, done["id"], limits={"minutes": -1}).status_code == 422
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    assert retry(client, done["id"]).status_code == 200
+    again = retry(client, done["id"])
+    assert (again.status_code, again.json()["reason"]) == (409, "run_not_failed")
+    assert retry(client, 999).status_code == 404
+
+
+def test_retry_refuses_while_the_task_has_another_unfinished_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    dispatched(client, done["task_id"], "triage")
+
+    response = retry(client, done["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "run_unfinished")
+    assert get_run(client, done["id"])["state"] == "failed"
+
+
+def test_retry_on_a_linked_task_is_an_approval_that_checks_the_issue_as_dispatch_does(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    task = linked_task(client, github, tmp_path)
+    write_workflow(workflows, "triage", FAILS_ON_LINKED, projects="alpha")
+    succeeds(claude)
+    run = dispatched(client, task["id"], "triage", approved_text("issue 1", ""))
+    assert finished(client, run["id"])["state"] == "failed"
+
+    no_approval = retry(client, run["id"])
+    assert (no_approval.status_code, no_approval.json()["reason"]) == (422, "approval_required")
+    github.edit_issue(REPO, 1, body="Changed after the failure")
+    stale = retry(client, run["id"], approved=approved_text("issue 1", ""))
+    assert (stale.status_code, stale.json()["reason"]) == (409, "issue_changed")
+    assert get_run(client, run["id"])["state"] == "failed"
+    assert len(stand_in_claude.calls(claude)) == 1
+
+    succeeds(claude, {"outcome": "ready_for_agent", "comment": "ok"})
+    ok = retry(client, run["id"], approved=approved_text("issue 1", "Changed after the failure"))
+
+    assert ok.status_code == 200, ok.text
+    assert finished(client, run["id"])["state"] == "completed"
+    assert "Changed after the failure" in stand_in_claude.calls(claude)[1]["stdin"]

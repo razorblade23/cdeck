@@ -664,6 +664,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Run
+         * @description Retry the failed Run from its failed Step: a new Attempt, which is an Approval.
+         */
+        post: operations["retry_run_api_runs__run_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/workflows/{workflow_id}/sheet": {
         parameters: {
             query?: never;
@@ -1108,6 +1128,18 @@ export interface components {
             endpoint: string;
             keys: components["schemas"]["PushSubscriptionKeys"];
         };
+        /**
+         * RaisedLimits
+         * @description What a Retry may set for its Attempt; a limit left out stays as the last Attempt had it.
+         */
+        RaisedLimits: {
+            /** Minutes */
+            minutes?: number | null;
+            /** Usd */
+            usd?: number | null;
+            /** Turns */
+            turns?: number | null;
+        };
         /** RunDispatch */
         RunDispatch: {
             /** Workflow Id */
@@ -1141,6 +1173,12 @@ export interface components {
             finished_at: string | null;
             /** Steps */
             steps: components["schemas"]["StepRead"][];
+        };
+        /** RunRetry */
+        RunRetry: {
+            /** @default {} */
+            limits: components["schemas"]["RaisedLimits"];
+            approved?: components["schemas"]["ApprovedIssue"] | null;
         };
         /**
          * RunSummary
@@ -2736,6 +2774,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_run_api_runs__run_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunRetry"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
                 };
             };
             /** @description Validation Error */

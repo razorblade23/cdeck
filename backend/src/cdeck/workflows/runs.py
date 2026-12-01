@@ -48,6 +48,7 @@ FAILURE_TEXT = {
     "interrupted": "The step was interrupted before it finished, such as by a reboot.",
     "stopped_by_plan_limit": "The Agent could not go on because a Plan limit was reached.",
     "output_not_matching_schema": "What the Agent returned does not match the step's output.",
+    "fails_on": "The step's outcome is one the Workflow says fails it.",
     "condition_without_value": "The Condition reads a value that there is none of.",
     "prompt_not_rendered": "The step's text names a value that there is none of.",
 }
@@ -105,6 +106,19 @@ def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
         return None
     where = "".join(f"[{part}]" for part in error.absolute_path)
     return f"{where}: {error.message}" if where else error.message
+
+
+def fails_on_problem(fails_on: dict[str, list[str]] | None, output: Any) -> str | None:
+    """Which field of the output has a value the step's `fails_on` names, in words, or None.
+
+    Values are matched as text, as a Condition matches its cases.
+    """
+    if not fails_on or not isinstance(output, dict):
+        return None
+    for field, values in fails_on.items():
+        if field in output and rendering.as_text(output[field]) in values:
+            return f"{field} is {rendering.as_text(output[field])}."
+    return None
 
 
 class Runs:
@@ -195,6 +209,79 @@ class Runs:
         if task.id in unfinished_task_ids(db):
             raise _already_has_a_run()
 
+    # --- Retry ---------------------------------------------------------------------------
+
+    def retry(
+        self,
+        db: Session,
+        github: GitHub,
+        run_id: int,
+        limits: dict[str, Any],
+        approved: approval.Approved | None,
+    ) -> None:
+        """Begin a new Attempt of the Step that failed the Run, which the user approved by
+        Retrying: a Linked Task's Issue is read again and must be as approved, and that text is
+        what the Run then holds. `limits` raise (or set) what the Attempt may spend.
+
+        Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
+        """
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        task = get_task(db, run.task_id)
+        issue = None
+        if run.issue_number is not None:
+            if task.issue_number != run.issue_number:
+                raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
+            repo = require_repo(get_project(db, task.project_id))
+            number = run.issue_number
+            db.commit()  # no transaction stays open while GitHub is read
+            issue = approval.read_issue(github, repo, number)
+            approval.check_approved(issue, approved)
+
+        lock_out_other_changes(db)
+        db.refresh(run)
+        task = get_task(db, run.task_id)
+        if run.state != "failed":
+            raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
+        if task.issue_number != run.issue_number:
+            raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+        self._check_task(db, task)
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
+        )
+        step = next(s for s in steps if s.state == "failed")
+        if step.type != "agent":
+            raise RuleViolation("step_not_retryable", "Only an Agent step can be retried.")
+        last = db.exec(
+            select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
+        ).first()
+        base = last.limits if last is not None else DEFAULT_LIMITS
+        if issue is not None:
+            run.task_title = issue.title
+            run.issue_title, run.issue_body = issue.title, issue.body
+            run.issue_comments = issue.as_comments()
+        step.state, step.finished_at = "running", None
+        step.failure_reason = step.failure_message = step.output = None
+        run.state, run.finished_at = "running", None
+        try:
+            db.flush()
+        except IntegrityError as error:  # an unfinished Run another request began meanwhile
+            db.rollback()
+            raise _already_has_a_run() from error
+        self._launch(
+            db,
+            run,
+            task,
+            step,
+            _definition(run, step.key),
+            steps,
+            (last.number if last else 0) + 1,
+            {**base, **limits},
+        )
+        db.commit()
+        self._changed()
+
     # --- carrying a Run on ---------------------------------------------------------------
 
     def look(self) -> None:
@@ -272,17 +359,34 @@ class Runs:
             if not self._take_branch(db, run, step, definition, steps):
                 return
         db.flush()
-        assert step.id is not None
-        values = self._values(run, steps)
+        self._launch(db, run, task, step, definition, steps, 1, {})
+
+    def _launch(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+    ) -> None:
+        """Begin Attempt `number` of an Agent step, in a conversation of its own, under its
+        limits as the Workflow gives them with `limits` raised or set over them.
+        """
+        assert run.id is not None and step.id is not None
+        values = self._values(run, [s for s in steps if s is not step])
         try:
             request = self._request(db, run, task, definition, values)
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
-        directory = records.attempt_directory(run.id, step.id, 1)
+        request["limits"] = {**request["limits"], **limits}
+        directory = records.attempt_directory(run.id, step.id, number)
         attempt = Attempt(
             step_id=step.id,
-            number=1,
+            number=number,
             conversation_id=request["conversation_id"],
             directory=str(directory),
             limits=request["limits"],
@@ -388,8 +492,12 @@ class Runs:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
                 self._fail_step(run, step, "output_not_matching_schema", problem)
                 return
-            attempt.state = "succeeded"
             step.output = output
+            if (failing := fails_on_problem(definition.get("fails_on"), output)) is not None:
+                attempt.state, attempt.reason = "failed", "fails_on"
+                self._fail_step(run, step, "fails_on", failing)
+                return
+            attempt.state = "succeeded"
             step.state, step.finished_at = "succeeded", utcnow()
             self._begin_next(db, run, get_task(db, run.task_id))
         elif result == "cancelled":

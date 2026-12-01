@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import NotFound
@@ -31,6 +31,20 @@ class ApprovedIssue(BaseModel):
 class RunDispatch(BaseModel):
     workflow_id: str
     # Needed for a Linked Task, and ignored for a Local one.
+    approved: ApprovedIssue | None = None
+
+
+class RaisedLimits(BaseModel):
+    """What a Retry may set for its Attempt; a limit left out stays as the last Attempt had it."""
+
+    minutes: float | None = Field(default=None, gt=0)
+    usd: float | None = Field(default=None, gt=0)
+    turns: int | None = Field(default=None, ge=1)
+
+
+class RunRetry(BaseModel):
+    limits: RaisedLimits = RaisedLimits()
+    # Needed for a Linked Task, as at Dispatch, since Retrying is an Approval too.
     approved: ApprovedIssue | None = None
 
 
@@ -110,18 +124,22 @@ def _get_run(db: Session, run_id: int) -> Run:
     return run
 
 
+def _approved(issue: ApprovedIssue | None) -> approval.Approved | None:
+    if issue is None:
+        return None
+    return approval.Approved(
+        title=issue.title,
+        body=issue.body or "",
+        comments=tuple((c.author, c.text) for c in issue.comments),
+    )
+
+
 @router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=201)
 def dispatch_run(
     task_id: int, body: RunDispatch, session: SessionDep, github: GitHubDep, runs: RunsDep
 ):
     """Dispatch a Workflow on the Task, which is the Approval of a Run."""
-    approved = None
-    if body.approved is not None:
-        approved = approval.Approved(
-            title=body.approved.title,
-            body=body.approved.body or "",
-            comments=tuple((c.author, c.text) for c in body.approved.comments),
-        )
+    approved = _approved(body.approved)
     run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved)
     return read_run(session, _get_run(session, run_id))
 
@@ -147,3 +165,16 @@ def get_attempt_log(run_id: int, attempt_id: int, session: SessionDep):
     if attempt is None or step is None or step.run_id != run_id:
         raise NotFound("attempt_not_found", f"Run {run_id} has no Attempt {attempt_id}.")
     return EventsRead(events=records.read_events(Path(attempt.directory)))
+
+
+@router.post("/runs/{run_id}/retry", response_model=RunRead)
+def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDep, runs: RunsDep):
+    """Retry the failed Run from its failed Step: a new Attempt, which is an Approval."""
+    runs.retry(
+        session,
+        github,
+        run_id,
+        body.limits.model_dump(exclude_none=True),
+        _approved(body.approved),
+    )
+    return read_run(session, _get_run(session, run_id))
