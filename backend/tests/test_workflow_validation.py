@@ -69,6 +69,14 @@ def test_the_reference_pipeline_is_valid(
         (HEAD + "steps:\n  - {id: a, type: agent, bash: ls}\n", "bash"),
         (HEAD + "steps:\n  - {id: a, type: agent, mcp: {}}\n", "mcp"),
         (HEAD + "grants:\n  g: {sandbox: false}\nsteps:\n" + GATE, "sandbox"),
+        (HEAD + "grants:\n  g: {mcp_servers: {x: {}}}\nsteps:\n" + GATE, "mcp_servers"),
+        (HEAD + "grants:\n  g: {env: {TOKEN: x}}\nsteps:\n" + GATE, "env"),
+        (HEAD + "grants:\n  g: {token: abc}\nsteps:\n" + GATE, "token"),
+        (HEAD + "grants:\n  g: {usd: 100}\nsteps:\n" + GATE, "usd"),
+        (HEAD + "grants:\n  g: {minutes: 999}\nsteps:\n" + GATE, "minutes"),
+        (HEAD + "grants:\n  g: {unsandboxed: true}\nsteps:\n" + GATE, "unsandboxed"),
+        (HEAD + "grants:\n  g: {domains: pypi.org}\nsteps:\n" + GATE, "domains"),
+        (HEAD + "grants:\n  g: {command_minutes: 0}\nsteps:\n" + GATE, "command_minutes"),
         (HEAD + "steps:\n  - {id: a, type: agent, limits: {minutes: 0}}\n", "minutes"),
         (HEAD + "steps:\n  - {id: a, type: condition, value: x.y, cases: {k: []}}\n", "otherwise"),
     ],
@@ -160,6 +168,20 @@ def test_yes_and_no_are_text_and_not_booleans(
     entry = only_entry(client, tmp_path, workflows, text)
 
     assert entry["unusable_reason"] is None
+
+
+def test_a_step_may_name_several_grants(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    text = (
+        HEAD
+        + "grants:\n  a: {domains: [pypi.org]}\n  b: {web_tools: true}\n"
+        + "steps:\n  - {id: s, type: agent, changes_files: false, grants: [a, b]}\n"
+    )
+
+    entry = only_entry(client, tmp_path, workflows, text)
+
+    assert entry["usable"] is True
 
 
 def test_the_published_schema_is_itself_a_valid_json_schema() -> None:
