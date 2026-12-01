@@ -111,7 +111,7 @@ def test_a_label_the_repo_lacks_fails_the_step_before_anything_is_written(
     assert github.writes == []
 
 
-def test_a_task_no_longer_on_an_open_issue_fails_the_step_and_writes_nothing(
+def test_an_issue_closed_before_the_step_writes_cancels_the_run_and_writes_nothing(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
     project, _, run = issue_run(client, github, tmp_path, workflows)
@@ -120,8 +120,8 @@ def test_a_task_no_longer_on_an_open_issue_fails_the_step_and_writes_nothing(
 
     done = finished(client, run["id"])
 
-    assert done["state"] == "failed"
-    assert done["steps"][0]["failure_reason"] == "issue_not_writable"
+    # The close moves the Task to Done, which Cancels its Run (#230) before the step could fail.
+    assert (done["state"], done["cancelled_by"]) == ("cancelled", "task_done")
     assert github.writes == []
 
 
