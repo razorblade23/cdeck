@@ -12,6 +12,9 @@ from typing import Any
 from cdeck import data_dir
 from cdeck.agents import supervisor
 
+# What the user's Cancel writes in the `cancel` file; anything else is cdeck's own doing.
+USER_CANCEL = "you"
+
 # Children cdeck started and has not yet seen end, which it reaps so that none stays a zombie.
 _children: list[subprocess.Popen] = []
 
@@ -103,3 +106,13 @@ def read_events(directory: Path) -> list[dict[str, Any]]:
         if isinstance(event, dict):
             events.append(event)
     return events
+
+
+def cancelled_by_user(directory: Path) -> bool:
+    """Whether the `cancel` file that ended the Attempt says the user asked for it, as opposed to
+    cdeck, for a rule of its own (the supervisor looks only for the file, not what it holds).
+    """
+    try:
+        return (directory / "cancel").read_text(encoding="utf-8").strip() == USER_CANCEL
+    except OSError:
+        return False

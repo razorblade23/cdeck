@@ -5,6 +5,7 @@ from pathlib import Path
 
 import stand_in_claude
 from fake_github import FakeGitHub
+from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from run_helpers import (
@@ -18,8 +19,10 @@ from run_helpers import (
 )
 from sqlmodel import Session, select
 from test_projects import make_project
+from test_run_notifications import sent
 from test_sync import REPO, make_synced_project, sync
 from test_tasks import make_task
+from test_web_push import register
 from workflow_helpers import write_workflow
 
 from cdeck.workflows import records
@@ -100,6 +103,55 @@ def test_moving_a_task_to_done_cancels_its_run_as_not_the_users_doing(
     after = get_run(client, run["id"])
     assert (after["state"], after["cancelled_by"]) == ("cancelled", "task_done")
     assert (attempt_directory(run) / "cancel").exists()
+
+
+def test_the_cancel_file_says_you_for_the_user_and_otherwise_what_cancelled_it(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, _, mine = hanging_run(client, tmp_path, workflows, claude)
+    client.post(f"/api/runs/{mine['id']}/cancel")
+    assert (attempt_directory(mine) / "cancel").read_text() == "you"
+
+    other = make_task(client, project["id"], "Other")
+    theirs = dispatched(client, other["id"], "triage")
+    moved(client, other["id"], "done")
+    assert (attempt_directory(theirs) / "cancel").read_text() == "task_done"
+
+
+def test_a_run_cancelled_by_its_task_going_to_done_sends_a_notification(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    _, task, run = hanging_run(client, tmp_path, workflows, claude)
+
+    moved(client, task["id"], "done")
+
+    [message] = sent(push_sender)
+    assert (message["event"], message["run_id"], message["task_id"]) == (
+        "cancelled",
+        run["id"],
+        task["id"],
+    )
+
+
+def test_a_run_you_cancel_sends_no_notification(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    _, _, run = hanging_run(client, tmp_path, workflows, claude)
+    client.post(f"/api/runs/{run['id']}/cancel")
+    client.app.state.runs.look()
+    time.sleep(0.3)
+
+    assert push_sender.sent == []
 
 
 def test_a_task_in_done_takes_no_run(

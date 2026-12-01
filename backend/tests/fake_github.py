@@ -1,4 +1,4 @@
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict, fields, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -40,6 +40,11 @@ class FakeGitHub:
         # Runs once, when the text of an open Issue in the next answer is first read, which a
         # Sync or link does while writing it to a Task.
         self.during_write: Callable[[], object] | None = None
+        # Labels a repo has beyond those on its Issues.
+        self._labels: dict[str, set[str]] = {}
+        # Every write made, in order: ("add_labels" | "remove_labels", repo, number, labels) or
+        # ("post_comment", repo, number, body).
+        self.writes: list[tuple] = []
 
     def open_issue(
         self,
@@ -51,6 +56,7 @@ class FakeGitHub:
     ) -> None:
         url = f"https://github.com/{repo}/issues/{number}"
         self._open.setdefault(repo, {})[number] = Issue(number, title, body, labels, url)
+        self._labels.setdefault(repo, set()).update(labels)  # a label outlives its use
 
     def edit_issue(self, repo: str, number: int, **changes: Any) -> None:
         """Edit an Issue, open or closed."""
@@ -156,3 +162,55 @@ class FakeGitHub:
 
         issues = tuple(_WatchedIssue(issue, on_read) for issue in snapshot.open_issues)
         return replace(snapshot, open_issues=issues)
+
+    # --- writes, which only an Issue step makes ---------------------------------------------
+
+    def define_labels(self, repo: str, *names: str) -> None:
+        """Give the repo labels that no Issue need carry."""
+        self._labels.setdefault(repo, set()).update(names)
+
+    def repo_labels(self, repo: str) -> frozenset[str]:
+        self._fail_if_asked(repo)
+        on_issues = {
+            label
+            for issues in (self._open.get(repo, {}), self._closed.get(repo, {}))
+            for issue in issues.values()
+            for label in issue.labels
+        }
+        return frozenset(on_issues | self._labels.get(repo, set()))
+
+    def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
+        self._fail_if_asked(repo)
+        self.writes.append(("add_labels", repo, number, tuple(labels)))
+        current = self._issue(repo, number).labels
+        self.edit_issue(repo, number, labels=(*current, *(x for x in labels if x not in current)))
+
+    def remove_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
+        self._fail_if_asked(repo)
+        self.writes.append(("remove_labels", repo, number, tuple(labels)))
+        kept = tuple(x for x in self._issue(repo, number).labels if x not in labels)
+        self.edit_issue(repo, number, labels=kept)
+
+    def post_comment(self, repo: str, number: int, body: str) -> None:
+        self._fail_if_asked(repo)
+        self._issue(repo, number)
+        self.writes.append(("post_comment", repo, number, body))
+        self.comment(repo, number, body, author="me")
+
+    def _issue(self, repo: str, number: int) -> Issue:
+        found = self._open.get(repo, {}).get(number) or self._closed.get(repo, {}).get(number)
+        if found is None:
+            raise GitHubError(f"#{number} is not an Issue in {repo}.")
+        return found
+
+    def _fail_if_asked(self, repo: str) -> None:
+        if repo in self.crashes:
+            raise self.crashes[repo]
+        if self.failure is not None:
+            raise GitHubError(self.failure)
+
+    def is_open(self, repo: str, number: int) -> bool:
+        return number in self._open.get(repo, {})
+
+    def labels_of(self, repo: str, number: int) -> tuple[str, ...]:
+        return self._issue(repo, number).labels

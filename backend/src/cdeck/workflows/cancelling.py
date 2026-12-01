@@ -18,6 +18,10 @@ USER = "user"
 TASK_DONE = "task_done"
 TASK_DELETED = "task_deleted"
 
+# What `Session.info` holds, as (run id, task id), for each Run cancelled by something other than
+# the user in a transaction: a Notification is due once that commits (see Runs).
+NOTIFY_KEY = "cancelled_runs_to_notify"
+
 
 def cancel_run(db: Session, run: Run, by: str) -> None:
     """End an unfinished Run: its step is told to stop, and the Run, that Step and its Attempt are
@@ -32,11 +36,13 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
         for attempt in db.exec(
             select(Attempt).where(Attempt.step_id == step.id, Attempt.state == "running")
         ):
-            _tell_to_stop(attempt)
+            _tell_to_stop(attempt, by)
             attempt.state, attempt.finished_at = "cancelled", now
             db.add(attempt)
     run.state, run.finished_at, run.cancelled_by = "cancelled", now, by
     db.add(run)
+    if by not in (USER, TASK_DELETED):  # a deleted Task has nothing a Notification could open
+        db.info.setdefault(NOTIFY_KEY, []).append((run.id, run.task_id))
 
 
 def cancel_unfinished_runs(db: Session, task_id: int, by: str) -> None:
@@ -82,7 +88,10 @@ def project_has_unfinished_run(db: Session, project_id: int) -> bool:
     return db.exec(query).first() is not None
 
 
-def _tell_to_stop(attempt: Attempt) -> None:
+def _tell_to_stop(attempt: Attempt, by: str) -> None:
     directory = Path(attempt.directory)
     if directory.is_dir():
-        (directory / "cancel").write_text("", encoding="utf-8")
+        # The file says who asked for it, which the observer reads to know whether to notify.
+        (directory / "cancel").write_text(
+            records.USER_CANCEL if by == USER else by, encoding="utf-8"
+        )
