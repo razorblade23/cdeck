@@ -169,28 +169,29 @@ def _meaning_problem(document: dict, project_names: Collection[str]) -> str | No
             "`projects` names " + ", ".join(f"{p!r}" for p in unknown) + ", which is not a Project."
         )
     ids: set[str] = set()
-    for step in _walk(document["steps"]):
+    for step in walk(document["steps"]):
         if step["id"] in ids:
             return f"Step id {step['id']!r} is used more than once."
         ids.add(step["id"])
     grants = document.get("grants", {})
-    for step in _walk(document["steps"]):
+    for step in walk(document["steps"]):
         for name in step.get("grants", []):
             if name not in grants:
                 return f"Step {step['id']!r} uses grants {name!r}, which the file doesn't define."
-    for step in _walk(document["steps"]):
+    for step in walk(document["steps"]):
         for label in (*step.get("add", []), *step.get("remove", [])):
             if REFERENCE.search(label):
                 return f"Step {step['id']!r} names the label {label!r}: labels are literal."
     return _reference_problem(document["steps"], {})
 
 
-def _walk(steps: list[dict]) -> Iterator[dict]:
+def walk(steps: list[dict]) -> Iterator[dict]:
+    """Every Step of the tree, a Condition before the Steps of its branches."""
     for step in steps:
         yield step
         if step["type"] == "condition":
             for branch in (*step["cases"].values(), step["otherwise"]):
-                yield from _walk(branch)
+                yield from walk(branch)
 
 
 def _reference_problem(steps: list[dict], known: dict[str, dict[str, Any]]) -> str | None:
@@ -258,11 +259,23 @@ def _check_condition(step: dict, known: dict[str, dict[str, Any]]) -> str | None
         schema_of_field.get("enum"), list
     ):
         return f"Condition {step['id']!r} reads {step['value']!r}, which must be a required `enum`."
+    values = [_enum_text(v) for v in schema_of_field["enum"]]
+    strays = [str(key) for key in step["cases"] if _enum_text(key) not in values]
+    if strays:
+        return (
+            f"Condition {step['id']!r} has the case {strays[0]!r}, which is not a value of the "
+            f"`enum` of {step['value']!r}."
+        )
     return None
 
 
+def _enum_text(value: Any) -> str:
+    """A value as a Condition matches it, which is by its text."""
+    return ("true" if value else "false") if isinstance(value, bool) else str(value)
+
+
 def _uses_issue(steps: list[dict]) -> bool:
-    for step in _walk(steps):
+    for step in walk(steps):
         if step["type"] == "issue":
             return True
         if any(m.group(1).strip() == "issue" for t in _texts(step) for m in REFERENCE.finditer(t)):
@@ -271,4 +284,4 @@ def _uses_issue(steps: list[dict]) -> bool:
 
 
 def _changes_files(steps: list[dict]) -> bool:
-    return any(s["type"] == "agent" and s.get("changes_files", True) for s in _walk(steps))
+    return any(s["type"] == "agent" and s.get("changes_files", True) for s in walk(steps))

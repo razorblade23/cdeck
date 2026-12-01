@@ -1121,6 +1121,10 @@ export interface components {
             output: {
                 [key: string]: unknown;
             } | null;
+            /** Branch */
+            branch: string | null;
+            /** Took Otherwise */
+            took_otherwise: boolean;
             /** Failure Reason */
             failure_reason: string | null;
             /** Failure Message */

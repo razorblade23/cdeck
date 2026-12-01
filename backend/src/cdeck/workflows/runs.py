@@ -48,6 +48,7 @@ FAILURE_TEXT = {
     "interrupted": "The step was interrupted before it finished, such as by a reboot.",
     "stopped_by_plan_limit": "The Agent could not go on because a Plan limit was reached.",
     "output_not_matching_schema": "What the Agent returned does not match the step's output.",
+    "condition_without_value": "The Condition reads a value that there is none of.",
     "prompt_not_rendered": "The step's text names a value that there is none of.",
 }
 
@@ -61,10 +62,13 @@ def unfinished_task_ids(db: Session) -> set[int]:
 def unsupported_reason(workflow: files.WorkflowFile) -> str | None:
     """Why the engine, as built so far, can't carry out the Workflow, or None where it can."""
     assert workflow.document is not None
-    for step in workflow.document["steps"]:
-        if step["type"] != "agent":
-            return f"Step {step['id']!r} is of a kind that is not built yet: only Agent steps are."
-        if step.get("changes_files", True):
+    for step in files.walk(workflow.document["steps"]):
+        if step["type"] not in ("agent", "condition"):
+            return (
+                f"Step {step['id']!r} is of a kind that is not built yet: "
+                "only Agent and Condition steps are."
+            )
+        if step["type"] == "agent" and step.get("changes_files", True):
             return f"Step {step['id']!r} changes files, which is not built yet."
     return None
 
@@ -248,16 +252,25 @@ class Runs:
     def _begin_next(self, db: Session, run: Run, task: Task) -> None:
         """Reach the Run's next Step, or complete it if there is none."""
         assert run.id is not None
-        steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
-        definitions = run.workflow["steps"]
-        if len(steps) >= len(definitions):
-            run.state = "completed"
-            run.finished_at = utcnow()
-            return
-        definition = definitions[len(steps)]
-        run.state = "running"
-        step = Step(run_id=run.id, key=definition["id"], position=len(steps), type="agent")
-        db.add(step)
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+        )
+        while True:
+            definition = _next_definition(run.workflow["steps"], steps)
+            if definition is None:
+                run.state = "completed"
+                run.finished_at = utcnow()
+                return
+            run.state = "running"
+            step = Step(
+                run_id=run.id, key=definition["id"], position=len(steps), type=definition["type"]
+            )
+            db.add(step)
+            steps.append(step)
+            if definition["type"] != "condition":
+                break
+            if not self._take_branch(db, run, step, definition, steps):
+                return
         db.flush()
         assert step.id is not None
         values = self._values(run, steps)
@@ -282,6 +295,45 @@ class Runs:
             attempt.state, attempt.reason = "failed", "error_result"
             attempt.finished_at = utcnow()
             self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
+
+    def _take_branch(
+        self, db: Session, run: Run, step: Step, definition: dict[str, Any], steps: list[Step]
+    ) -> bool:
+        """Settle a Condition step: match its value exactly against its cases, and record the
+        Steps of the branches not taken as Skipped. False where the Run failed instead.
+        """
+        value = self._values(run, steps).get(definition["value"])
+        if value is None:
+            self._fail_step(
+                run, step, "condition_without_value", f"{definition['value']} has no value."
+            )
+            return False
+        text = rendering.as_text(value)
+        taken: list[dict[str, Any]] | None = None
+        not_taken: list[dict[str, Any]] = []
+        for case, branch in definition["cases"].items():
+            if taken is None and rendering.as_text(case) == text:
+                step.branch, taken = rendering.as_text(case), branch
+            else:
+                not_taken += branch
+        if taken is None:
+            step.took_otherwise, taken = True, definition["otherwise"]
+        else:
+            not_taken += definition["otherwise"]
+        step.state, step.finished_at = "succeeded", utcnow()
+        for skipped in files.walk(not_taken):
+            steps.append(
+                Step(
+                    run_id=step.run_id,
+                    key=skipped["id"],
+                    position=len(steps),
+                    type=skipped["type"],
+                    state="skipped",
+                    finished_at=utcnow(),
+                )
+            )
+            db.add(steps[-1])
+        return True
 
     def _values(self, run: Run, steps: list[Step]) -> dict[str, Any]:
         """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave."""
@@ -331,7 +383,7 @@ class Runs:
         result = outcome.get("result")
         if result == "succeeded":
             output = facts.get("structured_output")
-            definition = run.workflow["steps"][step.position]
+            definition = _definition(run, step.key)
             if (problem := schema_problem(definition.get("output"), output)) is not None:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
                 self._fail_step(run, step, "output_not_matching_schema", problem)
@@ -366,6 +418,34 @@ class Runs:
         step.finished_at = utcnow()
         run.state = "failed"
         run.finished_at = utcnow()
+
+
+def _definition(run: Run, key: str) -> dict[str, Any]:
+    """The Step of the Run's copy of the Workflow with this id."""
+    return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def _next_definition(
+    definitions: list[dict[str, Any]], recorded: list[Step]
+) -> dict[str, Any] | None:
+    """The first Step not yet recorded, going into the branch each Condition took, so that a Run
+    carries on with what follows the Condition once the branch is done.
+    """
+    by_key = {step.key: step for step in recorded}
+    for definition in definitions:
+        step = by_key.get(definition["id"])
+        if step is None:
+            return definition
+        if definition["type"] == "condition" and step.state == "succeeded":
+            if step.took_otherwise:
+                branch = definition["otherwise"]
+            else:
+                branch = next(
+                    b for c, b in definition["cases"].items() if rendering.as_text(c) == step.branch
+                )
+            if (found := _next_definition(branch, recorded)) is not None:
+                return found
+    return None
 
 
 _INTERRUPTED = {

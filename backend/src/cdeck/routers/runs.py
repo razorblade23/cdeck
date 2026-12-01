@@ -56,6 +56,10 @@ class StepRead(BaseModel):
     type: str
     state: str
     output: dict[str, Any] | None
+    # Of a Condition: the case it took, or took_otherwise where none matched. A Skipped Step has
+    # state "skipped" and no attempts; the drawer hides it unless asked.
+    branch: str | None
+    took_otherwise: bool
     failure_reason: str | None
     failure_message: str | None
     started_at: datetime
