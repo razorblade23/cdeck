@@ -8,6 +8,11 @@ import {
   type PointerSensorOptions,
   type TouchSensorOptions,
 } from '@dnd-kit/core'
+import {
+  arrayMove,
+  verticalListSortingStrategy,
+  type SortingStrategy,
+} from '@dnd-kit/sortable'
 import type { PointerEvent, TouchEvent } from 'react'
 
 // How far a mouse must move with its button down to pick a Card up, so that a click doesn't.
@@ -58,15 +63,57 @@ export const useCardSensors = () =>
     }),
   )
 
+/** Whether any of a Column's Cards are beside each other, rather than all stacked. */
+const sideBySide = (rects: { left: number }[]) => new Set(rects.map((r) => r.left)).size > 1
+
+/**
+ * Previews a reorder of Cards that may be laid out side by side, in rows: each moves to the place
+ * it would take, at its own size, with every row as tall as the tallest Card then in it. Cards all
+ * stacked make room for each other by their heights.
+ */
+export const cardSortingStrategy: SortingStrategy = (args) => {
+  const { rects, activeIndex, overIndex, index } = args
+  // Cards not yet measured leave holes, which flat() drops.
+  const measured = rects.flat()
+  if (!sideBySide(measured)) return verticalListSortingStrategy(args)
+  if (measured.length < rects.length) return null
+  // The first row is full, so it has all the places across.
+  const first = rects.filter((r) => r.top === rects[0].top)
+  const gap = rects.length > first.length ? rects[first.length].top - rects[0].bottom : 0
+  const reordered = arrayMove(rects, activeIndex, overIndex)
+  const place = arrayMove([...rects.keys()], activeIndex, overIndex).indexOf(index)
+  let top = rects[0].top
+  for (let start = 0; start + first.length <= place; start += first.length) {
+    const row = reordered.slice(start, start + first.length)
+    top += Math.max(...row.map((r) => r.height)) + gap
+  }
+  return {
+    x: first[place % first.length].left - rects[index].left,
+    y: top - rects[index].top,
+    scaleX: 1,
+    scaleY: 1,
+  }
+}
+
 /** A Column as a Card can be dropped on it: its own drop target, and those of its Cards in order. */
-export type DropColumn = { id: string; cardIds: number[] }
+export type DropColumn = {
+  id: string
+  cardIds: number[]
+  /**
+   * A drag past its own Cards lands on the last of them, with `atEnd` in the collision's data, so
+   * that the preview shows the dragged Card going to the end. The drop is still one at the end.
+   */
+  previewsEnd?: boolean
+}
 
 /**
  * Picks the drop target by what is under the pointer or finger, so that neither the size of the
  * dragged Card nor where it was grabbed matters: the Card there if any, else the Column there, else
- * nothing. Between a Column's Cards it picks the nearest of them, so that a drop there does not go
- * to the end. In the dragged Card's own Column the same goes for anywhere above the top Card, so
- * that overshooting it does not either.
+ * nothing. Between a Column's Cards, stacked or side by side in rows, it picks the nearest of them,
+ * so that a drop there does not go to the end. In the dragged Card's own Column the same goes for
+ * anywhere above the top Card, so that overshooting it does not either. Past the last Card, which
+ * is below it or, side by side, after it in its row, is the Column's end: the Column is picked
+ * there, unless it previews its end.
  */
 export const dropUnderPointer =
   (columns: DropColumn[]): CollisionDetection =>
@@ -83,13 +130,22 @@ export const dropUnderPointer =
       return rect ? [{ id, rect }] : []
     })
     const own = column.cardIds.includes(Number(active.id))
-    const takesNearestCard =
-      cards.length > 0 &&
-      pointer.y < cards[cards.length - 1].rect.bottom &&
-      (own || pointer.y > cards[0].rect.top)
-    if (!takesNearestCard) return [{ id: column.id }]
+    const last = cards.at(-1)?.rect
+    if (!last) return [{ id: column.id }]
+    const pastLast =
+      pointer.y >= last.bottom ||
+      (sideBySide(cards.map((c) => c.rect)) && pointer.y >= last.top && pointer.x >= last.right)
+    const takesNearestCard = !pastLast && (own || pointer.y > cards[0].rect.top)
+    if (!takesNearestCard) {
+      return column.previewsEnd && own
+        ? [{ id: cards[cards.length - 1].id, data: { atEnd: true } }]
+        : [{ id: column.id }]
+    }
     const distance = ({ rect }: (typeof cards)[number]) =>
-      Math.max(rect.top - pointer.y, pointer.y - rect.bottom, 0)
+      Math.hypot(
+        Math.max(rect.left - pointer.x, pointer.x - rect.right, 0),
+        Math.max(rect.top - pointer.y, pointer.y - rect.bottom, 0),
+      )
     const nearest = cards.reduce((a, b) => (distance(b) < distance(a) ? b : a))
     return [{ id: nearest.id }]
   }

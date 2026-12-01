@@ -5,7 +5,7 @@ import {
   type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { SortableContext, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
   BOTTOM,
@@ -17,7 +17,7 @@ import {
   type CardTask,
   type ColumnName,
 } from './api'
-import { dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
+import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
@@ -67,6 +67,7 @@ export function Board(props: {
     const columns = COLUMNS.map((c) => ({
       id: columnDropId(c.name),
       cardIds: board.data[c.name].map((t) => t.id),
+      previewsEnd: c.name === 'now' && !narrow,
     }))
     const reorderOnly = narrow && draggedBy === 'touch'
     return dropUnderPointer(
@@ -74,7 +75,7 @@ export function Board(props: {
     )(args)
   }
 
-  function onDragEnd({ active, over }: DragEndEvent) {
+  function onDragEnd({ active, over, collisions }: DragEndEvent) {
     setDraggedBy(null)
     if (!over || !board.data) return
     const taskId = Number(active.id)
@@ -91,7 +92,10 @@ export function Board(props: {
       )
       if (!overTask) return
       column = overTask.column
-      position = board.data[column].findIndex((t) => t.id === overTask.id)
+      // Past the Cards, where the last of them stands in for the end of its Column.
+      position = collisions?.[0]?.data?.atEnd
+        ? board.data[column].length
+        : board.data[column].findIndex((t) => t.id === overTask.id)
     }
     const current = board.data[column].findIndex((t) => t.id === taskId)
     if (current === position) return
@@ -298,6 +302,8 @@ function Column(props: {
 }) {
   const [adding, setAdding] = useState(false)
   const { setNodeRef } = useDroppable({ id: columnDropId(props.name), disabled: props.hidden })
+  // In the wide layout Now's Cards sit in equal columns, in Column order, a lone one at full width.
+  const nowGrid = props.name === 'now' && !props.phone
   return (
     <section
       ref={setNodeRef}
@@ -306,7 +312,12 @@ function Column(props: {
       data-column={props.name}
       data-over-target={props.wip?.over_target || undefined}
       hidden={props.hidden}
-      style={{ flex: 1, minWidth: 0 }}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        // A Card dragged sideways must not widen the page, which would then scroll under the drag.
+        ...(nowGrid && { overflowX: 'clip' }),
+      }}
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h2>
@@ -328,7 +339,7 @@ function Column(props: {
           all (default: last 14 days)
         </label>
       )}
-      <SortableContext items={props.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={props.tasks.map((t) => t.id)} strategy={cardSortingStrategy}>
         <ul
           style={{
             listStyle: 'none',
@@ -337,6 +348,9 @@ function Column(props: {
             display: 'grid',
             gap: 6,
             minHeight: 40,
+            ...(nowGrid && {
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))',
+            }),
           }}
         >
           {props.tasks.map((task) => (
@@ -348,6 +362,7 @@ function Column(props: {
               opening={props.opening}
               moving={props.phone ? props.moving : undefined}
               hidden={props.hidden}
+              unscaled={nowGrid}
             />
           ))}
         </ul>
@@ -371,6 +386,7 @@ function SortableCard({
   opening,
   moving,
   hidden,
+  unscaled,
 }: {
   task: CardTask
   /** Its panel is open. */
@@ -381,6 +397,8 @@ function SortableCard({
   moving?: Moving
   /** Its Column is out of sight, so nothing is dragged to or from it. */
   hidden?: boolean
+  /** Dragged, it keeps its own size rather than take that of what it is over. */
+  unscaled: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
@@ -394,7 +412,7 @@ function SortableCard({
       data-dragging={isDragging || undefined}
       style={{
         ...projectColourStyle(task.project_id),
-        transform: CSS.Transform.toString(transform),
+        transform: (unscaled ? CSS.Translate : CSS.Transform).toString(transform),
         transition,
         // Long unbroken titles and label names wrap rather than widen the column's Cards.
         minWidth: 0,
