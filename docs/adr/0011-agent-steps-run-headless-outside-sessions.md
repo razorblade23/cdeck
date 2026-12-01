@@ -4,7 +4,7 @@ A Workflow's Agent step runs the Agent headless, and what it starts is not a Ses
 
 An Agent step runs in the directory the Task's Session would, its Worktree under Parallel Sessions. You watch it live and read-only, and cancelling the Run is the only way to end it early. While it runs, no Session can be opened on its Task. It has no Session state and leaves the Handoff note alone, and its conversation stays with the Run. Once the Run has ended, you can Resume that conversation in an ordinary Session, which makes it the Task's last one.
 
-ADR-0012 adds that a step which may change files runs only in a Worktree, and when a step has to wait.
+ADR-0012 adds that a step which may change files runs only in a Worktree, and when a step has to wait. ADR-0013 adds what a step is allowed to do, and a confirmation before you Resume its conversation.
 
 ## Considered Options
 

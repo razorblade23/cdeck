@@ -19,4 +19,4 @@ A step waits while its Task has a Session or the cap is full, then begins by its
 - Non-git Projects, and repositories that don't work in a fresh checkout, get no unattended file changes.
 - Switching Parallel Sessions off during a Run makes its next file-changing step fail.
 - A Task's Worktree isn't removed while an Agent step is running in it, as with a live Session.
-- "May not change files" is only a statement until something enforces it, and running tests can itself change files.
+- Running tests can itself change files, so a step that may not change files can find a check failing. ADR-0013 says how that limit is enforced.
