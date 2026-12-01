@@ -9,6 +9,7 @@ export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
 export type RunSummary = components['schemas']['RunSummary']
+export type RunNeedingYou = components['schemas']['RunNeedingYou']
 
 /** Queries under this key are not read again when the server says something changed. */
 export const SHEET_KEY = 'dispatch-sheet'
@@ -61,6 +62,17 @@ export function useRunSummaries(projectId: number) {
     queryKey: ['projects', projectId, 'run-summaries'],
     queryFn: () => apiGet<RunSummary[]>(`/api/projects/${projectId}/run-summaries`),
     select: (found) => new Map(found.map((summary) => [summary.task_id, summary])),
+  })
+}
+
+/**
+ * The Runs that need you in any Project, for the header's `◆ n`. Read again whenever the server
+ * says something changed, as when a Run is Answered, Retried, Accepted or Cancelled.
+ */
+export function useRunsNeedingYou() {
+  return useQuery({
+    queryKey: ['runs-needing-you'],
+    queryFn: () => apiGet<RunNeedingYou[]>('/api/runs-needing-you'),
   })
 }
 
