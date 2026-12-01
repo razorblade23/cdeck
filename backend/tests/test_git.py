@@ -4,8 +4,12 @@ Those that say what any adapter does run against the fake the other tests use to
 behaves as the real one does.
 """
 
+import logging
 import os
+import re
+import shlex
 import shutil
+import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -1456,3 +1460,540 @@ def test_a_removal_git_refuses_fails_with_its_reason(real: World) -> None:
             real.adapter.remove_worktree(str(real.repository), str(worktree), discard=True)
     finally:
         (worktree / "folder").chmod(0o700)
+
+
+# Commits that only the registration of a deleted Worktree holds
+
+
+REMOVALS = ["restore", "remove", "unregister"]
+
+
+def remove_registration(world: World, removal: str, worktree: Path) -> None:
+    """Have the adapter remove the registration of the deleted Worktree, by one of the methods
+    that do.
+    """
+    directory = str(world.repository)
+    if removal == "restore":
+        assert world.adapter.restore_worktree(directory, "cdeck/1", str(worktree)) is not None
+    elif removal == "remove":
+        world.adapter.remove_worktree(directory, str(worktree), discard=False)
+    else:
+        world.adapter.unregister_deleted_worktree(directory, str(worktree))
+
+
+def detached_commit(world: World) -> tuple[Path, str]:
+    """A Worktree with a detached HEAD on a commit no branch contains, and that commit."""
+    worktree = made(world)
+    git(worktree, "switch", "--quiet", "--detach")
+    world.repositories.commit(worktree)
+    return worktree, world.repositories.head_of(worktree)
+
+
+def commit_files(checkout: Path, message: str, files: dict[str, str]) -> None:
+    write(checkout, files)
+    git(checkout, "add", "--", *files)
+    git(checkout, "commit", "--quiet", "-m", message)
+
+
+def stopped_rebase(
+    world: World, backend: str, worktree: Path | None = None
+) -> tuple[Path, str, str]:
+    """A Worktree of `cdeck/1` stopped on a conflict in a rebase, after one commit was applied,
+    with uncommitted changes stashed by it. Returns it, the commit at its HEAD, which no branch
+    contains, and that of the autostash.
+    """
+    worktree = worktree or made(world)
+    commit_files(worktree, "applies", {"applies.txt": "applies", "dirty.txt": "clean"})
+    commit_files(worktree, "conflicts", {"conflict.txt": "the branch's"})
+    commit_files(world.repository, "theirs", {"conflict.txt": "main's"})
+    (worktree / "dirty.txt").write_text("uncommitted")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(worktree, "rebase", f"--{backend}", "--autostash", "main")
+    state = Path(git(worktree, "rev-parse", "--absolute-git-dir")) / f"rebase-{backend}"
+    stash = (state / "autostash").read_text().strip()
+    head = world.repositories.head_of(worktree)
+    assert git(world.repository, "for-each-ref", "--contains", head, "refs/heads") == ""
+    return worktree, head, stash
+
+
+def rescue_name(worktree: Path, kind: str = "rescued") -> str:
+    return f"cdeck/{worktree.name}-{kind}"
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+def test_a_detached_commit_of_a_deleted_worktree_is_kept_on_a_new_branch(
+    real: World, removal: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    worktree, head = detached_commit(real)
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    remove_registration(real, removal, worktree)
+
+    assert real.branches() == before | {rescue_name(worktree): head}
+    assert worktree not in real.worktrees()
+    [warning] = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert head in warning.getMessage() and rescue_name(worktree) in warning.getMessage()
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+@pytest.mark.parametrize("backend", ["merge", "apply"])
+def test_a_worktree_deleted_mid_rebase_keeps_its_head_and_its_autostash(
+    real: World, removal: str, backend: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    worktree, head, stash = stopped_rebase(real, backend)
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    remove_registration(real, removal, worktree)
+
+    kept = {rescue_name(worktree): head, rescue_name(worktree, "autostash"): stash}
+    assert real.branches() == before | kept
+    assert worktree not in real.worktrees()
+    assert git(real.repository, "show", f"{stash}:dirty.txt") == "uncommitted"
+    for name, commit in kept.items():
+        assert (
+            f"{commit} of the deleted Worktree {worktree} on the new branch {name}" in caplog.text
+        )
+
+
+@pytest.mark.parametrize("ref_format", ["files", "reftable"])
+def test_the_autostash_of_a_merge_in_a_deleted_worktree_is_kept(
+    real: World, ref_format: str
+) -> None:
+    if ref_format == "reftable":
+        shutil.rmtree(real.repository)
+        real.repository.mkdir()
+        try:
+            git(real.repository, "init", "--quiet", "--ref-format=reftable", "-b", "main")
+        except subprocess.CalledProcessError:
+            pytest.skip("this git has no reftable")
+        real.repositories.commit(real.repository)
+    worktree = made(real)
+    commit_files(worktree, "ours", {"conflict.txt": "ours", "dirty.txt": "clean"})
+    commit_files(real.repository, "theirs", {"conflict.txt": "theirs"})
+    (worktree / "dirty.txt").write_text("uncommitted")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(worktree, "merge", "--autostash", "main")
+    stash = git(worktree, "rev-parse", "MERGE_AUTOSTASH")
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=False)
+
+    assert real.branches() == before | {rescue_name(worktree, "autostash"): stash}
+    assert real.worktrees() == []
+
+
+@pytest.mark.parametrize("operation", ["merge", "apply", "bisect"])
+def test_a_branch_of_a_worktree_deleted_mid_rebase_or_bisect_is_restored_without_its_path(
+    real: World, operation: str
+) -> None:
+    if operation == "bisect":
+        worktree = made(real)
+        for _ in range(4):
+            real.repositories.commit(worktree)
+        git(worktree, "bisect", "start", "HEAD", "HEAD~4")
+        kept = {}
+    else:
+        worktree, head, stash = stopped_rebase(real, operation)
+        kept = {rescue_name(worktree): head, rescue_name(worktree, "autostash"): stash}
+    shutil.rmtree(worktree)
+    before = real.branches()
+    listed = git(real.repository, "worktree", "list", "--porcelain")
+    assert "detached" in listed
+    with pytest.raises(subprocess.CalledProcessError) as refused:  # git still takes it as used
+        git(real.repository, "switch", "cdeck/1")
+    assert "already" in refused.value.stderr
+
+    restored = real.adapter.restore_worktree(str(real.repository), "cdeck/1", None)
+
+    assert restored is not None
+    path = Path(restored.path)
+    assert real.repositories.branch_of(path) == "cdeck/1"
+    assert real.worktrees() == [path]
+    assert real.branches() == before | kept
+
+
+@pytest.mark.parametrize("operation", ["merge", "apply", "bisect"])
+@pytest.mark.parametrize("kept", ["locked", "outside"])
+def test_restoring_leaves_a_locked_or_foreign_registration_mid_rebase_or_bisect(
+    real: World, kept: str, operation: str
+) -> None:
+    maker = real
+    if kept == "outside":
+        maker = replace(real, adapter=GitCli(real.root / "worktrees-elsewhere"))
+    if operation == "bisect":
+        worktree = made(maker)
+        for _ in range(4):
+            real.repositories.commit(worktree)
+        git(worktree, "bisect", "start", "HEAD", "HEAD~4")
+    else:
+        worktree = stopped_rebase(maker, operation)[0]
+    if kept == "locked":
+        real.repositories.lock(real.repository, worktree)
+    shutil.rmtree(worktree)
+    branches = real.branches()
+
+    with pytest.raises(GitError, match="already"):
+        real.adapter.restore_worktree(str(real.repository), "cdeck/1", None)
+
+    assert real.worktrees() == [worktree]
+    assert real.branches() == branches
+
+
+def test_restoring_leaves_a_deleted_worktree_rebasing_another_branch(real: World) -> None:
+    other, _, _ = stopped_rebase(real, "merge")
+    shutil.rmtree(other)
+    real.repositories.make_branch(real.repository, "cdeck/2")
+    branches = real.branches()
+
+    made_again = real.adapter.restore_worktree(str(real.repository), "cdeck/2", None)
+
+    assert made_again is not None
+    assert sorted(real.worktrees()) == sorted([other, Path(made_again.path)])
+    assert real.branches() == branches
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+@pytest.mark.parametrize("detached", [False, True], ids=["on its branch", "detached"])
+def test_a_deleted_worktree_whose_head_is_on_a_branch_gets_no_new_one(
+    real: World, removal: str, detached: bool
+) -> None:
+    worktree = made(real)
+    real.repositories.commit(worktree)
+    if detached:
+        git(worktree, "switch", "--quiet", "--detach")
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    remove_registration(real, removal, worktree)
+
+    assert real.branches() == before
+    assert worktree not in real.worktrees()
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+def test_a_taken_rescue_name_gets_a_number_and_what_had_it_is_left(
+    real: World, removal: str
+) -> None:
+    worktree, head = detached_commit(real)
+    name = rescue_name(worktree)
+    real.repositories.make_branch(real.repository, name)
+    real.repositories.make_branch(real.repository, f"{name}-2")
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    remove_registration(real, removal, worktree)
+
+    assert real.branches() == before | {f"{name}-3": head}
+
+
+def refuse_branches_ending(repository: Path, ending: str, script: str = "exit 1") -> None:
+    """Have git run the script, which by default has it refuse, before it makes such a branch."""
+    hook = repository / ".git" / "hooks" / "reference-transaction"
+    hook.write_text(
+        f'#!/bin/sh\n[ "$1" = prepared ] || exit 0\ngrep -q -- "{ending}$" || exit 0\n'
+        f"echo no new branch >&2\n{script}\n"
+    )
+    hook.chmod(0o755)
+
+
+@pytest.mark.parametrize("path", ["old path", "no old path"])
+def test_restoring_is_refused_if_a_commit_cannot_be_kept(real: World, path: str) -> None:
+    worktree, _, _ = stopped_rebase(real, "merge")
+    shutil.rmtree(worktree)
+    refuse_branches_ending(real.repository, "-rescued")
+    branches = real.branches()
+    old_path = str(worktree) if path == "old path" else None
+
+    with pytest.raises(GitError, match="Could not keep the commits.*no new branch"):
+        real.adapter.restore_worktree(str(real.repository), "cdeck/1", old_path)
+
+    assert real.worktrees() == [worktree]
+    assert real.branches() == branches
+    assert list(real.worktrees_directory.iterdir()) == []
+
+
+@pytest.mark.parametrize("discard", [False, True], ids=["kept", "discarded"])
+def test_a_removal_fails_if_a_commit_cannot_be_kept(real: World, discard: bool) -> None:
+    worktree, _ = detached_commit(real)
+    shutil.rmtree(worktree)
+    refuse_branches_ending(real.repository, "-rescued")
+    branches = real.branches()
+
+    with pytest.raises(GitError, match="Could not keep the commits.*no new branch"):
+        real.adapter.remove_worktree(str(real.repository), str(worktree), discard=discard)
+
+    assert real.worktrees() == [worktree]
+    assert real.branches() == branches
+
+
+def test_unregistering_leaves_and_logs_a_registration_whose_commit_cannot_be_kept(
+    real: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    worktree, _ = detached_commit(real)
+    shutil.rmtree(worktree)
+    refuse_branches_ending(real.repository, "-rescued")
+    branches = real.branches()
+
+    real.adapter.unregister_deleted_worktree(str(real.repository), str(worktree))
+
+    assert real.worktrees() == [worktree]
+    assert real.branches() == branches
+    assert "Could not remove git's registration" in caplog.text
+    assert "no new branch" in caplog.text
+
+
+def test_a_registration_stays_until_every_commit_it_holds_is_kept(real: World) -> None:
+    worktree, head, stash = stopped_rebase(real, "merge")
+    shutil.rmtree(worktree)
+    refuse_branches_ending(real.repository, "-autostash")
+    before = real.branches()
+
+    with pytest.raises(GitError, match="no new branch"):
+        real.adapter.remove_worktree(str(real.repository), str(worktree), discard=False)
+
+    assert real.worktrees() == [worktree]
+    assert real.branches() == before | {rescue_name(worktree): head}
+
+    (real.repository / ".git" / "hooks" / "reference-transaction").unlink()
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=False)
+
+    kept = {rescue_name(worktree): head, rescue_name(worktree, "autostash"): stash}
+    assert real.branches() == before | kept
+    assert real.worktrees() == []
+
+
+def test_unregistering_gives_up_quickly_on_a_branch_that_takes_too_long(real: World) -> None:
+    worktree, _ = detached_commit(real)
+    shutil.rmtree(worktree)
+    refuse_branches_ending(real.repository, "-rescued", "sleep 30")
+    branches = real.branches()
+    started = time.monotonic()
+
+    real.adapter.unregister_deleted_worktree(str(real.repository), str(worktree))
+
+    assert time.monotonic() - started < 8  # well short of the limit the other methods have
+    assert real.worktrees() == [worktree]
+    assert real.branches() == branches
+
+
+MISSING = "1" * 40  # a commit no repository has
+
+# What to put in a file of git's own directory for a Worktree, None for a directory in its place.
+DAMAGE = {
+    "HEAD": ("HEAD", "garbage"),
+    "missing HEAD commit": ("HEAD", MISSING),
+    "autostash": ("rebase-merge/autostash", "garbage"),
+    "missing autostash": ("rebase-merge/autostash", MISSING),
+    "unreadable autostash": ("rebase-merge/autostash", None),
+    "orig-head": ("rebase-merge/orig-head", "garbage"),
+    "missing orig-head": ("rebase-merge/orig-head", MISSING),
+    "unreadable orig-head": ("rebase-merge/orig-head", None),
+    "empty BISECT_START": ("BISECT_START", ""),
+    "missing BISECT_START": ("BISECT_START", MISSING),
+}
+
+
+def suggested_command(message: str) -> list[str]:
+    """The command the message says removes a registration by hand."""
+    found = re.search(r"then run `(git [^`]*)`", message)
+    assert found is not None, message
+    assert "prune" not in message
+    return shlex.split(found[1])
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+@pytest.mark.parametrize("damage", DAMAGE)
+def test_a_registration_whose_commits_cannot_be_determined_is_left_and_says_how_to_remove_it(
+    real: World, removal: str, damage: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    other = Path(real.adapter.add_worktree(str(real.repository), "cdeck/2").path)
+    shutil.rmtree(other)
+    worktree, _, _ = stopped_rebase(real, "merge")
+    own = Path(git(worktree, "rev-parse", "--absolute-git-dir"))
+    shutil.rmtree(worktree)
+    name, text = DAMAGE[damage]
+    damaged = own / name
+    if text is None:
+        damaged.unlink()
+        damaged.mkdir()
+    else:
+        damaged.write_text(f"{text}\n")
+    registered, branches = real.worktrees(), real.branches()
+
+    if removal == "unregister":
+        remove_registration(real, removal, worktree)
+        [record] = [r for r in caplog.records if "Could not remove git's" in r.getMessage()]
+        assert record.exc_info is not None
+        message = str(record.exc_info[1])
+    else:
+        with pytest.raises(GitError) as refused:
+            remove_registration(real, removal, worktree)
+        message = str(refused.value)
+
+    assert "Could not keep the commits" in message
+    assert str(damaged) in message
+    if text == MISSING:
+        assert MISSING in message
+    assert str(own) in message
+    assert real.worktrees() == registered
+    assert real.branches().items() >= branches.items()
+
+    subprocess.run(suggested_command(message), check=True, capture_output=True)
+
+    assert real.worktrees() == [other]
+
+
+@pytest.mark.parametrize("removal", ["restore", "remove"])
+def test_the_command_to_remove_a_registration_by_hand_works_with_awkward_paths(
+    real: World, removal: str
+) -> None:
+    repository = real.root / "it's a repository"
+    real.repository.rename(repository)
+    folder = repository / "a folder"
+    folder.mkdir()
+    world = replace(
+        real,
+        adapter=GitCli(real.root / "the Worktrees"),
+        repository=repository,
+        worktrees_directory=real.root / "the Worktrees",
+    )
+    worktree, head = detached_commit(world)
+    shutil.rmtree(worktree)
+    refuse_branches_ending(repository, "-rescued")
+
+    with pytest.raises(GitError, match="no new branch") as refused:
+        remove_registration(replace(world, repository=folder), removal, worktree)
+
+    assert head in str(refused.value)
+    subprocess.run(suggested_command(str(refused.value)), check=True, capture_output=True)
+    assert world.worktrees() == []
+
+
+def test_a_registration_with_relative_paths_has_its_commits_kept(real: World) -> None:
+    worktree, head, stash = stopped_rebase(real, "merge")
+    own = Path(git(worktree, "rev-parse", "--absolute-git-dir"))
+    (own / "gitdir").write_text(os.path.relpath(worktree / ".git", own) + "\n")
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=False)
+
+    kept = {rescue_name(worktree): head, rescue_name(worktree, "autostash"): stash}
+    assert real.branches() == before | kept
+    assert real.worktrees() == []
+
+
+@pytest.mark.parametrize("removal", ["remove", "unregister"])
+def test_a_locked_registration_gets_no_rescue_branch(real: World, removal: str) -> None:
+    worktree, _ = detached_commit(real)
+    real.repositories.lock(real.repository, worktree)
+    shutil.rmtree(worktree)
+    branches = real.branches()
+
+    if removal == "remove":
+        with pytest.raises(GitError, match="locked"):
+            remove_registration(real, removal, worktree)
+    else:
+        remove_registration(real, removal, worktree)
+
+    assert real.worktrees() == [worktree]
+    assert real.branches() == branches
+
+
+def detached_rebase(world: World, backend: str) -> tuple[Path, str, str]:
+    """A Worktree stopped on a conflict in a rebase begun with a detached HEAD, between two
+    commits. Returns it, the commit at its HEAD and the one the rebase began at, neither of which
+    a branch contains.
+    """
+    worktree = made(world)
+    git(worktree, "switch", "--quiet", "--detach")
+    commit_files(worktree, "applies", {"applies.txt": "applies"})
+    commit_files(worktree, "conflicts", {"conflict.txt": "the Worktree's"})
+    commit_files(worktree, "later", {"later.txt": "later"})
+    start = world.repositories.head_of(worktree)
+    commit_files(world.repository, "theirs", {"conflict.txt": "main's"})
+    with pytest.raises(subprocess.CalledProcessError):
+        git(worktree, "rebase", f"--{backend}", "main")
+    return worktree, world.repositories.head_of(worktree), start
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+@pytest.mark.parametrize("backend", ["merge", "apply"])
+def test_a_deleted_detached_rebase_keeps_its_head_and_where_it_began(
+    real: World, removal: str, backend: str
+) -> None:
+    worktree, head, start = detached_rebase(real, backend)
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    remove_registration(real, removal, worktree)
+
+    name = rescue_name(worktree)
+    assert real.branches() == before | {name: head, f"{name}-2": start}
+    assert worktree not in real.worktrees()
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+def test_a_deleted_detached_bisect_keeps_where_it_began(real: World, removal: str) -> None:
+    worktree = made(real)
+    git(worktree, "switch", "--quiet", "--detach")
+    for _ in range(4):
+        real.repositories.commit(worktree)
+    start = real.repositories.head_of(worktree)
+    git(worktree, "bisect", "start", "HEAD", "HEAD~4")
+    head = real.repositories.head_of(worktree)
+    assert head != start
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    remove_registration(real, removal, worktree)
+
+    name = rescue_name(worktree)
+    assert real.branches() == before | {name: head, f"{name}-2": start}
+    assert worktree not in real.worktrees()
+
+
+@pytest.mark.parametrize("operation", ["merge", "apply", "bisect"])
+def test_a_removal_fails_if_where_an_operation_began_cannot_be_kept(
+    real: World, operation: str
+) -> None:
+    if operation == "bisect":
+        worktree = made(real)
+        git(worktree, "switch", "--quiet", "--detach")
+        for _ in range(4):
+            real.repositories.commit(worktree)
+        start = real.repositories.head_of(worktree)
+        git(worktree, "bisect", "start", "HEAD", "HEAD~4")
+    else:
+        worktree, _, start = detached_rebase(real, operation)
+    shutil.rmtree(worktree)
+    refuse_branches_ending(real.repository, "-rescued-2")
+
+    with pytest.raises(GitError, match=f"{start}.*no new branch"):
+        real.adapter.remove_worktree(str(real.repository), str(worktree), discard=False)
+
+    assert real.worktrees() == [worktree]
+
+
+def test_a_deleted_worktree_stopped_in_git_am_keeps_its_head(real: World) -> None:
+    worktree, _ = detached_commit(real)
+    commit_files(real.repository, "theirs", {"conflict.txt": "main's"})
+    patch = real.root / "theirs.patch"
+    patch.write_text(git(real.repository, "format-patch", "-1", "--stdout", "main") + "\n")
+    commit_files(worktree, "ours", {"conflict.txt": "the Worktree's"})
+    head = real.repositories.head_of(worktree)
+    with pytest.raises(subprocess.CalledProcessError):
+        git(worktree, "am", str(patch))
+    own = Path(git(worktree, "rev-parse", "--absolute-git-dir"))
+    assert (own / "rebase-apply" / "applying").exists()
+    (own / "rebase-apply" / "orig-head").write_text("not of a rebase\n")
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=False)
+
+    assert real.branches() == before | {rescue_name(worktree): head}
+    assert real.worktrees() == []
