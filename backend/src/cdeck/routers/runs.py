@@ -20,6 +20,7 @@ from cdeck.routers.deps import (
     SessionDep,
     SessionHostDep,
 )
+from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step
@@ -126,8 +127,13 @@ class RunRead(BaseModel):
     issue_url: str | None
     created_at: datetime
     finished_at: datetime | None
+    # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
+    cancelled_by: str | None
     steps: list[StepRead]
     gate: GateRead | None
+    # The Steps of the Workflow as the Run began with it, so that the drawer can show those not
+    # reached, which `steps` leaves out.
+    outline: list[OutlineStep]
 
 
 class EventsRead(BaseModel):
@@ -153,7 +159,9 @@ def read_run(db: Session, run: Run) -> RunRead:
     if (found := waiting_gate(db, run)) is not None:
         step, definition, message = found
         gate = GateRead(step_key=step.key, message=message, answers=definition["answers"])
-    return RunRead(**run.model_dump(), steps=reads, gate=gate)
+    return RunRead(
+        **run.model_dump(), steps=reads, gate=gate, outline=outline(run.workflow["steps"])
+    )
 
 
 def _get_run(db: Session, run_id: int) -> Run:
@@ -193,6 +201,13 @@ def list_runs(task_id: int, session: SessionDep):
 
 @router.get("/runs/{run_id}", response_model=RunRead)
 def get_run(run_id: int, session: SessionDep):
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.post("/runs/{run_id}/cancel", response_model=RunRead)
+def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
+    """Cancel an unfinished Run, which stops its Agent step. It is the user's doing."""
+    runs.cancel(session, run_id)
     return read_run(session, _get_run(session, run_id))
 
 

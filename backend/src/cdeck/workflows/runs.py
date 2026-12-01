@@ -13,8 +13,9 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
-from sqlalchemy import Engine
+from sqlalchemy import Engine, event
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
@@ -30,7 +31,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError
 from cdeck.session_host import SessionHost
-from cdeck.workflows import approval, files, occupancy, records, rendering
+from cdeck.workflows import approval, cancelling, files, occupancy, records, rendering
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 
@@ -185,6 +186,22 @@ class Runs:
         self._agent_step_limit = agent_step_limit
         # The Notifications a thread's transaction has called for, sent once it has committed.
         self._outgoing = threading.local()
+        # Runs that other parts of cdeck Cancel (a Task reaching Done) are announced once the
+        # transaction that cancelled them has committed.
+        event.listen(SASession, "after_commit", self._announce_cancels)
+        event.listen(SASession, "after_rollback", _forget_cancels)
+
+    def _announce_cancels(self, db: SASession) -> None:
+        # Every app's Runs hears every commit, so only the one whose database it is takes them.
+        if not db.info.get(cancelling.NOTIFY_KEY) or db.get_bind() is not self._engine:
+            return
+        pending = db.info.pop(cancelling.NOTIFY_KEY)
+        if self._notifier is None:
+            return
+        for run_id, task_id in pending:
+            self._notifier.send(
+                RunNotification("cancelled", run_id, task_id, "The Run was cancelled.")
+            )
 
     def _notify(self, event: RunEvent, run: Run, text: str) -> None:
         """Call for a Notification, to be sent when the transaction in hand commits."""
@@ -279,6 +296,22 @@ class Runs:
             raise RuleViolation("task_done", "No Run begins on a Task in Done.")
         if task.id in unfinished_task_ids(db):
             raise _already_has_a_run()
+
+    # --- Cancel --------------------------------------------------------------------------
+
+    def cancel(self, db: Session, run_id: int) -> None:
+        """Cancel the Run, at the user's bidding: refused once it has ended. A Run At a Gate is
+        cancelled too, its waiting Gate with it.
+        """
+        lock_out_other_changes(db)
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        if run.state not in UNFINISHED_RUN_STATES:
+            raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
+        cancelling.cancel_run(db, run, cancelling.USER)
+        db.commit()
+        self._changed()
 
     # --- Retry ---------------------------------------------------------------------------
 
@@ -802,7 +835,11 @@ class Runs:
             attempt.state = "cancelled"
             step.state, step.finished_at = "cancelled", utcnow()
             run.state, run.finished_at = "cancelled", utcnow()
-            if not records.cancelled_by_user(Path(attempt.directory)):
+            # A step ended by a file nobody here wrote about, as after a restart.
+            if records.cancelled_by_user(Path(attempt.directory)):
+                run.cancelled_by = cancelling.USER
+            else:
+                run.cancelled_by = cancelling.OTHER
                 self._notify("cancelled", run, "The Run was cancelled.")
         else:
             reason = (
@@ -924,6 +961,10 @@ def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:
     """
     text = rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
     return f"{text}\n\n_Posted by cdeck (Run {run_id}, step {key})._\n{marker}"
+
+
+def _forget_cancels(db: SASession) -> None:
+    db.info.pop(cancelling.NOTIFY_KEY, None)
 
 
 def _definition(run: Run, key: str) -> dict[str, Any]:

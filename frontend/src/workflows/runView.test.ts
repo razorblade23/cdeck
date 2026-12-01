@@ -7,11 +7,16 @@ import {
   attemptFigures,
   cardRunLine,
   describeEvent,
+  cancelQuestion,
+  cancelledNote,
+  isUnfinished,
   failureDock,
   formatDuration,
   gateDock,
   limitsToSend,
   outlineRows,
+  reachedSteps,
+  stepsNotReached,
   runStateLabel,
   type OutlineSource,
 } from './runView.ts'
@@ -118,6 +123,65 @@ test('log events read as one line each, saying what kind they are', () => {
 test('a usage reading and an event of a kind not known are left out of the log', () => {
   assert.equal(describeEvent({ kind: 'usage', cost_usd: 1 }), null)
   assert.equal(describeEvent({ kind: 'from_the_future' }), null)
+})
+
+const PIPELINE: OutlineSource[] = [
+  { key: 'triage', type: 'agent', detail: null, branches: [] },
+  {
+    key: 'route',
+    type: 'condition',
+    detail: 'triage.outcome',
+    branches: [
+      { name: 'go', steps: [{ key: 'ask', type: 'gate', detail: null, branches: [] }] },
+      { name: 'otherwise', steps: [{ key: 'label', type: 'issue', detail: null, branches: [] }] },
+    ],
+  },
+  { key: 'after', type: 'agent', detail: null, branches: [] },
+]
+
+test('only a Run that has not ended can be Cancelled', () => {
+  for (const state of ['queued', 'running', 'at_gate']) assert.equal(isUnfinished(state), true)
+  for (const state of ['completed', 'failed', 'cancelled']) assert.equal(isUnfinished(state), false)
+})
+
+test('the question before a Cancel names the Workflow and the Task', () => {
+  const question = cancelQuestion({ workflow_name: 'Triage', task_title: 'Fix it' })
+  assert.match(question, /Triage/)
+  assert.match(question, /Fix it/)
+})
+
+test('a Cancelled Run says whether the user did it, and a Run not Cancelled says nothing', () => {
+  assert.equal(cancelledNote({ state: 'cancelled', cancelled_by: 'user' }), 'Cancelled by you.')
+  assert.match(cancelledNote({ state: 'cancelled', cancelled_by: 'task_done' }) ?? '', /Done/)
+  assert.equal(cancelledNote({ state: 'cancelled', cancelled_by: null }), 'Cancelled.')
+  assert.equal(cancelledNote({ state: 'failed', cancelled_by: null }), null)
+})
+
+test('a Step a Condition passed by is not a Step the Run reached', () => {
+  const steps = [
+    { key: 'triage', state: 'succeeded' },
+    { key: 'route', state: 'succeeded' },
+    { key: 'label', state: 'skipped' },
+    { key: 'ask', state: 'running' },
+  ]
+  assert.deepEqual(
+    reachedSteps(steps).map((s) => s.key),
+    ['triage', 'route', 'ask'],
+  )
+})
+
+test('the Steps not reached are those skipped and those the Run never came to, in file order', () => {
+  const steps = [
+    { key: 'triage', state: 'succeeded' },
+    { key: 'route', state: 'succeeded' },
+    { key: 'label', state: 'skipped' },
+    { key: 'ask', state: 'cancelled' },
+  ]
+  assert.deepEqual(
+    stepsNotReached(steps, PIPELINE).map((r) => r.key),
+    ['label', 'after'],
+  )
+  assert.deepEqual(stepsNotReached([], []), [])
 })
 
 test('the outline lists Steps in order, a Condition followed by its branches one level deeper', () => {

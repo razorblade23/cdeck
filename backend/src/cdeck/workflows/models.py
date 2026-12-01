@@ -53,6 +53,9 @@ class Run(SQLModel, table=True):
     )
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+    # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None
+    # for a Run that was not Cancelled. Only a Cancel by something other than the user notifies.
+    cancelled_by: str | None = None
 
 
 class Step(SQLModel, table=True):

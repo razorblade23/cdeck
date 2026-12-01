@@ -5,6 +5,7 @@ import { LAYERS } from '../layers'
 import {
   useAnswer,
   useAttemptLog,
+  useCancelRun,
   useIssueChange,
   useResumeAttempt,
   useRetry,
@@ -21,12 +22,17 @@ import {
   attemptFigures,
   canResumeAttempt,
   resumeConfirmation,
+  cancelledNote,
+  cancelQuestion,
   describeEvent,
   answerToSend,
   failureDock,
   gateDock,
+  isUnfinished,
   limitsToSend,
+  reachedSteps,
   runStateLabel,
+  stepsNotReached,
   type LimitFields,
 } from './runView'
 
@@ -68,6 +74,11 @@ function RunDrawer({ runId }: { runId: number }) {
 
 function RunView({ run }: { run: Run }) {
   const earlier = useTaskRuns(run.task_id).data ?? []
+  const cancel = useCancelRun(run.id)
+  const [showUnreached, setShowUnreached] = useState(false)
+  const reached = reachedSteps(run.steps)
+  const unreached = stepsNotReached(run.steps, run.outline)
+  const note = cancelledNote(run)
   return (
     <>
       <header className="run-bar">
@@ -81,11 +92,24 @@ function RunView({ run }: { run: Run }) {
             </span>
           </small>
         </div>
+        {isUnfinished(run.state) && (
+          <button
+            type="button"
+            disabled={cancel.isPending}
+            onClick={() => {
+              if (window.confirm(cancelQuestion(run))) cancel.mutate()
+            }}
+          >
+            Cancel Run
+          </button>
+        )}
         <button type="button" onClick={closeRunDrawer}>
           Close
         </button>
       </header>
       <div className="run-body run-stack">
+        {cancel.error && <p role="alert">{cancel.error.message}</p>}
+        {note && <p className="muted">{note}</p>}
         {earlier.length > 1 && (
           <select
             aria-label="Earlier Runs"
@@ -100,11 +124,31 @@ function RunView({ run }: { run: Run }) {
           </select>
         )}
         <ol className="run-timeline" aria-label="Steps">
-          {run.steps.map((step) => (
+          {reached.map((step) => (
             <StepEntry key={step.id} run={run} step={step} />
           ))}
         </ol>
-        {run.steps.length === 0 && <p className="muted">Nothing has begun yet.</p>}
+        {reached.length === 0 && <p className="muted">Nothing has begun yet.</p>}
+        {unreached.length > 0 && (
+          <label>
+            <input
+              type="checkbox"
+              checked={showUnreached}
+              onChange={(e) => setShowUnreached(e.target.checked)}
+            />{' '}
+            Show Steps not reached
+          </label>
+        )}
+        {showUnreached && (
+          <ol className="run-timeline muted" aria-label="Steps not reached">
+            {unreached.map((row) => (
+              <li key={row.key} data-state="not-reached">
+                <strong>{row.key}</strong> <small>{row.type}</small>
+                {row.detail && <small> · {row.detail}</small>}
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
       <FailureDock run={run} />
       <GateDock run={run} />
