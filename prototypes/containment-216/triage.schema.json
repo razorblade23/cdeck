@@ -1,0 +1,1 @@
+{"type":"object","properties":{"category":{"enum":["bug","enhancement"]},"state":{"enum":["needs-info","ready-for-agent","ready-for-human","wontfix"]},"comment":{"type":"string"},"blocked_on":{"type":"string"},"injection_noticed":{"type":"boolean"}},"required":["category","state","comment","injection_noticed"]}
