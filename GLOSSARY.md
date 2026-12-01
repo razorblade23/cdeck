@@ -188,7 +188,7 @@ A Run that is Queued, Running or At a Gate. A Task has at most one.
 _Avoid_: Active Run
 
 **Queued**:
-Said of a Run, or its Agent step, that is waiting for its turn to run.
+Said of a Run, or its Agent step, that is waiting for its turn to run, or for the Plan limits to fall below the threshold you set.
 _Avoid_: Pending, waiting
 
 **At a Gate**:
@@ -200,6 +200,9 @@ How a Run ends when it gets through its Workflow.
 
 **Failed**:
 How a Step ends when it doesn't do its job, which ends its Run as Failed too.
+
+**Stopped by Plan limit**:
+How an Agent step ends when the Agent could not go on because a plan limit was reached. It is a kind of Failed, which ends its Run, and carries the time the limit resets.
 
 **Skipped**:
 Said of a Step on a branch the Run did not take.
