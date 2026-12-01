@@ -96,11 +96,11 @@ One live instance of the Agent working on a Task that you attend through a Termi
 _Avoid_: Run, terminal
 
 **Parallel Sessions**:
-A switch on a Project, off by default and only for one in a git repository, that gives each of its Tasks a Worktree, so several can have a Session at once.
+A switch on a Project, off by default and only for one in a git repository, that gives each of its Tasks a Worktree, so several can have a Session at once. An Agent step that may change files needs it on.
 _Avoid_: Worktree mode
 
 **Worktree**:
-A Task's own checkout of its Project's repository, which all of that Task's Sessions run in.
+A Task's own checkout of its Project's repository, which all of that Task's Sessions and Agent steps run in.
 _Avoid_: Workspace, sandbox
 
 **Session state**:

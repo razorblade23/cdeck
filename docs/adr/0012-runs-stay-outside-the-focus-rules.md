@@ -1,0 +1,22 @@
+# Runs stay outside the focus rules
+
+A Run never moves a Card, never counts toward the WIP limit and never Swaps, whether its Agent steps triage or implement. Now is what you are working on, and a Run does not take your attention. What unattended work could collide with, or use up, is limited separately.
+
+Each Agent step says whether it may change files, which it may unless it says otherwise. One that may runs only in the Task's Worktree, so a Workflow containing one is refused at Dispatch on a Project with Parallel Sessions off: nobody is watching, so it must not touch your checkout. One that may not runs where a Session would, alongside work on other Tasks, and may therefore see half-finished edits. One setting across all Projects caps how many Agent steps run at once, 1 by default; Sessions don't count.
+
+A step waits while its Task has a Session or the cap is full, then begins by itself. A Run never stops a Session, and a waiting Run, or one between Agent steps, doesn't stop you opening one.
+
+## Considered Options
+
+- **A Run follows the rules for Start**: Now would show all the work in hand, but a full Now would make a Run wait, fail or Swap one of your Tasks out without you.
+- **A Run moves its Card when it finishes**: finished work would stand out, but Columns would stop being your own plan. The Run's marker on the Card shows this instead.
+- **File changes in your checkout, with the directory to itself**: unattended implementing would work in every Project, but it would commit to whatever branch is checked out, possibly with your uncommitted edits.
+- **File changes in your checkout only when it is clean**: safer, but you could still switch branches or start editing under a running step.
+- **Every Agent step takes the Project's directory**: nothing could collide, but triage would stall whenever you worked in the Project.
+
+## Consequences
+
+- Non-git Projects, and repositories that don't work in a fresh checkout, get no unattended file changes.
+- Switching Parallel Sessions off during a Run makes its next file-changing step fail.
+- A Task's Worktree isn't removed while an Agent step is running in it, as with a live Session.
+- "May not change files" is only a statement until something enforces it, and running tests can itself change files.
