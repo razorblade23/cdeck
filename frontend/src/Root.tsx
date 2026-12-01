@@ -4,6 +4,8 @@ import { FocusView } from './focus/FocusView'
 import { useIsFocusView, useTerminalTaskId } from './navigation'
 import { useWaitingTitle } from './tasks/useWaitingTitle'
 import { TerminalView } from './terminal/TerminalView'
+import { DispatchSheetHost } from './workflows/DispatchSheet'
+import { RunDrawerHost } from './workflows/RunDrawer'
 
 /**
  * The board, the Focus view or a Terminal, by the address. The board is unmounted while another
@@ -15,5 +17,12 @@ export function Root() {
   const taskId = useTerminalTaskId()
   const focusView = useIsFocusView()
   if (taskId !== null) return <TerminalView key={taskId} taskId={taskId} />
-  return focusView ? <FocusView /> : <App />
+  if (focusView) return <FocusView />
+  return (
+    <>
+      <App />
+      <DispatchSheetHost />
+      <RunDrawerHost />
+    </>
+  )
 }

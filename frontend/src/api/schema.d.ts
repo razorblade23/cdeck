@@ -664,6 +664,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/workflows/{workflow_id}/sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Sheet
+         * @description The Step outline of a Workflow and the Issue text that Dispatching it would approve.
+         */
+        get: operations["read_sheet_api_tasks__task_id__workflows__workflow_id__sheet_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/run-summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Run Summaries
+         * @description The latest Run of each Task of the Project that has had one.
+         */
+        get: operations["read_run_summaries_api_projects__project_id__run_summaries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -948,6 +988,24 @@ export interface components {
             /** Project Name */
             project_name: string;
         };
+        /** OutlineBranch */
+        OutlineBranch: {
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: components["schemas"]["OutlineStep"][];
+        };
+        /** OutlineStep */
+        OutlineStep: {
+            /** Key */
+            key: string;
+            /** Type */
+            type: string;
+            /** Detail */
+            detail: string | null;
+            /** Branches */
+            branches: components["schemas"]["OutlineBranch"][];
+        };
         /**
          * ParallelSessionsRead
          * @description Whether a Project's Parallel Sessions switch can be turned on.
@@ -1083,6 +1141,36 @@ export interface components {
             finished_at: string | null;
             /** Steps */
             steps: components["schemas"]["StepRead"][];
+        };
+        /**
+         * RunSummary
+         * @description A Task's latest Run, for its Card.
+         */
+        RunSummary: {
+            /** Task Id */
+            task_id: number;
+            /** Run Id */
+            run_id: number;
+            /** Workflow Name */
+            workflow_name: string;
+            /** State */
+            state: string;
+            /** Step Key */
+            step_key: string | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** SheetRead */
+        SheetRead: {
+            /** Workflow Id */
+            workflow_id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Steps */
+            steps: components["schemas"]["OutlineStep"][];
+            approved: components["schemas"]["ApprovedIssue"] | null;
         };
         /** SkillRead */
         SkillRead: {
@@ -2644,6 +2732,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_sheet_api_tasks__task_id__workflows__workflow_id__sheet_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_run_summaries_api_projects__project_id__run_summaries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummary"][];
                 };
             };
             /** @description Validation Error */

@@ -612,3 +612,187 @@ header:has(.phone-sessions-menu) {
 .phone-sessions li > * + * {
   margin-top: 0.4rem;
 }
+
+/* Runs: the Dispatch sheet, the Run drawer and the line a Card shows of its Task's Run. */
+:where(.run-stack) {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+:where(.run-heading) {
+  margin: 0;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+:where(.run-row) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+:where(.run-outline) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+  overflow-wrap: anywhere;
+}
+
+:where(.run-plain) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--field-bg);
+  border-radius: var(--control-radius);
+  padding: 0.5rem;
+  margin: 0;
+  font-family: inherit;
+  font-size: 0.85rem;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+:where(.run-comment) {
+  margin: 0;
+  display: grid;
+  gap: 0.2rem;
+}
+
+:where(.run-comment figcaption) {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* The drawer lies over the right of the board, or the whole window in the phone layout. */
+.run-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(40rem, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--popover-shadow);
+  overflow-wrap: anywhere;
+}
+
+.run-drawer.fits-phone {
+  width: 100%;
+  border-left: none;
+}
+
+.run-pad {
+  padding: 1rem;
+}
+
+.run-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.run-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem;
+  align-content: start;
+}
+
+.run-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.run-timeline > li {
+  border-left: 2px solid var(--line);
+  padding: 0 0 1rem 0.75rem;
+  display: grid;
+  gap: 0.4rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.run-timeline > li[data-state='running'] {
+  border-left-color: var(--state-working);
+}
+
+.run-timeline > li[data-state='failed'] {
+  border-left-color: var(--danger);
+}
+
+.run-state[data-state='running'] {
+  color: var(--state-working);
+}
+
+.run-state[data-state='failed'] {
+  color: var(--danger);
+}
+
+.run-state[data-state='at_gate'] {
+  color: var(--warning);
+}
+
+.run-failure {
+  margin: 0;
+  color: var(--danger);
+}
+
+.run-log {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0.5rem;
+  background: var(--field-bg);
+  border-radius: var(--control-radius);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.run-log [data-kind='tool_use'] {
+  font-family: monospace;
+  color: var(--muted);
+}
+
+.run-log [data-kind='permission_denial'] {
+  font-family: monospace;
+  color: var(--warning);
+}
+
+/* After the base button styles, whose border it keeps. */
+.run-card-line {
+  width: 100%;
+  text-align: left;
+  font-size: 0.85rem;
+}
+
+.run-card-line[data-tone='quiet'] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  padding-left: 0;
+}
+
+.run-card-line[data-tone='gate'] {
+  background: color-mix(in srgb, var(--warning) 25%, var(--button-bg));
+  border-color: var(--warning);
+}
+
+.run-card-line[data-tone='failed'] {
+  background: color-mix(in srgb, var(--danger) 20%, var(--button-bg));
+  border-color: var(--danger);
+}

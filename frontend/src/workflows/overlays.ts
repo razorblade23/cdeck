@@ -1,0 +1,34 @@
+import { useSyncExternalStore } from 'react'
+
+/** What is open over the board of the Run screens: held outside the Cards that open them. */
+function openState<T>() {
+  let value: T | null = null
+  const listeners = new Set<() => void>()
+  const set = (next: T | null) => {
+    value = next
+    listeners.forEach((listener) => listener())
+  }
+  const use = () =>
+    useSyncExternalStore(
+      (onChange) => {
+        listeners.add(onChange)
+        return () => listeners.delete(onChange)
+      },
+      () => value,
+    )
+  return { open: (next: T) => set(next), close: () => set(null), use }
+}
+
+/** The Dispatch sheet of a Workflow on a Task. */
+export type SheetTarget = { taskId: number; taskTitle: string; workflowId: string }
+
+const sheet = openState<SheetTarget>()
+export const openDispatchSheet = sheet.open
+export const closeDispatchSheet = sheet.close
+export const useDispatchSheetTarget = sheet.use
+
+const drawer = openState<number>()
+/** The drawer of the Run with this id. */
+export const openRunDrawer = drawer.open
+export const closeRunDrawer = drawer.close
+export const useOpenRunId = drawer.use
