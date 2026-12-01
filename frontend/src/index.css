@@ -337,6 +337,40 @@
   padding-bottom: 0.5rem;
 }
 
+/* A Card's Open terminal and Stop, side by side wherever both fit without breaking a word, the
+   link's words wrapping where there is little room; Stop goes under the link only where they
+   don't. The Card's break-anywhere wrapping is for its long titles and labels, not for these. */
+:where(.card-session-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0.5rem;
+}
+
+/* In a Card too narrow even for one of the two, only that one sticks out: it doesn't widen the
+   row, or the Session state above it. */
+:where(.card-session-row, .card-part > :has(> .card-session-row)) {
+  min-width: 0;
+}
+
+/* As narrow as its longest word when the row is divided into lines, then as wide as there is
+   room for, up to its text's own width. */
+:where(.card-session-row > a) {
+  flex-grow: 1;
+  width: min-content;
+  max-width: max-content;
+  overflow-wrap: normal;
+}
+
+:where(.card-session-row > button) {
+  white-space: nowrap;
+}
+
+/* Why a Stop was refused, on a line of its own under both. */
+:where(.card-session-row > [role='alert']) {
+  flex-basis: 100%;
+}
+
 :where(.card-issue) {
   display: flex;
   flex-wrap: wrap;

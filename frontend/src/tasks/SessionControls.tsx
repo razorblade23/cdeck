@@ -20,18 +20,38 @@ export type Opening = {
  * A Task's Session, on its Card and in its panel: its Session state with the link to its
  * Terminal, the command that joins it and Stop, or else Start, or Resume and Start fresh for a Task
  * with a previous conversation. A Task in Done offers neither of those. When the Sessions can't be
- * queried, they are still offered and the refusal says why.
+ * queried, they are still offered and the refusal says why. `onCard`, for the shorter Card, leaves
+ * the command out and puts the link and Stop on one row.
  */
-export function SessionControls({ task, opening }: { task: Task; opening: Opening }) {
+export function SessionControls({
+  task,
+  opening,
+  onCard,
+}: {
+  task: Task
+  opening: Opening
+  onCard?: boolean
+}) {
   if (task.has_session) {
+    const link = <TerminalLink taskId={task.id} />
+    const stop = <StopSession taskId={task.id} title={task.title} />
     return (
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
         <SessionStateMarker session={task} />
-        <TerminalLink taskId={task.id} />
-        {task.attach_command && (
-          <CopyableText text={task.attach_command} copyLabel="Copy attach command" />
+        {onCard ? (
+          <div className="card-session-row">
+            {link}
+            {stop}
+          </div>
+        ) : (
+          <>
+            {link}
+            {task.attach_command && (
+              <CopyableText text={task.attach_command} copyLabel="Copy attach command" />
+            )}
+            {stop}
+          </>
         )}
-        <StopSession taskId={task.id} title={task.title} />
       </div>
     )
   }
