@@ -9,6 +9,7 @@ export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
 export type RunSummary = components['schemas']['RunSummary']
+export type RunNeedingYou = components['schemas']['RunNeedingYou']
 
 /** Queries under this key are not read again when the server says something changed. */
 export const SHEET_KEY = 'dispatch-sheet'
@@ -64,6 +65,17 @@ export function useRunSummaries(projectId: number) {
   })
 }
 
+/**
+ * The Runs that need you in any Project, for the header's `◆ n`. Read again whenever the server
+ * says something changed, as when a Run is Answered, Retried, Accepted or Cancelled.
+ */
+export function useRunsNeedingYou() {
+  return useQuery({
+    queryKey: ['runs-needing-you'],
+    queryFn: () => apiGet<RunNeedingYou[]>('/api/runs-needing-you'),
+  })
+}
+
 export function useRun(runId: number) {
   return useQuery({ queryKey: ['runs', runId], queryFn: () => apiGet<Run>(`/api/runs/${runId}`) })
 }
@@ -97,5 +109,30 @@ export function useRetry(runId: number) {
       approved: ApprovedIssue | null
     }) => apiPost<Run>(`/api/runs/${runId}/retry`, vars),
     onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** Answer the Gate a Run waits at. The Answer is final. */
+export function useAnswer(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { answer: string; note: string | null }) =>
+      apiPost<Run>(`/api/runs/${runId}/answer`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * Whether the Issue differs now from the copy the Run holds, for the warning a Gate shows. Read
+ * once as the dock opens, and not again when the server says something changed.
+ */
+export function useIssueChange(runId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'issue-change', runId],
+    queryFn: () => apiGet<{ changed: boolean | null }>(`/api/runs/${runId}/issue-change`),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
   })
 }

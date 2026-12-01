@@ -11,7 +11,7 @@ from sqlmodel import Field, SQLModel
 from cdeck.board.models import utcnow
 
 RunState = Literal["queued", "running", "at_gate", "completed", "failed", "cancelled"]
-StepState = Literal["running", "succeeded", "failed", "cancelled", "skipped"]
+StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
@@ -71,6 +71,11 @@ class Step(SQLModel, table=True):
     took_otherwise: bool = False
     failure_reason: str | None = None  # a code
     failure_message: str | None = None  # for the user
+    # Of an Agent step waiting to start its next Attempt, which holds the limits that Attempt is
+    # to have, over the Workflow's own (a Retry may raise them). None otherwise.
+    waiting_limits: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 

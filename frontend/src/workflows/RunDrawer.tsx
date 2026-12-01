@@ -3,7 +3,9 @@ import { useBackToClose } from '../navigation'
 import { useNarrowScreen } from '../layout'
 import { LAYERS } from '../layers'
 import {
+  useAnswer,
   useAttemptLog,
+  useIssueChange,
   useRetry,
   useRun,
   useSheet,
@@ -17,7 +19,9 @@ import { ApprovedText } from './DispatchSheet'
 import {
   attemptFigures,
   describeEvent,
+  answerToSend,
   failureDock,
+  gateDock,
   limitsToSend,
   planLimitLines,
   runStateLabel,
@@ -101,6 +105,7 @@ function RunView({ run }: { run: Run }) {
         {run.steps.length === 0 && <p className="muted">Nothing has begun yet.</p>}
       </div>
       <FailureDock run={run} />
+      <GateDock run={run} />
     </>
   )
 }
@@ -170,6 +175,54 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
       </form>
       {problem && <p role="alert">{problem}</p>}
       {retry.error && <p role="alert">{retry.error.message}</p>}
+    </footer>
+  )
+}
+
+/**
+ * Pinned at the bottom of a Run At a Gate: the message, the answers, an optional note and, if the
+ * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
+ */
+function GateDock({ run }: { run: Run }) {
+  const dock = gateDock(run)
+  return dock ? <GateDockBody run={run} dock={dock} /> : null
+}
+
+function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof gateDock>> }) {
+  const answer = useAnswer(run.id)
+  const change = useIssueChange(run.id, run.issue_number !== null)
+  const [note, setNote] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+
+  function submit(picked: string) {
+    const sending = answerToSend(picked, note, dock.answers)
+    if (sending.error !== undefined) return setProblem(sending.error)
+    setProblem(null)
+    answer.mutate({ answer: sending.answer, note: sending.note })
+  }
+
+  return (
+    <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
+      <p className="run-gate-message">{dock.message}</p>
+      {change.data?.changed && (
+        <p className="run-warning" role="status">
+          The Issue has changed since you approved it. You can still answer.
+        </p>
+      )}
+      <label className="run-limit">
+        Note (optional)
+        <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      <div className="run-row">
+        {dock.answers.map((text) => (
+          <button key={text} type="button" disabled={answer.isPending} onClick={() => submit(text)}>
+            {text}
+          </button>
+        ))}
+      </div>
+      <p className="muted">Your Answer is final.</p>
+      {problem && <p role="alert">{problem}</p>}
+      {answer.error && <p role="alert">{answer.error.message}</p>}
     </footer>
   )
 }

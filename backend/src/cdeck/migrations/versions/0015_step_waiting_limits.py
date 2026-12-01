@@ -1,4 +1,4 @@
-"""Record the Plan limit readings of an Attempt.
+"""Hold the limits of the Attempt an Agent step waits to start.
 
 Revision ID: 0015
 Revises: 0013
@@ -14,8 +14,8 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("attempt", sa.Column("plan_limits", sa.JSON(none_as_null=True), nullable=True))
+    op.add_column("step", sa.Column("waiting_limits", sa.JSON(none_as_null=True), nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column("attempt", "plan_limits")
+    op.drop_column("step", "waiting_limits")

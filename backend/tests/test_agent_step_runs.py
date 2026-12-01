@@ -443,22 +443,15 @@ def test_a_task_in_done_has_no_run_begun_on_it(
     assert (response.status_code, response.json()["reason"]) == (409, "task_done")
 
 
-def test_dispatch_refuses_an_unusable_unknown_or_not_yet_supported_workflow(
+def test_dispatch_refuses_an_unusable_or_unknown_workflow(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "triage", TRIAGE, projects="mine")  # names the Issue; Task is Local
-    write_workflow(
-        workflows,
-        "gated",
-        "version: 1\nprojects: [mine]\nsteps:\n"
-        "  - {id: ask, type: gate, message: Go, answers: [go]}\n",
-    )
     task = make_task(client, project["id"])
 
     assert dispatch(client, task["id"], "triage").json()["reason"] == "workflow_unusable"
     assert dispatch(client, task["id"], "nope").json()["reason"] == "workflow_not_found"
-    assert dispatch(client, task["id"], "gated").json()["reason"] == "workflow_unsupported"
     assert client.get(f"/api/tasks/{task['id']}/runs").json() == []
 
 

@@ -684,6 +684,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Gate
+         * @description Answer the Gate the Run waits at. The Answer is final.
+         */
+        post: operations["answer_gate_api_runs__run_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/issue-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Issue Change
+         * @description Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
+         *     shows as a warning that does not block its Answer.
+         */
+        get: operations["get_issue_change_api_runs__run_id__issue_change_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/workflows/{workflow_id}/sheet": {
         parameters: {
             query?: never;
@@ -716,6 +757,26 @@ export interface paths {
          * @description The latest Run of each Task of the Project that has had one.
          */
         get: operations["read_run_summaries_api_projects__project_id__run_summaries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs-needing-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Runs Needing You
+         * @description The Runs that need you, across all Projects: each Task's latest Run, if it needs you.
+         */
+        get: operations["read_runs_needing_you_api_runs_needing_you_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -836,6 +897,18 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /**
+         * GateRead
+         * @description The Gate a Run At a Gate waits at: what the pinned dock asks.
+         */
+        GateRead: {
+            /** Step Key */
+            step_key: string;
+            /** Message */
+            message: string;
+            /** Answers */
+            answers: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -911,6 +984,15 @@ export interface components {
             text?: string | null;
             /** Project Id */
             project_id?: number | null;
+        };
+        /**
+         * IssueChangeRead
+         * @description Whether the Issue now differs from the copy the Run holds; None where that can't be said,
+         *     for a Local Task or an Issue that can't be read now.
+         */
+        IssueChangeRead: {
+            /** Changed */
+            changed: boolean | null;
         };
         /** LimitUseRead */
         LimitUseRead: {
@@ -1144,11 +1226,36 @@ export interface components {
             /** Turns */
             turns?: number | null;
         };
+        /** RunAnswer */
+        RunAnswer: {
+            /** Answer */
+            answer: string;
+            /** Note */
+            note?: string | null;
+        };
         /** RunDispatch */
         RunDispatch: {
             /** Workflow Id */
             workflow_id: string;
             approved?: components["schemas"]["ApprovedIssue"] | null;
+        };
+        /**
+         * RunNeedingYou
+         * @description A Run that needs you, for the header's `◆ n` and the list it opens.
+         */
+        RunNeedingYou: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Project Id */
+            project_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** State */
+            state: string;
         };
         /** RunRead */
         RunRead: {
@@ -1177,6 +1284,7 @@ export interface components {
             finished_at: string | null;
             /** Steps */
             steps: components["schemas"]["StepRead"][];
+            gate: components["schemas"]["GateRead"] | null;
         };
         /** RunRetry */
         RunRetry: {
@@ -2826,6 +2934,72 @@ export interface operations {
             };
         };
     };
+    answer_gate_api_runs__run_id__answer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_issue_change_api_runs__run_id__issue_change_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueChangeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_sheet_api_tasks__task_id__workflows__workflow_id__sheet_get: {
         parameters: {
             query?: never;
@@ -2885,6 +3059,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_runs_needing_you_api_runs_needing_you_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNeedingYou"][];
                 };
             };
         };

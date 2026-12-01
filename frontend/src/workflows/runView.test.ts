@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  answerToSend,
   attemptFigures,
   cardRunLine,
   describeEvent,
   failureDock,
   formatDuration,
+  gateDock,
   limitsToSend,
   outlineRows,
   planLimitLines,
@@ -238,4 +240,24 @@ test('a Run stopped by a Plan limit pins when the limit resets, and is retried l
   assert.equal(dock?.planLimitReset, '2027-01-15T08:00:00+00:00')
   assert.equal(dock?.stepKey, 'implement')
   assert.equal(failureDock(failedRun())?.planLimitReset, null)
+})
+
+const gated = {
+  state: 'at_gate',
+  gate: { step_key: 'ask', message: 'Post it?', answers: ['go', 'no'] },
+}
+
+test('a Run At a Gate pins its message and answers, and no other Run pins a Gate', () => {
+  assert.deepEqual(gateDock(gated), { stepKey: 'ask', message: 'Post it?', answers: ['go', 'no'] })
+  assert.equal(gateDock({ state: 'running', gate: null }), null)
+  assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
+  assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
+})
+
+test('an Answer is one of the Gate answers, and its note is optional and trimmed', () => {
+  const answers = ['go', 'no']
+  assert.deepEqual(answerToSend('go', '  with care ', answers), { answer: 'go', note: 'with care' })
+  assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
+  assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
+  assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
 })

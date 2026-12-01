@@ -47,7 +47,12 @@ function receive(message) {
 }
 
 /** What the title of a Run's Notification calls each event it can be about. */
-const RUN_EVENT_LABELS = { notify: null, failed: 'Run failed', cancelled: 'Run cancelled' }
+const RUN_EVENT_LABELS = {
+  notify: null,
+  failed: 'Run failed',
+  cancelled: 'Run cancelled',
+  gate: 'Waiting for you',
+}
 
 /**
  * Shows a Run's Notification, in place of one the Run already has. Unlike a Session's it is shown
