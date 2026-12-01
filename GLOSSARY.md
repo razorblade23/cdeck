@@ -179,9 +179,38 @@ _Avoid_: Start (which opens a Session), launch
 What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself. What cdeck or anyone else does is never one.
 _Avoid_: Permission, consent
 
+**Unfinished Run**:
+A Run that is Queued, Running or At a Gate. A Task has at most one.
+_Avoid_: Active Run
+
+**Queued**:
+Said of a Run, or its Agent step, that is waiting for its turn to run.
+_Avoid_: Pending, waiting
+
+**At a Gate**:
+Said of a Run that has reached a Gate and awaits your answer.
+_Avoid_: Waiting on you (which is about a Session), paused
+
+**Completed**:
+How a Run ends when it gets through its Workflow.
+
+**Failed**:
+How a Step ends when it doesn't do its job, which ends its Run as Failed too.
+
+**Skipped**:
+Said of a Step on a branch the Run did not take.
+
 **Cancel**:
-To end a Run by hand.
+To end an unfinished Run before it gets through, by hand, or by cdeck when its Task reaches Done or is removed.
 _Avoid_: Stop (which ends a Session)
+
+**Retry**:
+To carry on a Failed or Cancelled Run, by hand, from the Step where it ended.
+_Avoid_: Resume (which opens a Session), rerun
+
+**Accept**:
+To let a Run carry on past an Agent step that failed only because branches or tags changed, taking those changes as they are.
+_Avoid_: Approve (Approval lets a Run begin), ignore
 
 **Trigger**:
 A rule in a Workflow, such as an Issue gaining a label, that begins a Run without you.
