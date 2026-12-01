@@ -17,7 +17,7 @@ from sqlmodel import Session, col, select
 from cdeck.agents.launcher import Launcher
 from cdeck.board import now_holds
 from cdeck.board.comments import read_comments_for_start
-from cdeck.board.errors import RuleViolation, UpstreamFailure
+from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -59,6 +59,7 @@ from cdeck.session_host import (
     SessionState,
     Usage,
 )
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 from cdeck.workflows.occupancy import refuse_while_step_runs
 
 logger = logging.getLogger(__name__)
@@ -452,6 +453,46 @@ def resume_session(
         task_id,
         lambda _: _Prepared(_last_conversation),
         options,
+    )
+
+
+def resume_attempt(
+    db: Session,
+    host: SessionHost,
+    launcher: Launcher,
+    git: Git,
+    changed: Callable[[], object],
+    run_id: int,
+    attempt_id: int,
+    options: OpenOptions = OpenOptions(),
+) -> Task:
+    """Resume the conversation of an Agent step's Attempt, once its Run has ended (ADR-0011,
+    ADR-0013): as for any Resume, in the Task's Worktree or directory, with the Task moving into
+    Now. Refused while the Run is unfinished. The Session is the Task's from then on.
+    """
+
+    def ended_run_task_id() -> tuple[int, str]:
+        attempt = db.get(Attempt, attempt_id)
+        step = db.get(Step, attempt.step_id) if attempt else None
+        run = db.get(Run, step.run_id) if step else None
+        if attempt is None or run is None or run.id != run_id:
+            raise NotFound("attempt_not_found", f"Run {run_id} has no Attempt {attempt_id}.")
+        if run.state in UNFINISHED_RUN_STATES:
+            raise RuleViolation(
+                "run_unfinished",
+                "This Run has not ended, so its conversation can't be Resumed yet.",
+                run_id=run_id,
+            )
+        return run.task_id, attempt.conversation_id
+
+    task_id, _ = ended_run_task_id()
+
+    def choose(_: Task) -> Conversation:
+        # Again under the write lock, as the Run may have changed since.
+        return ResumedConversation(ended_run_task_id()[1])
+
+    return _open_session(
+        db, host, launcher, git, changed, task_id, lambda _: _Prepared(choose), options
     )
 
 
