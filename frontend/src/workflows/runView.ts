@@ -228,3 +228,16 @@ export function answerToSend(
   if (picked === null || !offered.includes(picked)) return { error: 'Pick one of the answers.' }
   return { answer: picked, note: note.trim() || null }
 }
+
+const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate']
+
+/** Whether an Attempt's conversation can be Resumed in a Session: only once its Run has ended. */
+export const canResumeAttempt = (runState: string) => !UNFINISHED_RUN_STATES.includes(runState)
+
+/** The question asked before an Attempt's conversation is Resumed in a Session. */
+export function resumeConfirmation(taskTitle: string, attemptNumber: number): string {
+  return (
+    `Resume the conversation of Attempt ${attemptNumber} in a Session? "${taskTitle}" moves into ` +
+    `Now and Claude Code opens in its directory. What you do there is yours, not the Workflow's.`
+  )
+}

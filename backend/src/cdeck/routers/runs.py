@@ -6,11 +6,21 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
+from cdeck.board import sessions
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
-from cdeck.routers.deps import GitHubDep, RunsDep, SessionDep
+from cdeck.routers.deps import (
+    ChangedDep,
+    GitDep,
+    GitHubDep,
+    LauncherDep,
+    RunsDep,
+    SessionDep,
+    SessionHostDep,
+)
+from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.runs import waiting_gate
@@ -197,6 +207,25 @@ def get_attempt_log(run_id: int, attempt_id: int, session: SessionDep):
     if attempt is None or step is None or step.run_id != run_id:
         raise NotFound("attempt_not_found", f"Run {run_id} has no Attempt {attempt_id}.")
     return EventsRead(events=records.read_events(Path(attempt.directory)))
+
+
+@router.post("/runs/{run_id}/attempts/{attempt_id}/resume", response_model=TaskRead)
+def resume_attempt(
+    run_id: int,
+    attempt_id: int,
+    body: TaskOpenSession,
+    session: SessionDep,
+    host: SessionHostDep,
+    launcher: LauncherDep,
+    git: GitDep,
+    changed: ChangedDep,
+):
+    """Resume an Agent step's conversation in a Session, once its Run has ended."""
+    options = sessions.OpenOptions(**body.model_dump())
+    task = sessions.resume_attempt(
+        session, host, launcher, git, changed, run_id, attempt_id, options
+    )
+    return _read_task(task, host)
 
 
 @router.post("/runs/{run_id}/retry", response_model=RunRead)

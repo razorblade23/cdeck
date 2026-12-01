@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   answerToSend,
+  canResumeAttempt,
+  resumeConfirmation,
   attemptFigures,
   cardRunLine,
   describeEvent,
@@ -214,4 +216,17 @@ test('an Answer is one of the Gate answers, and its note is optional and trimmed
   assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
   assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
   assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
+})
+
+test('an Attempt can be Resumed only once its Run has ended', () => {
+  for (const state of ['queued', 'running', 'at_gate']) assert.equal(canResumeAttempt(state), false)
+  for (const state of ['completed', 'failed', 'cancelled']) {
+    assert.equal(canResumeAttempt(state), true)
+  }
+})
+
+test('the confirmation names the Task and the Attempt', () => {
+  const text = resumeConfirmation('Fix it', 2)
+  assert.match(text, /Attempt 2/)
+  assert.match(text, /"Fix it"/)
 })

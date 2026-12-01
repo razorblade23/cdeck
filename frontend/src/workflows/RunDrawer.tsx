@@ -6,6 +6,7 @@ import {
   useAnswer,
   useAttemptLog,
   useIssueChange,
+  useResumeAttempt,
   useRetry,
   useRun,
   useSheet,
@@ -18,6 +19,8 @@ import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
 import { ApprovedText } from './DispatchSheet'
 import {
   attemptFigures,
+  canResumeAttempt,
+  resumeConfirmation,
   describeEvent,
   answerToSend,
   failureDock,
@@ -98,7 +101,7 @@ function RunView({ run }: { run: Run }) {
         )}
         <ol className="run-timeline" aria-label="Steps">
           {run.steps.map((step) => (
-            <StepEntry key={step.id} runId={run.id} step={step} />
+            <StepEntry key={step.id} run={run} step={step} />
           ))}
         </ol>
         {run.steps.length === 0 && <p className="muted">Nothing has begun yet.</p>}
@@ -226,7 +229,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
   )
 }
 
-function StepEntry({ runId, step }: { runId: number; step: RunStep }) {
+function StepEntry({ run, step }: { run: Run; step: RunStep }) {
   return (
     <li data-state={step.state}>
       <div>
@@ -250,13 +253,15 @@ function StepEntry({ runId, step }: { runId: number; step: RunStep }) {
         </details>
       )}
       {step.attempts.map((attempt) => (
-        <AttemptFold key={attempt.id} runId={runId} attempt={attempt} />
+        <AttemptFold key={attempt.id} run={run} attempt={attempt} />
       ))}
     </li>
   )
 }
 
-function AttemptFold({ runId, attempt }: { runId: number; attempt: RunAttempt }) {
+function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
+  const runId = run.id
+  const resume = useResumeAttempt(runId)
   const [open, setOpen] = useState(attempt.state === 'running')
   const log = useAttemptLog(runId, attempt.id, open)
   const figures = attemptFigures(attempt)
@@ -272,6 +277,22 @@ function AttemptFold({ runId, attempt }: { runId: number; attempt: RunAttempt })
         {attempt.reset && ` · the Plan limit resets ${attempt.reset}`}
       </p>
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
+      {canResumeAttempt(run.state) && (
+        <p>
+          <button
+            type="button"
+            disabled={resume.isPending}
+            onClick={() => {
+              if (window.confirm(resumeConfirmation(run.task_title, attempt.number))) {
+                resume.mutate(attempt.id, { onSuccess: closeRunDrawer })
+              }
+            }}
+          >
+            Resume in a Session
+          </button>
+        </p>
+      )}
+      {resume.error && <p role="alert">{resume.error.message}</p>}
       <ol className="run-log" aria-label="Log">
         {lines.map((line, index) => (
           <li key={index} data-kind={line.kind}>
