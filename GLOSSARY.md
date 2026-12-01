@@ -131,7 +131,7 @@ The caps of your subscription to the Agent on use within 5 hours and within a we
 _Avoid_: Quota, rate limit, usage limit
 
 **Notification**:
-A message cdeck sends to your device, even with no cdeck page open, about a Session or a Run. A Session sends one on becoming Needs input or Ready. It cannot be answered, only followed back to cdeck.
+A message cdeck sends to your device, even with no cdeck page open, about a Session or a Run. A Session sends one on becoming Needs input or Ready, and a Run on reaching a Gate, on failing, on being Cancelled other than by you, or by a Notify step. It cannot be answered, only followed back to cdeck.
 _Avoid_: Alert, push
 
 **Terminal**:
@@ -164,8 +164,12 @@ One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent
 _Avoid_: Block, node, action
 
 **Gate**:
-The kind of Step where a Run waits until you answer.
+The kind of Step where a Run asks you, never anyone else, and waits in cdeck until you answer.
 _Avoid_: Human Gate, approval, pause
+
+**Answer**:
+Your reply to a Gate: one of the choices its Workflow lists, with a note if you add one. It is final.
+_Avoid_: Approval (which lets a Run begin), decision, response
 
 **Run**:
 One carrying out of a Workflow, about exactly one Task for its whole life. A Workflow that reads or writes an Issue can only have a Run on a Linked Task, and no Run begins on a Task in Done. "Workflow Run" only where "Run" alone is unclear.
@@ -188,7 +192,7 @@ Said of a Run, or its Agent step, that is waiting for its turn to run.
 _Avoid_: Pending, waiting
 
 **At a Gate**:
-Said of a Run that has reached a Gate and awaits your answer.
+Said of a Run that has reached a Gate and awaits your Answer.
 _Avoid_: Waiting on you (which is about a Session), paused
 
 **Completed**:
