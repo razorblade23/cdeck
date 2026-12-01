@@ -40,10 +40,11 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
   const { pending, onOpenSession } = opening
   const underWay = pending?.taskId === task.id ? pending : null
 
-  function button(resume: boolean, label: string, busyLabel: string) {
+  function button(resume: boolean, label: string, busyLabel: string, variant?: 'primary') {
     return (
       <button
         type="button"
+        data-variant={variant}
         disabled={pending !== null}
         onClick={() => onOpenSession(task, resume)}
         style={{ fontSize: '0.85rem' }}
@@ -57,11 +58,11 @@ export function SessionControls({ task, opening }: { task: Task; opening: Openin
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
       {offer === 'resume' ? (
         <>
-          {button(true, 'Resume', 'Resuming…')}
+          {button(true, 'Resume', 'Resuming…', 'primary')}
           {button(false, 'Start fresh', 'Starting…')}
         </>
       ) : (
-        button(false, 'Start', 'Starting…')
+        button(false, 'Start', 'Starting…', 'primary')
       )}
     </div>
   )
@@ -80,7 +81,7 @@ export function SessionError({
 }) {
   const output = launchOutput(error)
   return (
-    <div role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere', margin: '1em 0' }}>
+    <div role="alert" style={{ overflowWrap: 'anywhere', margin: '1em 0' }}>
       {error.message}
       {output && (
         <pre
@@ -128,6 +129,7 @@ export function StopSession({
     <>
       <button
         type="button"
+        data-variant="danger"
         disabled={stop.isPending}
         onClick={confirmStop}
         style={{ justifySelf: 'start' }}
@@ -135,7 +137,7 @@ export function StopSession({
         {stop.isPending ? 'Stopping…' : 'Stop'}
       </button>
       {stop.error && (
-        <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere', margin: 0 }}>
+        <p role="alert" style={{ overflowWrap: 'anywhere', margin: 0 }}>
           {stop.error.message}
         </p>
       )}

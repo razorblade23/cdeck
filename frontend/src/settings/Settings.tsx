@@ -64,12 +64,12 @@ function SkillList({ projectId }: { projectId: number | null }) {
     <>
       {listing.isPending && <p role="status">Asking Claude Code for its skills…</p>}
       {listing.error && (
-        <p role="alert" style={{ color: 'crimson', overflowWrap: 'anywhere' }}>
+        <p role="alert" style={{ overflowWrap: 'anywhere' }}>
           Could not list the skills: {listing.error.message}
         </p>
       )}
       {saved.error && (
-        <p role="alert" style={{ color: 'crimson' }}>
+        <p role="alert">
           Could not load the Starter skills: {saved.error.message}
         </p>
       )}
@@ -135,7 +135,7 @@ function SkillRow(props: {
         </small>
       )}
       {set.error && (
-        <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+        <p role="alert" style={{ margin: 0 }}>
           {set.error.message}
         </p>
       )}

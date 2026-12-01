@@ -46,7 +46,9 @@ export function StopAndContinueDialog({ holdingTasks, onConfirm, onCancel }: Pro
           </p>
         )}
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="submit">{action}</button>
+          <button type="submit" data-variant="danger">
+            {action}
+          </button>
           {/* Focused, so that a stray Enter ends nothing. */}
           <button type="button" autoFocus onClick={onCancel}>
             Cancel

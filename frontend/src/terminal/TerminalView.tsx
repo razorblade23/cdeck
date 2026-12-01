@@ -215,6 +215,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
           <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
             {resumable && (
               <button
+                data-variant="primary"
                 disabled={opening.pending !== null}
                 onClick={() => opening.onOpenSession(task, true)}
               >

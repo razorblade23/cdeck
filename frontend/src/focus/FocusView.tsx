@@ -99,7 +99,6 @@ export function FocusView() {
   // Of the messages about moves and Sessions, above the current Task.
   const alertStyle: CSSProperties = {
     display: keyboardOpen ? 'none' : undefined,
-    color: 'crimson',
     overflowWrap: 'anywhere',
     margin: 0,
     padding: '0 1rem',

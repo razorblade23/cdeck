@@ -25,7 +25,7 @@ Non-goals:
 - Multi-user, teams, permissions or public hosting.
 - Replacing GitHub Issues. The board is a view and a workflow on top of them.
 - A general project management tool (sprints, estimates, reports).
-- Polished UI for its own sake. Fast and functional comes first.
+- Visual effects for their own sake. Colour is there to make state and priority read at a glance, and fast and functional still comes first.
 
 ## Core concepts
 

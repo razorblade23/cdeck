@@ -109,7 +109,7 @@ function NotificationControls() {
         <span role="alert">{unavailable}</span>
       ) : (
         problem !== null && (
-          <span role="alert" style={{ color: 'crimson' }}>
+          <span role="alert">
             {problem}
           </span>
         )

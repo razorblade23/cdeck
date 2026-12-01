@@ -62,7 +62,13 @@ export default function App() {
 
   if (projects.isPending) return <main style={{ padding: '2rem' }}>Loading…</main>
   // A failed refetch, as while cdeck restarts, keeps what was last loaded, and any open drafts.
-  if (!projects.data) return <main style={{ padding: '2rem' }}>Backend unreachable.</main>
+  if (!projects.data) {
+    return (
+      <main style={{ padding: '2rem' }}>
+        <p role="alert">Backend unreachable.</p>
+      </main>
+    )
+  }
 
   const firstRun = list.length === 0
 
@@ -199,7 +205,11 @@ function ArchiveButton({ project }: { project: Project }) {
   const archive = useSetArchived(project.id)
   return (
     <>
-      <button disabled={archive.isPending} onClick={() => archive.mutate(true)}>
+      <button
+        data-variant="danger"
+        disabled={archive.isPending}
+        onClick={() => archive.mutate(true)}
+      >
         Archive project
       </button>
       {archive.error && <p role="alert">{archive.error.message}</p>}

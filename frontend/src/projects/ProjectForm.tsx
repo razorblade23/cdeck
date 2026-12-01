@@ -83,12 +83,12 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
         />
       )}
       {error && (
-        <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+        <p role="alert" style={{ margin: 0 }}>
           {error}
         </p>
       )}
       <div style={{ display: 'flex', gap: '0.5rem' }}>
-        <button type="submit" disabled={pending}>
+        <button type="submit" data-variant="primary" disabled={pending}>
           {submitLabel}
         </button>
         {onCancel && (
@@ -130,7 +130,7 @@ function ParallelSessionsSwitch(props: {
         </small>
       )}
       {availability.error && (
-        <small role="alert" style={{ color: 'crimson' }}>
+        <small role="alert">
           Could not check whether Parallel Sessions is available: {availability.error.message}
         </small>
       )}

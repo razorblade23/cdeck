@@ -116,7 +116,7 @@ export function HandoffNoteSection({
             autoFocus={begunHere}
           />
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button type="submit" disabled={save.isPending}>
+            <button type="submit" data-variant="primary" disabled={save.isPending}>
               Save note
             </button>
             <button type="button" onClick={cancel}>
@@ -126,7 +126,7 @@ export function HandoffNoteSection({
         </form>
       )}
       {save.error && (
-        <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+        <p role="alert" style={{ margin: 0 }}>
           Could not save the note: {save.error.message}
         </p>
       )}

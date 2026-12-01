@@ -195,7 +195,7 @@ function Details({ task }: { task: NowTask }) {
           href={task.issue_url}
           target="_blank"
           rel="noreferrer"
-          style={{ color: 'LinkText', justifySelf: 'start' }}
+          style={{ justifySelf: 'start' }}
         >
           Issue #{task.issue_number} on GitHub
         </a>

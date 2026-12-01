@@ -49,7 +49,7 @@ export function SwapDialog({ nowTasks, onConfirm, onCancel }: Props) {
           </select>
         </label>
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="submit" disabled={outId === null}>
+          <button type="submit" data-variant="primary" disabled={outId === null}>
             Swap
           </button>
           <button type="button" onClick={onCancel}>

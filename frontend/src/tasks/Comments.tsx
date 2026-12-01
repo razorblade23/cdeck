@@ -23,7 +23,7 @@ export function CommentsSection({ taskId, issueNumber }: { taskId: number; issue
         </p>
       )}
       {error && !isFetching && (
-        <p role="alert" style={{ color: 'crimson', margin: 0, overflowWrap: 'anywhere' }}>
+        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
           Could not read the comments: {error.message}
         </p>
       )}

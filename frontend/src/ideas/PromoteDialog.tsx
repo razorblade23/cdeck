@@ -119,12 +119,16 @@ export function PromoteDialog({ idea, projects, onClose }: Props) {
           Add another Task
         </button>
         {message && (
-          <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+          <p role="alert" style={{ margin: 0 }}>
             {message}
           </p>
         )}
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="submit" disabled={promote.isPending || projectId === null}>
+          <button
+            type="submit"
+            data-variant="primary"
+            disabled={promote.isPending || projectId === null}
+          >
             Promote
           </button>
           <button type="button" onClick={onClose}>

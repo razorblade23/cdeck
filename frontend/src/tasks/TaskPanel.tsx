@@ -150,20 +150,25 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
           </label>
         )}
         {error && (
-          <p role="alert" style={{ color: 'crimson', margin: 0 }}>
+          <p role="alert" style={{ margin: 0 }}>
             {error}
           </p>
         )}
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           {!linked && (
-            <button type="submit" disabled={update.isPending}>
+            <button type="submit" data-variant="primary" disabled={update.isPending}>
               Save
             </button>
           )}
           <button type="button" onClick={onClose}>
             Close
           </button>
-          <button type="button" onClick={confirmDelete} disabled={remove.isPending}>
+          <button
+            type="button"
+            data-variant="danger"
+            onClick={confirmDelete}
+            disabled={remove.isPending}
+          >
             Delete
           </button>
         </div>
@@ -217,7 +222,7 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
         </div>
       )}
       {removeError && (
-        <p role="alert" style={{ color: 'crimson', margin: 0, overflowWrap: 'anywhere' }}>
+        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
           Could not remove the Worktree: {removeError}
         </p>
       )}
@@ -287,11 +292,16 @@ function LinkToIssue({ taskId }: { taskId: number }) {
         The Issue's title and body will replace this Task's text.
       </p>
       {link.error && (
-        <p role="alert" style={{ color: 'crimson', margin: 0, overflowWrap: 'anywhere' }}>
+        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
           Could not link: {link.error.message}
         </p>
       )}
-      <button type="submit" disabled={link.isPending} style={{ justifySelf: 'start' }}>
+      <button
+        type="submit"
+        data-variant="primary"
+        disabled={link.isPending}
+        style={{ justifySelf: 'start' }}
+      >
         {link.isPending ? 'Linking…' : 'Link to issue'}
       </button>
     </form>
