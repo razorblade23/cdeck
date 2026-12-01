@@ -85,9 +85,9 @@ In it the board's header fits on one line:
 | The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
 | **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
 | **2 waiting** | Shows how many Sessions are [waiting on you](#waiting-on-you), and opens the [Sessions](#sessions) list, with none waiting too (**0 waiting**). It reads **? waiting** while the Sessions can't be listed. |
-| **Menu** | Holds **New project**, **Edit project**, **Archived projects**, **Inbox**, [**Settings**](#settings), **Focus view** and the [**Notifications**](#notifications) controls. Before the first Project it holds the last five. |
+| **Menu** | Holds, in this order, **Focus view**, **Inbox**, the [**Notifications**](#notifications) controls, **New project**, **Edit project**, **Archived projects** and [**Settings**](#settings). Before the first Project it has neither **New project** nor **Edit project**. |
 
-A wider window has no **Menu**: those controls are in the header itself, with the **Sessions** list's usual button.
+A wider window has no **Menu**. Its header holds **cdeck**, the Project switcher (from the first Project on), **Focus view**, **Inbox**, **Notifications**, **More** and the [**Sessions**](#sessions) list's button. **More** holds **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
 
 ### The board
 
@@ -312,7 +312,7 @@ The cursor goes to the Terminal as you enter, switch Task, **Start** or **Resume
 
 ## Settings
 
-**Settings** in the header (in its **Menu** in the [phone layout](#phone-layout)) is where you say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves them. **Back to board** leaves the page.
+**Settings**, under **More** in the header (in its **Menu** in the [phone layout](#phone-layout)), is where you say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves them. **Back to board** leaves the page.
 
 The page has a **Global** section and one for each Project that isn't archived, which you expand by its name. Each skill has a box to switch it on or off:
 
