@@ -116,19 +116,19 @@ function SkillRow(props: {
         <span style={{ minWidth: 0 }}>{props.name}</span>
       </label>
       {props.missing && (
-        <small style={{ display: 'block' }}>
+        <small className="warning" style={{ display: 'block' }}>
           <strong>Missing</strong>: Claude Code no longer lists it.
         </small>
       )}
       {props.description && (
         <small
           title={props.description}
+          className="muted"
           style={{
             display: '-webkit-box',
             WebkitBoxOrient: 'vertical',
             WebkitLineClamp: 2,
             overflow: 'hidden',
-            opacity: 0.7,
           }}
         >
           {props.description}

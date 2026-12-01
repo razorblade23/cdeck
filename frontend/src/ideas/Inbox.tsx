@@ -70,7 +70,7 @@ function IdeaRow({ idea, projects }: { idea: Idea; projects: Project[] }) {
   }
 
   return (
-    <li style={{ border: '1px solid #8884', borderRadius: 6, padding: '0.5rem' }}>
+    <li className="idea" style={{ padding: '0.5rem' }}>
       {editing ? (
         <EditIdea idea={idea} projects={projects} onDone={() => setEditing(false)} />
       ) : (

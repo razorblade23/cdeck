@@ -16,6 +16,18 @@
   --primary-bg: linear-gradient(135deg, var(--accent), #6366f1);
   --primary-text: #ffffff;
   --control-radius: 8px;
+  --line: #2c3055;
+  --muted: #a7a9c4;
+  --header-bg: #131530cc;
+  --brand-gradient: linear-gradient(90deg, #a78bfa, #47bfff);
+  --popover-bg: #191c34;
+  --popover-shadow: 0 16px 48px #000a;
+  --panel-bg: #161930;
+  --panel-radius: 14px;
+  --raised-bg: #1f2340;
+  --raised-border: #30355c;
+  --raised-shadow: 0 2px 8px #0005;
+  --backdrop: #0006;
 
   color-scheme: dark;
   color: var(--text);
@@ -157,6 +169,80 @@
 /* Error messages. */
 [role='alert'] {
   color: var(--danger);
+}
+
+/* The looks of cdeck's surfaces. :where() again, so that the phone layout's rules win. */
+
+/* The board's header, and the wide layout's wordmark in it. */
+:where(.app-header) {
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--line);
+}
+
+:where(.brand) {
+  font-size: 1.15rem;
+  font-weight: 800;
+  background: var(--brand-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* What lies over a page: menus, panels opened from a header, dialogs and quick capture. */
+:where(dialog, .popover) {
+  background: var(--popover-bg);
+  color: var(--text);
+  border: 1px solid var(--button-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--popover-shadow);
+}
+
+/* Dims the page behind quick capture. */
+:where(.backdrop) {
+  background: var(--backdrop);
+}
+
+/* The Task panel: opaque, and framed where it is beside the board rather than full screen. */
+:where(.task-panel) {
+  background: var(--panel-bg);
+}
+
+:where(.task-panel:not(.fits-phone)) {
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}
+
+:where(fieldset) {
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+/* An Idea's row in the Inbox. */
+:where(.idea) {
+  background: var(--raised-bg);
+  border: 1px solid var(--raised-border);
+  border-radius: 10px;
+  box-shadow: var(--raised-shadow);
+}
+
+:where(.comment) {
+  border-left: 3px solid var(--line);
+}
+
+/* Claude Code's own message when a Start or Resume is refused. */
+:where(.launch-output) {
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+/* Secondary text, such as an age or a time. */
+:where(.muted) {
+  color: var(--muted);
+}
+
+:where(.warning) {
+  color: var(--warning);
 }
 
 /* No pull-to-reload, on any screen: pulling down past the top of the page, or past the end of

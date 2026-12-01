@@ -26,6 +26,7 @@ export function HeaderMenu({ children }: { children: ReactNode }) {
       {open && (
         <nav
           aria-label="Menu"
+          className="popover"
           onClick={() => setOpen(false)}
           style={{
             position: 'absolute',
@@ -35,10 +36,6 @@ export function HeaderMenu({ children }: { children: ReactNode }) {
             display: 'grid',
             gap: 8,
             width: 'max-content',
-            background: 'Canvas',
-            border: '1px solid #8884',
-            borderRadius: 6,
-            boxShadow: '0 4px 16px #0004',
             padding: '0.75rem',
           }}
         >

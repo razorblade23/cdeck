@@ -32,7 +32,7 @@ export function SyncNow({ projectId }: { projectId: number }) {
         {sync.isPending ? 'Syncing…' : 'Sync now'}
       </button>
       {status && (
-        <small style={{ marginLeft: 8, opacity: 0.7 }}>
+        <small className="muted" style={{ marginLeft: 8 }}>
           {status.last_synced_at ? (
             <>
               Last synced{' '}

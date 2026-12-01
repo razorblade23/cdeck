@@ -48,11 +48,11 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
     <div
       role="dialog"
       aria-label="Quick capture"
+      className="backdrop"
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: LAYERS.quickCapture,
-        background: '#0006',
         display: 'grid',
         placeItems: 'start center',
         paddingTop: '10vh',
@@ -68,11 +68,9 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
     >
       <form
         onSubmit={submit}
-        className={narrow ? 'fits-phone' : undefined}
+        className={narrow ? 'popover fits-phone' : 'popover'}
         style={{
-          background: 'Canvas',
           padding: '1rem',
-          borderRadius: 6,
           width: narrow ? '100%' : 'min(32rem, 90vw)',
           display: 'grid',
           gap: 8,

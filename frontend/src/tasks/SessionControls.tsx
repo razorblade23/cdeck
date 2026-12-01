@@ -85,12 +85,11 @@ export function SessionError({
       {error.message}
       {output && (
         <pre
+          className="launch-output"
           style={{
             whiteSpace: 'pre-wrap',
             maxHeight: '15em',
             overflow: 'auto',
-            background: '#8881',
-            borderRadius: 4,
             padding: '0.5rem',
           }}
         >

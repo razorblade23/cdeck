@@ -36,8 +36,8 @@ export function CommentsSection({ taskId, issueNumber }: { taskId: number; issue
         <ol style={{ display: 'grid', gap: '0.75rem', listStyle: 'none', margin: 0, padding: 0 }}>
           {data.comments.map((comment, index) => (
             // The list is only ever replaced as a whole, and its items hold no state.
-            <li key={index} style={{ borderLeft: '3px solid #8884', paddingLeft: '0.5rem' }}>
-              <small style={{ display: 'block', opacity: 0.7, overflowWrap: 'anywhere' }}>
+            <li key={index} className="comment" style={{ paddingLeft: '0.5rem' }}>
+              <small className="muted" style={{ display: 'block', overflowWrap: 'anywhere' }}>
                 <strong>{comment.author ?? 'Deleted account'}</strong> ·{' '}
                 <time dateTime={comment.created_at}>
                   {new Date(comment.created_at).toLocaleString()}
@@ -51,7 +51,7 @@ export function CommentsSection({ taskId, issueNumber }: { taskId: number; issue
         </ol>
       )}
       {hidden > 0 && (
-        <p style={{ margin: 0, fontSize: '0.85rem', opacity: 0.7 }}>
+        <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
           {hidden} hidden {hidden === 1 ? 'comment' : 'comments'} on GitHub
         </p>
       )}

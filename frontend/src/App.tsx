@@ -108,13 +108,13 @@ export default function App() {
   return (
     <>
       <header
+        className="app-header"
         style={{
           display: 'flex',
           alignItems: 'center',
           flexWrap: narrow ? undefined : 'wrap',
           gap: narrow ? '0.5rem' : '1rem',
           padding: narrow ? '0.5rem 0.75rem' : '0.75rem 2rem',
-          borderBottom: '1px solid #8884',
         }}
       >
         {narrow ? (
@@ -131,7 +131,7 @@ export default function App() {
           </>
         ) : (
           <>
-            <strong>cdeck</strong>
+            <strong className="brand">cdeck</strong>
             {projectSwitcher}
             {headerControls}
             <SessionsMenu />
