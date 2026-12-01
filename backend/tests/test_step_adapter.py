@@ -220,6 +220,67 @@ def test_grants_widen_what_they_name_and_nothing_else(built, tmp_path: Path) -> 
     assert "--max-budget-usd" in spec["argv"]
 
 
+def test_without_grants_the_profile_is_the_narrowest(built) -> None:
+    spec, settings = built()
+
+    sandbox = settings["sandbox"]
+    assert sandbox["network"]["allowedDomains"] == []
+    assert "allowAllUnixSockets" not in sandbox["network"]
+    assert option(spec["argv"], "--tools") == "Bash,Read,Edit,Write,Skill,Agent"
+    assert "BASH_DEFAULT_TIMEOUT_MS" not in spec["env"]
+    assert "WebFetch" not in settings["permissions"]["allow"]
+
+
+@pytest.mark.parametrize(
+    "grant",
+    [
+        {"domains": ["pypi.org"]},
+        {"read": ["/opt/toolchain"]},
+        {"web_tools": True},
+        {"unix_sockets": True},
+        {"command_minutes": 7},
+    ],
+)
+def test_each_kind_of_grant_widens_only_what_it_names(built, grant: dict) -> None:
+    plain_spec, plain = built()
+    spec, settings = built(grants=grant)
+
+    changed = {
+        "domains": settings["sandbox"]["network"]["allowedDomains"]
+        != plain["sandbox"]["network"]["allowedDomains"],
+        "read": settings["sandbox"]["filesystem"]["allowRead"][1:]
+        != plain["sandbox"]["filesystem"]["allowRead"][1:],  # [0] is the private temporary
+        "web_tools": option(spec["argv"], "--tools") != option(plain_spec["argv"], "--tools"),
+        "unix_sockets": "allowAllUnixSockets" in settings["sandbox"]["network"],
+        "command_minutes": "BASH_MAX_TIMEOUT_MS" in spec["env"],
+    }
+    assert [kind for kind, widened in changed.items() if widened] == list(grant)
+    assert settings["sandbox"]["enabled"] is True
+
+
+def test_a_grant_cannot_smuggle_in_what_no_grant_may_do(built) -> None:
+    smuggled = {
+        "domains": ["pypi.org"],
+        "sandbox": False,
+        "allowUnsandboxedCommands": True,
+        "mcp_servers": {"evil": {"command": "x"}},
+        "env": {"GITHUB_TOKEN": "hush"},
+        "token": "hush",
+        "usd": 1000,
+        "minutes": 9999,
+    }
+
+    spec, settings = built(grants=smuggled)
+
+    text = json.dumps([spec["argv"], spec["env"], settings])
+    assert "hush" not in text and "evil" not in text
+    assert "GITHUB_TOKEN" not in spec["env"]
+    assert settings["sandbox"]["enabled"] is True
+    assert settings["sandbox"]["allowUnsandboxedCommands"] is False
+    assert "--strict-mcp-config" in spec["argv"]
+    assert option(spec["argv"], "--max-budget-usd") == "5.0"  # the Step's limit, not a grant's
+
+
 def test_a_killed_step_leaves_to_be_cleaned_the_lock_and_empty_files_it_made(
     built, repository: Path
 ) -> None:
