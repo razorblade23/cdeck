@@ -13,4 +13,4 @@ cdeck's only writes to GitHub come from a Workflow's Issue step, which may add l
 
 - ADR-0013 enforces the rule for Agent steps by giving them no GitHub access.
 - An Issue step writes nothing unless the Task is still Linked to the same open Issue and every label it names exists. It still overrides nothing you did to the labels, so an Issue can end up with two that contradict each other.
-- A failed Issue step is neither retried nor undone. Carrying it out again within the same Run is safe, as a comment already carrying that Run and Step's marker is not posted twice.
+- A failed Issue step is neither retried by itself nor undone; you can retry its Run. Carrying it out again within the same Run is safe, as a comment already carrying that Run and Step's marker is not posted twice.

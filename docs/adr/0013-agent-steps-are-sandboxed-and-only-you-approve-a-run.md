@@ -8,6 +8,8 @@ An Agent step is contained by Claude Code's built-in sandbox for shell commands 
 
 It gets the Issue's text from cdeck, no GitHub access, no credentials beyond the Claude login, and no network or web access unless granted. Its file tools read nothing outside its directory apart from what Claude Code needs. Its commands can't read your home, temporary or runtime directories beyond that directory, its repository's `.git`, its own temporary space and what is granted, though system files stay readable. A step that may not change files writes only to temporary space of its own. No step writes `.claude/` or `.mcp.json` at the top of its directory, and cdeck fails a step that changed one deeper down. cdeck also fails a step after which a branch or tag other than the Task's branch has changed. A time and a spend limit always apply.
 
+The branch and tag check can't tell the step's changes from others, so when a step fails on it alone, you may accept the changes: the step then counts as succeeded and the Run carries on without running it again. cdeck shows what changed and restores nothing. When you retry a step, you may raise its time and spend limits for that attempt.
+
 A file may widen network domains, read-only paths that expose no credentials, web tools, Unix sockets and the limits. With Unix sockets granted, your runtime and temporary directories stay hidden. It can't turn the sandbox off or run a command outside it, bypass permissions, add MCP servers, hand a step credentials or remove the time or spend limit.
 
 ## Considered Options
