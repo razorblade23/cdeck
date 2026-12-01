@@ -39,6 +39,17 @@ def _visible(text: str | None) -> str:
     return HTML_COMMENT.sub("", text or "").strip()
 
 
+def as_text(value: Any) -> str:
+    """A value as it is written in a Step's text, a list one item to a line. It is also how a
+    Condition's value is matched against its cases.
+    """
+    if isinstance(value, list):
+        return "\n".join(as_text(item) for item in value)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return "" if value is None else str(value)
+
+
 def render(text: str, values: Mapping[str, Any]) -> str:
     """The text with each reference replaced by its value, a list one item to a line.
 
@@ -49,11 +60,6 @@ def render(text: str, values: Mapping[str, Any]) -> str:
         name = match.group(1).strip()
         if name not in values:
             raise RenderError(f"{{{{ {name} }}}} has no value.")
-        value = values[name]
-        if isinstance(value, list):
-            return "\n".join(str(item) for item in value)
-        if isinstance(value, bool):
-            return "true" if value else "false"
-        return "" if value is None else str(value)
+        return as_text(values[name])
 
     return REFERENCE.sub(fill, text)
