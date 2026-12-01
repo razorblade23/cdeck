@@ -22,6 +22,7 @@ export function ImageNotice({
     <div
       onPointerDown={keepFocus}
       onMouseDown={keepFocus}
+      className="terminal-strip"
       style={{
         position: 'absolute',
         bottom: 0,
@@ -31,8 +32,6 @@ export function ImageNotice({
         maxHeight: '60%',
         overflow: 'auto',
         overflowWrap: 'anywhere',
-        background: '#222222',
-        borderTop: '1px solid #8886',
         padding: '0.5rem 0.75rem',
       }}
     >

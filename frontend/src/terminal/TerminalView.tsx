@@ -13,9 +13,9 @@ import { useSessionOpening } from '../tasks/useSessionOpening'
 import { UsageReadout } from '../usage/UsageReadout'
 import { useNotificationTap } from '../webPush/shownNotifications'
 import { hasNoSession } from './status'
-import { READ_ONLY_COLOUR, ReadOnlyToggle } from './ReadOnlyToggle'
+import { ReadOnlyToggle } from './ReadOnlyToggle'
 import { TerminalPane } from './TerminalPane'
-import { BACKGROUND, type ScreenHandle, type Status } from './TerminalScreen'
+import type { ScreenHandle, Status } from './TerminalScreen'
 import { useCloseConfirmation } from './useCloseConfirmation'
 import { useKeyboardOpen } from './useKeyboardOpen'
 
@@ -89,25 +89,18 @@ export function TerminalView({ taskId }: { taskId: number }) {
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        colorScheme: 'dark',
-        background: BACKGROUND,
-        color: '#eeeeee',
-      }}
+      className="full-view"
+      style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }}
     >
       <header
+        className="view-bar"
+        data-read-only={readOnly || undefined}
         style={{
           display: 'flex',
           flexWrap: twoLines ? 'wrap' : undefined,
           alignItems: 'center',
           gap: narrow || slim ? '0.5rem' : '1rem',
           padding: slim ? '0.25rem 0.75rem' : narrow ? '0.5rem 0.75rem' : '0.5rem 1rem',
-          borderBottom: `1px solid ${readOnly ? READ_ONLY_COLOUR : '#8884'}`,
-          background: readOnly ? '#3a2a00' : undefined,
         }}
       >
         <button onClick={backToBoard} style={{ flexShrink: 0, display: slim ? 'none' : undefined }}>
@@ -138,7 +131,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
                 whiteSpace: 'nowrap',
               }}
             >
-              {project && <span style={{ fontWeight: 'normal' }}>{project.name} · </span>}
+              {project && <span className="bar-project">{project.name} · </span>}
               {task.title}
             </h1>
           )}

@@ -4,7 +4,7 @@ import { useTouchInput } from '../touch'
 import { ImageNotice } from './ImageNotice'
 import { KeyBar } from './KeyBar'
 import { SelectText } from './SelectText'
-import { TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
+import { BACKGROUND, TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
 import { useImagePaste } from './useImagePaste'
 import { useStickyCtrl } from './useStickyCtrl'
 
@@ -41,7 +41,16 @@ export function TerminalPane({
 
   return (
     <>
-      <div style={{ position: 'relative', flex: 1, minHeight: 0, padding: 4 }}>
+      {/* The terminal area, whose colours are the Terminal's own rather than the theme's. */}
+      <div
+        style={{
+          position: 'relative',
+          flex: 1,
+          minHeight: 0,
+          padding: 4,
+          background: BACKGROUND,
+        }}
+      >
         <TerminalScreen
           key={screenKey}
           ref={ref}
@@ -91,6 +100,7 @@ export function TerminalPane({
 function Notice({ status, children }: { status: Status; children?: ReactNode }) {
   return (
     <div
+      className="popover"
       style={{
         position: 'absolute',
         top: '1rem',
@@ -103,9 +113,6 @@ function Notice({ status, children }: { status: Status; children?: ReactNode }) 
         overflow: 'auto',
         overflowWrap: 'anywhere',
         textAlign: 'center',
-        background: '#222222',
-        border: '1px solid #8886',
-        borderRadius: 6,
         padding: '0.75rem 1.5rem',
       }}
     >

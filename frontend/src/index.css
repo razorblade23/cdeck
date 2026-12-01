@@ -460,6 +460,64 @@
   color: var(--warning);
 }
 
+/* The Focus view and the Terminal page, which fill the window, and Select text over them. */
+:where(.full-view) {
+  background: var(--bg-glow) no-repeat var(--bg);
+}
+
+/* A bar at the top of one of them. */
+:where(.view-bar) {
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--line);
+}
+
+/* The bar of a read-only Terminal, in the warning colour. */
+:where(.view-bar)[data-read-only] {
+  background: color-mix(in srgb, var(--warning) 18%, var(--bg));
+  border-bottom-color: var(--warning);
+}
+
+/* The Project's name before a Task's title in a bar. */
+:where(.bar-project) {
+  font-weight: normal;
+  color: var(--muted);
+}
+
+/* The Focus view's Task title row. */
+:where(.task-title-row) {
+  background: var(--panel-bg);
+}
+
+/* The current one of the Focus view's Tasks in Now. */
+:where(.task-switcher button)[aria-pressed='true'] {
+  font-weight: bold;
+}
+
+/* The Focus view's Read-only and Stop row. */
+:where(.terminal-controls) {
+  background: var(--header-bg);
+  border-top: 1px solid var(--line);
+}
+
+:where(.key-bar) {
+  background: var(--panel-bg);
+  border-top: 1px solid var(--line);
+}
+
+/* An armed Ctrl: filled and outlined, to stand out further than other pressed toggles. */
+:where(.key-bar button)[aria-pressed='true'] {
+  background: var(--primary-bg) border-box;
+  color: var(--primary-text);
+  border-color: var(--text);
+  font-weight: bold;
+}
+
+/* A notice along the bottom of a Terminal. */
+:where(.terminal-strip) {
+  background: var(--popover-bg);
+  border-top: 1px solid var(--button-border);
+}
+
 /* No pull-to-reload, on any screen: pulling down past the top of the page, or past the end of
    anything scrolling inside it, does nothing. The root element's value is the one that counts;
    older Chromium browsers read the body's. */

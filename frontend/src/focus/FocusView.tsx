@@ -17,7 +17,7 @@ import {
 import { useNoteDrafts } from '../tasks/noteDrafts'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
-import { BACKGROUND, type ScreenHandle } from '../terminal/TerminalScreen'
+import type { ScreenHandle } from '../terminal/TerminalScreen'
 import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
 import { UsageReadout } from '../usage/UsageReadout'
 import { CurrentTask } from './CurrentTask'
@@ -133,17 +133,11 @@ export function FocusView() {
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        colorScheme: 'dark',
-        background: BACKGROUND,
-        color: '#eeeeee',
-      }}
+      className="full-view"
+      style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }}
     >
       <header
+        className="view-bar"
         style={{
           display: keyboardOpen ? 'none' : 'flex',
           // In the phone layout the switch between the Tasks takes a second line.
@@ -151,7 +145,6 @@ export function FocusView() {
           alignItems: 'center',
           gap: narrow ? '0.5rem' : '1rem',
           padding: narrow ? '0.5rem 0.75rem' : '0.5rem 1rem',
-          borderBottom: '1px solid #8884',
         }}
       >
         <button onClick={() => navigate(BOARD_PATH)} style={{ flexShrink: 0 }}>
@@ -268,6 +261,7 @@ function TaskSwitcher({
     <div
       role="group"
       aria-label="Tasks in Now"
+      className="task-switcher"
       style={{
         display: 'flex',
         gap: 4,
@@ -287,7 +281,6 @@ function TaskSwitcher({
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
-            fontWeight: task.id === currentId ? 'bold' : 'normal',
           }}
         >
           {task.title}
@@ -318,7 +311,11 @@ function EmptyNow({
           <p>
             Top of Next in {project.name}: <strong>{nextTask.title}</strong>
           </p>
-          <button onClick={() => onPull(nextTask.id)} style={{ marginRight: '0.5rem' }}>
+          <button
+            data-variant="primary"
+            onClick={() => onPull(nextTask.id)}
+            style={{ marginRight: '0.5rem' }}
+          >
             Pull into Now
           </button>
         </>
