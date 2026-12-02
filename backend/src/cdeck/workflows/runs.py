@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board.errors import InvalidInput, NotFound, RuleViolation, UpstreamFailure
+from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
@@ -39,8 +39,16 @@ from cdeck.workflows import (
     plan_hold,
     records,
     rendering,
+    triggers,
 )
-from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
+from cdeck.workflows.models import (
+    UNFINISHED_RUN_STATES,
+    Attempt,
+    Run,
+    Step,
+    TriggerFiring,
+    TriggerNote,
+)
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 
 logger = logging.getLogger(__name__)
@@ -291,6 +299,132 @@ class Runs:
             self._try_to_start(db, run_id)
         self._changed()
         return run_id
+
+    # --- Triggers (ADR-0018) -------------------------------------------------------------
+
+    def begin_triggered(self, project_id: int) -> None:
+        """Begin a Run for each label gain that Sync saw on the Project and has not carried out,
+        in Issue-number order, so they Queue in that order behind the cap on Agent steps. A gain
+        that can't begin one is dropped, not queued, with a note on the Task's Card.
+
+        A gain whose Comments can't be read now stays, and is tried at the next Sync.
+        """
+        with Session(self._engine) as db:
+            query = (
+                select(TriggerFiring.id)
+                .where(TriggerFiring.project_id == project_id)
+                .order_by(col(TriggerFiring.issue_number), col(TriggerFiring.id))
+            )
+            ids = list(db.exec(query))
+        for firing_id in ids:
+            self._begin_one_triggered(firing_id)
+
+    def _triggered_problem(
+        self, db: Session, firing: TriggerFiring
+    ) -> tuple[Task | None, files.WorkflowFile | None, tuple[str, str] | None]:
+        """The Task and Workflow a gain would begin a Run of, or why it can't: a code and the
+        words for it. The Task is None where it is gone.
+        """
+        task = db.get(Task, firing.task_id)
+        if task is None:
+            return None, None, ("task_gone", "The Task is gone.")
+        if task.issue_number != firing.issue_number:
+            return task, None, ("task_not_linked", "The Task is no longer Linked to the Issue.")
+        if task.column == "done" or task.issue_state == "closed":
+            return task, None, ("task_done", "The Task is in Done.")
+        if task.id in unfinished_task_ids(db):
+            return task, None, ("already_has_a_run", "The Task has an unfinished Run.")
+        try:
+            workflow = self._read_workflow(db, task, firing.workflow_id)
+        except DomainError as error:
+            return task, None, (error.reason, error.message)
+        if workflow.trigger_label is None or not workflow.trigger_enabled:
+            return task, None, ("trigger_off", "The Workflow no longer has a live Trigger.")
+        return task, workflow, None
+
+    def _drop_gain(self, db: Session, firing: TriggerFiring, task: Task | None, problem) -> None:
+        """Forget a gain that can't begin a Run, leaving a note on the Task's Card if it has one."""
+        code, message = problem
+        if task is not None:
+            workflow = files.read(firing.workflow_id, project_names(db))
+            db.add(
+                TriggerNote(
+                    task_id=task.id,
+                    workflow_name=workflow.name if workflow else firing.workflow_id,
+                    label=firing.label,
+                    reason=code,
+                    message=f"Label {firing.label!r} was added, but no Run began: {message}",
+                )
+            )
+        db.delete(firing)
+        db.commit()
+        self._changed()
+
+    def _begin_one_triggered(self, firing_id: int) -> None:
+        with Session(self._engine) as db:
+            firing = db.get(TriggerFiring, firing_id)
+            if firing is None:
+                return
+            task, _, problem = self._triggered_problem(db, firing)
+            if problem is None:
+                assert task is not None
+                repo = require_repo(get_project(db, task.project_id))
+                number = firing.issue_number
+            else:
+                lock_out_other_changes(db)
+                self._drop_gain(db, firing, task, problem)
+                return
+            if self._github is None:
+                return
+            db.commit()  # no transaction stays open while GitHub is read
+            try:
+                comments = self._github.comments(repo, number, approval.COMMENTS_TIME_LIMIT_SECONDS)
+            except GitHubError:
+                return
+            lock_out_other_changes(db)
+            firing = db.get(TriggerFiring, firing_id)
+            if firing is None:
+                return
+            task, workflow, problem = self._triggered_problem(db, firing)
+            if problem is not None or task is None or workflow is None:
+                self._drop_gain(db, firing, task, problem or ("task_gone", "The Task is gone."))
+                return
+            assert workflow.document is not None
+            run = Run(
+                task_id=task.id,
+                workflow_id=workflow.id,
+                workflow_name=workflow.name,
+                workflow=workflow.document,
+                task_title=firing.title,
+                issue_number=firing.issue_number,
+                issue_url=task.issue_url,
+                issue_title=firing.title,
+                issue_body=firing.body,
+                issue_comments=[{"author": c.author, "text": c.body} for c in comments.visible],
+                trigger_label=firing.label,
+                trigger_detected_at=firing.detected_at,
+            )
+            db.add(run)
+            db.delete(firing)
+            try:
+                db.flush()
+            except IntegrityError:  # an unfinished Run begun meanwhile
+                db.rollback()
+                firing = db.get(TriggerFiring, firing_id)
+                if firing is not None:
+                    self._drop_gain(
+                        db, firing, task, ("already_has_a_run", "The Task has an unfinished Run.")
+                    )
+                return
+            assert run.id is not None
+            self._forget_notifications()
+            self._begin_next(db, run, task)
+            run_id = run.id
+            db.commit()
+            self._send_notifications()
+            if run.state == "queued":
+                self._try_to_start(db, run_id)
+        self._changed()
 
     def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
         project = get_project(db, task.project_id)
@@ -927,12 +1061,15 @@ class Runs:
             failure = ("issue_not_writable", None)
         wrote = False
         if failure is None:
-            assert repo is not None and run.issue_number is not None and self._github is not None
+            assert project is not None and repo is not None and run.issue_number is not None
+            assert self._github is not None
             run_id, number = run.id, run.issue_number
             db.commit()  # no transaction stays open while GitHub is written to
             try:
                 wrote = True
-                self._write_to_issue(repo, number, run_id, step.key, definition, comment)
+                self._write_to_issue(
+                    project.id, repo, number, run_id, step.key, definition, comment
+                )
             except _LabelMissing as error:
                 wrote, failure = False, ("label_missing", str(error))
             except GitHubError as error:
@@ -956,6 +1093,7 @@ class Runs:
 
     def _write_to_issue(
         self,
+        project_id: int,
         repo: str,
         number: int,
         run_id: int | None,
@@ -972,7 +1110,16 @@ class Runs:
             if missing:
                 raise _LabelMissing(f"The repo has no label {', '.join(map(repr, missing))}.")
         if add:
-            github.add_labels(repo, number, add)
+            # Noted first, so that a Sync that follows never takes the labels for your own act
+            # (ADR-0018); taken back if GitHub did not write them.
+            with Session(self._engine) as own:
+                noted = triggers.record_own_labels(own, project_id, number, add)
+            try:
+                github.add_labels(repo, number, add)
+            except Exception:
+                with Session(self._engine) as own:
+                    triggers.forget_own_labels(own, noted)
+                raise
         if remove:
             github.remove_labels(repo, number, remove)
         if comment is not None:

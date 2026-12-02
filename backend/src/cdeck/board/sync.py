@@ -38,11 +38,13 @@ from cdeck.board.tasks import (
 )
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import linked_tasks, make_local
+from cdeck.board.workflow_listing import project_names
 from cdeck.board.worktrees import remove_done_worktree, remove_worktree_in_turn
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
 from cdeck.session_host import SessionHost
+from cdeck.workflows import triggers
 
 # Close reasons meaning the work was abandoned. Any other reason, or none, counts as completed.
 REMOVING_REASONS = ("not_planned", "duplicate")
@@ -86,6 +88,7 @@ def sync_project(
     git: Git,
     changed: Callable[[], object],
     project_id: int,
+    begin_triggered: Callable[[int], object] | None = None,
 ) -> SyncStatus:
     """Sync one Project. A failure is saved in the status, whether GitHub's or an unexpected one,
     which is also logged. What was not yet committed is rolled back. An unexpected error while
@@ -94,7 +97,9 @@ def sync_project(
     A refusal to Sync the Project at all is raised, as is a failure to save a failure; the
     Worktrees of the Tasks moved to Done are attempted even then. `changed` is for
     `remove_done_worktree`, whose attempt may outlast the Sync. It is also called before anything
-    but such a refusal is raised, as the board may have changed.
+    but such a refusal is raised, as the board may have changed. Once a Sync is over, even a failed
+    one, `begin_triggered(project_id)` carries the label gains it saw into Runs (ADR-0018); what it
+    raises is logged.
     """
     project = get_project(session, project_id)
     ensure_not_archived(project)
@@ -117,10 +122,20 @@ def sync_project(
         finally:  # what was applied stands, even if a failure could not be saved
             for task_id in finished:  # after the turn, as git can be slow
                 remove_done_worktree(session, host, git, changed, task_id)
+            _begin_triggered(begin_triggered, project_id)
     except Exception:
         changed()  # a request that fails publishes nothing
         raise
     return status
+
+
+def _begin_triggered(begin_triggered: Callable[[int], object] | None, project_id: int) -> None:
+    if begin_triggered is None:
+        return
+    try:
+        begin_triggered(project_id)
+    except Exception:
+        logger.exception("Beginning the Runs of Project %s's Triggers failed", project_id)
 
 
 def _read_and_apply(
@@ -151,6 +166,8 @@ class BackgroundSync:
     git: Git
     # Called once a Sync is over, and after a Worktree's removal that outlasted it.
     changed: Callable[[], object]
+    # Carries the label gains a Sync saw into Runs, given the Project (ADR-0018).
+    begin_triggered: Callable[[int], object] | None = None
 
 
 def sync_in_background(background: BackgroundSync, project_id: int) -> None:
@@ -173,6 +190,7 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
                 background.git,
                 background.changed,
                 project_id,
+                background.begin_triggered,
             )
     except Exception:
         logger.exception("Sync of Project %s failed", project_id)
@@ -263,6 +281,12 @@ def _apply(
     # Asked at most once, only if a Task is to be removed, and under the write lock: a Start
     # can't then open a Session between the answer and the removal.
     sessions = cache(partial(read_states, host))
+    detector = triggers.Detector(
+        session,
+        project,
+        triggers.live_triggers(project.name, project_names(session)),
+        utcnow(),
+    )
     try:
         still_open = {issue.number: issue for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
@@ -271,7 +295,12 @@ def _apply(
             if tracked.get(task.issue_number) != task.id:
                 continue
             if task.issue_number in still_open:
-                update_linked_task(session, task, still_open[task.issue_number])
+                issue = still_open[task.issue_number]
+                stored = None if task.issue_labels is None else list(task.issue_labels)
+                update_linked_task(session, task, issue)
+                detector.see(
+                    task.id, issue.number, issue.title, issue.body or "", issue.labels, stored
+                )
                 _see_open(session, task)
             elif task.issue_number in closed:
                 update_linked_task(session, task, closed[task.issue_number])
@@ -287,6 +316,12 @@ def _apply(
         skip |= dismissed_issue_numbers(session, project_id)
         new = [issue for issue in snapshot.open_issues if issue.number not in skip]
         add_linked_tasks(session, project_id, sorted(new, key=lambda issue: issue.number))
+        session.flush()  # the new Tasks have ids now
+        added = {t.issue_number: t.id for t in linked_tasks(session, project_id)}
+        for issue in sorted(new, key=lambda issue: issue.number):
+            detector.see(
+                added[issue.number], issue.number, issue.title, issue.body or "", issue.labels, []
+            )
         project.last_synced_at = utcnow()
         project.last_sync_error = None
         session.add(project)

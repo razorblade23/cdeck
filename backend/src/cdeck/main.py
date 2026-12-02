@@ -41,6 +41,7 @@ from cdeck.routers import (
     skills,
     tasks,
     terminal,
+    trigger_notes,
     web_push,
     workflows,
 )
@@ -69,6 +70,7 @@ api.include_router(web_push.router)
 api.include_router(workflows.router)
 api.include_router(runs.router)
 api.include_router(dispatch_sheet.router)
+api.include_router(trigger_notes.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -118,6 +120,7 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
         app.state.session_host,
         app.state.git,
         app.state.changes.publish,
+        app.state.runs.begin_triggered,
     )
     run = partial(sync.run_timer, background, settings.sync_interval_seconds)
     return background_thread("sync-timer", run)
@@ -250,6 +253,7 @@ def create_app(
                 app.state.session_host,
                 app.state.git,
                 lambda: app.state.changes.publish(),
+                lambda project_id: app.state.runs.begin_triggered(project_id),
             ),
             project_id,
         ),

@@ -127,6 +127,9 @@ class RunRead(BaseModel):
     task_title: str
     issue_number: int | None
     issue_url: str | None
+    # Set where a Trigger began the Run: its label, and when Sync saw the label gained.
+    trigger_label: str | None
+    trigger_detected_at: datetime | None
     created_at: datetime
     finished_at: datetime | None
     # Of a Queued Run, what its Agent step waits for: cap, session, worktree or plan_limit, and

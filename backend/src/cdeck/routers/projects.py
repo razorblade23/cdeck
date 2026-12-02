@@ -7,7 +7,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
 
 from cdeck.board import projects, sync
-from cdeck.routers.deps import ChangedDep, GitDep, GitHubDep, SessionDep, SessionHostDep
+from cdeck.routers.deps import (
+    ChangedDep,
+    GitDep,
+    GitHubDep,
+    RunsDep,
+    SessionDep,
+    SessionHostDep,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -57,7 +64,9 @@ def get_first_sync(
 ) -> Callable[[int], None]:
     """Schedules a Project's first Sync to run once the response is sent."""
     state = request.app.state
-    syncing = sync.BackgroundSync(state.engine, github, host, git, state.changes.publish)
+    syncing = sync.BackgroundSync(
+        state.engine, github, host, git, state.changes.publish, state.runs.begin_triggered
+    )
     return partial(background.add_task, sync.sync_in_background, syncing)
 
 
@@ -114,6 +123,7 @@ def sync_project(
     host: SessionHostDep,
     git: GitDep,
     changed: ChangedDep,
+    runs: RunsDep,
 ):
     """Sync now. A failed Sync is reported in the returned status, not as an HTTP error."""
-    return sync.sync_project(session, github, host, git, changed, project_id)
+    return sync.sync_project(session, github, host, git, changed, project_id, runs.begin_triggered)
