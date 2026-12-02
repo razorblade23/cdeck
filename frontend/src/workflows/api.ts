@@ -4,6 +4,7 @@ import { acceptRun, answerRun, getIssueChange, resumeAttempt, retryRun } from '.
 import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
+export type WorkflowOverview = components['schemas']['WorkflowOverviewRead']
 export type WorkflowSheet = components['schemas']['SheetRead']
 export type ApprovedIssue = components['schemas']['ApprovedIssue']
 export type Run = components['schemas']['RunRead']
@@ -26,6 +27,16 @@ export function useWorkflows(taskId: number, enabled: boolean) {
     queryFn: () => apiGet<WorkflowEntry[]>(`/tasks/${taskId}/workflows`),
     enabled,
     // Files are read when listed, so a menu opened again lists them afresh.
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+/** Every Workflow file, whatever the Project, read from the files when the tab is opened. */
+export function useAllWorkflows() {
+  return useQuery({
+    queryKey: ['workflows'],
+    queryFn: () => apiGet<WorkflowOverview[]>('/workflows'),
     staleTime: 0,
     gcTime: 0,
   })

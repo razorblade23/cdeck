@@ -583,6 +583,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List All Workflows
+         * @description Every Workflow file, whatever Project it names, read now. An invalid file is listed with
+         *     its error.
+         */
+        get: operations["list_all_workflows_api_workflows_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow-schema": {
         parameters: {
             query?: never;
@@ -1758,6 +1779,25 @@ export interface components {
             cap: number;
             /** Over Target */
             over_target: boolean;
+        };
+        /** WorkflowOverviewRead */
+        WorkflowOverviewRead: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Projects */
+            projects: string[] | null;
+            /** Usable */
+            usable: boolean;
+            /** Unusable Reason */
+            unusable_reason: string | null;
+            /** Trigger Label */
+            trigger_label: string | null;
+            /** Trigger State */
+            trigger_state: string | null;
         };
         /** WorkflowRead */
         WorkflowRead: {
@@ -2952,6 +2992,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_all_workflows_api_workflows_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowOverviewRead"][];
                 };
             };
         };

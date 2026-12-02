@@ -47,6 +47,20 @@ def states(workflows: Iterable[WorkflowFile]) -> dict[str, str]:
     return result
 
 
+def states_across_projects(
+    workflows: Sequence[WorkflowFile], project_names: Collection[str]
+) -> dict[str, str]:
+    """The state of each Workflow's Trigger, by file id, for the files of every Project: a clash
+    is only between files naming the same Project, and a file clashing in any of them clashes.
+    """
+    result: dict[str, str] = {}
+    for name in project_names:
+        for file_id, state in states(w for w in workflows if w.names_project(name)).items():
+            if result.get(file_id) != CLASHING:
+                result[file_id] = state
+    return result
+
+
 def live_triggers(project_name: str, project_names: Collection[str]) -> dict[str, WorkflowFile]:
     """The Workflows with a live Trigger on the Project, read now, by the case-folded label."""
     named = [w for w in files.read_all(project_names) if w.names_project(project_name)]

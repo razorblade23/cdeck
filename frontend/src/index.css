@@ -877,3 +877,31 @@ header:has(.phone-sessions-menu) {
   width: 100%;
   text-align: left;
 }
+
+/* A Workflow file on the Workflows tab: one card, in a single column on a phone by `.run-list`. */
+.workflow-card {
+  display: grid;
+  gap: 0.2rem;
+  align-content: start;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  min-width: 0;
+}
+
+.workflow-card[data-usable='false'],
+.workflow-problem {
+  color: var(--danger);
+}
+
+.workflow-trigger[data-state='live'] {
+  color: var(--state-ready);
+}
+
+.workflow-trigger[data-state='clashing'] {
+  color: var(--warning);
+}
+
+.workflow-trigger[data-state='disabled'] {
+  color: var(--muted);
+}

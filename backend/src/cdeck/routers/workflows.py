@@ -42,6 +42,40 @@ def list_workflows(task_id: int, session: SessionDep):
     ]
 
 
+class WorkflowOverviewRead(BaseModel):
+    id: str
+    name: str
+    description: str | None
+    projects: list[str] | None  # the Projects the file names; None where it can't be read
+    usable: bool  # whether the file is valid; a Task may still lack what a Workflow needs
+    unusable_reason: str | None  # the file's error
+    trigger_label: str | None
+    trigger_state: str | None  # "live", "disabled" or "clashing"; None without a usable Trigger
+
+
+@router.get("/workflows", response_model=list[WorkflowOverviewRead])
+def list_all_workflows(session: SessionDep):
+    """Every Workflow file, whatever Project it names, read now. An invalid file is listed with
+    its error.
+    """
+    names = workflow_listing.project_names(session)
+    found = files.read_all(names)
+    trigger_states = triggers.states_across_projects(found, names)
+    return [
+        WorkflowOverviewRead(
+            id=workflow.id,
+            name=workflow.name,
+            description=workflow.description,
+            projects=list(workflow.projects) if workflow.projects is not None else None,
+            usable=workflow.error is None,
+            unusable_reason=workflow.error,
+            trigger_label=workflow.trigger_label,
+            trigger_state=trigger_states.get(workflow.id),
+        )
+        for workflow in found
+    ]
+
+
 @router.get("/workflow-schema")
 def workflow_schema() -> dict[str, Any]:
     """The JSON Schema that Workflow files are checked against."""
