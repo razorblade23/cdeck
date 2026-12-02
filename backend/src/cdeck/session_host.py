@@ -919,10 +919,10 @@ def _reported_usage(recorded: str) -> Usage | None:
     if found is None:
         return None
     return Usage(
-        found["context"],
-        _limit_use(found["five_hour"]),
-        _limit_use(found["seven_day"]),
-        found["model"],
+        context_percentage=found["context"],
+        five_hour=_limit_use(found["five_hour"]),
+        seven_day=_limit_use(found["seven_day"]),
+        model=found["model"],
     )
 
 
