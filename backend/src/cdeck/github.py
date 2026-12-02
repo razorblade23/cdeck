@@ -216,11 +216,23 @@ class GhCli:
         return Comments(tuple(visible), len(nodes) - len(visible))
 
     def repo_labels(self, repo: str) -> frozenset[str]:
-        # --slurp wraps the pages of --paginate in one array
-        pages = self._rest("GET", f"repos/{repo}/labels?per_page=100", ["--paginate", "--slurp"])
+        # --slurp is too new for older gh. With --paginate, --jq runs on each page, and `tojson`
+        # turns that page's names into one line holding a JSON array, safe for any label name.
+        output = self._gh_api(
+            "GET",
+            f"repos/{repo}/labels?per_page=100",
+            ["--paginate", "--jq", "[.[].name] | tojson"],
+        )
         try:
-            return frozenset(label["name"] for page in pages for label in page)
-        except (KeyError, TypeError) as error:
+            names: set[str] = set()
+            for line in output.splitlines():
+                if line.strip():
+                    page = json.loads(line)
+                    if not isinstance(page, list) or not all(isinstance(n, str) for n in page):
+                        raise TypeError(line)
+                    names.update(page)
+            return frozenset(names)
+        except (ValueError, TypeError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
 
     def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
@@ -241,6 +253,16 @@ class GhCli:
         """Call GitHub's REST API through `gh` and return the JSON it answers, if it does. A failure
         whose message holds `ignore` (a status such as 404) is no failure.
         """
+        stdout = self._gh_api(method, path, options, ignore)
+        try:
+            return json.loads(stdout) if stdout.strip() else None
+        except ValueError as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def _gh_api(
+        self, method: str, path: str, options: Sequence[str] = (), ignore: str | None = None
+    ) -> str:
+        """Run `gh api` and return its stdout, empty for a failure that holds `ignore`."""
         command = ["gh", "api", "--hostname", "github.com", "-X", method, *options, path]
         try:
             result = subprocess.run(
@@ -262,12 +284,9 @@ class GhCli:
             raise GitHubError("gh is not logged in. Run `gh auth login`.")
         if result.returncode != 0:
             if ignore is not None and ignore in result.stderr:
-                return None
+                return ""
             raise GitHubError(_failure_message(None, result.stderr or result.stdout))
-        try:
-            return json.loads(result.stdout) if result.stdout.strip() else None
-        except ValueError as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
+        return result.stdout
 
     def _open_issues(self, repo: str) -> dict[int, Issue]:
         """Every open Issue by number, one page per call."""
