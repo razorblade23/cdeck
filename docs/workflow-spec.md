@@ -25,7 +25,7 @@ Confirming that a Plan limit hit is detected waits for a real one, and is a stan
 
 ## Workflow files (ADR-0014)
 
-- YAML in `~/.config/cdeck/workflows/*.yaml`, never read from a repository. The file name identifies the Workflow; `name` is shown; `version: 1` is required.
+- YAML in `~/.config/cdeck/workflows/*.yaml` or `*.yml`, never read from a repository. The file name without its extension identifies the Workflow (where both `x.yaml` and `x.yml` exist, only `x.yaml` is read); `name` is shown; `version: 1` is required.
 - `projects:` lists Projects by name. It is required, there is no "all", and an unknown name is an error.
 - Plain data, described by one JSON Schema that cdeck publishes. Unknown keys are errors. `description:` holds anything worth keeping.
 - An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version. Files are read when listed and at Dispatch, and a Run keeps the copy it began with.

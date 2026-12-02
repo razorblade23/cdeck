@@ -1,6 +1,6 @@
 # Example Workflows
 
-Workflow files are YAML in `~/.config/cdeck/workflows/` (ADR-0014); cdeck never reads them from a
+Workflow files are YAML (`.yaml` or `.yml`) in `~/.config/cdeck/workflows/` (ADR-0014); cdeck never reads them from a
 repository. Copy one there, set `projects:` to the name of your Project, and it appears under
 `▷ Workflow` on a Task of that Project. The format is in `docs/workflow-spec.md`.
 

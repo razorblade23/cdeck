@@ -17,6 +17,8 @@ import yaml
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
+EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
+
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
 # The text of a Step a `{{ ... }}` may stand in; Labels are literal and `output` is a schema.
@@ -42,7 +44,7 @@ _Loader.add_implicit_resolver(
 class WorkflowFile:
     """One file of the Workflows directory as it was read, valid or not."""
 
-    id: str  # the file name without `.yaml`, which is what identifies the Workflow
+    id: str  # the file name without `.yaml` or `.yml`, which is what identifies the Workflow
     name: str
     description: str | None
     # The Projects the file names, or None where it could not be read as a list of names.
@@ -86,22 +88,27 @@ def read_all(project_names: Collection[str]) -> list[WorkflowFile]:
     directory = workflows_directory()
     if not directory.is_dir():
         return []
-    paths = sorted(
-        p for p in directory.glob("*.yaml") if p.is_file() and not p.name.startswith(".")
-    )
-    return [read_path(p, project_names) for p in paths]
+    paths: dict[str, Path] = {}
+    for extension in EXTENSIONS:  # `.yaml` first, so that it wins over a `.yml` of the same id
+        for p in directory.glob(f"*{extension}"):
+            if p.is_file() and not p.name.startswith("."):
+                paths.setdefault(p.name.removesuffix(extension), p)
+    return [read_path(p, project_names) for p in sorted(paths.values(), key=lambda p: p.name)]
 
 
 def read(file_id: str, project_names: Collection[str]) -> WorkflowFile | None:
     """The Workflow file with this id, read now, or None where there is none."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", file_id):
         return None
-    path = workflows_directory() / f"{file_id}.yaml"
-    return read_path(path, project_names) if path.is_file() else None
+    for extension in EXTENSIONS:
+        path = workflows_directory() / f"{file_id}{extension}"
+        if path.is_file():
+            return read_path(path, project_names)
+    return None
 
 
 def read_path(path: Path, project_names: Collection[str]) -> WorkflowFile:
-    file_id = path.name.removesuffix(".yaml")
+    file_id = path.stem
     try:
         document = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:

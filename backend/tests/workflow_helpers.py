@@ -49,8 +49,10 @@ steps:
 """
 
 
-def write_workflow(directory: Path, file_id: str, text: str, **fill: str) -> Path:
-    path = directory / f"{file_id}.yaml"
+def write_workflow(
+    directory: Path, file_id: str, text: str, *, extension: str = ".yaml", **fill: str
+) -> Path:
+    path = directory / f"{file_id}{extension}"
     path.write_text(text.format(**fill) if fill else text)
     return path
 
