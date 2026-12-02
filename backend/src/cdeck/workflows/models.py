@@ -82,6 +82,10 @@ class Step(SQLModel, table=True):
     waiting_limits: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
+    # Of an Agent step waiting to start: what it waits for, `cap`, `session`, `worktree` or
+    # `plan_limit`, and for `plan_limit` when the limit holding it resets, as UTC text.
+    waiting_for: str | None = None
+    waiting_reset: str | None = None
     # Of an Agent step that failed because branches or tags changed (ADR-0013): each ref's old and
     # new value as {ref, old, new}, kept so that Accept can show them.
     ref_changes: list[dict[str, Any]] | None = Field(

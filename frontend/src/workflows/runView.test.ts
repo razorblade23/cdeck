@@ -20,6 +20,7 @@ import {
   reachedSteps,
   stepsNotReached,
   planLimitLines,
+  queuedReason,
   runStateLabel,
   type OutlineSource,
 } from './runView.ts'
@@ -382,4 +383,36 @@ test('the confirmation names the Task and the Attempt', () => {
   const text = resumeConfirmation('Fix it', 2)
   assert.match(text, /Attempt 2/)
   assert.match(text, /"Fix it"/)
+})
+
+test('a Queued Run on the Card says what it waits for', () => {
+  for (const [queued_for, text] of [
+    ['cap', 'triage · waiting for a free place'],
+    ['session', 'triage · waiting for its Session to end'],
+    ['worktree', 'triage · waiting for its Worktree'],
+    ['plan_limit', 'triage · waiting for the Plan limits'],
+  ]) {
+    assert.equal(cardRunLine({ ...summary('queued'), queued_for })?.text, text)
+  }
+})
+
+test('a Running Run says nothing of waiting, whatever the summary holds', () => {
+  assert.equal(cardRunLine({ ...summary('running'), queued_for: 'cap' })?.text, 'triage')
+})
+
+test('the drawer says why a Queued Run waits, and when a Plan limit resets', () => {
+  const at = (utc: string) => `at ${utc}`
+  assert.match(queuedReason({ state: 'queued', queued_for: 'cap' }, at) ?? '', /another Agent step/)
+  assert.match(queuedReason({ state: 'queued', queued_for: 'session' }, at) ?? '', /Session/)
+  const held = queuedReason(
+    { state: 'queued', queued_for: 'plan_limit', queued_reset: '2027-01-15T08:00:00+00:00' },
+    at,
+  )
+  assert.match(held ?? '', /Plan limit is at or above the threshold/)
+  assert.match(held ?? '', /resets at at 2027-01-15T08:00:00\+00:00/)
+})
+
+test('there is no reason for a Run that is not Queued or has none recorded', () => {
+  assert.equal(queuedReason({ state: 'running', queued_for: 'cap' }), null)
+  assert.equal(queuedReason({ state: 'queued', queued_for: null }), null)
 })

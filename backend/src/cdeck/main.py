@@ -245,6 +245,7 @@ def create_app(
         github=app.state.github,
         session_host=app.state.session_host,
         agent_step_limit=settings.agent_step_limit,
+        plan_hold_percent=settings.plan_hold_percent,
         sync=lambda project_id: sync.sync_in_background(
             sync.BackgroundSync(
                 app.state.engine,

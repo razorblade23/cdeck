@@ -36,6 +36,9 @@ class RunSummary(BaseModel):
     workflow_name: str
     state: str
     step_key: str | None  # the Step it has reached last
+    # Of a Queued Run: cap, session, worktree or plan_limit, and when a Plan limit resets.
+    queued_for: str | None
+    queued_reset: str | None
     finished_at: datetime | None
 
 
@@ -92,6 +95,8 @@ def read_run_summaries(project_id: int, session: SessionDep):
                 workflow_name=run.workflow_name,
                 state=run.state,
                 step_key=step.key if step else None,
+                queued_for=step.waiting_for if step and run.state == "queued" else None,
+                queued_reset=step.waiting_reset if step and run.state == "queued" else None,
                 finished_at=run.finished_at,
             )
         )

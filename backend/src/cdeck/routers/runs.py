@@ -143,6 +143,10 @@ class RunRead(BaseModel):
     trigger_detected_at: datetime | None
     created_at: datetime
     finished_at: datetime | None
+    # Of a Queued Run, what its Agent step waits for: cap, session, worktree or plan_limit, and
+    # for plan_limit when the limit resets; None otherwise.
+    queued_for: str | None
+    queued_reset: str | None
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
     cancelled_by: str | None
     steps: list[StepRead]
@@ -178,8 +182,11 @@ def read_run(db: Session, run: Run) -> RunRead:
     if (found := waiting_gate(db, run)) is not None:
         step, definition, message = found
         gate = GateRead(step_key=step.key, message=message, answers=definition["answers"])
+    waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
     return RunRead(
         **run.model_dump(),
+        queued_for=waiting[-1].waiting_for if waiting else None,
+        queued_reset=waiting[-1].waiting_reset if waiting else None,
         steps=reads,
         gate=gate,
         outline=outline(run.workflow["steps"]),

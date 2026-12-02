@@ -1397,6 +1397,10 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at: string | null;
+            /** Queued For */
+            queued_for: string | null;
+            /** Queued Reset */
+            queued_reset: string | null;
             /** Cancelled By */
             cancelled_by: string | null;
             /** Steps */
@@ -1428,6 +1432,10 @@ export interface components {
             state: string;
             /** Step Key */
             step_key: string | null;
+            /** Queued For */
+            queued_for: string | null;
+            /** Queued Reset */
+            queued_reset: string | null;
             /** Finished At */
             finished_at: string | null;
         };
