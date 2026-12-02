@@ -86,6 +86,12 @@ class Step(SQLModel, table=True):
     # `plan_limit`, and for `plan_limit` when the limit holding it resets, as UTC text.
     waiting_for: str | None = None
     waiting_reset: str | None = None
+    # Of an Agent step that failed because branches or tags changed (ADR-0013): each ref's old and
+    # new value as {ref, old, new}, kept so that Accept can show them.
+    ref_changes: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    accepted: bool = False  # the user accepted those changes, so the Step counts as succeeded
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 
@@ -113,6 +119,14 @@ class Attempt(SQLModel, table=True):
     # status, resets_at}` as far as it gave them; None if it gave none. Never the Attempt's own
     # use: the user's Sessions draw on the same limits.
     plan_limits: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    # Of a step that changes files, as it began: every branch and tag by its full name, and a hash
+    # of each nested Agent configuration file, which the checks after it are made against.
+    refs_before: dict[str, str] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    configuration_before: dict[str, str] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
     started_at: datetime = Field(default_factory=utcnow)

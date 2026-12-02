@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  acceptOffer,
   answerToSend,
   canResumeAttempt,
   resumeConfirmation,
@@ -15,6 +16,7 @@ import {
   gateDock,
   limitsToSend,
   outlineRows,
+  reviewNotice,
   reachedSteps,
   stepsNotReached,
   planLimitLines,
@@ -327,6 +329,47 @@ test('an Answer is one of the Gate answers, and its note is optional and trimmed
   assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
   assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
   assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
+})
+
+const refsFailedRun = () => {
+  const run = failedRun()
+  const step = run.steps[1] as { [key: string]: unknown }
+  step.failure_reason = 'refs_changed'
+  step.ref_changes = [
+    { ref: 'refs/heads/main', old: 'aaaaaaaa11112222', new: 'bbbbbbbb33334444' },
+    { ref: 'refs/tags/v2', old: null, new: 'cccccccc55556666' },
+    { ref: 'refs/heads/old', old: 'dddddddd77778888', new: null },
+  ]
+  return run
+}
+
+test('Accept is offered for a Step that failed because branches or tags changed, listing each ref', () => {
+  const offer = acceptOffer(refsFailedRun())
+  assert.equal(offer?.stepKey, 'implement')
+  assert.deepEqual(
+    offer?.changes.map((c) => [c.ref, c.kind, c.old, c.new]),
+    [
+      ['refs/heads/main', 'moved', 'aaaaaaaa11112222', 'bbbbbbbb33334444'],
+      ['refs/tags/v2', 'created', null, 'cccccccc55556666'],
+      ['refs/heads/old', 'deleted', 'dddddddd77778888', null],
+    ],
+  )
+})
+
+test('Accept is not offered for any other failure, a Run that did not fail or an empty list', () => {
+  assert.equal(acceptOffer(failedRun()), null)
+  const nested = refsFailedRun()
+  ;(nested.steps[1] as { [key: string]: unknown }).failure_reason = 'nested_configuration_changed'
+  assert.equal(acceptOffer(nested), null)
+  assert.equal(acceptOffer({ ...refsFailedRun(), state: 'running' }), null)
+  const empty = refsFailedRun()
+  ;(empty.steps[1] as { [key: string]: unknown }).ref_changes = []
+  assert.equal(acceptOffer(empty), null)
+})
+
+test('the review notice is shown once a Run reached a step that changes files', () => {
+  assert.match(String(reviewNotice({ reached_file_changing_step: true })), /stranger's pull request/)
+  assert.equal(reviewNotice({ reached_file_changing_step: false }), null)
 })
 
 test('an Attempt can be Resumed only once its Run has ended', () => {

@@ -65,6 +65,12 @@ class Git(Protocol):
         """
         ...
 
+    def refs(self, directory: str) -> dict[str, str]:
+        """The commit of every branch and tag of the repository the directory is in, by the ref's
+        full name (`refs/heads/...`, `refs/tags/...`). Raises GitError if it can't be read.
+        """
+        ...
+
     def add_worktree(self, directory: str, branch: str) -> NewWorktree:
         """Make a new branch, and a Worktree of the repository of the checkout holding the
         directory with it checked out, in a new directory outside the repository. The branch is
@@ -202,6 +208,21 @@ class GitCli:
 
     def check_repository(self, directory: str) -> None:
         _places(directory)
+
+    def refs(self, directory: str) -> dict[str, str]:
+        listed = _query(
+            directory,
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            "refs/heads",
+            "refs/tags",
+        )
+        refs = {}
+        for line in listed.splitlines():
+            name, _, commit = line.rpartition(" ")
+            if name:
+                refs[name] = commit
+        return refs
 
     def different_repositories(self, directory: str, other: str) -> bool:
         try:

@@ -1,0 +1,382 @@
+"""After a step that changes files, cdeck compares branches, tags and nested Agent configuration
+with what they were as it began; a change that was not expected fails the Step, and Accept carries
+a Run on past one that failed only for branches or tags (ADR-0013).
+"""
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+import stand_in_claude
+from fake_git import FakeGit
+from fake_github import FakeGitHub
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from run_helpers import GOOD_OUTPUT, approved_text, dispatched, finished, get_run
+from test_agent_step_runs import linked_task
+from test_file_changing_steps import BUILD, BUILD_THEN_BUILD, LOOK, wait_until_called
+from test_projects import make_project
+from test_sync import REPO
+from test_tasks import make_task
+from workflow_helpers import write_workflow
+from worktree_helpers import switched_on, updated
+
+
+@pytest.fixture
+def parallel(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
+    return switched_on(client, git, tmp_path)
+
+
+def accept(client: TestClient, run_id: int, **body) -> Response:
+    return client.post(f"/api/runs/{run_id}/accept", json=body)
+
+
+def held_step(claude: Path, tmp_path: Path, **scenario) -> Path:
+    """A step that waits for the returned file, then writes the files and succeeds."""
+    gate = tmp_path / "gate"
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)],
+        wait_for=str(gate),
+        **scenario,
+    )
+    return gate
+
+
+def run_with_change(
+    client: TestClient,
+    workflow: str,
+    task: dict,
+    claude: Path,
+    tmp_path: Path,
+    change: Callable[[], object] = lambda: None,
+    **scenario,
+) -> dict:
+    """Dispatch, let `change` happen while the step runs, and give the Run once it has ended."""
+    gate = held_step(claude, tmp_path, **scenario)
+    run = dispatched(client, task["id"], workflow)
+    wait_until_called(claude)
+    change()
+    gate.touch()
+    return finished(client, run["id"])
+
+
+def failed_step(run: dict) -> dict:
+    return next(s for s in run["steps"] if s["state"] == "failed")
+
+
+def test_a_branch_that_moved_fails_the_step_and_lists_old_and_new(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    repository = tmp_path / "repository"
+    git.make_branch(repository, "release")
+    old = git.branches_of(repository)["release"]
+
+    def move() -> None:
+        git.commit(repository)
+        git.branches[repository.resolve(), "release"] = git.head_of(repository)
+
+    run = run_with_change(client, "build", task, claude, tmp_path, move)
+
+    assert run["state"] == "failed"
+    step = failed_step(run)
+    assert step["failure_reason"] == "refs_changed"
+    assert "refs/heads/release" in step["failure_message"]
+    change = next(c for c in step["ref_changes"] if c["ref"] == "refs/heads/release")
+    assert change["old"] == old
+    assert change["new"] == git.branches_of(repository)["release"] != old
+
+
+def test_a_new_tag_and_a_deleted_branch_fail_the_step(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    repository = tmp_path / "repository"
+    git.make_branch(repository, "doomed")
+
+    def damage() -> None:
+        git.make_tag(repository, "v9")
+        git.delete_branch(repository, "doomed")
+
+    run = run_with_change(client, "build", task, claude, tmp_path, damage)
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "refs_changed"
+    changes = {c["ref"]: c for c in step["ref_changes"]}
+    assert changes["refs/tags/v9"]["old"] is None and changes["refs/tags/v9"]["new"]
+    assert changes["refs/heads/doomed"]["old"] and changes["refs/heads/doomed"]["new"] is None
+
+
+def test_commits_on_the_tasks_own_branch_are_expected(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+
+    def commit() -> None:
+        stored = client.get(f"/api/tasks/{task['id']}").json()
+        git.commit(Path(stored["worktree_path"]))
+
+    run = run_with_change(client, "build", task, claude, tmp_path, commit)
+
+    assert run["state"] == "completed"
+
+
+def test_a_step_that_changed_nothing_passes(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+
+    run = run_with_change(client, "build", task, claude, tmp_path)
+
+    assert run["state"] == "completed"
+    assert run["steps"][0]["ref_changes"] is None
+
+
+def test_nested_agent_configuration_fails_the_step_naming_the_files(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+
+    run = run_with_change(
+        client,
+        "build",
+        task,
+        claude,
+        tmp_path,
+        write_files={"pkg/.mcp.json": "{}", "pkg/sub/.claude/settings.json": "{}"},
+    )
+
+    step = failed_step(run)
+    assert run["state"] == "failed"
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "pkg/.mcp.json" in step["failure_message"]
+    assert "pkg/sub/.claude/settings.json" in step["failure_message"]
+    assert step["ref_changes"] is None
+
+
+def test_a_configuration_file_that_was_there_as_the_step_began_and_is_left_alone_passes(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    first = run_with_change(client, "build", task, claude, tmp_path)
+    assert first["state"] == "completed"
+    top = Path(client.get(f"/api/tasks/{task['id']}").json()["worktree_path"])
+    (top / "docs").mkdir()
+    (top / "docs" / ".mcp.json").write_text("{}")
+
+    second = finished(client, dispatched(client, task["id"], "build")["id"])
+
+    assert second["state"] == "completed"
+
+
+def test_refs_and_configuration_together_fail_for_the_configuration_and_offer_no_accept(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+
+    run = run_with_change(
+        client,
+        "build",
+        task,
+        claude,
+        tmp_path,
+        lambda: git.make_tag(tmp_path / "repository", "v1"),
+        write_files={"a/.mcp.json": "{}"},
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "refs/tags/v1" in step["failure_message"]
+    response = accept(client, run["id"])
+    assert (response.status_code, response.json()["reason"]) == (409, "accept_not_offered")
+
+
+def test_a_step_that_failed_otherwise_keeps_its_reason_and_names_the_ref_change_too(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    gate = tmp_path / "gate"
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init(), stand_in_claude.result(None, is_error=True)],
+        wait_for=str(gate),
+    )
+    run = dispatched(client, task["id"], "build")
+    wait_until_called(claude)
+    git.make_tag(tmp_path / "repository", "v1")
+    gate.touch()
+
+    step = failed_step(finished(client, run["id"]))
+
+    assert step["failure_reason"] != "refs_changed"
+    assert "refs/tags/v1" in step["failure_message"]
+    assert accept(client, run["id"]).json()["reason"] == "accept_not_offered"
+
+
+def test_a_step_that_may_not_change_files_is_not_checked(
+    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", LOOK, projects="mine")
+    task = make_task(client, project["id"])
+
+    run = run_with_change(
+        client, "look", task, claude, tmp_path, write_files={"pkg/.mcp.json": "{}"}
+    )
+
+    assert run["state"] == "completed"
+
+
+# --- Accept ----------------------------------------------------------------------------------
+
+
+def moved_run(
+    client: TestClient,
+    git: FakeGit,
+    parallel: dict,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+    text: str = BUILD,
+) -> dict:
+    write_workflow(workflows, "build", text, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    run = run_with_change(
+        client, "build", task, claude, tmp_path, lambda: git.make_tag(tmp_path / "repository", "v1")
+    )
+    assert failed_step(run)["failure_reason"] == "refs_changed"
+    return run
+
+
+def test_accept_counts_the_step_as_succeeded_and_the_run_carries_on(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    run = moved_run(client, git, parallel, workflows, claude, tmp_path, BUILD_THEN_BUILD)
+    calls = len(stand_in_claude.calls(claude))
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)]
+    )
+
+    response = accept(client, run["id"])
+
+    assert response.status_code == 200, response.text
+    done = finished(client, run["id"])
+    assert done["state"] == "completed"
+    first, second = done["steps"]
+    assert (first["state"], first["accepted"]) == ("succeeded", True)
+    assert first["ref_changes"][0]["ref"] == "refs/tags/v1"  # still there to look at
+    assert first["attempts"][0]["state"] == "succeeded"
+    assert second["state"] == "succeeded"
+    assert len(stand_in_claude.calls(claude)) == calls + 1
+
+
+def test_accept_restores_nothing(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    run = moved_run(client, git, parallel, workflows, claude, tmp_path)
+
+    accept(client, run["id"])
+
+    assert "v1" in {name for (_, name) in git.tags}
+
+
+def test_accept_is_refused_for_a_run_that_did_not_fail(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    done = run_with_change(client, "build", task, claude, tmp_path)
+    assert done["state"] == "completed"
+
+    refused = accept(client, done["id"])
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "accept_not_offered")
+    assert accept(client, 999).status_code == 404
+
+
+def test_accept_is_an_approval_that_checks_the_issue_as_retry_does(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+) -> None:
+    task = linked_task(client, github, tmp_path)
+    projects = client.get("/api/projects").json()
+    project = next(p for p in projects if p["id"] == task["project_id"])
+    working_dir = Path(project["working_dir"])
+    git.make_repository(working_dir)
+    updated(client, project["id"], parallel_sessions=True)
+    write_workflow(workflows, "build", BUILD, projects=project["name"])
+    gate = held_step(claude, tmp_path)
+    run = dispatched(client, task["id"], "build", approved_text("issue 1", ""))
+    wait_until_called(claude)
+    git.make_tag(working_dir, "v1")
+    gate.touch()
+    assert finished(client, run["id"])["state"] == "failed"
+
+    missing = accept(client, run["id"])
+    assert (missing.status_code, missing.json()["reason"]) == (422, "approval_required")
+    github.edit_issue(REPO, 1, body="Changed after the failure")
+    stale = accept(client, run["id"], approved=approved_text("issue 1", ""))
+    assert (stale.status_code, stale.json()["reason"]) == (409, "issue_changed")
+    assert get_run(client, run["id"])["state"] == "failed"
+
+    ok = accept(client, run["id"], approved=approved_text("issue 1", "Changed after the failure"))
+    assert ok.status_code == 200, ok.text
+    assert finished(client, run["id"])["state"] == "completed"
+
+
+# --- the notice ------------------------------------------------------------------------------
+
+
+def test_a_run_that_reached_a_file_changing_step_says_so(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+
+    run = run_with_change(client, "build", task, claude, tmp_path)
+
+    assert run["reached_file_changing_step"] is True
+
+
+def test_a_run_of_read_only_steps_does_not(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", LOOK, projects="mine")
+    task = make_task(client, project["id"])
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)]
+    )
+
+    run = finished(client, dispatched(client, task["id"], "look")["id"])
+
+    assert run["reached_file_changing_step"] is False
+
+
+def test_a_file_changing_step_not_yet_reached_does_not_count(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    text = LOOK + "  - id: implement\n    type: agent\n    prompt: Build it.\n"
+    write_workflow(workflows, "both", text, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    gate = held_step(claude, tmp_path)
+
+    run = dispatched(client, task["id"], "both")
+
+    assert [s["key"] for s in run["steps"]] == ["build"]
+    assert run["reached_file_changing_step"] is False
+    gate.touch()
+    assert finished(client, run["id"])["reached_file_changing_step"] is True
