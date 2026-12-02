@@ -22,6 +22,10 @@ async function request<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  // The backend's SPA fallback answers unknown /api/* paths with index.html, so fail loudly.
+  if (path === '/api' || path.startsWith('/api/')) {
+    throw new Error(`${method} ${path}: pass paths relative to /api; the client adds the prefix`)
+  }
   const file = body instanceof Blob
   const type = file ? body.type || 'application/octet-stream' : 'application/json'
   const response = await fetch(`/api${path}`, {

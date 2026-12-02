@@ -72,7 +72,7 @@ export function useRunSummaries(projectId: number) {
 export function useRunsNeedingYou() {
   return useQuery({
     queryKey: ['runs-needing-you'],
-    queryFn: () => apiGet<RunNeedingYou[]>('/api/runs-needing-you'),
+    queryFn: () => apiGet<RunNeedingYou[]>('/runs-needing-you'),
   })
 }
 
