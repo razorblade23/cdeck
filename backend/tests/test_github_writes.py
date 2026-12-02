@@ -82,10 +82,28 @@ def test_a_comment_is_posted_with_its_body_as_a_raw_string(gh) -> None:
 
 def test_the_repos_labels_are_the_names_on_every_page(gh) -> None:
     answer, calls = gh
-    answer(stdout=json.dumps([[{"name": "bug"}], [{"name": "needs-info"}]]))
+    # what `--jq "[.[].name] | tojson"` prints: one JSON array per page, per line
+    pages = [["bug", "needs info", "café ✨"], ['["not", "a list"]', "null"], []]
+    answer(stdout="\n".join(json.dumps(page) for page in pages))
 
-    assert GhCli().repo_labels("octo/alpha") == {"bug", "needs-info"}
-    assert "--paginate" in calls()[0]
+    assert GhCli().repo_labels("octo/alpha") == {
+        "bug",
+        "needs info",
+        "café ✨",
+        '["not", "a list"]',
+        "null",
+    }
+    [call] = calls()
+    assert "--paginate" in call
+    assert "--slurp" not in call
+
+
+def test_labels_that_are_not_understood_are_a_github_error(gh) -> None:
+    answer, _ = gh
+    for stdout in ("not json", '{"name": "bug"}', "[1, 2]"):
+        answer(stdout=stdout)
+        with pytest.raises(GitHubError, match="understand"):
+            GhCli().repo_labels("octo/alpha")
 
 
 def test_a_refusal_is_a_github_error_naming_why(gh) -> None:
