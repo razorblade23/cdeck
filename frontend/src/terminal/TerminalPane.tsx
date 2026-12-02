@@ -37,7 +37,10 @@ export function TerminalPane({
   const ctrl = useStickyCtrl(!touch || keysDisabled)
   const images = useImagePaste(ref, screen.taskId, screen.readOnly)
   // What was on the screen as Select text was tapped, while that is shown.
-  const [selectable, setSelectable] = useState<string | null>(null)
+  const [selectable, setSelectable] = useState<{
+    lines: string[]
+    columns: number
+  } | null>(null)
 
   return (
     <>
@@ -87,11 +90,11 @@ export function TerminalPane({
           }}
           onSelectText={() => {
             ctrl.disarm()
-            setSelectable(ref.current?.readText() ?? '')
+            setSelectable(ref.current?.readText() ?? { lines: [], columns: 0 })
           }}
         />
       )}
-      {selectable !== null && <SelectText text={selectable} onClose={() => setSelectable(null)} />}
+      {selectable !== null && <SelectText {...selectable} onClose={() => setSelectable(null)} />}
     </>
   )
 }

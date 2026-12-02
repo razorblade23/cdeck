@@ -27,8 +27,11 @@ export type ScreenHandle = {
   press: (key: Key) => void
   /** Paste the text, as the browser's own paste does, leaving the focus where it is. */
   paste: (text: string) => void
-  /** The text now on the screen, a line to a row, without what has scrolled out of view. */
-  readText: () => string
+  /**
+   * The text now on the screen, a line to a row (xterm.js's wrapped rows joined), without what has
+   * scrolled out of view; with the number of columns the Terminal has.
+   */
+  readText: () => { lines: string[]; columns: number }
   /** The name of the connection showing the Session live; null while none does. */
   liveConnection: () => string | null
 }
@@ -94,7 +97,13 @@ export function TerminalScreen({
         terminal?.input(keySequence(key, terminal.modes.applicationCursorKeysMode))
       },
       paste: (text) => shownTerminal.current?.paste(text),
-      readText: () => (shownTerminal.current ? visibleText(shownTerminal.current) : ''),
+      readText: () =>
+        shownTerminal.current
+          ? {
+              lines: visibleLines(shownTerminal.current),
+              columns: shownTerminal.current.cols,
+            }
+          : { lines: [], columns: 0 },
       liveConnection: () => shownConnection.current,
     }),
     [],
@@ -273,10 +282,10 @@ function takeFilePastes(element: HTMLElement, take: (files: File[]) => void): ()
 }
 
 /**
- * The text of the rows in view. A line xterm.js wrapped is joined up again. Blanks at the end of a
- * line, and blank lines at the end of the screen, are left out.
+ * The lines of the rows in view. A line xterm.js wrapped is joined up again. Blanks at the end of a
+ * row that runs on are kept, as they are inside the line.
  */
-function visibleText(terminal: Terminal): string {
+function visibleLines(terminal: Terminal): string[] {
   const buffer = terminal.buffer.active
   const lines: string[] = []
   for (let row = 0; row < terminal.rows; row++) {
@@ -288,9 +297,6 @@ function visibleText(terminal: Terminal): string {
     else lines.push(text)
   }
   return lines
-    .map((line) => line.trimEnd())
-    .join('\n')
-    .trimEnd()
 }
 
 /**
