@@ -4,12 +4,14 @@ import { acceptRun, answerRun, getIssueChange, resumeAttempt, retryRun } from '.
 import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
+export type WorkflowOverview = components['schemas']['WorkflowOverviewRead']
 export type WorkflowSheet = components['schemas']['SheetRead']
 export type ApprovedIssue = components['schemas']['ApprovedIssue']
 export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
 export type RunSummary = components['schemas']['RunSummary']
+export type ProjectRun = components['schemas']['ProjectRun']
 export type RunNeedingYou = components['schemas']['RunNeedingYou']
 
 /** Queries under this key are not read again when the server says something changed. */
@@ -25,6 +27,16 @@ export function useWorkflows(taskId: number, enabled: boolean) {
     queryFn: () => apiGet<WorkflowEntry[]>(`/tasks/${taskId}/workflows`),
     enabled,
     // Files are read when listed, so a menu opened again lists them afresh.
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+/** Every Workflow file, whatever the Project, read from the files when the tab is opened. */
+export function useAllWorkflows() {
+  return useQuery({
+    queryKey: ['workflows'],
+    queryFn: () => apiGet<WorkflowOverview[]>('/workflows'),
     staleTime: 0,
     gcTime: 0,
   })
@@ -63,6 +75,14 @@ export function useRunSummaries(projectId: number) {
     queryKey: ['projects', projectId, 'run-summaries'],
     queryFn: () => apiGet<RunSummary[]>(`/projects/${projectId}/run-summaries`),
     select: (found) => new Map(found.map((summary) => [summary.task_id, summary])),
+  })
+}
+
+/** A Project's Runs, grouped on the Workflows page; its Queued Runs say their order. */
+export function useProjectRuns(projectId: number) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'runs'],
+    queryFn: () => apiGet<ProjectRun[]>(`/projects/${projectId}/runs`),
   })
 }
 

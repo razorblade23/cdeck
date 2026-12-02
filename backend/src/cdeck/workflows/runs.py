@@ -50,6 +50,7 @@ from cdeck.workflows.models import (
     TriggerFiring,
     TriggerNote,
     WaitingFor,
+    in_start_order,
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 
@@ -599,9 +600,7 @@ class Runs:
         with Session(self._engine) as db:
             run_ids = list(
                 db.exec(
-                    select(Run.id)
-                    .where(col(Run.state).in_(("queued", "running")))
-                    .order_by(col(Run.id))  # the oldest Run first for a free place
+                    in_start_order(select(Run.id).where(col(Run.state).in_(("queued", "running"))))
                 )
             )
         changed = False

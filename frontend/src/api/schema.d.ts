@@ -583,6 +583,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List All Workflows
+         * @description Every Workflow file, whatever Project it names, read now. An invalid file is listed with
+         *     its error.
+         */
+        get: operations["list_all_workflows_api_workflows_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow-schema": {
         parameters: {
             query?: never;
@@ -778,6 +799,27 @@ export interface paths {
          *     shows as a warning that does not block its Answer.
          */
         get: operations["get_issue_change_api_runs__run_id__issue_change_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Runs
+         * @description The Project's Runs: those At a Gate, Running, then Queued (in the order they will run),
+         *     then the most recent finished ones, newest first.
+         */
+        get: operations["list_project_runs_api_projects__project_id__runs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1251,6 +1293,36 @@ export interface components {
              */
             updated_at: string;
         };
+        /** ProjectRun */
+        ProjectRun: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** State */
+            state: string;
+            /** Step Key */
+            step_key: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Queued For */
+            queued_for: ("cap" | "session" | "worktree" | "plan_limit") | null;
+            /** Queued Reset */
+            queued_reset: string | null;
+            /** Queue Position */
+            queue_position: number | null;
+        };
         /** ProjectUpdate */
         ProjectUpdate: {
             /** Name */
@@ -1707,6 +1779,25 @@ export interface components {
             cap: number;
             /** Over Target */
             over_target: boolean;
+        };
+        /** WorkflowOverviewRead */
+        WorkflowOverviewRead: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Projects */
+            projects: string[] | null;
+            /** Usable */
+            usable: boolean;
+            /** Unusable Reason */
+            unusable_reason: string | null;
+            /** Trigger Label */
+            trigger_label: string | null;
+            /** Trigger State */
+            trigger_state: string | null;
         };
         /** WorkflowRead */
         WorkflowRead: {
@@ -2905,6 +2996,26 @@ export interface operations {
             };
         };
     };
+    list_all_workflows_api_workflows_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowOverviewRead"][];
+                };
+            };
+        };
+    };
     workflow_schema_api_workflow_schema_get: {
         parameters: {
             query?: never;
@@ -3246,6 +3357,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueChangeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_runs_api_projects__project_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRun"][];
                 };
             };
             /** @description Validation Error */

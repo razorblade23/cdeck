@@ -627,6 +627,10 @@ header:has(.phone-sessions-menu) {
   overflow-wrap: anywhere;
 }
 
+:where(.run-group-title) {
+  font-size: 1rem;
+}
+
 :where(.run-row) {
   display: flex;
   flex-wrap: wrap;
@@ -837,4 +841,71 @@ header:has(.phone-sessions-menu) {
 
 .run-limit input {
   width: 5.5rem;
+}
+
+/* The Workflows page: its tabs, a segmented control on a phone, and the Runs as cards. */
+.tab-bar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tab-bar.segmented {
+  gap: 0;
+}
+
+.tab-bar.segmented > button {
+  flex: 1 1 0;
+  min-height: 2.75rem;
+  border-radius: 0;
+}
+
+.tab-bar > button[aria-selected='true'] {
+  font-weight: 600;
+  border-color: currentColor;
+}
+
+/* Cards in a grid; on a phone, one full-width column, as a column cannot be narrower than 100%. */
+.run-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+}
+
+.run-card {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  text-align: left;
+}
+
+/* A Workflow file on the Workflows tab: one card, in a single column on a phone by `.run-list`. */
+.workflow-card {
+  display: grid;
+  gap: 0.2rem;
+  align-content: start;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  min-width: 0;
+}
+
+.workflow-card[data-usable='false'],
+.workflow-problem {
+  color: var(--danger);
+}
+
+.workflow-trigger[data-state='live'] {
+  color: var(--state-ready);
+}
+
+.workflow-trigger[data-state='clashing'] {
+  color: var(--warning);
+}
+
+.workflow-trigger[data-state='disabled'] {
+  color: var(--muted);
 }
