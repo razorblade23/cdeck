@@ -92,26 +92,6 @@ test('a finished Run has taken the time from its start to its end, however late 
   assert.equal(row.elapsed, '3 min')
 })
 
-test('a Queued Run says its place in the Queue and when the Plan limit resets', () => {
-  const row = runRow(
-    run(1, 'queued', {
-      queued_for: 'plan_limit',
-      queued_reset: '2027-01-01T15:00:00Z',
-      queue_position: 2,
-    }),
-    Date.parse('2027-01-01T10:12:00Z'),
-    (utc) => `at ${utc}`,
-  )
-
-  assert.equal(row.queuePosition, 2)
-  assert.match(row.waiting ?? '', /Plan limit/)
-  assert.match(row.waiting ?? '', /at 2027-01-01T15:00:00Z/)
-})
-
-test('a Run that is not Queued waits for nothing', () => {
-  assert.equal(runRow(run(1, 'running'), 0).waiting, null)
-})
-
 test('the Queue is only the Queued Runs, in the order they will run, not the order they come in', () => {
   const rows = queueRows([
     run(1, 'running'),
@@ -133,7 +113,7 @@ test('there is no Queue before the Runs are read, or with no Queued Run', () => 
   assert.deepEqual(queueRows([run(1, 'running')]), [])
 })
 
-test('a Run held by the Plan limits shows when they reset; one held otherwise shows no time', () => {
+test('a Queued Run says why it waits as the Run drawer does, with when a Plan limit resets', () => {
   const rows = queueRows(
     [
       run(1, 'queued', {
@@ -142,28 +122,14 @@ test('a Run held by the Plan limits shows when they reset; one held otherwise sh
         queued_reset: '2027-01-01T15:00:00Z',
       }),
       run(2, 'queued', { queue_position: 2, queued_for: 'cap' }),
-      run(3, 'queued', { queue_position: 3, queued_for: 'plan_limit', queued_reset: null }),
+      run(3, 'queued', { queue_position: 3, queued_for: null }),
     ],
     0,
     (utc) => `at ${utc}`,
   )
 
-  assert.equal(rows[0].resetAt, 'at 2027-01-01T15:00:00Z')
-  assert.equal(rows[1].resetAt, null)
-  assert.equal(rows[2].resetAt, null)
-})
-
-test('a Queued Run says why it waits, short', () => {
-  const rows = queueRows([
-    run(1, 'queued', { queue_position: 1, queued_for: 'plan_limit' }),
-    run(2, 'queued', { queue_position: 2, queued_for: 'cap' }),
-    run(3, 'queued', { queue_position: 3, queued_for: 'session' }),
-    run(4, 'queued', { queue_position: 4, queued_for: 'worktree' }),
-    run(5, 'queued', { queue_position: 5, queued_for: null }),
-  ])
-
-  assert.deepEqual(
-    rows.map((r) => r.heldBy),
-    ['Plan limits', 'Agent step limit', 'Session open', 'Worktree being made', null],
-  )
+  assert.match(rows[0].reason ?? '', /Plan limit/)
+  assert.match(rows[0].reason ?? '', /at 2027-01-01T15:00:00Z/)
+  assert.match(rows[1].reason ?? '', /another Agent step/)
+  assert.equal(rows[2].reason, null)
 })

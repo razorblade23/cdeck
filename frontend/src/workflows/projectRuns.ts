@@ -28,10 +28,6 @@ export type RunRow = {
   stateLabel: string
   /** The time it has taken: so far for an unfinished Run, in all for a finished one. */
   elapsed: string
-  /** Of a Queued Run, its place in the Queue, from 1. */
-  queuePosition: number | null
-  /** Of a Queued Run, why it waits, with when a Plan limit resets. */
-  waiting: string | null
 }
 
 export type RunGroup = {
@@ -53,19 +49,10 @@ export type QueueRow = {
   workflowName: string
   /** Its place in the Queue, from 1: the order the Runs will start. */
   position: number
-  /** What holds it, in few words; null where none was recorded. */
-  heldBy: string | null
-  /** When the Plan limits that hold it reset; null where it isn't held by them or none is known. */
-  resetAt: string | null
+  /** Why it waits, as the Run drawer says it (with when a Plan limit resets); null if unrecorded. */
+  reason: string | null
   /** How long it has waited. */
   waited: string
-}
-
-const HELD_BY: Record<string, string> = {
-  cap: 'Agent step limit',
-  session: 'Session open',
-  worktree: 'Worktree being made',
-  plan_limit: 'Plan limits',
 }
 
 /**
@@ -75,7 +62,7 @@ const HELD_BY: Record<string, string> = {
 export function queueRows(
   runs: ProjectRunSource[] | undefined,
   now: number = Date.now(),
-  formatTime: (utc: string) => string = (utc) => new Date(utc).toLocaleString(),
+  formatTime?: (utc: string) => string,
 ): QueueRow[] {
   if (!runs) return []
   return runs
@@ -86,9 +73,7 @@ export function queueRows(
       taskTitle: run.task_title,
       workflowName: run.workflow_name,
       position: run.queue_position ?? index + 1,
-      heldBy: (run.queued_for && HELD_BY[run.queued_for]) || null,
-      resetAt:
-        run.queued_for === 'plan_limit' && run.queued_reset ? formatTime(run.queued_reset) : null,
+      reason: queuedReason(run, formatTime),
       waited: duration(now - Date.parse(run.created_at)),
     }))
 }
@@ -97,7 +82,6 @@ export function queueRows(
 export function runRow(
   run: ProjectRunSource,
   now: number,
-  formatTime?: (utc: string) => string,
 ): RunRow {
   const end = run.finished_at === null ? now : Date.parse(run.finished_at)
   return {
@@ -108,8 +92,6 @@ export function runRow(
     state: run.state,
     stateLabel: runStateLabel(run.state),
     elapsed: duration(end - Date.parse(run.created_at)),
-    queuePosition: run.queue_position ?? null,
-    waiting: queuedReason(run, formatTime),
   }
 }
 
@@ -121,12 +103,11 @@ export function runRow(
 export function groupRuns(
   runs: ProjectRunSource[] | undefined,
   now: number = Date.now(),
-  formatTime?: (utc: string) => string,
 ): RunGroup[] {
   if (!runs) return []
   return GROUPS.map(({ key, title, states }) => {
     const mine = runs.filter((run) => states.includes(run.state))
     if (key === 'queued') mine.sort((a, b) => (a.queue_position ?? 0) - (b.queue_position ?? 0))
-    return { key, title, rows: mine.map((run) => runRow(run, now, formatTime)) }
+    return { key, title, rows: mine.map((run) => runRow(run, now)) }
   }).filter((group) => group.rows.length > 0)
 }
