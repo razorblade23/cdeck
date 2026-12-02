@@ -58,6 +58,17 @@ test('a token split exactly at the column limit is joined without a space', () =
   )
 })
 
+test('a line one short of the column limit is joined with a space; exactly full, without', () => {
+  assert.equal(
+    unwrap(['aaaa bbbb cccc dddd eeee ffff', 'gggg'], 30),
+    'aaaa bbbb cccc dddd eeee ffff gggg',
+  )
+  assert.equal(
+    unwrap(['aaaa bbbb cccc dddd eeee fffff', 'gggg'], 30),
+    'aaaa bbbb cccc dddd eeee fffffgggg',
+  )
+})
+
 test('leaves lines alone with no known width', () => {
   assert.equal(unwrap(['aaaa', 'bbbb'], 0), 'aaaa\nbbbb')
 })

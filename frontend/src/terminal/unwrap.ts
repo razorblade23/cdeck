@@ -1,3 +1,8 @@
+/** A Terminal screen's lines, a line to a row (xterm.js's wrapped rows joined), and its width. */
+export type ScreenText = { lines: string[]; columns: number }
+
+export const EMPTY_SCREEN_TEXT: ScreenText = { lines: [], columns: 0 }
+
 /** How far short of the full width a line may fall and still count as full: the word that did not fit. */
 const SLACK = 12
 /** Columns the Agent's TUI keeps free at the end of a line: a word ending there still wraps. */

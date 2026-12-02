@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { LAYERS } from '../layers'
 import { clipboardRefused, noClipboard } from './clipboard'
 import { BACKGROUND, FONT_FAMILY, FONT_SIZE } from './TerminalScreen'
-import { drawnText, unwrap } from './unwrap'
+import { drawnText, unwrap, type ScreenText } from './unwrap'
 
 type Outcome = { copied: true } | { copied: false; why: string }
 
@@ -12,15 +12,7 @@ type Outcome = { copied: true } | { copied: false; why: string }
  * long line the Agent broke itself is joined up again, unless **Keep line breaks** is on. It
  * takes the focus, which puts the on-screen keyboard away, and gives it to nothing as it closes.
  */
-export function SelectText({
-  lines,
-  columns,
-  onClose,
-}: {
-  lines: string[]
-  columns: number
-  onClose: () => void
-}) {
+export function SelectText({ lines, columns, onClose }: ScreenText & { onClose: () => void }) {
   const [keepBreaks, setKeepBreaks] = useState(false)
   const text = keepBreaks ? drawnText(lines) : unwrap(lines, columns)
   const [outcome, setOutcome] = useState<Outcome | null>(null) // of the last Copy all

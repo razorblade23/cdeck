@@ -8,6 +8,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } fro
 import { copyToClipboard } from './clipboard'
 import { handleKeys, keySequence, type Key } from './keys'
 import { scrollOnSwipe } from './swipeScroll'
+import { EMPTY_SCREEN_TEXT, type ScreenText } from './unwrap'
 
 /** Why a Terminal is not showing its Session live. */
 export type Status =
@@ -31,7 +32,7 @@ export type ScreenHandle = {
    * The text now on the screen, a line to a row (xterm.js's wrapped rows joined), without what has
    * scrolled out of view; with the number of columns the Terminal has.
    */
-  readText: () => { lines: string[]; columns: number }
+  readText: () => ScreenText
   /** The name of the connection showing the Session live; null while none does. */
   liveConnection: () => string | null
 }
@@ -103,7 +104,7 @@ export function TerminalScreen({
               lines: visibleLines(shownTerminal.current),
               columns: shownTerminal.current.cols,
             }
-          : { lines: [], columns: 0 },
+          : EMPTY_SCREEN_TEXT,
       liveConnection: () => shownConnection.current,
     }),
     [],
