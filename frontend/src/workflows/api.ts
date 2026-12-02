@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPost } from '../api/client'
+import { acceptRun, answerRun, getIssueChange, resumeAttempt, retryRun } from './runRequests'
 import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
@@ -116,7 +117,7 @@ export function useRetry(runId: number) {
     mutationFn: (vars: {
       limits: { minutes?: number; usd?: number; turns?: number }
       approved: ApprovedIssue | null
-    }) => apiPost<Run>(`/api/runs/${runId}/retry`, vars),
+    }) => retryRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }
@@ -128,8 +129,7 @@ export function useRetry(runId: number) {
 export function useAccept(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { approved: ApprovedIssue | null }) =>
-      apiPost<Run>(`/api/runs/${runId}/accept`, vars),
+    mutationFn: (vars: { approved: ApprovedIssue | null }) => acceptRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }
@@ -138,8 +138,7 @@ export function useAccept(runId: number) {
 export function useAnswer(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { answer: string; note: string | null }) =>
-      apiPost<Run>(`/api/runs/${runId}/answer`, vars),
+    mutationFn: (vars: { answer: string; note: string | null }) => answerRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }
@@ -151,7 +150,7 @@ export function useAnswer(runId: number) {
 export function useIssueChange(runId: number, enabled: boolean) {
   return useQuery({
     queryKey: [SHEET_KEY, 'issue-change', runId],
-    queryFn: () => apiGet<{ changed: boolean | null }>(`/api/runs/${runId}/issue-change`),
+    queryFn: () => getIssueChange(runId),
     enabled,
     staleTime: Infinity,
     gcTime: 0,
@@ -163,8 +162,7 @@ export function useIssueChange(runId: number, enabled: boolean) {
 export function useResumeAttempt(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (attemptId: number) =>
-      apiPost(`/api/runs/${runId}/attempts/${attemptId}/resume`, {}),
+    mutationFn: (attemptId: number) => resumeAttempt(runId, attemptId),
     onSettled: () => queryClient.invalidateQueries(),
   })
 }

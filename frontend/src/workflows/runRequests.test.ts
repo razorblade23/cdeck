@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import {
+  acceptRun,
+  answerRun,
+  getIssueChange,
+  resumeAttempt,
+  retryRun,
+} from './runRequests.ts'
+
+/** Calls `request` against a fake backend and returns the method and URL the browser would fetch. */
+async function requested(request: () => Promise<unknown>) {
+  const calls: { method?: string; url: string }[] = []
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ method: init?.method, url })
+    return new Response('{}', { status: 200 })
+  }) as typeof fetch
+  await request()
+  return calls
+}
+
+test('Retry posts to /api/runs/<id>/retry', async () => {
+  const calls = await requested(() => retryRun(7, { limits: {}, approved: null }))
+  assert.deepEqual(calls, [{ method: 'POST', url: '/api/runs/7/retry' }])
+})
+
+test('Accept posts to /api/runs/<id>/accept', async () => {
+  const calls = await requested(() => acceptRun(7, { approved: null }))
+  assert.deepEqual(calls, [{ method: 'POST', url: '/api/runs/7/accept' }])
+})
+
+test('Answer posts to /api/runs/<id>/answer', async () => {
+  const calls = await requested(() => answerRun(7, { answer: 'yes', note: null }))
+  assert.deepEqual(calls, [{ method: 'POST', url: '/api/runs/7/answer' }])
+})
+
+test('the issue-change check gets /api/runs/<id>/issue-change', async () => {
+  const calls = await requested(() => getIssueChange(7))
+  assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/issue-change' }])
+})
+
+test('Resume posts to /api/runs/<id>/attempts/<id>/resume', async () => {
+  const calls = await requested(() => resumeAttempt(7, 3))
+  assert.deepEqual(calls, [{ method: 'POST', url: '/api/runs/7/attempts/3/resume' }])
+})
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) return sourceFiles(path)
+    return /\.tsx?$/.test(name) && !name.endsWith('.test.ts') ? [path] : []
+  })
+}
+
+test('no module passes a path starting with /api to the API client', () => {
+  const call = /\bapi(?:Get|Post|Put|Patch|Delete|Upload)\s*(?:<[^()]*>)?\(\s*[`'"]\/api\b/
+  const offenders = sourceFiles('src').filter((file) => call.test(readFileSync(file, 'utf8')))
+  assert.deepEqual(offenders, [])
+})
