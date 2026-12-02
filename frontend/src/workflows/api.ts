@@ -1,0 +1,170 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiGet, apiPost } from '../api/client'
+import type { components } from '../api/schema'
+
+export type WorkflowEntry = components['schemas']['WorkflowRead']
+export type WorkflowSheet = components['schemas']['SheetRead']
+export type ApprovedIssue = components['schemas']['ApprovedIssue']
+export type Run = components['schemas']['RunRead']
+export type RunStep = components['schemas']['StepRead']
+export type RunAttempt = components['schemas']['AttemptRead']
+export type RunSummary = components['schemas']['RunSummary']
+export type RunNeedingYou = components['schemas']['RunNeedingYou']
+
+/** Queries under this key are not read again when the server says something changed. */
+export const SHEET_KEY = 'dispatch-sheet'
+
+/**
+ * The Workflows a Task's `▷ Workflow` menu lists, read from their files when asked. Pass `false`
+ * until the menu is open, so that nothing is read for a Card that is never asked.
+ */
+export function useWorkflows(taskId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['tasks', taskId, 'workflows'],
+    queryFn: () => apiGet<WorkflowEntry[]>(`/tasks/${taskId}/workflows`),
+    enabled,
+    // Files are read when listed, so a menu opened again lists them afresh.
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+/**
+ * The Step outline of a Workflow and the Issue text Dispatching it would approve. Read once, as
+ * the sheet opens, and never again behind the user's back: the text on screen is what is sent.
+ */
+export function useSheet(taskId: number, workflowId: string) {
+  return useQuery({
+    queryKey: [SHEET_KEY, taskId, workflowId],
+    queryFn: () => apiGet<WorkflowSheet>(`/tasks/${taskId}/workflows/${workflowId}/sheet`),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** Dispatch a Workflow on a Task, approving the text the sheet showed, and give the new Run. */
+export function useDispatch(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { workflowId: string; approved: ApprovedIssue | null }) =>
+      apiPost<Run>(`/tasks/${taskId}/runs`, {
+        workflow_id: vars.workflowId,
+        approved: vars.approved,
+      }),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** The latest Run of each Task of a Project that has had one, for the Cards. */
+export function useRunSummaries(projectId: number) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'run-summaries'],
+    queryFn: () => apiGet<RunSummary[]>(`/projects/${projectId}/run-summaries`),
+    select: (found) => new Map(found.map((summary) => [summary.task_id, summary])),
+  })
+}
+
+/**
+ * The Runs that need you in any Project, for the header's `◆ n`. Read again whenever the server
+ * says something changed, as when a Run is Answered, Retried, Accepted or Cancelled.
+ */
+export function useRunsNeedingYou() {
+  return useQuery({
+    queryKey: ['runs-needing-you'],
+    queryFn: () => apiGet<RunNeedingYou[]>('/api/runs-needing-you'),
+  })
+}
+
+export function useRun(runId: number) {
+  return useQuery({ queryKey: ['runs', runId], queryFn: () => apiGet<Run>(`/runs/${runId}`) })
+}
+
+/** Cancel an unfinished Run, which stops its Agent step, and give it as it is then. */
+export function useCancelRun(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiPost<Run>(`/runs/${runId}/cancel`, undefined),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** A Task's Runs, the newest first. */
+export function useTaskRuns(taskId: number) {
+  return useQuery({
+    queryKey: ['tasks', taskId, 'runs'],
+    queryFn: () => apiGet<Run[]>(`/tasks/${taskId}/runs`),
+  })
+}
+
+/** The log of an Attempt, read-only, while it is open. */
+export function useAttemptLog(runId: number, attemptId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['runs', runId, 'attempts', attemptId, 'log'],
+    queryFn: () =>
+      apiGet<{ events: { [key: string]: unknown }[] }>(
+        `/runs/${runId}/attempts/${attemptId}/log`,
+      ),
+    enabled,
+  })
+}
+
+/** Retry a failed Run from its failed Step, approving the text shown and raising limits. */
+export function useRetry(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: {
+      limits: { minutes?: number; usd?: number; turns?: number }
+      approved: ApprovedIssue | null
+    }) => apiPost<Run>(`/api/runs/${runId}/retry`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * Accept the branch and tag changes a failed Step made, and carry the Run on past it, approving
+ * the text shown. Nothing is restored.
+ */
+export function useAccept(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { approved: ApprovedIssue | null }) =>
+      apiPost<Run>(`/api/runs/${runId}/accept`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** Answer the Gate a Run waits at. The Answer is final. */
+export function useAnswer(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { answer: string; note: string | null }) =>
+      apiPost<Run>(`/api/runs/${runId}/answer`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * Whether the Issue differs now from the copy the Run holds, for the warning a Gate shows. Read
+ * once as the dock opens, and not again when the server says something changed.
+ */
+export function useIssueChange(runId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'issue-change', runId],
+    queryFn: () => apiGet<{ changed: boolean | null }>(`/api/runs/${runId}/issue-change`),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** Resume an Attempt's conversation in a Session, once its Run has ended. A refusal says why. */
+export function useResumeAttempt(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (attemptId: number) =>
+      apiPost(`/api/runs/${runId}/attempts/${attemptId}/resume`, {}),
+    onSettled: () => queryClient.invalidateQueries(),
+  })
+}

@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/razorblade23/cdeck/workflow.schema.json",
+  "title": "cdeck Workflow file",
+  "description": "A Workflow file in ~/.config/cdeck/workflows, as YAML. Unknown keys are errors.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "projects", "steps"],
+  "properties": {
+    "version": { "const": 1, "description": "The version of this format." },
+    "name": { "type": "string", "minLength": 1, "description": "Shown in place of the file name." },
+    "description": { "type": "string", "description": "Anything worth keeping about the Workflow." },
+    "projects": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The Projects, by name, that the Workflow is offered for. There is no 'all'."
+    },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A label you add to an Issue of the Project that begins a Run, unless the Task has an unfinished Run (ADR-0018)."
+        },
+        "enabled": { "type": "boolean", "description": "True unless said." }
+      },
+      "description": "Begins a Run when an Issue gains the label. One label; cdeck's own label writes never count."
+    },
+    "grants": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/grant" },
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "description": "Named blocks that widen what an Agent step may reach."
+    },
+    "steps": { "$ref": "#/$defs/steps" }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "domains": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "read": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "web_tools": { "type": "boolean" },
+        "unix_sockets": { "type": "boolean" },
+        "command_minutes": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "stepList": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "step": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/name" },
+        "type": { "enum": ["agent", "condition", "issue", "notify", "gate"] }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
+        { "if": { "properties": { "type": { "const": "condition" } } }, "then": { "$ref": "#/$defs/condition" } },
+        { "if": { "properties": { "type": { "const": "issue" } } }, "then": { "$ref": "#/$defs/issue" } },
+        { "if": { "properties": { "type": { "const": "notify" } } }, "then": { "$ref": "#/$defs/notify" } },
+        { "if": { "properties": { "type": { "const": "gate" } } }, "then": { "$ref": "#/$defs/gate" } }
+      ]
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": true,
+        "type": true,
+        "skill": { "type": "string", "minLength": 1 },
+        "prompt": { "type": "string" },
+        "changes_files": { "type": "boolean", "description": "True unless said." },
+        "output": {
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "const": "object" } },
+          "description": "A JSON Schema with a top-level object. A field a Condition reads is a required enum."
+        },
+        "grants": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minutes": { "type": "number", "exclusiveMinimum": 0 },
+            "usd": { "type": "number", "exclusiveMinimum": 0 },
+            "turns": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "model": { "type": "string", "minLength": 1 },
+        "fails_on": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" }
+          },
+          "description": "Output fields and the values that fail the step, such as {outcome: [blocked]}."
+        }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "cases", "otherwise"],
+      "properties": {
+        "id": true,
+        "type": true,
+        "value": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$" },
+        "cases": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/stepList" } },
+        "otherwise": { "$ref": "#/$defs/stepList" }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": true,
+        "type": true,
+        "add": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "remove": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "comment": { "type": "string", "minLength": 1 }
+      },
+      "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }, { "required": ["comment"] }]
+    },
+    "notify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message"],
+      "properties": { "id": true, "type": true, "message": { "type": "string", "minLength": 1 } }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message", "answers"],
+      "properties": {
+        "id": true,
+        "type": true,
+        "message": { "type": "string", "minLength": 1 },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

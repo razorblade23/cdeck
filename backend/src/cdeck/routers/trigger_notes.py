@@ -1,0 +1,41 @@
+"""The notes a dropped label gain leaves on a Task's Card, until they are dismissed (ADR-0018)."""
+
+from datetime import datetime
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+from sqlmodel import col, select
+
+from cdeck.board import task_lookup
+from cdeck.board.errors import NotFound
+from cdeck.routers.deps import ChangedDep, SessionDep
+from cdeck.workflows.models import TriggerNote
+
+router = APIRouter(tags=["trigger notes"])
+
+
+class TriggerNoteRead(BaseModel):
+    id: int
+    task_id: int
+    workflow_name: str
+    label: str
+    reason: str  # a code
+    message: str
+    created_at: datetime
+
+
+@router.get("/tasks/{task_id}/trigger-notes", response_model=list[TriggerNoteRead])
+def list_trigger_notes(task_id: int, session: SessionDep):
+    task_lookup.get_task(session, task_id)
+    query = select(TriggerNote).where(TriggerNote.task_id == task_id).order_by(col(TriggerNote.id))
+    return list(session.exec(query))
+
+
+@router.delete("/trigger-notes/{note_id}", status_code=204)
+def dismiss_trigger_note(note_id: int, session: SessionDep, changed: ChangedDep):
+    note = session.get(TriggerNote, note_id)
+    if note is None:
+        raise NotFound("trigger_note_not_found", f"Trigger note {note_id} does not exist.")
+    session.delete(note)
+    session.commit()
+    changed()

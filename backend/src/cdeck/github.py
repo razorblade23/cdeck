@@ -1,10 +1,12 @@
-"""The GitHub adapter: the only code that talks to GitHub. It only reads."""
+"""The GitHub adapter: the only code that talks to GitHub. It reads, and writes only what an Issue
+step does (ADR-0010): labels and a comment on an Issue."""
 
 import json
 import os
 import subprocess
 import time
-from collections.abc import Callable, Collection, Iterator
+import urllib.parse
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -70,6 +72,32 @@ class GitHub(Protocol):
 
         Raises GitHubError unless all of them were read. A number that names no Issue is such a
         failure too, and so is not having read them all within `time_limit` seconds, if given.
+        """
+        ...
+
+    def repo_labels(self, repo: str) -> frozenset[str]:
+        """The names of every label the `owner/name` repo has. Raises GitHubError unless all were
+        read.
+        """
+        ...
+
+    def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
+        """Put the labels, which must exist, on the Issue; one it has already is left as it is.
+
+        Raises GitHubError if GitHub refuses.
+        """
+        ...
+
+    def remove_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
+        """Take the labels off the Issue; one it doesn't have is left alone.
+
+        Raises GitHubError if GitHub refuses.
+        """
+        ...
+
+    def post_comment(self, repo: str, number: int, body: str) -> None:
+        """Add a Comment to the Issue, as the user `gh` is logged in as. Raises GitHubError if
+        GitHub refuses.
         """
         ...
 
@@ -186,6 +214,60 @@ class GhCli:
             raise GitHubError(NOT_UNDERSTOOD) from error
         visible.sort(key=lambda comment: comment.created_at)
         return Comments(tuple(visible), len(nodes) - len(visible))
+
+    def repo_labels(self, repo: str) -> frozenset[str]:
+        # --slurp wraps the pages of --paginate in one array
+        pages = self._rest("GET", f"repos/{repo}/labels?per_page=100", ["--paginate", "--slurp"])
+        try:
+            return frozenset(label["name"] for page in pages for label in page)
+        except (KeyError, TypeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
+        fields = [arg for label in labels for arg in ("-f", f"labels[]={label}")]
+        self._rest("POST", f"repos/{repo}/issues/{number:d}/labels", fields)
+
+    def remove_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
+        for label in labels:
+            name = urllib.parse.quote(label, safe="")
+            self._rest("DELETE", f"repos/{repo}/issues/{number:d}/labels/{name}", ignore="404")
+
+    def post_comment(self, repo: str, number: int, body: str) -> None:
+        self._rest("POST", f"repos/{repo}/issues/{number:d}/comments", ["-f", f"body={body}"])
+
+    def _rest(
+        self, method: str, path: str, options: Sequence[str] = (), ignore: str | None = None
+    ) -> Any:
+        """Call GitHub's REST API through `gh` and return the JSON it answers, if it does. A failure
+        whose message holds `ignore` (a status such as 404) is no failure.
+        """
+        command = ["gh", "api", "--hostname", "github.com", "-X", method, *options, path]
+        try:
+            result = subprocess.run(
+                command,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=TIMEOUT_SECONDS,
+                env={**os.environ, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1"},
+            )
+        except FileNotFoundError as error:
+            raise GitHubError("GitHub CLI (gh) is not installed or not on PATH.") from error
+        except subprocess.TimeoutExpired as error:
+            raise GitHubError(f"GitHub did not answer within {TIMEOUT_SECONDS:g} s.") from error
+        except (OSError, UnicodeDecodeError) as error:
+            raise GitHubError(f"Could not run gh: {error}") from error
+        if result.returncode == 4:
+            raise GitHubError("gh is not logged in. Run `gh auth login`.")
+        if result.returncode != 0:
+            if ignore is not None and ignore in result.stderr:
+                return None
+            raise GitHubError(_failure_message(None, result.stderr or result.stdout))
+        try:
+            return json.loads(result.stdout) if result.stdout.strip() else None
+        except ValueError as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
 
     def _open_issues(self, repo: str) -> dict[int, Issue]:
         """Every open Issue by number, one page per call."""

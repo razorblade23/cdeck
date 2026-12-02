@@ -17,6 +17,9 @@ import {
   type CardTask,
   type ColumnName,
 } from './api'
+import { CardRunLine } from '../workflows/CardRunLine'
+import { WorkflowMenu } from '../workflows/WorkflowMenu'
+import { offersWorkflow } from '../workflows/workflowButton'
 import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
@@ -444,6 +447,8 @@ function SortableCard({
       <div {...noDrag} className="card-part" style={{ display: 'grid', gap: '0.4rem' }}>
         <SessionControls task={task} opening={opening} onCard />
         {moving && <MoveButton task={task} moving={moving} />}
+        <CardRunLine taskId={task.id} projectId={task.project_id} />
+        {offersWorkflow(task) && <WorkflowMenu taskId={task.id} taskTitle={task.title} />}
       </div>
       {task.issue_url && (
         <div className="card-part card-issue">

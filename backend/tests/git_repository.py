@@ -43,6 +43,9 @@ class GitRepositories:
     def make_branch(self, repository: Path, branch: str) -> None:
         git(repository, "branch", branch)
 
+    def make_tag(self, repository: Path, tag: str) -> None:
+        git(repository, "tag", tag)
+
     def branches_of(self, repository: Path) -> dict[str, str]:
         """The commit of each branch, by its name."""
         format_ = "--format=%(refname:short) %(objectname)"

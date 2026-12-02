@@ -1,0 +1,133 @@
+import { useDialogProps } from '../dialogProps'
+import { useBackToClose } from '../navigation'
+import { useDispatch, useSheet, type ApprovedIssue } from './api'
+import {
+  closeDispatchSheet,
+  openRunDrawer,
+  useDispatchSheetTarget,
+  type SheetTarget,
+} from './overlays'
+import { outlineRows } from './runView'
+
+/** The sheet that picking a Workflow opens, if one is open. */
+export function DispatchSheetHost() {
+  const target = useDispatchSheetTarget()
+  if (!target) return null
+  return <DispatchSheet key={`${target.taskId}:${target.workflowId}`} target={target} />
+}
+
+/**
+ * The Step outline of the Workflow and the text of the Issue that Dispatching approves, then
+ * **Dispatch**. The text shown is exactly what is sent back, and the Run refuses to begin if the
+ * Issue no longer says it.
+ */
+function DispatchSheet({ target }: { target: SheetTarget }) {
+  const dialogProps = useDialogProps('10%')
+  useBackToClose(closeDispatchSheet)
+  const sheet = useSheet(target.taskId, target.workflowId)
+  const dispatch = useDispatch(target.taskId)
+
+  function submit() {
+    if (!sheet.data) return
+    dispatch.mutate(
+      { workflowId: target.workflowId, approved: sheet.data.approved ?? null },
+      {
+        onSuccess: (run) => {
+          closeDispatchSheet()
+          openRunDrawer(run.id)
+        },
+      },
+    )
+  }
+
+  return (
+    <dialog
+      open
+      aria-label="Dispatch a Workflow"
+      {...dialogProps}
+      style={{
+        ...dialogProps.style,
+        ...(dialogProps.className === undefined && { width: 'min(36rem, calc(100% - 1rem))' }),
+      }}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+        className="run-stack"
+      >
+        <h2 className="run-heading">
+          {sheet.data?.name ?? 'Workflow'} on “{target.taskTitle}”
+        </h2>
+        {sheet.isPending && <p>Reading…</p>}
+        {sheet.error && <p role="alert">{sheet.error.message}</p>}
+        {sheet.data && (
+          <>
+            {sheet.data.description && <p className="muted">{sheet.data.description}</p>}
+            <section aria-label="Steps" className="run-stack">
+              <h3 className="run-heading">Steps</h3>
+              <ol className="run-outline">
+                {outlineRows(sheet.data.steps).map((row, index) => (
+                  <li key={index} style={{ marginLeft: `${row.depth * 1}rem` }}>
+                    {row.branch !== undefined ? (
+                      <small className="muted">if {row.branch}</small>
+                    ) : (
+                      <>
+                        <strong>{row.key}</strong> <small className="muted">{row.type}</small>
+                        {row.detail && <small className="run-detail"> {row.detail}</small>}
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </section>
+            <ApprovedText approved={sheet.data.approved} />
+          </>
+        )}
+        {dispatch.error && <p role="alert">{dispatch.error.message}</p>}
+        <div className="run-row">
+          <button
+            type="submit"
+            data-variant="primary"
+            disabled={!sheet.data || dispatch.isPending}
+            autoFocus
+          >
+            Dispatch
+          </button>
+          <button type="button" onClick={closeDispatchSheet}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+/** The text of the Issue as the Run will be given it, which is what Dispatching approves. */
+export function ApprovedText({ approved }: { approved: ApprovedIssue | null }) {
+  if (!approved) {
+    return <p className="muted">A Local Task: the Steps are given its title and body as they are.</p>
+  }
+  return (
+    <section aria-label="Text you approve" className="run-stack">
+      <h3 className="run-heading">Text you approve</h3>
+      <p className="muted">
+        This is text from the Issue, which anyone may have written. Dispatching approves it exactly
+        as it is here. If the Issue changes first, nothing starts.
+      </p>
+      <pre className="run-plain" aria-label="Title">
+        {approved.title}
+      </pre>
+      <pre className="run-plain" aria-label="Body">
+        {approved.body || '(no body)'}
+      </pre>
+      {approved.comments?.map((comment, index) => (
+        <figure key={index} className="run-comment" aria-label="Comment">
+          <figcaption>{comment.author ?? 'unknown author'}</figcaption>
+          <pre className="run-plain">{comment.text}</pre>
+        </figure>
+      ))}
+    </section>
+  )
+}

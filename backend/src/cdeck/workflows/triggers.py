@@ -1,0 +1,138 @@
+"""Label Triggers, as Sync sees them (ADR-0018).
+
+A Trigger fires when a Sync finds a label on an Issue that its Task did not have stored at the
+previous Sync. Nothing is read from GitHub's timeline. A label cdeck's own Issue step wrote is
+recorded and never a gain, and the Project's first Sync only sets the baseline.
+
+Sync gives each Issue to a `Detector`, which saves the gains a live Trigger names as
+`TriggerFiring`s, in the Sync's own transaction. `Runs.begin_triggered` carries them into Runs.
+"""
+
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Sequence
+from datetime import datetime
+
+from sqlalchemy import delete
+from sqlmodel import Session, col, select
+
+from cdeck.board.models import Project
+from cdeck.workflows import files
+from cdeck.workflows.files import WorkflowFile
+from cdeck.workflows.models import OwnLabel, TriggerFiring
+
+LIVE, DISABLED, CLASHING = "live", "disabled", "clashing"
+
+
+def fold(label: str) -> str:
+    """GitHub does not tell labels apart by case."""
+    return label.casefold()
+
+
+def states(workflows: Iterable[WorkflowFile]) -> dict[str, str]:
+    """The state of each Workflow's Trigger, by file id, for the Workflows of one Project; those
+    without a Trigger, or with an invalid file, are left out.
+
+    Two live Triggers naming the same label clash, and neither is then live.
+    """
+    triggered = [w for w in workflows if w.error is None and w.trigger_label is not None]
+    by_label: dict[str, list[WorkflowFile]] = defaultdict(list)
+    for workflow in triggered:
+        if workflow.trigger_enabled:
+            assert workflow.trigger_label is not None
+            by_label[fold(workflow.trigger_label)].append(workflow)
+    result = {w.id: DISABLED for w in triggered if not w.trigger_enabled}
+    for group in by_label.values():
+        for workflow in group:
+            result[workflow.id] = LIVE if len(group) == 1 else CLASHING
+    return result
+
+
+def live_triggers(project_name: str, project_names: Collection[str]) -> dict[str, WorkflowFile]:
+    """The Workflows with a live Trigger on the Project, read now, by the case-folded label."""
+    named = [w for w in files.read_all(project_names) if w.names_project(project_name)]
+    state = states(named)
+    return {fold(w.trigger_label): w for w in named if state.get(w.id) == LIVE and w.trigger_label}
+
+
+# --- cdeck's own label writes --------------------------------------------------------------
+
+
+def record_own_labels(
+    db: Session, project_id: int, number: int, labels: Sequence[str]
+) -> list[int]:
+    """Note that cdeck is about to add these labels to the Issue; the ids of the records."""
+    records = [OwnLabel(project_id=project_id, issue_number=number, label=fold(x)) for x in labels]
+    db.add_all(records)
+    db.commit()
+    return [r.id for r in records if r.id is not None]
+
+
+def forget_own_labels(db: Session, ids: Sequence[int]) -> None:
+    """Take those records back, as the write they were for failed."""
+    if ids:
+        db.execute(delete(OwnLabel).where(col(OwnLabel.id).in_(ids)))
+        db.commit()
+
+
+class Detector:
+    """Finds the gains of one Sync, which holds the write lock throughout."""
+
+    def __init__(
+        self,
+        db: Session,
+        project: Project,
+        live: dict[str, WorkflowFile],
+        detected_at: datetime,
+    ) -> None:
+        assert project.id is not None
+        self._db = db
+        self._project_id = project.id
+        self._live = live
+        self._detected_at = detected_at
+        # Only the Project's first Sync, which sets the baseline, fires nothing.
+        self._fires = project.last_synced_at is not None
+        self._own: dict[int, set[str]] = defaultdict(set)
+        for record in db.exec(select(OwnLabel).where(OwnLabel.project_id == project.id)):
+            self._own[record.issue_number].add(record.label)
+
+    def see(
+        self,
+        task_id: int,
+        number: int,
+        title: str,
+        body: str,
+        labels: Sequence[str],
+        stored: Sequence[str] | None,
+    ) -> None:
+        """Compare an open Issue's labels with those stored on its Task: `stored` is None for a
+        Task with none stored, which has nothing to compare with, and empty for a new Task.
+        """
+        own = self._own.get(number, set())
+        folded = {fold(x) for x in labels}
+        if own & folded:  # taken into the baseline now, and the record dropped
+            self._db.execute(
+                delete(OwnLabel).where(
+                    col(OwnLabel.project_id) == self._project_id,
+                    col(OwnLabel.issue_number) == number,
+                    col(OwnLabel.label).in_(own & folded),
+                )
+            )
+        if stored is None or not self._fires:
+            return
+        had = {fold(x) for x in stored}
+        for label in labels:
+            key = fold(label)
+            if key in had or key in own or key not in self._live:
+                continue
+            self._db.add(
+                TriggerFiring(
+                    project_id=self._project_id,
+                    task_id=task_id,
+                    issue_number=number,
+                    label=label,
+                    workflow_id=self._live[key].id,
+                    detected_at=self._detected_at,
+                    title=title,
+                    body=body,
+                )
+            )

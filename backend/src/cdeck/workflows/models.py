@@ -1,0 +1,180 @@
+"""What cdeck stores of Runs (ADR-0015): each Run, the Steps it has reached, and each Attempt of
+an Agent step. The event log of an Attempt is a file, in the directory the Attempt names.
+"""
+
+from datetime import datetime
+from typing import Any, Literal
+
+from sqlalchemy import JSON, Column, Index, text
+from sqlmodel import Field, SQLModel
+
+from cdeck.board.models import utcnow
+
+RunState = Literal["queued", "running", "at_gate", "completed", "failed", "cancelled"]
+StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
+# What an Agent step waits for before it starts.
+WaitingFor = Literal["cap", "session", "worktree", "plan_limit"]
+AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
+
+# An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
+UNFINISHED_RUN_STATES: tuple[RunState, ...] = ("queued", "running", "at_gate")
+
+
+class Run(SQLModel, table=True):
+    """One carrying out of a Workflow, about one Task. It keeps the copy of the Workflow file it
+    began with and, for a Linked Task, the Issue text that was approved, which Steps are given.
+    """
+
+    __table_args__ = (
+        # The rule that a Task never has more than one unfinished Run, held by the database.
+        Index(
+            "ix_run_one_unfinished_per_task",
+            "task_id",
+            unique=True,
+            sqlite_where=text("state IN ('queued', 'running', 'at_gate')"),
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(foreign_key="task.id", index=True)
+    workflow_id: str  # the file name without `.yaml`
+    workflow_name: str
+    # The Workflow file as it was read at Dispatch, parsed.
+    workflow: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    state: str = "queued"
+    # What `{{ task.title }}` renders: the Task's title, or for a Linked Task the Issue's.
+    task_title: str
+    # The Issue's text as approved: empty for a Local Task. The Comments are those not hidden, as
+    # {author, text} each, oldest first, and kept as read, with their HTML comments.
+    issue_number: int | None = None
+    issue_url: str | None = None
+    issue_title: str | None = None
+    issue_body: str | None = None
+    issue_comments: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when Sync saw it.
+    trigger_label: str | None = None
+    trigger_detected_at: datetime | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+    # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None
+    # for a Run that was not Cancelled. Only a Cancel by something other than the user notifies.
+    cancelled_by: str | None = None
+
+
+class Step(SQLModel, table=True):
+    """A Step the Run has reached, or one a Condition passed by, which is Skipped."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="run.id", index=True)
+    key: str  # its `id` in the Workflow file
+    position: int  # in the order the Run recorded its Steps, from 0
+    type: str
+    state: str = "running"
+    # What an Agent step returned, as its `output` schema describes.
+    output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    # Of a Condition step: the case it matched, or None with took_otherwise where none did.
+    branch: str | None = None
+    took_otherwise: bool = False
+    failure_reason: str | None = None  # a code
+    failure_message: str | None = None  # for the user
+    # Of an Agent step waiting to start its next Attempt, which holds the limits that Attempt is
+    # to have, over the Workflow's own (a Retry may raise them). None otherwise.
+    waiting_limits: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    # Of an Agent step waiting to start: what it waits for, `cap`, `session`, `worktree` or
+    # `plan_limit`, and for `plan_limit` when the limit holding it resets, as UTC text.
+    waiting_for: str | None = None  # a WaitingFor; SQLModel cannot map a Literal column
+    waiting_reset: str | None = None
+    # Of an Agent step that failed because branches or tags changed (ADR-0013): each ref's old and
+    # new value as {ref, old, new}, kept so that Accept can show them.
+    ref_changes: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    accepted: bool = False  # the user accepted those changes, so the Step counts as succeeded
+    started_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+
+    def clear_waiting(self) -> None:
+        """The Step waits for nothing, and holds no limits for a next Attempt."""
+        self.waiting_for = self.waiting_reset = None
+
+
+class Attempt(SQLModel, table=True):
+    """One carrying out of an Agent step, with its own conversation, record, cost and limits."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    step_id: int = Field(foreign_key="step.id", index=True)
+    number: int  # from 1; a Retry is the next
+    state: str = "running"
+    reason: str | None = None  # why it failed, as a code, or None
+    reset: str | None = None  # when the Plan limit that stopped it resets, as UTC text
+    conversation_id: str
+    directory: str  # of its record
+    supervisor_pid: int | None = None
+    # The limits it ran under, `minutes`, `usd` and `turns`.
+    limits: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    # As the Agent reported, an estimate: None for a step that ended before it said.
+    cost_usd: float | None = None
+    turns: int | None = None
+    duration_ms: int | None = None
+    tokens: dict[str, int] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    # The Plan limit readings in the Agent's stream, as {start, end}, each `{five_hour, seven_day,
+    # status, resets_at}` as far as it gave them; None if it gave none. Never the Attempt's own
+    # use: the user's Sessions draw on the same limits.
+    plan_limits: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    # Of a step that changes files, as it began: every branch and tag by its full name, and a hash
+    # of each nested Agent configuration file, which the checks after it are made against.
+    refs_before: dict[str, str] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    configuration_before: dict[str, str] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    started_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+
+
+class OwnLabel(SQLModel, table=True):
+    """A label cdeck's own Issue step wrote (ADR-0018). The next Sync that sees it on the Issue
+    takes it into the baseline without a Trigger firing, and drops this record.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(index=True)
+    issue_number: int
+    label: str  # case folded: GitHub does not tell labels apart by case
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class TriggerFiring(SQLModel, table=True):
+    """A label gain Sync saw that a live Trigger names, not yet carried into a Run or dropped. It
+    holds the Issue text as Sync read it at detection (ADR-0018); the Comments are read when the
+    Run begins. It exists so that a gain is not lost between the Sync and the Run.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(index=True)
+    task_id: int
+    issue_number: int
+    label: str  # as the Issue has it
+    workflow_id: str
+    detected_at: datetime
+    title: str
+    body: str
+
+
+class TriggerNote(SQLModel, table=True):
+    """The note left on a Task's Card by a gain that was dropped, until it is dismissed."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(index=True)
+    workflow_name: str
+    label: str
+    reason: str  # a code
+    message: str
+    created_at: datetime = Field(default_factory=utcnow)

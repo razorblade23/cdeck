@@ -1,0 +1,233 @@
+"""The supervisor of an Agent step's Attempt (ADR-0019, ADR-0015), apart from any Agent: it is
+run as cdeck runs it, as a program of its own, with an adapter that does only what the test says.
+"""
+
+import ast
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from cdeck.agents import supervisor
+from cdeck.workflows import records
+
+ADAPTER = Path(__file__).with_name("stand_in_adapter.py")
+PYTHON = sys.executable
+
+
+def python(script: str) -> list[str]:
+    return [PYTHON, "-c", script]
+
+
+def supervised(directory: Path, request: dict[str, Any], timeout: float = 30) -> dict[str, Any]:
+    """Run an Attempt to its end, apart from the test as cdeck runs it, and return its outcome."""
+    request = {"limits": {"minutes": 1}, **request}
+    directory.mkdir(parents=True, exist_ok=True)
+    records.write_request(directory, request)
+    records.start_supervisor(directory, str(ADAPTER))
+    deadline = time.monotonic() + timeout
+    while (outcome := records.read_json(directory, "outcome.json")) is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+    return outcome
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
+
+
+def test_the_supervisor_runs_the_command_and_keeps_its_record_in_the_attempts_directory(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    command = python(
+        "import sys; print(sys.stdin.read().upper()); print('second', flush=True); "
+        "print('oops', file=sys.stderr)"
+    )
+
+    outcome = supervised(directory, {"argv": command, "stdin": "hello"})
+
+    assert outcome["result"] == "succeeded"
+    assert outcome["facts"] == {"lines": 2, "exit_code": 0, "stderr": "oops"}
+    assert (directory / "raw.jsonl").read_text() == "HELLO\nsecond\n"
+    assert [e["text"] for e in records.read_events(directory)] == ["HELLO", "second"]
+    assert all("at" in e for e in records.read_events(directory))
+    status = records.read_json(directory, "status.json")
+    assert status is not None
+    assert (status["format"], status["exit_code"]) == (1, 0)
+    assert status["pid"] != os.getpid()
+    assert (directory / "request.json").is_file()
+
+
+def test_the_supervisor_is_a_process_of_its_own_session_that_cdeck_may_leave_behind(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    records.write_request(
+        directory, {"limits": {"minutes": 1}, "argv": python("import time; time.sleep(5)")}
+    )
+
+    pid = records.start_supervisor(directory, str(ADAPTER))
+
+    assert os.getsid(pid) != os.getsid(0)
+    assert records.supervisor_alive(pid, directory)
+    assert not records.supervisor_alive(pid, tmp_path / "another-attempt")
+    (directory / "cancel").write_text("")
+    while records.read_json(directory, "outcome.json") is None:
+        time.sleep(0.02)
+    while records.supervisor_alive(pid, directory):
+        records.reap_children()
+        time.sleep(0.02)
+
+
+def test_a_step_over_its_time_limit_is_ended_with_everything_it_started(tmp_path: Path) -> None:
+    directory = tmp_path / "attempt"
+    child = tmp_path / "child.pid"
+    command = python(
+        "import subprocess, sys, time\n"
+        f"p = subprocess.Popen(['sleep', '60']); open({str(child)!r}, 'w').write(str(p.pid))\n"
+        "print('started', flush=True); time.sleep(60)"
+    )
+
+    started = time.monotonic()
+    outcome = supervised(directory, {"argv": command, "limits": {"minutes": 0.02}})
+
+    assert outcome["reason"] == "time_limit"
+    assert time.monotonic() - started < 15
+    time.sleep(0.2)
+    assert not alive(int(child.read_text()))
+
+
+def test_a_cancel_file_ends_the_step_which_is_how_it_works_after_a_restart(tmp_path: Path) -> None:
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    records.write_request(
+        directory,
+        {
+            "limits": {"minutes": 5},
+            "argv": python("print('up', flush=True); import time; time.sleep(60)"),
+        },
+    )
+    records.start_supervisor(directory, str(ADAPTER))
+    while not records.read_events(directory):
+        time.sleep(0.02)
+
+    (directory / "cancel").write_text("")
+
+    while (outcome := records.read_json(directory, "outcome.json")) is None:
+        time.sleep(0.02)
+    assert outcome["reason"] == "cancelled"
+    records.reap_children()
+
+
+@pytest.mark.parametrize(
+    ("ignored", "exit_code"),
+    [
+        ((), -2),  # SIGINT, the Agent's gentle signal, is enough
+        (("SIGINT",), -15),  # else SIGTERM
+        (("SIGINT", "SIGTERM"), -9),  # else SIGKILL
+    ],
+)
+def test_a_step_is_ended_in_stages_gentle_signal_then_term_then_kill(
+    tmp_path: Path, ignored: tuple[str, ...], exit_code: int
+) -> None:
+    ignores = "".join(f"signal.signal(signal.{name}, signal.SIG_IGN)\n" for name in ignored)
+    command = python(
+        "import signal, time\n"
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+        + ignores
+        + "print('up', flush=True)\ntime.sleep(60)"
+    )
+
+    outcome = supervised(
+        tmp_path / "attempt", {"argv": command, "limits": {"minutes": 0.02}}, timeout=30
+    )
+
+    assert outcome["reason"] == "time_limit"
+    assert outcome["facts"]["exit_code"] == exit_code
+
+
+def test_an_event_that_says_stop_ends_the_step_at_once(tmp_path: Path) -> None:
+    command = python("print('STOP now', flush=True); import time; time.sleep(60)")
+
+    started = time.monotonic()
+    outcome = supervised(tmp_path / "attempt", {"argv": command})
+
+    assert (outcome["reason"], outcome["result"]) == ("stopped", "failed")
+    assert time.monotonic() - started < 15
+
+
+def test_a_line_that_cannot_be_read_becomes_a_note_and_the_step_goes_on(tmp_path: Path) -> None:
+    directory = tmp_path / "attempt"
+
+    outcome = supervised(directory, {"argv": python("print('unreadable'); print('fine')")})
+
+    assert outcome["result"] == "succeeded"
+    events = records.read_events(directory)
+    assert [e["kind"] for e in events] == ["note", "text"]
+
+
+def test_what_a_step_left_behind_is_cleaned_only_if_empty(tmp_path: Path) -> None:
+    empty, full = tmp_path / ".gitconfig", tmp_path / ".mcp.json"
+    empty.write_text("")
+    full.write_text("{}")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "x").write_text("y")
+
+    supervised(
+        tmp_path / "attempt",
+        {
+            "argv": python("pass"),
+            "cleanup_empty_files": [str(empty), str(full), str(tmp_path / "missing")],
+            "cleanup_directories": [str(scratch)],
+        },
+    )
+
+    assert not empty.exists()
+    assert full.read_text() == "{}"
+    assert not scratch.exists()
+
+
+def test_a_step_that_cannot_be_built_or_run_fails_with_the_reason(tmp_path: Path) -> None:
+    unbuildable = supervised(tmp_path / "one", {"fail_build": True, "argv": []})
+    unrunnable = supervised(tmp_path / "two", {"argv": [str(tmp_path / "no-such-program")]})
+
+    for outcome in (unbuildable, unrunnable):
+        assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
+    assert "no way to build this" in unbuildable["message"]
+    assert "could not be run" in unrunnable["message"]
+
+
+def test_the_outcome_is_the_last_file_written_and_whole(tmp_path: Path) -> None:
+    directory = tmp_path / "attempt"
+
+    supervised(directory, {"argv": python("print('x')")})
+
+    assert not (directory / "outcome.json.tmp").exists()
+    assert json.loads((directory / "outcome.json").read_text())["format"] == 1
+    status = records.read_json(directory, "status.json")
+    assert status is not None and status["exit_code"] == 0
+
+
+def test_the_supervisor_knows_no_agent_and_imports_only_the_standard_library() -> None:
+    tree = ast.parse(Path(supervisor.__file__).read_text())
+    imported = {
+        alias.name.split(".")[0]
+        if isinstance(node, ast.Import)
+        else (node.module or "").split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for alias in (node.names if isinstance(node, ast.Import) else [node])
+    }
+    assert imported <= set(sys.stdlib_module_names)
+    assert "claude" not in Path(supervisor.__file__).read_text().lower()

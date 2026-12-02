@@ -50,6 +50,8 @@ A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`
 
 A Trigger names one label and is live unless `enabled: false`. Sync compares an Issue's labels with those stored on its Task: a gain fires, a stored label never does, and cdeck's own label writes never do. Rules on repeats, drops, clashes, many at once, downtime and the Project's first Sync are in the ADR.
 
+In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled: false` to switch it off; one per file, no other keys.
+
 ## Starting and ending a Run
 
 - **Approval** is your Dispatch, or a label you added yourself for a Trigger. The Run gets the Issue's title, body and visible Comments as approved, refuses if they changed before cdeck read them, and keeps that copy (ADR-0013).

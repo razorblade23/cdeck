@@ -26,6 +26,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
+from cdeck.workflows import cancelling
 
 DONE_WINDOW = timedelta(days=14)
 HANDOFF_NOTE_MAX_LENGTH = 500  # characters
@@ -331,6 +332,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     """
     others = [t for t in _column_tasks(session, task.project_id, task.column) if t.id != task.id]
     now_holds.note_leaving(session, task.id)
+    cancelling.delete_runs(session, task.id)
     session.delete(task)
     _renumber(session, others)
 
@@ -509,6 +511,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     if task.issue_number is not None:
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
     now_holds.note_leaving(session, task.id)
+    cancelling.delete_runs(session, task_id)
     session.delete(task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped
@@ -621,6 +624,7 @@ def place_task(
     target.insert(len(target) if position is None else min(position, len(target)), task)
     if column == "done" and source != "done":
         task.finished_at = finished_at or utcnow()
+        cancelling.cancel_unfinished_runs(session, task.id, cancelling.TASK_DONE)
     elif column != "done":
         task.finished_at = None
     task.column = column

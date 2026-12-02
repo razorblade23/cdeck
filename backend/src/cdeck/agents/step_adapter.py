@@ -1,0 +1,43 @@
+"""The Agent interface for an Agent step (ADR-0019), beside launching, condensing and listing
+skills (ADR-0009).
+
+A step runs apart from cdeck under `cdeck.agents.supervisor`, which loads the adapter's builder,
+parser and judge, three functions in one file that import only the standard library. cdeck needs
+of the adapter only what it must know before launch, and where that file is.
+
+The request the builder is given is the JSON of `request.json`, which cdeck writes. It holds
+intent, never an Agent's flags:
+
+- `format`: 1
+- `conversation_id`: the id `new_conversation_id` made
+- `prompt`: what the step is told, opening with the skill's invocation
+- `skill`: the skill's name, or None
+- `directory`: where the step runs
+- `changes_files`: whether it may write in that directory
+- `grants`: what widens it: `domains`, `read` (paths), `web_tools`, `unix_sockets` and
+  `command_minutes`
+- `output_schema`: a JSON Schema with a top-level object, or None
+- `limits`: `minutes`, `usd` and `turns`, any but the first two possibly None
+- `model`: or None
+"""
+
+from typing import Protocol
+
+
+class StepAdapter(Protocol):
+    display_name: str  # what messages call the Agent
+
+    @property
+    def module_path(self) -> str:
+        """The file holding the builder, parser and judge, which the supervisor loads by path."""
+        ...
+
+    def new_conversation_id(self) -> str:
+        """An id for a new conversation, which no other has, known before launch so that it is
+        known should the step die. It holds no space or line break.
+        """
+        ...
+
+    def skill_invocation(self, skill: str) -> str:
+        """What a prompt opens with to invoke the skill, which is given the rest of the prompt."""
+        ...

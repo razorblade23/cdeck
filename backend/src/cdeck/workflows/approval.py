@@ -1,0 +1,92 @@
+"""Approval (ADR-0013): what lets a Run begin on a Linked Task is the text of its Issue, as you
+saw it when you Dispatched. The Issue is hostile text, so cdeck reads it from GitHub, and if it
+is not exactly what you approved, it refuses. What it read, and you approved, is the Run's copy.
+"""
+
+from dataclasses import dataclass
+from typing import Any
+
+from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
+from cdeck.github import GitHub, GitHubError
+
+COMMENTS_TIME_LIMIT_SECONDS = 20
+
+
+@dataclass(frozen=True)
+class IssueText:
+    """An Issue's title, body and visible Comments (author and text, oldest first)."""
+
+    number: int
+    url: str
+    title: str
+    body: str
+    comments: tuple[tuple[str | None, str], ...]
+
+    def as_comments(self) -> list[dict[str, str | None]]:
+        return [{"author": author, "text": text} for author, text in self.comments]
+
+
+@dataclass(frozen=True)
+class Approved:
+    """The text of the Issue that the user was shown and approved."""
+
+    title: str
+    body: str
+    comments: tuple[tuple[str | None, str], ...]
+
+    @classmethod
+    def from_issue(cls, issue: Any) -> "Approved | None":
+        """From the request's Issue, whose Comments carry `author` and `text`; None for none."""
+        if issue is None:
+            return None
+        return cls(
+            title=issue.title,
+            body=issue.body or "",
+            comments=tuple((c.author, c.text) for c in issue.comments),
+        )
+
+
+def read_issue(github: GitHub, repo: str, number: int) -> IssueText:
+    """The open Issue and its visible Comments as GitHub has them now.
+
+    Raises UpstreamFailure if they can't be read, and RuleViolation if the Issue is not open.
+    """
+    try:
+        snapshot = github.snapshot(repo, [number])
+        issue = next((i for i in snapshot.open_issues if i.number == number), None)
+        if issue is None:
+            raise RuleViolation(
+                "issue_not_open", f"Issue #{number} is not open, so no Run can begin on it."
+            )
+        comments = github.comments(repo, number, COMMENTS_TIME_LIMIT_SECONDS)
+    except GitHubError as error:
+        raise UpstreamFailure("github_unreadable", str(error)) from error
+    return IssueText(
+        number=issue.number,
+        url=issue.url,
+        title=issue.title,
+        body=issue.body or "",
+        comments=tuple((c.author, c.body) for c in comments.visible),
+    )
+
+
+def check_approved(read: IssueText, approved: Approved | None) -> None:
+    """Refuse unless the text cdeck read is exactly what was approved.
+
+    Raises InvalidInput if nothing was approved, and RuleViolation if the text changed.
+    """
+    if approved is None:
+        raise InvalidInput(
+            "approval_required",
+            "A Run on a Linked Task needs the text of its Issue that you approve.",
+        )
+    if (read.title, read.body, read.comments) != (
+        approved.title,
+        approved.body,
+        approved.comments,
+    ):
+        raise RuleViolation(
+            "issue_changed",
+            "The Issue changed since you were shown it, so nothing was started. "
+            "Look at it again and Dispatch again.",
+        )

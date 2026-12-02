@@ -4,6 +4,8 @@ from typing import Any, Self
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.orm import object_session
+from sqlmodel import Session
 
 from cdeck.board import comments, ideas, linking, sessions, sync, tasks, worktrees
 from cdeck.board.models import ColumnName, HandoffNote, Task
@@ -18,6 +20,7 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
+from cdeck.workflows.runs import unfinished_task_ids
 
 router = APIRouter(tags=["tasks"])
 
@@ -47,6 +50,9 @@ class TaskRead(BaseModel):
     worktree_branch: str | None  # the branch that Worktree was made on; None without one
     # Whether the Task is Done and its Worktree was kept because it holds unfinished work.
     worktree_unfinished: bool
+    has_unfinished_run: bool = (
+        False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
+    )
 
     @model_validator(mode="after")
     def _only_what_the_worktree_and_column_allow(self) -> Self:
@@ -137,10 +143,14 @@ class TaskUpdate(BaseModel):
 
 
 def _derived_fields(
-    task_id: int, conversation_id: str | None, states: SessionStates
+    task_id: int,
+    conversation_id: str | None,
+    states: SessionStates,
+    has_unfinished_run: bool = False,
 ) -> dict[str, Any]:
     """What a response shows of a Task beyond what is stored."""
     return {
+        "has_unfinished_run": has_unfinished_run,
         "has_conversation": conversation_id is not None,
         "has_session": states.has_session(task_id),
         "attach_command": states.attach_command(task_id),
@@ -149,16 +159,24 @@ def _derived_fields(
 
 
 def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
-    """Tasks as responses show them: what is stored, plus each one's Session."""
+    """Tasks as responses show them: what is stored, plus each one's Session and whether it has an
+    unfinished Run.
+    """
+    with_runs = _with_unfinished_runs(found)
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
             handoff_note=task.handoff_note,
-            **_derived_fields(task.id, task.conversation_id, states),
+            **_derived_fields(task.id, task.conversation_id, states, task.id in with_runs),
         )
         for task in found
     ]
+
+
+def _with_unfinished_runs(found: Sequence[Task]) -> set[int]:
+    db = object_session(found[0]) if found else None
+    return unfinished_task_ids(db) if isinstance(db, Session) else set()
 
 
 def _read_task(task: Task, host: SessionHost) -> TaskRead:
@@ -173,8 +191,10 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     states = sessions.read_states(host)
     for column in ("next", "later", "done"):
         columns[column] = read_tasks(columns[column], states)
+    with_runs = unfinished_task_ids(session)
     columns["now"] = [
-        {**t, **_derived_fields(t["id"], t["conversation_id"], states)} for t in columns["now"]
+        {**t, **_derived_fields(t["id"], t["conversation_id"], states, t["id"] in with_runs)}
+        for t in columns["now"]
     ]
     return {
         **columns,

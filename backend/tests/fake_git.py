@@ -30,6 +30,8 @@ class FakeGit:
         self._repositories: dict[Path, _Repository] = {}
         # The commit of each branch, by the repository and the branch's name.
         self.branches: dict[tuple[Path, str], str] = {}
+        # The commit of each tag, by the repository and the tag's name.
+        self.tags: dict[tuple[Path, str], str] = {}
         # The repository and branch of each Worktree, by its top directory.
         self.worktrees: dict[Path, tuple[Path, str]] = {}
         self.locked: set[Path] = set()  # Worktrees locked as by `git worktree lock`
@@ -83,6 +85,18 @@ class FakeGit:
     def make_branch(self, repository: Path, branch: str) -> None:
         root = repository.resolve()
         self.branches[root, branch] = self._repositories[root].head
+
+    def make_tag(self, repository: Path, tag: str) -> None:
+        root = repository.resolve()
+        self.tags[root, tag] = self._repositories[root].head
+
+    def refs(self, directory: str) -> dict[str, str]:
+        root = self._shared(directory)
+        main = self._repositories[root]
+        found = {f"refs/heads/{main.branch}": main.head}
+        found |= {f"refs/heads/{name}": commit for name, commit in self.branches_of(root).items()}
+        found |= {f"refs/tags/{name}": c for (r, name), c in self.tags.items() if r == root}
+        return found
 
     def branches_of(self, repository: Path) -> dict[str, str]:
         """The commit of each branch made in the repository, by its name."""

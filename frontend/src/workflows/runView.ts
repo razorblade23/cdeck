@@ -1,0 +1,433 @@
+/** What the Dispatch sheet, the Run drawer and the Card say of Runs, as pure functions. */
+
+const STATE_LABEL: Record<string, string> = {
+  queued: 'Queued',
+  running: 'Running',
+  at_gate: 'At a Gate',
+  completed: 'Completed',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+}
+
+/** A Run's state as the glossary names it. */
+export const runStateLabel = (state: string) => STATE_LABEL[state] ?? state
+
+type SummarySource = {
+  run_id: number
+  state: string
+  step_key: string | null
+  queued_for?: string | null
+  queued_reset?: string | null
+}
+
+const QUEUED_SHORT: Record<string, string> = {
+  cap: 'waiting for a free place',
+  session: 'waiting for its Session to end',
+  worktree: 'waiting for its Worktree',
+  plan_limit: 'waiting for the Plan limits',
+}
+
+/** A short reason a Queued Run waits, for the Card; null where none was recorded. */
+export const queuedShort = (queuedFor: string | null | undefined) =>
+  (queuedFor && QUEUED_SHORT[queuedFor]) || null
+
+/**
+ * Why a Queued Run waits, as a sentence for the drawer; a Plan limit says when it resets. Null
+ * where the Run isn't Queued or no reason was recorded.
+ */
+export function queuedReason(
+  run: { state: string; queued_for?: string | null; queued_reset?: string | null },
+  formatTime: (utc: string) => string = (utc) => new Date(utc).toLocaleString(),
+): string | null {
+  if (run.state !== 'queued') return null
+  switch (run.queued_for) {
+    case 'cap':
+      return 'Queued: another Agent step is running, and only so many run at once.'
+    case 'session':
+      return "Queued: the Task has a Session open. The step starts when it ends; it won't stop it."
+    case 'worktree':
+      return "Queued: waiting for the Task's Worktree to be made."
+    case 'plan_limit': {
+      const reset = run.queued_reset ? ` The limit resets at ${formatTime(run.queued_reset)}.` : ''
+      return `Queued: a Plan limit is at or above the threshold you set. It starts once the limits fall below it.${reset}`
+    }
+    default:
+      return null
+  }
+}
+
+export type CardRunLine = {
+  runId: number
+  /** `active` while Queued or Running; `gate` and `failed` are banners; `quiet` is Last Run. */
+  tone: 'active' | 'gate' | 'failed' | 'quiet'
+  text: string
+}
+
+/**
+ * What a Card says of its Task's latest Run: the name of the Step while it is Queued or Running, a
+ * quiet "Last Run" line once it ended, and for a Run that needs you a banner. Nothing for a Task
+ * that has had no Run.
+ */
+export function cardRunLine(run: SummarySource | undefined): CardRunLine | null {
+  if (!run) return null
+  const runId = run.run_id
+  switch (run.state) {
+    case 'queued':
+    case 'running': {
+      const step = run.step_key ?? runStateLabel(run.state)
+      const why = run.state === 'queued' ? queuedShort(run.queued_for) : null
+      return { runId, tone: 'active', text: why ? `${step} · ${why}` : step }
+    }
+    case 'at_gate':
+      return { runId, tone: 'gate', text: runStateLabel(run.state) }
+    case 'failed':
+      return { runId, tone: 'failed', text: runStateLabel(run.state) }
+    default:
+      return { runId, tone: 'quiet', text: `Last Run: ${runStateLabel(run.state)}` }
+  }
+}
+
+/** A length of time as seconds, or minutes, or hours; `null` is a time that was not recorded. */
+export function formatDuration(milliseconds: number | null): string {
+  if (milliseconds === null) return 'unknown'
+  if (milliseconds < 60_000) return `${(milliseconds / 1000).toFixed(1)} s`
+  const minutes = Math.floor(milliseconds / 60_000)
+  if (minutes < 60) {
+    const seconds = Math.floor((milliseconds % 60_000) / 1000)
+    return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`
+  }
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+type AttemptSource = {
+  cost_usd: number | null
+  turns: number | null
+  duration_ms: number | null
+  limits: { [key: string]: unknown }
+  tokens?: { [key: string]: number } | null
+}
+
+const usd = (amount: number) => `$${amount.toFixed(2)}`
+
+/**
+ * The figures of an Attempt against the limits it ran under. The spend is always an estimate, and
+ * one that was never reported is unknown, never nothing.
+ */
+export function attemptFigures(attempt: AttemptSource): {
+  time: string
+  spend: string
+  turns: string
+  tokens: string
+} {
+  const { minutes, usd: maxUsd, turns: maxTurns } = attempt.limits
+  const of = (value: string, limit: string | null) => (limit ? `${value} of ${limit}` : value)
+  const turns = attempt.turns ?? 0
+  return {
+    time: of(formatDuration(attempt.duration_ms), typeof minutes === 'number' ? `${minutes} min` : null),
+    spend:
+      attempt.cost_usd === null
+        ? of('unknown', typeof maxUsd === 'number' ? usd(maxUsd) : null)
+        : `${of(usd(attempt.cost_usd), typeof maxUsd === 'number' ? usd(maxUsd) : null)} (estimate)`,
+    turns:
+      typeof maxTurns === 'number'
+        ? `${turns} of ${maxTurns} turns`
+        : `${turns} ${turns === 1 ? 'turn' : 'turns'}`,
+    tokens: tokenText(attempt.tokens),
+  }
+}
+
+const TOKEN_NAMES: [string, string][] = [
+  ['input', 'in'],
+  ['output', 'out'],
+  ['cache_read', 'cache read'],
+  ['cache_creation', 'cache write'],
+]
+
+function tokenText(tokens: { [key: string]: number } | null | undefined): string {
+  const parts = TOKEN_NAMES.flatMap(([key, name]) =>
+    typeof tokens?.[key] === 'number' ? `${tokens[key].toLocaleString('en-US')} ${name}` : [],
+  )
+  return parts.length > 0 ? parts.join(' · ') : 'tokens unknown'
+}
+
+type Window = { utilization?: number | null; resets_at?: string | null }
+type Reading = { five_hour?: Window | null; seven_day?: Window | null; status?: string } | null | undefined
+
+/** A utilization as a percentage: the Agent's stream gives a fraction, a status line a percent. */
+const percent = (utilization: number | null | undefined) =>
+  typeof utilization === 'number'
+    ? `${Math.round(utilization <= 1 ? utilization * 100 : utilization)}%`
+    : null
+
+/**
+ * What the Attempt's Plan limit readings say, a line to a limit, with the figure at the start and
+ * at the end where both are known. Never given as the Attempt's own use, as the Sessions of the
+ * user draw on the same limits. Nothing where no percentage was read.
+ */
+export function planLimitLines(
+  readings: { start?: Reading; end?: Reading } | null | undefined,
+): string[] {
+  const lines = (
+    [
+      ['five_hour', '5-hour limit'],
+      ['seven_day', 'Weekly limit'],
+    ] as const
+  ).flatMap(([key, name]) => {
+    const start = percent(readings?.start?.[key]?.utilization)
+    const end = percent(readings?.end?.[key]?.utilization)
+    if (start && end) return `${name}: ${start} at the start, ${end} at the end`
+    if (end) return `${name}: ${end} at the end`
+    if (start) return `${name}: ${start} at the start`
+    return []
+  })
+  return lines.length > 0
+    ? [...lines, 'Your Sessions draw on these limits too, so the change is not only this Attempt.']
+    : []
+}
+
+export type LogLine = { kind: string; text: string }
+
+/** One line of an Attempt's log, or null for an event that is not shown there. */
+export function describeEvent(event: { [key: string]: unknown }): LogLine | null {
+  const kind = String(event.kind)
+  const text = (value: unknown) => (typeof value === 'string' ? value : '')
+  switch (kind) {
+    case 'text':
+    case 'note':
+      return { kind, text: text(event.text) }
+    case 'tool_use':
+      return { kind, text: text(event.summary) }
+    case 'tool_result':
+      return { kind, text: event.status === 'error' ? 'The tool failed.' : 'The tool finished.' }
+    case 'permission_denial':
+      return { kind, text: `Denied: ${text(event.summary)}` }
+    default:
+      return null
+  }
+}
+
+export type OutlineSource = {
+  key: string
+  type: string
+  detail: string | null
+  branches: { name: string; steps: OutlineSource[] }[]
+}
+
+/** A line of the Step outline: a Step, or the name of a Condition's branch. */
+export type OutlineRow = {
+  depth: number
+  key: string
+  type: string
+  detail: string | null
+  /** Set on the line that names a branch. */
+  branch?: string
+}
+
+/** The Steps in order, each Condition followed by its branches, a level deeper each. */
+export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
+  return steps.flatMap((step) => [
+    { depth, key: step.key, type: step.type, detail: step.detail },
+    ...step.branches.flatMap((branch) => [
+      { depth: depth + 1, key: step.key, type: 'branch', detail: null, branch: branch.name },
+      ...outlineRows(branch.steps, depth + 2),
+    ]),
+  ])
+}
+
+/** Whether a Run is Queued, Running or At a Gate, which is what can be Cancelled. */
+export const isUnfinished = (state: string) =>
+  state === 'queued' || state === 'running' || state === 'at_gate'
+
+/** What the user is asked before a Run is Cancelled. */
+export const cancelQuestion = (run: { workflow_name: string; task_title: string }) =>
+  `Cancel the Run of ${run.workflow_name} on “${run.task_title}”? Its Agent step is stopped, ` +
+  'and what it had done stays as it is.'
+
+const CANCELLED_BY: Record<string, string> = {
+  user: 'Cancelled by you.',
+  task_done: 'Cancelled because its Task went to Done.',
+  task_deleted: 'Cancelled because its Task was deleted.',
+}
+
+/** Who Cancelled a Run, in words, or null for a Run that was not Cancelled. */
+export function cancelledNote(run: { state: string; cancelled_by: string | null }): string | null {
+  if (run.state !== 'cancelled') return null
+  return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
+}
+
+type StepSource = { key: string; state: string }
+
+/** The Steps the Run reached, in order: one a Condition passed by (Skipped) was not reached. */
+export function reachedSteps<T extends StepSource>(steps: T[]): T[] {
+  return steps.filter((step) => step.state !== 'skipped')
+}
+
+/**
+ * The Steps of the Workflow the Run did not reach, in the order of its file: those on a branch a
+ * Condition did not take, and those a Run that ended early never came to. The drawer shows them
+ * only when asked.
+ */
+export function stepsNotReached(steps: StepSource[], outline: OutlineSource[]): OutlineRow[] {
+  const reached = new Set(reachedSteps(steps).map((step) => step.key))
+  return outlineRows(outline).filter((row) => row.branch === undefined && !reached.has(row.key))
+}
+
+type DockStep = {
+  key: string
+  type: string
+  state: string
+  failure_reason?: string | null
+  failure_message?: string | null
+  attempts: { number: number; limits: { [key: string]: unknown }; reset?: string | null }[]
+}
+
+/** What the pinned dock of a Failed Run shows. The fields are the limits as text to edit. */
+export type FailureDock = {
+  stepKey: string
+  reason: string
+  /** When the Plan limit that stopped the Step resets, as UTC text; null for any other failure. */
+  planLimitReset: string | null
+  fields: LimitFields
+}
+
+export type LimitFields = { minutes: string; usd: string; turns: string }
+
+const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
+
+/**
+ * What is pinned at the bottom of the drawer of a Run that failed: the reason, the Step to Retry
+ * from and the limits its last Attempt ran under, to raise. Null for any other Run. A Step that
+ * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise.
+ */
+export function failureDock(run: { state: string; steps: DockStep[] }): FailureDock | null {
+  if (run.state !== 'failed') return null
+  const step = run.steps.find((s) => s.state === 'failed')
+  if (!step) return null
+  const last = step.attempts.at(-1)?.limits ?? {}
+  const stopped = step.failure_reason === 'stopped_by_plan_limit'
+  const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
+  const reason = stopped
+    ? `Stopped by Plan limit. ${
+        planLimitReset
+          ? `The limit resets ${new Date(planLimitReset).toLocaleString()}.`
+          : 'When the limit resets is not known.'
+      }`
+    : step.failure_message || step.failure_reason?.replaceAll('_', ' ') || 'The Run failed.'
+  return {
+    stepKey: step.key,
+    reason,
+    planLimitReset,
+    fields: { minutes: asField(last.minutes), usd: asField(last.usd), turns: asField(last.turns) },
+  }
+}
+
+/**
+ * The limits a Retry sends: only those the user changed from what the last Attempt had, each a
+ * positive number, turns a whole one. Or the first thing wrong, in words.
+ */
+export function limitsToSend(
+  fields: LimitFields,
+  current: { [key: string]: unknown },
+): { limits: { minutes?: number; usd?: number; turns?: number }; error?: undefined } | {
+  limits?: undefined
+  error: string
+} {
+  const limits: { minutes?: number; usd?: number; turns?: number } = {}
+  for (const name of ['minutes', 'usd', 'turns'] as const) {
+    const text = fields[name].trim()
+    if (text === asField(current[name])) continue
+    if (text === '') continue // a limit cannot be taken away, only raised
+    const value = Number(text)
+    if (!Number.isFinite(value) || value <= 0 || (name === 'turns' && !Number.isInteger(value))) {
+      return {
+        error:
+          name === 'turns'
+            ? 'turns must be a whole number above 0.'
+            : `${name} must be a number above 0.`,
+      }
+    }
+    limits[name] = value
+  }
+  return { limits }
+}
+
+/** What is pinned at the bottom of the drawer of a Run At a Gate. */
+export type GateDock = { stepKey: string; message: string; answers: string[] }
+
+/** The Gate a Run waits at, to ask, or null for a Run that is not At a Gate. */
+export function gateDock(run: {
+  state: string
+  gate: { step_key: string; message: string; answers: string[] } | null
+}): GateDock | null {
+  if (run.state !== 'at_gate' || !run.gate) return null
+  return { stepKey: run.gate.step_key, message: run.gate.message, answers: run.gate.answers }
+}
+
+/**
+ * What an Answer sends: the answer picked from those the Gate offers, and the note trimmed, or
+ * null if left empty. Or what is wrong, in words.
+ */
+export function answerToSend(
+  picked: string | null,
+  note: string,
+  offered: string[],
+): { answer: string; note: string | null; error?: undefined } | { error: string } {
+  if (picked === null || !offered.includes(picked)) return { error: 'Pick one of the answers.' }
+  return { answer: picked, note: note.trim() || null }
+}
+
+type RefChangeSource = { ref: string; old: string | null; new: string | null }
+
+/** One ref's change as the dock lists it: what happened to it, and its old and new value. */
+export type RefChangeLine = {
+  ref: string
+  kind: 'created' | 'deleted' | 'moved'
+  old: string | null
+  new: string | null
+}
+
+/** What Accept shows: the Step it carries the Run past and each ref that changed. */
+export type AcceptOffer = { stepKey: string; changes: RefChangeLine[] }
+
+/**
+ * Accept is offered only for a Run whose Step failed solely because branches or tags changed (the
+ * reason `refs_changed`): not for a change of nested Agent configuration, nor for any other
+ * failure. Null otherwise.
+ */
+export function acceptOffer(run: {
+  state: string
+  steps: { key: string; state: string; failure_reason?: string | null; ref_changes?: RefChangeSource[] | null }[]
+}): AcceptOffer | null {
+  if (run.state !== 'failed') return null
+  const step = run.steps.find((s) => s.state === 'failed')
+  if (!step || step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
+  return {
+    stepKey: step.key,
+    changes: step.ref_changes.map((change) => ({
+      ref: change.ref,
+      kind: change.old === null ? 'created' : change.new === null ? 'deleted' : 'moved',
+      old: change.old,
+      new: change.new,
+    })),
+  }
+}
+
+/** The notice for a Run that reached a step that changes files, or null for one that did not. */
+export function reviewNotice(run: { reached_file_changing_step: boolean }): string | null {
+  return run.reached_file_changing_step
+    ? "Review this Run's code like a stranger's pull request: an Agent that read an Issue wrote it."
+    : null
+}
+
+const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate']
+
+/** Whether an Attempt's conversation can be Resumed in a Session: only once its Run has ended. */
+export const canResumeAttempt = (runState: string) => !UNFINISHED_RUN_STATES.includes(runState)
+
+/** The question asked before an Attempt's conversation is Resumed in a Session. */
+export function resumeConfirmation(taskTitle: string, attemptNumber: number): string {
+  return (
+    `Resume the conversation of Attempt ${attemptNumber} in a Session? "${taskTitle}" moves into ` +
+    `Now and Claude Code opens in its directory. What you do there is yours, not the Workflow's.`
+  )
+}

@@ -22,6 +22,7 @@ import { useNarrowScreen } from './layout'
 import { HeaderMenu } from './HeaderMenu'
 import { headerControls, type HeaderControl } from './headerControls'
 import { Settings } from './settings/Settings'
+import { NeedYouMenu } from './workflows/NeedYouMenu'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
@@ -134,6 +135,7 @@ export default function App() {
             >
               Capture idea
             </button>
+            <NeedYouMenu />
             <SessionsMenu />
             <HeaderMenu key="menu" label="Menu">{render([...direct, ...rare])}</HeaderMenu>
           </>
@@ -143,6 +145,7 @@ export default function App() {
             {projectSwitcher}
             {render(direct)}
             <HeaderMenu key="more" label="More">{render(rare)}</HeaderMenu>
+            <NeedYouMenu />
             <SessionsMenu />
           </>
         )}

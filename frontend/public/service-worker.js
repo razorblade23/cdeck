@@ -11,7 +11,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  event.waitUntil(follow(event.notification.data?.taskId))
+  event.waitUntil(follow(event.notification.data ?? {}))
 })
 
 /** What cdeck sent, as `{ kind, ... }`, or null if it can't be read. */
@@ -35,12 +35,39 @@ function receive(message) {
   if (message?.kind === 'session' && Object.hasOwn(SESSION_STATE_LABELS, message.state)) {
     return inTurn(() => showSession(message))
   }
+  if (message?.kind === 'run' && Object.hasOwn(RUN_EVENT_LABELS, message.event)) {
+    return showRun(message)
+  }
   if (message?.kind === 'test') {
     // Shown even with a cdeck window focused, so that the check tells something.
     return show('Test Notification', { body: 'Notifications from cdeck reach this browser.' })
   }
   // From a newer cdeck than this worker knows.
   return show('cdeck', { body: 'Open cdeck to see what is new.' })
+}
+
+/** What the title of a Run's Notification calls each event it can be about. */
+const RUN_EVENT_LABELS = {
+  notify: null,
+  failed: 'Run failed',
+  cancelled: 'Run cancelled',
+  gate: 'Waiting for you',
+}
+
+/**
+ * Shows a Run's Notification, in place of one the Run already has. Unlike a Session's it is shown
+ * while you look at cdeck, as a Notify step's message is only to be read here.
+ */
+async function showRun({ event, run_id, task_title, project_name, text }) {
+  const tag = `run-${run_id}`
+  await closeNotifications(tag)
+  const label = RUN_EVENT_LABELS[event]
+  await show(label ? `${label} · ${task_title}` : task_title, {
+    body: [text, project_name].filter(Boolean).join('\n'),
+    tag,
+    renotify: true,
+    data: { runId: run_id },
+  })
 }
 
 function show(title, options) {
@@ -110,21 +137,26 @@ async function isLookingAtCdeck() {
 }
 
 /**
- * Brings a cdeck window forward, or opens one. With a Task's id it goes to that Task's Terminal:
- * an open window is asked to go there itself, which, unlike navigating it from here, does not
- * reload it. Browsers allow focusing and opening only shortly after the tap.
+ * Brings a cdeck window forward, or opens one. With a Task's id it goes to that Task's Terminal,
+ * with a Run's id to that Run's drawer: an open window is asked to go there itself, which, unlike
+ * navigating it from here, does not reload it. Browsers allow focusing and opening only shortly
+ * after the tap.
  */
-async function follow(taskId) {
+async function follow({ taskId, runId }) {
   const windows = await cdeckWindows()
   const target =
     windows.find((client) => client.focused) ??
     windows.find((client) => client.visibilityState === 'visible') ??
     windows[0]
   if (!target) {
-    await self.clients.openWindow(taskId === undefined ? '/' : `/tasks/${taskId}/terminal`)
+    let path = '/'
+    if (runId !== undefined) path = `/?run=${runId}`
+    else if (taskId !== undefined) path = `/tasks/${taskId}/terminal`
+    await self.clients.openWindow(path)
     return
   }
   // The page listens for this: see src/webPush/shownNotifications.ts.
-  if (taskId !== undefined) target.postMessage({ type: 'open-terminal', taskId })
+  if (runId !== undefined) target.postMessage({ type: 'open-run', runId })
+  else if (taskId !== undefined) target.postMessage({ type: 'open-terminal', taskId })
   await target.focus()
 }

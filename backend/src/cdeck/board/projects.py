@@ -15,6 +15,7 @@ from cdeck.board.unlinking import unlink_all
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.session_host import SessionHost
+from cdeck.workflows.cancelling import project_has_unfinished_run
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -164,6 +165,7 @@ def update_project(
         old_repo = project.github_repo
         forgotten: list[str] = []  # the paths of Worktrees deleted by hand
         if _changes_working_dir(project, changes):
+            _ensure_no_unfinished_run(session, project_id, "change the working directory of")
             if not holding:  # another edit changed it between the two readings
                 held.enter_context(project_turn(project_id, wait=False))
             # Before anything else is changed, which the queries here would flush.
@@ -284,6 +286,16 @@ def _ensure_no_live_session(session: Session, host: SessionHost, project_id: int
         )
 
 
+def _ensure_no_unfinished_run(session: Session, project_id: int, what: str) -> None:
+    if project_has_unfinished_run(session, project_id):
+        raise RuleViolation(
+            "project_has_run",
+            f"A Run of a Workflow on one of the Project's Tasks is unfinished. Cancel it, or wait "
+            f"for it to end, before you {what} the Project.",
+            project_id=project_id,
+        )
+
+
 def archive_project(session: Session, host: SessionHost, project_id: int) -> Project:
     """Archive a Project, which freezes it: nothing of it may be in Now or have a live Session."""
     lock_out_other_changes(session)  # no Task may enter Now or be Started before it is saved
@@ -300,6 +312,7 @@ def archive_project(session: Session, host: SessionHost, project_id: int) -> Pro
             project_id=project_id,
         )
     _ensure_no_live_session(session, host, project_id)
+    _ensure_no_unfinished_run(session, project_id, "archive")
     project.archived = True
     project.updated_at = utcnow()
     session.add(project)

@@ -73,6 +73,23 @@ def real(tmp_path: Path) -> World:
     return real_world(tmp_path)
 
 
+def test_refs_name_every_branch_and_tag_with_its_commit(world: World) -> None:
+    world.repositories.make_branch(world.repository, "topic")
+    world.repositories.make_tag(world.repository, "v1")
+    head = world.repositories.head_of(world.repository)
+
+    assert world.adapter.refs(str(world.repository)) == {
+        "refs/heads/main": head,
+        "refs/heads/topic": head,
+        "refs/tags/v1": head,
+    }
+
+
+def test_refs_of_a_directory_in_no_repository_are_refused(world: World) -> None:
+    with pytest.raises(GitError):
+        world.adapter.refs(str(world.root))
+
+
 def test_a_checkout_and_a_folder_in_it_are_in_a_repository(world: World) -> None:
     (world.repository / "folder").mkdir()
 

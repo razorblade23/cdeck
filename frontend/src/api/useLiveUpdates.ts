@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { SKILL_LISTING_KEY } from '../settings/api'
 import { COMMENTS_KEY } from '../tasks/api'
+import { SHEET_KEY } from '../workflows/api'
 
 // How long to wait before opening the stream anew after the browser has given up on it.
 const REOPEN_MS = 3_000
@@ -9,8 +10,8 @@ const REOPEN_MS = 3_000
 /**
  * Holds the page's one event stream, and refetches whatever is on screen when the server says
  * something changed. It does so on every connection too, as changes may have been missed while
- * there was none. Comments and listings of skills are the exceptions: they are not read again
- * unless the user asks.
+ * there was none. Comments, listings of skills and the text a Dispatch sheet shows are the
+ * exceptions: they are not read again unless the user asks.
  */
 export function useLiveUpdates() {
   const queryClient = useQueryClient()
@@ -21,7 +22,9 @@ export function useLiveUpdates() {
     const refetch = () =>
       void queryClient.invalidateQueries({
         predicate: ({ queryKey }) =>
-          queryKey[0] !== COMMENTS_KEY && queryKey[0] !== SKILL_LISTING_KEY,
+          queryKey[0] !== COMMENTS_KEY &&
+          queryKey[0] !== SKILL_LISTING_KEY &&
+          queryKey[0] !== SHEET_KEY,
       })
 
     function open() {
