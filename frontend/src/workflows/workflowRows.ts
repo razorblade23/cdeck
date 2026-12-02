@@ -32,7 +32,7 @@ export function workflowRow(entry: WorkflowOverview): WorkflowRowView {
   return {
     id: entry.id,
     name: entry.name,
-    description: entry.description ?? null,
+    description: entry.description,
     projects: entry.projects?.join(', ') || 'Unknown',
     usable: entry.usable,
     statusLabel: entry.usable ? 'Usable' : 'Not usable',

@@ -5,7 +5,7 @@ import { useNow } from '../useNow'
 
 /**
  * The Project's Queue: its Queued Runs in the order they will run, which the server gives. A Run
- * held by the Plan limits says when they reset. Each is a card that opens its Run drawer.
+ * held by the Plan limits says when they reset, as its drawer does. Each is a card that opens its Run drawer.
  */
 export function QueueTab({ projectId }: { projectId: number }) {
   const runs = useProjectRuns(projectId)
@@ -24,12 +24,8 @@ export function QueueTab({ projectId }: { projectId: number }) {
               {row.position}. {row.taskTitle}
             </strong>
             <small>{row.workflowName}</small>
-            <small>
-              {row.heldBy ? `Held by: ${row.heldBy}` : 'Waiting its turn'}
-              {' · '}
-              {row.waited}
-            </small>
-            {row.resetAt && <small>Plan limits reset at {row.resetAt}</small>}
+            <small>{row.reason ?? 'Waiting its turn'}</small>
+            <small>Waiting {row.waited}</small>
           </button>
         </li>
       ))}

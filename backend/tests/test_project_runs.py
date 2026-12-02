@@ -5,9 +5,10 @@ Runs will start, and only the most recent finished Runs.
 from datetime import datetime
 from pathlib import Path
 
+import stand_in_claude
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished
+from run_helpers import attempt_directory, dispatched, finished
 from test_agent_step_runs import succeeds
 from test_gate_steps import GATE
 from test_plan_hold import LOOK, hold, reporting_session
@@ -96,3 +97,59 @@ def test_only_the_most_recent_finished_runs_are_listed_but_every_unfinished_one_
     found = project_runs(client, project["id"])
 
     assert [r["run_id"] for r in found] == [gated["id"], *reversed(ids[2:])]
+
+
+def test_a_running_run_sits_between_those_at_a_gate_and_the_queue(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", LOOK, projects="mine")
+    write_workflow(workflows, "gated", GATE)
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    running = dispatched(client, make_task(client, project["id"], "Busy")["id"], "look")
+    gated = dispatched(client, make_task(client, project["id"], "Waits")["id"], "gated")
+    reporting_session(client, session_host, project, five=90)
+    hold(client, 80)
+    queued = dispatched(client, make_task(client, project["id"], "Later")["id"], "look")
+
+    found = project_runs(client, project["id"])
+
+    assert [(r["run_id"], r["state"]) for r in found] == [
+        (gated["id"], "at_gate"),
+        (running["id"], "running"),
+        (queued["id"], "queued"),
+    ]
+    assert found[1]["step_key"] == "look"
+    assert found[1]["queue_position"] is None
+    assert found[2]["queue_position"] == 1
+    (attempt_directory(running) / "cancel").write_text("")
+
+
+def test_the_queue_position_follows_the_order_the_scheduler_starts_runs_in(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", LOOK, projects="mine")
+    succeeds(claude)
+    # Tasks made in one order, dispatched in the other: the Run made first starts first.
+    later, sooner = (make_task(client, project["id"], title) for title in ("Later", "Sooner"))
+    reporting_session(client, session_host, project, five=90)
+    hold(client, 80)
+    first = dispatched(client, sooner["id"], "look")
+    second = dispatched(client, later["id"], "look")
+
+    found = project_runs(client, project["id"])
+
+    assert [(r["run_id"], r["queue_position"]) for r in found] == [
+        (first["id"], 1),
+        (second["id"], 2),
+    ]
+    assert first["id"] < second["id"]  # Run.id is the start order (in_start_order)

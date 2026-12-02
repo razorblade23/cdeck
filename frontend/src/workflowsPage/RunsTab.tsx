@@ -19,7 +19,7 @@ export function RunsTab({ projectId }: { projectId: number }) {
     <div className="run-stack">
       {groups.map((group) => (
         <section key={group.key} aria-label={group.title}>
-          <h2 style={{ fontSize: '1rem' }}>
+          <h2 className="run-group-title">
             {group.title} ({group.rows.length})
           </h2>
           <ul className="run-list">

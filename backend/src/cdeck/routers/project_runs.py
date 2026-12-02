@@ -9,7 +9,7 @@ from sqlmodel import col, select
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.routers.deps import SessionDep
-from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run, Step, WaitingFor
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run, Step, WaitingFor, in_start_order
 
 router = APIRouter(tags=["runs"])
 
@@ -46,22 +46,29 @@ def list_project_runs(project_id: int, session: SessionDep):
     task_ids = col(Run.task_id).in_(select(Task.id).where(Task.project_id == project_id))
     unfinished = list(
         session.exec(
-            select(Run).where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids).order_by(Run.id)
+            in_start_order(select(Run).where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids))
         )
     )
     unfinished.sort(key=lambda run: _UNFINISHED_ORDER[run.state])  # stable: oldest Run first
-    recent = session.exec(
-        select(Run)
-        .where(col(Run.state).not_in(UNFINISHED_RUN_STATES), task_ids)
-        .order_by(col(Run.id).desc())
-        .limit(FINISHED_LIMIT)
+    recent = list(
+        session.exec(
+            select(Run)
+            .where(col(Run.state).not_in(UNFINISHED_RUN_STATES), task_ids)
+            .order_by(col(Run.id).desc())
+            .limit(FINISHED_LIMIT)
+        )
     )
+    runs = [*unfinished, *recent]
+    # The Step a Run has reached last is the one it is on (Steps are recorded in order).
+    latest: dict[int, Step] = {}
+    for step in session.exec(
+        select(Step).where(col(Step.run_id).in_([run.id for run in runs])).order_by(Step.position)
+    ):
+        latest[step.run_id] = step
     position = 0
     reads = []
-    for run in [*unfinished, *recent]:
-        step = session.exec(
-            select(Step).where(Step.run_id == run.id).order_by(col(Step.position).desc())
-        ).first()
+    for run in runs:
+        step = latest.get(run.id)
         queued = run.state == "queued"
         position += queued
         reads.append(
