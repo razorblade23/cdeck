@@ -23,7 +23,7 @@ from cdeck.routers.deps import (
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, records
-from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import reached_file_changing_step, waiting_gate
 
 router = APIRouter(tags=["runs"])
@@ -145,7 +145,7 @@ class RunRead(BaseModel):
     finished_at: datetime | None
     # Of a Queued Run, what its Agent step waits for: cap, session, worktree or plan_limit, and
     # for plan_limit when the limit resets; None otherwise.
-    queued_for: str | None
+    queued_for: WaitingFor | None
     queued_reset: str | None
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
     cancelled_by: str | None
@@ -201,22 +201,12 @@ def _get_run(db: Session, run_id: int) -> Run:
     return run
 
 
-def _approved(issue: ApprovedIssue | None) -> approval.Approved | None:
-    if issue is None:
-        return None
-    return approval.Approved(
-        title=issue.title,
-        body=issue.body or "",
-        comments=tuple((c.author, c.text) for c in issue.comments),
-    )
-
-
 @router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=201)
 def dispatch_run(
     task_id: int, body: RunDispatch, session: SessionDep, github: GitHubDep, runs: RunsDep
 ):
     """Dispatch a Workflow on the Task, which is the Approval of a Run."""
-    approved = _approved(body.approved)
+    approved = approval.Approved.from_issue(body.approved)
     run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved)
     return read_run(session, _get_run(session, run_id))
 
@@ -278,7 +268,7 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
         github,
         run_id,
         body.limits.model_dump(exclude_none=True),
-        _approved(body.approved),
+        approval.Approved.from_issue(body.approved),
     )
     return read_run(session, _get_run(session, run_id))
 
@@ -293,7 +283,7 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
     """Accept the branch and tag changes a failed Step made and carry the Run on, which is an
     Approval. Only for a Step that failed solely because branches or tags changed.
     """
-    runs.accept(session, github, run_id, _approved(body.approved))
+    runs.accept(session, github, run_id, approval.Approved.from_issue(body.approved))
     return read_run(session, _get_run(session, run_id))
 
 

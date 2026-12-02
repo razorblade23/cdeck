@@ -4,6 +4,7 @@ is not exactly what you approved, it refuses. What it read, and you approved, is
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.github import GitHub, GitHubError
@@ -32,6 +33,17 @@ class Approved:
     title: str
     body: str
     comments: tuple[tuple[str | None, str], ...]
+
+    @classmethod
+    def from_issue(cls, issue: Any) -> "Approved | None":
+        """From the request's Issue, whose Comments carry `author` and `text`; None for none."""
+        if issue is None:
+            return None
+        return cls(
+            title=issue.title,
+            body=issue.body or "",
+            comments=tuple((c.author, c.text) for c in issue.comments),
+        )
 
 
 def read_issue(github: GitHub, repo: str, number: int) -> IssueText:

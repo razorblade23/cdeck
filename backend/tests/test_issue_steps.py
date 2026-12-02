@@ -125,6 +125,28 @@ def test_an_issue_closed_before_the_step_writes_cancels_the_run_and_writes_nothi
     assert github.writes == []
 
 
+def test_a_cancel_arriving_between_the_commit_and_the_writes_lets_no_write_land(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, monkeypatch
+) -> None:
+    _, _, run = issue_run(client, github, tmp_path, workflows)
+    real_repo_labels = github.repo_labels
+
+    def cancelled_meanwhile(repo: str):
+        # The step has committed and is about to write; the user cancels just then.
+        labels = real_repo_labels(repo)
+        if client.get(f"/api/runs/{run['id']}").json()["state"] != "cancelled":
+            assert client.post(f"/api/runs/{run['id']}/cancel").status_code == 200
+        return labels
+
+    monkeypatch.setattr(github, "repo_labels", cancelled_meanwhile)
+
+    done = finished(client, run["id"])
+
+    assert (done["state"], done["cancelled_by"]) == ("cancelled", "user")
+    assert [s["state"] for s in done["steps"]] == ["cancelled"]
+    assert github.writes == []
+
+
 def test_a_failure_of_github_fails_the_run_and_is_not_retried(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
