@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupRuns, runRow } from './projectRuns.ts'
+import { groupRuns, queueRows, runRow } from './projectRuns.ts'
 
 const run = (run_id: number, state: string, more: Record<string, unknown> = {}) => ({
   run_id,
@@ -110,4 +110,60 @@ test('a Queued Run says its place in the Queue and when the Plan limit resets', 
 
 test('a Run that is not Queued waits for nothing', () => {
   assert.equal(runRow(run(1, 'running'), 0).waiting, null)
+})
+
+test('the Queue is only the Queued Runs, in the order they will run, not the order they come in', () => {
+  const rows = queueRows([
+    run(1, 'running'),
+    run(2, 'queued', { queue_position: 2 }),
+    run(3, 'completed'),
+    run(4, 'queued', { queue_position: 1 }),
+    run(5, 'at_gate'),
+  ])
+
+  assert.deepEqual(ids(rows), [4, 2])
+  assert.deepEqual(
+    rows.map((r) => r.position),
+    [1, 2],
+  )
+})
+
+test('there is no Queue before the Runs are read, or with no Queued Run', () => {
+  assert.deepEqual(queueRows(undefined), [])
+  assert.deepEqual(queueRows([run(1, 'running')]), [])
+})
+
+test('a Run held by the Plan limits shows when they reset; one held otherwise shows no time', () => {
+  const rows = queueRows(
+    [
+      run(1, 'queued', {
+        queue_position: 1,
+        queued_for: 'plan_limit',
+        queued_reset: '2027-01-01T15:00:00Z',
+      }),
+      run(2, 'queued', { queue_position: 2, queued_for: 'cap' }),
+      run(3, 'queued', { queue_position: 3, queued_for: 'plan_limit', queued_reset: null }),
+    ],
+    0,
+    (utc) => `at ${utc}`,
+  )
+
+  assert.equal(rows[0].resetAt, 'at 2027-01-01T15:00:00Z')
+  assert.equal(rows[1].resetAt, null)
+  assert.equal(rows[2].resetAt, null)
+})
+
+test('a Queued Run says why it waits, short', () => {
+  const rows = queueRows([
+    run(1, 'queued', { queue_position: 1, queued_for: 'plan_limit' }),
+    run(2, 'queued', { queue_position: 2, queued_for: 'cap' }),
+    run(3, 'queued', { queue_position: 3, queued_for: 'session' }),
+    run(4, 'queued', { queue_position: 4, queued_for: 'worktree' }),
+    run(5, 'queued', { queue_position: 5, queued_for: null }),
+  ])
+
+  assert.deepEqual(
+    rows.map((r) => r.heldBy),
+    ['Plan limits', 'Agent step limit', 'Session open', 'Worktree being made', null],
+  )
 })
