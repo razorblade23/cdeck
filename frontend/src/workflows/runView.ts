@@ -12,7 +12,49 @@ const STATE_LABEL: Record<string, string> = {
 /** A Run's state as the glossary names it. */
 export const runStateLabel = (state: string) => STATE_LABEL[state] ?? state
 
-type SummarySource = { run_id: number; state: string; step_key: string | null }
+type SummarySource = {
+  run_id: number
+  state: string
+  step_key: string | null
+  queued_for?: string | null
+  queued_reset?: string | null
+}
+
+const QUEUED_SHORT: Record<string, string> = {
+  cap: 'waiting for a free place',
+  session: 'waiting for its Session to end',
+  worktree: 'waiting for its Worktree',
+  plan_limit: 'waiting for the Plan limits',
+}
+
+/** A short reason a Queued Run waits, for the Card; null where none was recorded. */
+export const queuedShort = (queuedFor: string | null | undefined) =>
+  (queuedFor && QUEUED_SHORT[queuedFor]) || null
+
+/**
+ * Why a Queued Run waits, as a sentence for the drawer; a Plan limit says when it resets. Null
+ * where the Run isn't Queued or no reason was recorded.
+ */
+export function queuedReason(
+  run: { state: string; queued_for?: string | null; queued_reset?: string | null },
+  formatTime: (utc: string) => string = (utc) => new Date(utc).toLocaleString(),
+): string | null {
+  if (run.state !== 'queued') return null
+  switch (run.queued_for) {
+    case 'cap':
+      return 'Queued: another Agent step is running, and only so many run at once.'
+    case 'session':
+      return "Queued: the Task has a Session open. The step starts when it ends; it won't stop it."
+    case 'worktree':
+      return "Queued: waiting for the Task's Worktree to be made."
+    case 'plan_limit': {
+      const reset = run.queued_reset ? ` The limit resets at ${formatTime(run.queued_reset)}.` : ''
+      return `Queued: a Plan limit is at or above the threshold you set. It starts once the limits fall below it.${reset}`
+    }
+    default:
+      return null
+  }
+}
 
 export type CardRunLine = {
   runId: number
@@ -31,8 +73,11 @@ export function cardRunLine(run: SummarySource | undefined): CardRunLine | null 
   const runId = run.run_id
   switch (run.state) {
     case 'queued':
-    case 'running':
-      return { runId, tone: 'active', text: run.step_key ?? runStateLabel(run.state) }
+    case 'running': {
+      const step = run.step_key ?? runStateLabel(run.state)
+      const why = run.state === 'queued' ? queuedShort(run.queued_for) : null
+      return { runId, tone: 'active', text: why ? `${step} · ${why}` : step }
+    }
     case 'at_gate':
       return { runId, tone: 'gate', text: runStateLabel(run.state) }
     case 'failed':

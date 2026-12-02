@@ -129,6 +129,10 @@ class RunRead(BaseModel):
     issue_url: str | None
     created_at: datetime
     finished_at: datetime | None
+    # Of a Queued Run, what its Agent step waits for: cap, session, worktree or plan_limit, and
+    # for plan_limit when the limit resets; None otherwise.
+    queued_for: str | None
+    queued_reset: str | None
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
     cancelled_by: str | None
     steps: list[StepRead]
@@ -145,9 +149,11 @@ class EventsRead(BaseModel):
 
 
 def read_run(db: Session, run: Run) -> RunRead:
-    steps = db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+    step_rows = list(
+        db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+    )
     reads = []
-    for step in steps:
+    for step in step_rows:
         attempts = db.exec(
             select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
         )
@@ -161,8 +167,14 @@ def read_run(db: Session, run: Run) -> RunRead:
     if (found := waiting_gate(db, run)) is not None:
         step, definition, message = found
         gate = GateRead(step_key=step.key, message=message, answers=definition["answers"])
+    waiting = [s for s in step_rows if s.waiting_for] if run.state == "queued" else []
     return RunRead(
-        **run.model_dump(), steps=reads, gate=gate, outline=outline(run.workflow["steps"])
+        **run.model_dump(),
+        queued_for=waiting[-1].waiting_for if waiting else None,
+        queued_reset=waiting[-1].waiting_reset if waiting else None,
+        steps=reads,
+        gate=gate,
+        outline=outline(run.workflow["steps"]),
     )
 
 

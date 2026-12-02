@@ -79,6 +79,10 @@ class Step(SQLModel, table=True):
     waiting_limits: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
+    # Of an Agent step waiting to start: what it waits for, `cap`, `session`, `worktree` or
+    # `plan_limit`, and for `plan_limit` when the limit holding it resets, as UTC text.
+    waiting_for: str | None = None
+    waiting_reset: str | None = None
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 

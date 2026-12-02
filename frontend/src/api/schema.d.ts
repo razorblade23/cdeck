@@ -1302,6 +1302,14 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at: string | null;
+            /**
+             * Queued For
+             * @description Of a Queued Run, what its Agent step waits for: cap, session, worktree or plan_limit, and
+             *     for plan_limit when the limit resets; None otherwise.
+             */
+            queued_for: string | null;
+            /** Queued Reset */
+            queued_reset: string | null;
             /** Cancelled By */
             cancelled_by: string | null;
             /** Steps */
@@ -1331,6 +1339,10 @@ export interface components {
             state: string;
             /** Step Key */
             step_key: string | null;
+            /** Queued For */
+            queued_for: string | null;
+            /** Queued Reset */
+            queued_reset: string | null;
             /** Finished At */
             finished_at: string | null;
         };

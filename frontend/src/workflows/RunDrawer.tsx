@@ -32,6 +32,7 @@ import {
   limitsToSend,
   reachedSteps,
   planLimitLines,
+  queuedReason,
   runStateLabel,
   stepsNotReached,
   type LimitFields,
@@ -80,6 +81,7 @@ function RunView({ run }: { run: Run }) {
   const reached = reachedSteps(run.steps)
   const unreached = stepsNotReached(run.steps, run.outline)
   const note = cancelledNote(run)
+  const waiting = queuedReason(run)
   return (
     <>
       <header className="run-bar">
@@ -111,6 +113,7 @@ function RunView({ run }: { run: Run }) {
       <div className="run-body run-stack">
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
         {note && <p className="muted">{note}</p>}
+        {waiting && <p className="muted">{waiting}</p>}
         {earlier.length > 1 && (
           <select
             aria-label="Earlier Runs"

@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # How many Agent steps may run at once across cdeck (Sessions don't count, ADR-0012). The
     # others wait Queued.
     agent_step_limit: int = Field(default=1, ge=1)
+    # Holds an Agent step Queued while either Plan limit is at or above this percent (ADR-0017).
+    # Off unless set.
+    plan_hold_percent: int | None = Field(default=None, ge=1, le=100)
     # Extra arguments for the `claude` of every Session, split as a shell would split them.
     claude_args: str = ""
     # Whether the last exchange of an ended Session is condensed into its Task's Handoff note, by

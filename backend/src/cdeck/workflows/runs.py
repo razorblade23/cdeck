@@ -31,7 +31,15 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError
 from cdeck.session_host import SessionHost
-from cdeck.workflows import approval, cancelling, files, occupancy, records, rendering
+from cdeck.workflows import (
+    approval,
+    cancelling,
+    files,
+    occupancy,
+    plan_hold,
+    records,
+    rendering,
+)
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 
@@ -167,13 +175,15 @@ class Runs:
         sync: Callable[[int], object] | None = None,
         session_host: SessionHost | None = None,
         agent_step_limit: int = 1,
+        plan_hold_percent: int | None = None,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
 
         `session_host` tells which Tasks have a Session, which an Agent step waits for;
         `agent_step_limit` is how many Agent steps may run at once (ADR-0012). Without a host,
-        no Task has a Session.
+        no Task has a Session. `plan_hold_percent` holds a step while a Plan limit is at or above it
+        (ADR-0017); None holds nothing.
         """
         self._engine = engine
         self._adapter = adapter
@@ -184,6 +194,7 @@ class Runs:
         self._notifier = notifier
         self._session_host = session_host
         self._agent_step_limit = agent_step_limit
+        self._plan_hold_percent = plan_hold_percent
         # The Notifications a thread's transaction has called for, sent once it has committed.
         self._outgoing = threading.local()
         # Runs that other parts of cdeck Cancel (a Task reaching Done) are announced once the
@@ -565,6 +576,9 @@ class Runs:
                 step.waiting_limits or {},
             )
         if run.state == "queued":  # still held up
+            if db.is_modified(step):  # for something else now
+                db.commit()
+                return True
             db.rollback()
             return False
         db.commit()
@@ -612,15 +626,28 @@ class Runs:
                 raise
 
     def _held_up(self, db: Session, task: Task) -> bool:
-        """Whether an Agent step of the Task has to wait for the cap or for a Session to end."""
+        """Whether an Agent step of the Task has to wait for the cap, for a Session to end or for
+        the Plan limits to fall below the threshold.
+        """
+        return self._held_up_by(db, task) is not None
+
+    def _held_up_by(self, db: Session, task: Task) -> tuple[str, str | None] | None:
+        """What an Agent step of the Task waits for, `cap`, `session` or `plan_limit`, and for the
+        last when the limit resets (UTC text); None if nothing holds it.
+        """
         if occupancy.running_step_count(db) >= self._agent_step_limit:
-            return True
-        if self._session_host is None:
-            return False
-        try:
-            return task.id in live_task_ids(self._session_host)
-        except UpstreamFailure:  # it can't be told that there is none
-            return True
+            return "cap", None
+        if self._session_host is not None:
+            try:
+                if task.id in live_task_ids(self._session_host):
+                    return "session", None
+            except UpstreamFailure:  # it can't be told that there is none
+                return "session", None
+        if self._plan_hold_percent is not None:
+            readings = plan_hold.current_readings(db, self._session_host)
+            if (reading := plan_hold.holding(readings, self._plan_hold_percent)) is not None:
+                return "plan_limit", reading.resets_at.isoformat()
+        return None
 
     def _running_issue_step(self, db: Session, run_id: int) -> Step | None:
         query = select(Step).where(
@@ -683,12 +710,18 @@ class Runs:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
             return
-        if self._held_up(db, task) or (changes_files and needs_new_worktree(project, task)):
-            # Waits for the cap, for the Task's Session to end, or for its Worktree to be made,
-            # which the next look at the Run does; it then starts by itself (ADR-0012).
+        waiting = self._held_up_by(db, task)
+        if waiting is None and changes_files and needs_new_worktree(project, task):
+            waiting = ("worktree", None)
+        if waiting is not None:
+            # Waits for the cap, for the Task's Session to end, for the Plan limits to fall or
+            # for its Worktree to be made, which the next look at the Run finds; it then starts
+            # by itself (ADR-0012, ADR-0017).
             run.state, step.waiting_limits = "queued", limits
+            step.waiting_for, step.waiting_reset = waiting
             return
         run.state, step.waiting_limits = "running", None
+        step.waiting_for = step.waiting_reset = None
         values = self._values(run, [s for s in steps if s is not step])
         try:
             request = self._request(db, run, task, definition, values)
