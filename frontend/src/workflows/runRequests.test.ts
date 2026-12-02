@@ -13,11 +13,16 @@ import {
 /** Calls `request` against a fake backend and returns the method and URL the browser would fetch. */
 async function requested(request: () => Promise<unknown>) {
   const calls: { method?: string; url: string }[] = []
+  const realFetch = globalThis.fetch
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({ method: init?.method, url })
     return new Response('{}', { status: 200 })
   }) as typeof fetch
-  await request()
+  try {
+    await request()
+  } finally {
+    globalThis.fetch = realFetch
+  }
   return calls
 }
 
@@ -54,8 +59,9 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
+// A cheap guard for literal paths only; a path held in a variable is caught by the client at runtime.
 test('no module passes a path starting with /api to the API client', () => {
   const call = /\bapi(?:Get|Post|Put|Patch|Delete|Upload)\s*(?:<[^()]*>)?\(\s*[`'"]\/api\b/
-  const offenders = sourceFiles('src').filter((file) => call.test(readFileSync(file, 'utf8')))
+  const offenders = sourceFiles(join(import.meta.dirname, '..')).filter((file) => call.test(readFileSync(file, 'utf8')))
   assert.deepEqual(offenders, [])
 })

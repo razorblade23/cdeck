@@ -1,10 +1,8 @@
+// The `.ts` extension lets node's test runner load this file.
 import { apiGet, apiPost } from '../api/client.ts'
-import type { components } from '../api/schema'
+import type { ApprovedIssue, Run } from './api'
 
-type Run = components['schemas']['RunRead']
-type ApprovedIssue = components['schemas']['ApprovedIssue']
-
-/** The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds. */
+// The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds.
 
 export const retryRun = (
   runId: number,
