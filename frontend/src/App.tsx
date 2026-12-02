@@ -7,7 +7,7 @@ import {
   useUpdateProject,
   type Project,
 } from './projects/api'
-import { FOCUS_PATH, navigate } from './navigation'
+import { FOCUS_PATH, WORKFLOWS_PATH, navigate } from './navigation'
 import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
@@ -105,6 +105,7 @@ export default function App() {
     ),
     inbox: <button onClick={() => setMode('inbox')}>Inbox</button>,
     notifications: <NotificationsMenu />,
+    workflows: <button onClick={() => navigate(WORKFLOWS_PATH)}>Workflows</button>,
     newProject: <button onClick={() => setMode('create')}>New project</button>,
     editProject: <button onClick={() => setMode('edit')}>Edit project</button>,
     archivedProjects: <button onClick={() => setMode('archived')}>Archived projects</button>,

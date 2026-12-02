@@ -1,13 +1,15 @@
-/** The app's own routing: the board at any path but those of the Focus view and the Terminals. */
+/** The app's own routing: the board at any path but those of the Focus view, the Workflows page and the Terminals. */
 
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { isNarrowScreen, subscribeNarrowScreen } from './layout'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 const FOCUS_VIEW_PATH = /^\/focus\/?$/
+const WORKFLOWS_PATH_PATTERN = /^\/workflows\/?$/
 
 export const BOARD_PATH = '/'
 export const FOCUS_PATH = '/focus'
+export const WORKFLOWS_PATH = '/workflows'
 export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 
 /**
@@ -104,4 +106,9 @@ export function useTerminalTaskId(): number | null {
 /** Whether the address asks for the Focus view. */
 export function useIsFocusView(): boolean {
   return FOCUS_VIEW_PATH.test(usePath())
+}
+
+/** Whether the address asks for the Workflows page. */
+export function useIsWorkflowsPage(): boolean {
+  return WORKFLOWS_PATH_PATTERN.test(usePath())
 }

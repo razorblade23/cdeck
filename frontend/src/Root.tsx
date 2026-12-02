@@ -1,8 +1,9 @@
 import { useLiveUpdates } from './api/useLiveUpdates'
 import App from './App'
 import { FocusView } from './focus/FocusView'
-import { useIsFocusView, useTerminalTaskId } from './navigation'
+import { useIsFocusView, useIsWorkflowsPage, useTerminalTaskId } from './navigation'
 import { useWaitingTitle } from './tasks/useWaitingTitle'
+import { WorkflowsPage } from './workflowsPage/WorkflowsPage'
 import { TerminalView } from './terminal/TerminalView'
 import { DispatchSheetHost } from './workflows/DispatchSheet'
 import { RunDrawerHost } from './workflows/RunDrawer'
@@ -16,8 +17,17 @@ export function Root() {
   useWaitingTitle() // here too, so that the title keeps its count on every page
   const taskId = useTerminalTaskId()
   const focusView = useIsFocusView()
+  const workflowsPage = useIsWorkflowsPage()
   if (taskId !== null) return <TerminalView key={taskId} taskId={taskId} />
   if (focusView) return <FocusView />
+  if (workflowsPage) {
+    return (
+      <>
+        <WorkflowsPage />
+        <RunDrawerHost />
+      </>
+    )
+  }
   return (
     <>
       <App />

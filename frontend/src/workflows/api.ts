@@ -10,6 +10,7 @@ export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
 export type RunSummary = components['schemas']['RunSummary']
+export type ProjectRun = components['schemas']['ProjectRun']
 export type RunNeedingYou = components['schemas']['RunNeedingYou']
 
 /** Queries under this key are not read again when the server says something changed. */
@@ -63,6 +64,14 @@ export function useRunSummaries(projectId: number) {
     queryKey: ['projects', projectId, 'run-summaries'],
     queryFn: () => apiGet<RunSummary[]>(`/projects/${projectId}/run-summaries`),
     select: (found) => new Map(found.map((summary) => [summary.task_id, summary])),
+  })
+}
+
+/** A Project's Runs, grouped on the Workflows page; its Queued Runs say their order. */
+export function useProjectRuns(projectId: number) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'runs'],
+    queryFn: () => apiGet<ProjectRun[]>(`/projects/${projectId}/runs`),
   })
 }
 

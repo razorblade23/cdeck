@@ -3,6 +3,7 @@ export type HeaderControl =
   | 'focusView'
   | 'inbox'
   | 'notifications'
+  | 'workflows'
   | 'newProject'
   | 'editProject'
   | 'archivedProjects'
@@ -21,6 +22,6 @@ export function headerControls(hasProjects: boolean): {
   const projectControls: HeaderControl[] = hasProjects ? ['newProject', 'editProject'] : []
   return {
     direct: ['focusView', 'inbox', 'notifications'],
-    rare: [...projectControls, 'archivedProjects', 'settings'],
+    rare: ['workflows', ...projectControls, 'archivedProjects', 'settings'],
   }
 }
