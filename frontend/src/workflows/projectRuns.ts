@@ -47,6 +47,52 @@ const GROUPS: { key: RunGroup['key']; title: string; states: string[] }[] = [
   { key: 'finished', title: 'Finished', states: ['completed', 'failed', 'cancelled'] },
 ]
 
+export type QueueRow = {
+  runId: number
+  taskTitle: string
+  workflowName: string
+  /** Its place in the Queue, from 1: the order the Runs will start. */
+  position: number
+  /** What holds it, in few words; null where none was recorded. */
+  heldBy: string | null
+  /** When the Plan limits that hold it reset; null where it isn't held by them or none is known. */
+  resetAt: string | null
+  /** How long it has waited. */
+  waited: string
+}
+
+const HELD_BY: Record<string, string> = {
+  cap: 'Agent step limit',
+  session: 'Session open',
+  worktree: 'Worktree being made',
+  plan_limit: 'Plan limits',
+}
+
+/**
+ * The Queue: the Queued Runs in the order they will run. That order is the server's
+ * `queue_position`, the one source of it; it is only read here, never worked out.
+ */
+export function queueRows(
+  runs: ProjectRunSource[] | undefined,
+  now: number = Date.now(),
+  formatTime: (utc: string) => string = (utc) => new Date(utc).toLocaleString(),
+): QueueRow[] {
+  if (!runs) return []
+  return runs
+    .filter((run) => run.state === 'queued')
+    .sort((a, b) => (a.queue_position ?? 0) - (b.queue_position ?? 0))
+    .map((run, index) => ({
+      runId: run.run_id,
+      taskTitle: run.task_title,
+      workflowName: run.workflow_name,
+      position: run.queue_position ?? index + 1,
+      heldBy: (run.queued_for && HELD_BY[run.queued_for]) || null,
+      resetAt:
+        run.queued_for === 'plan_limit' && run.queued_reset ? formatTime(run.queued_reset) : null,
+      waited: duration(now - Date.parse(run.created_at)),
+    }))
+}
+
 /** One Run as a row; `now` is the time in ms, for a Run still going. */
 export function runRow(
   run: ProjectRunSource,
