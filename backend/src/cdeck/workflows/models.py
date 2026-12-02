@@ -12,6 +12,8 @@ from cdeck.board.models import utcnow
 
 RunState = Literal["queued", "running", "at_gate", "completed", "failed", "cancelled"]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
+# What an Agent step waits for before it starts.
+WaitingFor = Literal["cap", "session", "worktree", "plan_limit"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
@@ -84,7 +86,7 @@ class Step(SQLModel, table=True):
     )
     # Of an Agent step waiting to start: what it waits for, `cap`, `session`, `worktree` or
     # `plan_limit`, and for `plan_limit` when the limit holding it resets, as UTC text.
-    waiting_for: str | None = None
+    waiting_for: str | None = None  # a WaitingFor; SQLModel cannot map a Literal column
     waiting_reset: str | None = None
     # Of an Agent step that failed because branches or tags changed (ADR-0013): each ref's old and
     # new value as {ref, old, new}, kept so that Accept can show them.
@@ -94,6 +96,10 @@ class Step(SQLModel, table=True):
     accepted: bool = False  # the user accepted those changes, so the Step counts as succeeded
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+
+    def clear_waiting(self) -> None:
+        """The Step waits for nothing, and holds no limits for a next Attempt."""
+        self.waiting_for = self.waiting_reset = None
 
 
 class Attempt(SQLModel, table=True):

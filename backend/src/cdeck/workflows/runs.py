@@ -49,6 +49,7 @@ from cdeck.workflows.models import (
     Step,
     TriggerFiring,
     TriggerNote,
+    WaitingFor,
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 
@@ -548,7 +549,7 @@ class Runs:
                 {**base, **limits},
             )
         elif step.type == "notify":
-            if self._send_message(run, step, definition, self._values(run, steps)):
+            if self._send_message(run, step, definition, values_of(run, steps)):
                 self._begin_next(db, run, task)
         elif step.type == "condition" and self._take_branch(db, run, step, definition, steps):
             self._begin_next(db, run, task)
@@ -783,7 +784,7 @@ class Runs:
         """
         return self._held_up_by(db, task) is not None
 
-    def _held_up_by(self, db: Session, task: Task) -> tuple[str, str | None] | None:
+    def _held_up_by(self, db: Session, task: Task) -> tuple[WaitingFor, str | None] | None:
         """What an Agent step of the Task waits for, `cap`, `session` or `plan_limit`, and for the
         last when the limit resets (UTC text); None if nothing holds it.
         """
@@ -826,7 +827,7 @@ class Runs:
             db.add(step)
             steps.append(step)
             if definition["type"] == "notify":
-                if not self._send_message(run, step, definition, self._values(run, steps)):
+                if not self._send_message(run, step, definition, values_of(run, steps)):
                     return
             elif definition["type"] == "condition":
                 if not self._take_branch(db, run, step, definition, steps):
@@ -873,8 +874,8 @@ class Runs:
             step.waiting_for, step.waiting_reset = waiting
             return
         run.state, step.waiting_limits = "running", None
-        step.waiting_for = step.waiting_reset = None
-        values = self._values(run, [s for s in steps if s is not step])
+        step.clear_waiting()
+        values = values_of(run, [s for s in steps if s is not step])
         try:
             request = self._request(db, run, task, definition, values)
         except rendering.RenderError as error:
@@ -940,7 +941,7 @@ class Runs:
         """Settle a Condition step: match its value exactly against its cases, and record the
         Steps of the branches not taken as Skipped. False where the Run failed instead.
         """
-        value = self._values(run, steps).get(definition["value"])
+        value = values_of(run, steps).get(definition["value"])
         if value is None:
             self._fail_step(
                 run, step, "condition_without_value", f"{definition['value']} has no value."
@@ -972,9 +973,6 @@ class Runs:
             )
             db.add(steps[-1])
         return True
-
-    def _values(self, run: Run, steps: list[Step]) -> dict[str, Any]:
-        return values_of(run, steps)
 
     def _request(
         self, db: Session, run: Run, task: Task, step: dict[str, Any], values: dict[str, Any]
@@ -1186,7 +1184,7 @@ class Runs:
         comment = None
         try:
             if "comment" in definition:
-                comment = rendering.render(definition["comment"], self._values(run, steps))
+                comment = rendering.render(definition["comment"], values_of(run, steps))
         except rendering.RenderError as error:
             failure = ("prompt_not_rendered", str(error))
         if failure is None and (
@@ -1209,6 +1207,8 @@ class Runs:
                 self._write_to_issue(
                     project.id, repo, number, run_id, step.key, definition, comment
                 )
+            except _RunEnded:  # cancelled meanwhile: nothing further is written
+                pass
             except _LabelMissing as error:
                 wrote, failure = False, ("label_missing", str(error))
             except GitHubError as error:
@@ -1240,9 +1240,20 @@ class Runs:
         definition: dict[str, Any],
         comment: str | None,
     ) -> None:
-        """The labels, then the Comment; nothing else is ever written."""
+        """The labels, then the Comment; nothing else is ever written.
+
+        Just before each write the Run is read afresh, and the writing stops, raising
+        `_RunEnded`, if a Cancel has ended it meanwhile.
+        """
         github = self._github
         assert github is not None
+
+        def still_unfinished() -> None:
+            with Session(self._engine) as fresh:
+                state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
+            if state not in ("queued", "running"):
+                raise _RunEnded
+
         add, remove = definition.get("add", []), definition.get("remove", [])
         if add or remove:
             missing = [name for name in (*add, *remove) if name not in github.repo_labels(repo)]
@@ -1251,6 +1262,7 @@ class Runs:
         if add:
             # Noted first, so that a Sync that follows never takes the labels for your own act
             # (ADR-0018); taken back if GitHub did not write them.
+            still_unfinished()
             with Session(self._engine) as own:
                 noted = triggers.record_own_labels(own, project_id, number, add)
             try:
@@ -1260,8 +1272,10 @@ class Runs:
                     triggers.forget_own_labels(own, noted)
                 raise
         if remove:
+            still_unfinished()
             github.remove_labels(repo, number, remove)
         if comment is not None:
+            still_unfinished()
             marker = f"<!-- cdeck run={run_id} step={key} -->"
             if not any(marker in c.body for c in github.comments(repo, number).visible):
                 github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
@@ -1280,6 +1294,10 @@ class Runs:
 
 class _LabelMissing(Exception):
     pass
+
+
+class _RunEnded(Exception):
+    """The Run was ended (by a Cancel) while its Issue step was about to write."""
 
 
 def _joined(message: str | None, note: str) -> str | None:

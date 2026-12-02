@@ -498,8 +498,10 @@ def test_a_step_stopped_by_a_plan_limit_fails_the_run_with_the_time_the_limit_re
 def test_the_app_carries_a_run_on_by_itself_while_it_runs(
     tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
+    # A database file: in-memory SQLite shares one connection, which the observer thread and the
+    # request thread would then use at once.
     settings = Settings(
-        database_url="sqlite://",
+        database_url=f"sqlite:///{tmp_path / 'cdeck.db'}",
         frontend_dist=tmp_path / "no-dist",
         run_observer_enabled=True,
         run_observer_interval_seconds=0.05,
