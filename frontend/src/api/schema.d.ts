@@ -684,6 +684,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/attempts/{attempt_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Attempt
+         * @description Resume an Agent step's conversation in a Session, once its Run has ended.
+         */
+        post: operations["resume_attempt_api_runs__run_id__attempts__attempt_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/retry": {
         parameters: {
             query?: never;
@@ -698,6 +718,27 @@ export interface paths {
          * @description Retry the failed Run from its failed Step: a new Attempt, which is an Approval.
          */
         post: operations["retry_run_api_runs__run_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Run
+         * @description Accept the branch and tag changes a failed Step made and carry the Run on, which is an
+         *     Approval. Only for a Step that failed solely because branches or tags changed.
+         */
+        post: operations["accept_run_api_runs__run_id__accept_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -800,6 +841,40 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/trigger-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Trigger Notes */
+        get: operations["list_trigger_notes_api_tasks__task_id__trigger_notes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trigger-notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Dismiss Trigger Note */
+        delete: operations["dismiss_trigger_note_api_trigger_notes__note_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1246,6 +1321,22 @@ export interface components {
             /** Turns */
             turns?: number | null;
         };
+        /**
+         * RefChangeRead
+         * @description A branch or tag that changed while a step ran: None where it did not exist, or is gone.
+         */
+        RefChangeRead: {
+            /** Ref */
+            ref: string;
+            /** Old */
+            old: string | null;
+            /** New */
+            new: string | null;
+        };
+        /** RunAccept */
+        RunAccept: {
+            approved?: components["schemas"]["ApprovedIssue"] | null;
+        };
         /** RunAnswer */
         RunAnswer: {
             /** Answer */
@@ -1295,6 +1386,10 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Trigger Label */
+            trigger_label: string | null;
+            /** Trigger Detected At */
+            trigger_detected_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1307,6 +1402,8 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;
+            /** Reached File Changing Step */
+            reached_file_changing_step: boolean;
             /** Outline */
             outline: components["schemas"]["OutlineStep"][];
         };
@@ -1391,6 +1488,10 @@ export interface components {
             failure_reason: string | null;
             /** Failure Message */
             failure_message: string | null;
+            /** Ref Changes */
+            ref_changes: components["schemas"]["RefChangeRead"][] | null;
+            /** Accepted */
+            accepted: boolean;
             /**
              * Started At
              * Format: date-time
@@ -1548,6 +1649,26 @@ export interface components {
             /** Body */
             body?: string | null;
         };
+        /** TriggerNoteRead */
+        TriggerNoteRead: {
+            /** Id */
+            id: number;
+            /** Task Id */
+            task_id: number;
+            /** Workflow Name */
+            workflow_name: string;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** UsageRead */
         UsageRead: {
             /** Context Percentage */
@@ -1591,6 +1712,10 @@ export interface components {
             usable: boolean;
             /** Unusable Reason */
             unusable_reason: string | null;
+            /** Trigger Label */
+            trigger_label: string | null;
+            /** Trigger State */
+            trigger_state: string | null;
         };
     };
     responses: never;
@@ -2954,6 +3079,42 @@ export interface operations {
             };
         };
     };
+    resume_attempt_api_runs__run_id__attempts__attempt_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+                attempt_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskOpenSession"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retry_run_api_runs__run_id__retry_post: {
         parameters: {
             query?: never;
@@ -2966,6 +3127,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunRetry"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_run_api_runs__run_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunAccept"];
             };
         };
         responses: {
@@ -3134,6 +3330,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunNeedingYou"][];
+                };
+            };
+        };
+    };
+    list_trigger_notes_api_tasks__task_id__trigger_notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerNoteRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_trigger_note_api_trigger_notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -28,10 +28,19 @@ from cdeck.board.turns import TurnTaken, project_turn
 from cdeck.board.workflow_listing import project_names, unusable_reason
 from cdeck.board.worktrees import add_worktree, branch_name, needs_new_worktree, session_directory
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git
+from cdeck.git import Git, GitError
 from cdeck.github import GitHub, GitHubError
 from cdeck.session_host import SessionHost
-from cdeck.workflows import approval, cancelling, files, occupancy, records, rendering, triggers
+from cdeck.workflows import (
+    approval,
+    cancelling,
+    checks,
+    files,
+    occupancy,
+    records,
+    rendering,
+    triggers,
+)
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Attempt,
@@ -69,6 +78,11 @@ FAILURE_TEXT = {
     "github_failed": "GitHub could not be written to. What was written is not undone.",
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
     "worktree_failed": "The Task's Worktree could not be made or used.",
+    "refs_changed": "A branch or tag other than the Task's branch changed while the step ran.",
+    "nested_configuration_changed": (
+        "The step changed Agent configuration below the top of its directory."
+    ),
+    "checks_unavailable": "Branches, tags and Agent configuration could not be checked.",
 }
 
 
@@ -138,6 +152,18 @@ def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
         for name, value in (step.output or {}).items():
             values[f"{step.key}.{name}"] = value
     return values
+
+
+def reached_file_changing_step(run: Run, steps: list[Step]) -> bool:
+    """Whether the Run has reached an Agent step that may change files, which is what the drawer
+    tells the user to review the code of like a stranger's pull request (ADR-0013).
+    """
+    return any(
+        step.type == "agent"
+        and step.state != "skipped"
+        and _definition(run, step.key).get("changes_files", True)
+        for step in steps
+    )
 
 
 def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | None:
@@ -497,7 +523,7 @@ class Runs:
             run.issue_title, run.issue_body = issue.title, issue.body
             run.issue_comments = issue.as_comments()
         step.state, step.finished_at = "running", None
-        step.failure_reason = step.failure_message = step.output = None
+        step.failure_reason = step.failure_message = step.output = step.ref_changes = None
         run.state, run.finished_at = "running", None
         try:
             db.flush()
@@ -832,6 +858,13 @@ class Runs:
             self._fail_step(run, step, "worktree_failed", error.message)
             return
         request["limits"] = {**request["limits"], **limits}
+        before: tuple[dict[str, str], dict[str, str]] | None = None
+        if changes_files:
+            try:
+                before = self._snapshot(request["directory"])
+            except (GitError, OSError) as error:
+                self._fail_step(run, step, "checks_unavailable", str(error))
+                return
         directory = records.attempt_directory(run.id, step.id, number)
         attempt = Attempt(
             step_id=step.id,
@@ -839,6 +872,8 @@ class Runs:
             conversation_id=request["conversation_id"],
             directory=str(directory),
             limits=request["limits"],
+            refs_before=before[0] if before else None,
+            configuration_before=before[1] if before else None,
         )
         db.add(attempt)
         try:
@@ -954,17 +989,26 @@ class Runs:
             }
         attempt.finished_at = utcnow()
         result = outcome.get("result")
+        found = None if result == "cancelled" else self._findings(db, run, step, attempt)
+        note = found.note() if found else ""
+        if found is not None:
+            step.ref_changes = list(found.refs) or None
         if result == "succeeded":
             output = facts.get("structured_output")
             definition = _definition(run, step.key)
             if (problem := schema_problem(definition.get("output"), output)) is not None:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
-                self._fail_step(run, step, "output_not_matching_schema", problem)
+                self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
                 return
             step.output = output
             if (failing := fails_on_problem(definition.get("fails_on"), output)) is not None:
                 attempt.state, attempt.reason = "failed", "fails_on"
-                self._fail_step(run, step, "fails_on", failing)
+                self._fail_step(run, step, "fails_on", _joined(failing, note))
+                return
+            if found is not None and (code := found.reason()) is not None:
+                # The output is kept, so that Accept can carry the Run on with it.
+                attempt.state, attempt.reason = "failed", code
+                self._fail_step(run, step, code, note)
                 return
             attempt.state = "succeeded"
             step.state, step.finished_at = "succeeded", utcnow()
@@ -993,7 +1037,110 @@ class Runs:
             message = outcome.get("message")
             if result == "stopped_by_plan_limit" and attempt.reset:
                 message = f"It resets at {attempt.reset}."
-            self._fail_step(run, step, reason, message)
+            self._fail_step(run, step, reason, _joined(message, note))
+
+    # --- the checks after a step that changes files (ADR-0013) ---------------------------
+
+    def _snapshot(self, directory: str) -> tuple[dict[str, str], dict[str, str]]:
+        """Every branch and tag as the repository of the directory has them, and the nested Agent
+        configuration below it. Raises GitError or OSError if either can't be read.
+        """
+        return self._git.refs(directory), checks.nested_configuration(Path(directory))
+
+    def _findings(
+        self, db: Session, run: Run, step: Step, attempt: Attempt
+    ) -> checks.Findings | None:
+        """What changed since the Attempt began, or None if it was not one that is checked: a step
+        that may not change files, or an Attempt made before the checks were.
+        """
+        if not _definition(run, step.key).get("changes_files", True):
+            return None
+        if attempt.refs_before is None or attempt.configuration_before is None:
+            return None
+        request = records.read_json(Path(attempt.directory), "request.json") or {}
+        directory = request.get("directory")
+        if not isinstance(directory, str):
+            return checks.Findings([], [], "The directory the step ran in is not known.")
+        try:
+            refs, configuration = self._snapshot(directory)
+        except (GitError, OSError) as error:
+            return checks.Findings([], [], f"The branches and tags could not be read: {error}")
+        own = get_task(db, run.task_id).worktree_branch
+        return checks.Findings(
+            checks.ref_changes(attempt.refs_before, refs, own),
+            checks.configuration_changes(attempt.configuration_before, configuration),
+        )
+
+    # --- Accept ---------------------------------------------------------------------------
+
+    def accept(
+        self, db: Session, github: GitHub, run_id: int, approved: approval.Approved | None
+    ) -> None:
+        """Count the Step that failed the Run as succeeded and carry the Run on past it, which the
+        user may do only where it failed solely because branches or tags changed (ADR-0013).
+        Nothing is restored. Like Retry it is an Approval: a Linked Task's Issue is read again and
+        must be as approved.
+
+        Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
+        """
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        self._acceptable_step(db, run)
+        task = get_task(db, run.task_id)
+        issue = None
+        if run.issue_number is not None:
+            if task.issue_number != run.issue_number:
+                raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
+            repo = require_repo(get_project(db, task.project_id))
+            number = run.issue_number
+            db.commit()  # no transaction stays open while GitHub is read
+            issue = approval.read_issue(github, repo, number)
+            approval.check_approved(issue, approved)
+
+        lock_out_other_changes(db)
+        db.refresh(run)
+        task = get_task(db, run.task_id)
+        step = self._acceptable_step(db, run)
+        if task.issue_number != run.issue_number:
+            raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+        self._check_task(db, task)
+        if issue is not None:
+            run.task_title = issue.title
+            run.issue_title, run.issue_body = issue.title, issue.body
+            run.issue_comments = issue.as_comments()
+        last = db.exec(
+            select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
+        ).first()
+        if last is not None:
+            last.state, last.reason = "succeeded", None
+        step.state, step.accepted, step.finished_at = "succeeded", True, utcnow()
+        step.failure_reason = step.failure_message = None
+        run.state, run.finished_at = "running", None
+        try:
+            db.flush()
+        except IntegrityError as error:  # an unfinished Run another request began meanwhile
+            db.rollback()
+            raise _already_has_a_run() from error
+        self._forget_notifications()
+        self._begin_next(db, run, task)
+        db.commit()
+        self._send_notifications()
+        self._changed()
+
+    def _acceptable_step(self, db: Session, run: Run) -> Step:
+        """The Step of a failed Run that Accept is offered for, or a refusal."""
+        step = None
+        if run.state == "failed":
+            step = db.exec(
+                select(Step).where(Step.run_id == run.id, Step.state == "failed")
+            ).first()
+        if step is None or step.failure_reason != "refs_changed":
+            raise RuleViolation(
+                "accept_not_offered",
+                "Accept is only for a Step that failed because branches or tags changed.",
+            )
+        return step
 
     # --- Issue steps (ADR-0010) ---------------------------------------------------------
 
@@ -1107,6 +1254,11 @@ class Runs:
 
 class _LabelMissing(Exception):
     pass
+
+
+def _joined(message: str | None, note: str) -> str | None:
+    """The reason a Step failed for, followed by what the checks found, if anything."""
+    return " ".join(part for part in (message, note) if part) or None
 
 
 def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:

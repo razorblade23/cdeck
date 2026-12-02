@@ -121,6 +121,19 @@ export function useRetry(runId: number) {
   })
 }
 
+/**
+ * Accept the branch and tag changes a failed Step made, and carry the Run on past it, approving
+ * the text shown. Nothing is restored.
+ */
+export function useAccept(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { approved: ApprovedIssue | null }) =>
+      apiPost<Run>(`/api/runs/${runId}/accept`, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
 /** Answer the Gate a Run waits at. The Answer is final. */
 export function useAnswer(runId: number) {
   const queryClient = useQueryClient()

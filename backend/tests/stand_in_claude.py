@@ -35,6 +35,9 @@ for name in scenario.get("leave_files", []):
     open(name, "w").close()
 while scenario.get("wait_for") and not os.path.exists(scenario["wait_for"]):
     time.sleep(0.02)
+for name, text in scenario.get("write_files", {{}}).items():
+    os.makedirs(os.path.dirname(os.path.abspath(name)), exist_ok=True)
+    open(name, "w").write(text)
 for line in scenario.get("lines", []):
     print(line if isinstance(line, str) else json.dumps(line), flush=True)
     time.sleep(scenario.get("pause", 0))

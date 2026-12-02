@@ -3,6 +3,7 @@ import { useBackToClose } from '../navigation'
 import { useNarrowScreen } from '../layout'
 import { LAYERS } from '../layers'
 import {
+  useAccept,
   useAnswer,
   useAttemptLog,
   useCancelRun,
@@ -19,12 +20,14 @@ import {
 import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
 import { ApprovedText } from './DispatchSheet'
 import {
+  acceptOffer,
   attemptFigures,
   canResumeAttempt,
   resumeConfirmation,
   cancelledNote,
   cancelQuestion,
   describeEvent,
+  reviewNotice,
   answerToSend,
   failureDock,
   gateDock,
@@ -75,6 +78,7 @@ function RunDrawer({ runId }: { runId: number }) {
 
 function RunView({ run }: { run: Run }) {
   const earlier = useTaskRuns(run.task_id).data ?? []
+  const notice = reviewNotice(run)
   const cancel = useCancelRun(run.id)
   const [showUnreached, setShowUnreached] = useState(false)
   const reached = reachedSteps(run.steps)
@@ -109,6 +113,11 @@ function RunView({ run }: { run: Run }) {
         </button>
       </header>
       <div className="run-body run-stack">
+        {notice && (
+          <p className="run-warning" role="note">
+            {notice}
+          </p>
+        )}
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
         {note && <p className="muted">{note}</p>}
         {earlier.length > 1 && (
@@ -222,7 +231,43 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
       </form>
       {problem && <p role="alert">{problem}</p>}
       {retry.error && <p role="alert">{retry.error.message}</p>}
+      <AcceptOffer run={run} waiting={waiting} />
     </footer>
+  )
+}
+
+/**
+ * Offered only where a Step failed solely because branches or tags changed: each ref's old and
+ * new value, and **Accept**, which counts the Step as succeeded and carries the Run on. Nothing is
+ * restored, and Accepting is an Approval, so for a Linked Task it sends the Issue text shown above.
+ */
+function AcceptOffer({ run, waiting }: { run: Run; waiting: boolean }) {
+  const offer = acceptOffer(run)
+  const accept = useAccept(run.id)
+  const sheet = useSheet(run.task_id, run.workflow_id)
+  if (!offer) return null
+  return (
+    <section aria-label="Accept">
+      <p className="run-warning" role="status">
+        These branches or tags changed while {offer.stepKey} ran. cdeck restores nothing.
+      </p>
+      <ul className="run-plain">
+        {offer.changes.map((change) => (
+          <li key={change.ref}>
+            <code>{change.ref}</code> {change.kind}: {change.old ?? 'did not exist'} →{' '}
+            {change.new ?? 'deleted'}
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        disabled={waiting || accept.isPending}
+        onClick={() => accept.mutate({ approved: sheet.data?.approved ?? null })}
+      >
+        Accept these changes and carry on
+      </button>
+      {accept.error && <p role="alert">{accept.error.message}</p>}
+    </section>
   )
 }
 
