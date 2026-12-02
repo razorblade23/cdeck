@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { needYouButton, needYouRows } from './needYou.ts'
+import { gateBadge, needYouButton, needYouRows } from './needYou.ts'
 
 const run = (run_id: number, state: string, task_title = `Task ${run_id}`) => ({
   run_id,
@@ -32,4 +32,15 @@ test('the rows give the Task, the Workflow and the state in the words of the glo
     { runId: 4, taskTitle: 'Fix it', workflowName: 'Triage', stateLabel: 'At a Gate' },
     { runId: 5, taskTitle: 'Ship it', workflowName: 'Triage', stateLabel: 'Failed' },
   ])
+})
+
+test('the Workflows badge counts only the Runs At a Gate, and is null at zero or unread', () => {
+  assert.equal(gateBadge(undefined), null)
+  assert.equal(gateBadge([]), null)
+  assert.equal(gateBadge([run(1, 'failed')]), null)
+  assert.deepEqual(gateBadge([run(1, 'at_gate'), run(2, 'failed'), run(3, 'at_gate')]), {
+    text: '2',
+    label: '2 Runs At a Gate',
+  })
+  assert.deepEqual(gateBadge([run(1, 'at_gate')]), { text: '1', label: '1 Run At a Gate' })
 })
