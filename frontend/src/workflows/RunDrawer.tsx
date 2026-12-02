@@ -6,7 +6,9 @@ import {
   useAccept,
   useAnswer,
   useAttemptLog,
+  useCancelRun,
   useIssueChange,
+  useResumeAttempt,
   useRetry,
   useRun,
   useSheet,
@@ -20,13 +22,21 @@ import { ApprovedText } from './DispatchSheet'
 import {
   acceptOffer,
   attemptFigures,
+  canResumeAttempt,
+  resumeConfirmation,
+  cancelledNote,
+  cancelQuestion,
   describeEvent,
   reviewNotice,
   answerToSend,
   failureDock,
   gateDock,
+  isUnfinished,
   limitsToSend,
+  reachedSteps,
+  planLimitLines,
   runStateLabel,
+  stepsNotReached,
   type LimitFields,
 } from './runView'
 
@@ -69,6 +79,11 @@ function RunDrawer({ runId }: { runId: number }) {
 function RunView({ run }: { run: Run }) {
   const earlier = useTaskRuns(run.task_id).data ?? []
   const notice = reviewNotice(run)
+  const cancel = useCancelRun(run.id)
+  const [showUnreached, setShowUnreached] = useState(false)
+  const reached = reachedSteps(run.steps)
+  const unreached = stepsNotReached(run.steps, run.outline)
+  const note = cancelledNote(run)
   return (
     <>
       <header className="run-bar">
@@ -82,6 +97,17 @@ function RunView({ run }: { run: Run }) {
             </span>
           </small>
         </div>
+        {isUnfinished(run.state) && (
+          <button
+            type="button"
+            disabled={cancel.isPending}
+            onClick={() => {
+              if (window.confirm(cancelQuestion(run))) cancel.mutate()
+            }}
+          >
+            Cancel Run
+          </button>
+        )}
         <button type="button" onClick={closeRunDrawer}>
           Close
         </button>
@@ -92,6 +118,8 @@ function RunView({ run }: { run: Run }) {
             {notice}
           </p>
         )}
+        {cancel.error && <p role="alert">{cancel.error.message}</p>}
+        {note && <p className="muted">{note}</p>}
         {earlier.length > 1 && (
           <select
             aria-label="Earlier Runs"
@@ -106,11 +134,31 @@ function RunView({ run }: { run: Run }) {
           </select>
         )}
         <ol className="run-timeline" aria-label="Steps">
-          {run.steps.map((step) => (
-            <StepEntry key={step.id} runId={run.id} step={step} />
+          {reached.map((step) => (
+            <StepEntry key={step.id} run={run} step={step} />
           ))}
         </ol>
-        {run.steps.length === 0 && <p className="muted">Nothing has begun yet.</p>}
+        {reached.length === 0 && <p className="muted">Nothing has begun yet.</p>}
+        {unreached.length > 0 && (
+          <label>
+            <input
+              type="checkbox"
+              checked={showUnreached}
+              onChange={(e) => setShowUnreached(e.target.checked)}
+            />{' '}
+            Show Steps not reached
+          </label>
+        )}
+        {showUnreached && (
+          <ol className="run-timeline muted" aria-label="Steps not reached">
+            {unreached.map((row) => (
+              <li key={row.key} data-state="not-reached">
+                <strong>{row.key}</strong> <small>{row.type}</small>
+                {row.detail && <small> · {row.detail}</small>}
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
       <FailureDock run={run} />
       <GateDock run={run} />
@@ -271,7 +319,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
   )
 }
 
-function StepEntry({ runId, step }: { runId: number; step: RunStep }) {
+function StepEntry({ run, step }: { run: Run; step: RunStep }) {
   return (
     <li data-state={step.state}>
       <div>
@@ -295,13 +343,15 @@ function StepEntry({ runId, step }: { runId: number; step: RunStep }) {
         </details>
       )}
       {step.attempts.map((attempt) => (
-        <AttemptFold key={attempt.id} runId={runId} attempt={attempt} />
+        <AttemptFold key={attempt.id} run={run} attempt={attempt} />
       ))}
     </li>
   )
 }
 
-function AttemptFold({ runId, attempt }: { runId: number; attempt: RunAttempt }) {
+function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
+  const runId = run.id
+  const resume = useResumeAttempt(runId)
   const [open, setOpen] = useState(attempt.state === 'running')
   const log = useAttemptLog(runId, attempt.id, open)
   const figures = attemptFigures(attempt)
@@ -313,10 +363,31 @@ function AttemptFold({ runId, attempt }: { runId: number; attempt: RunAttempt })
         {figures.spend}
       </summary>
       <p className="muted">
-        {figures.turns}
-        {attempt.reset && ` · the Plan limit resets ${attempt.reset}`}
+        {figures.turns} · {figures.tokens}
+        {attempt.reset && ` · the Plan limit resets ${new Date(attempt.reset).toLocaleString()}`}
       </p>
+      {planLimitLines(attempt.plan_limits).map((line) => (
+        <p key={line} className="muted">
+          {line}
+        </p>
+      ))}
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
+      {canResumeAttempt(run.state) && (
+        <p>
+          <button
+            type="button"
+            disabled={resume.isPending}
+            onClick={() => {
+              if (window.confirm(resumeConfirmation(run.task_title, attempt.number))) {
+                resume.mutate(attempt.id, { onSuccess: closeRunDrawer })
+              }
+            }}
+          >
+            Resume in a Session
+          </button>
+        </p>
+      )}
+      {resume.error && <p role="alert">{resume.error.message}</p>}
       <ol className="run-log" aria-label="Log">
         {lines.map((line, index) => (
           <li key={index} data-kind={line.kind}>

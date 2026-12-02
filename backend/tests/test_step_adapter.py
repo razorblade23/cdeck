@@ -467,6 +467,7 @@ def test_a_result_with_structured_output_succeeded_and_gives_its_facts() -> None
         "cost_usd": 0.25,
         "tokens": {"input": 5, "output": 6},
         "permission_denials": [],
+        "plan_limits_start": None,
         "plan_limits": None,
     }
 

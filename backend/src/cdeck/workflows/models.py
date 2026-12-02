@@ -51,8 +51,14 @@ class Run(SQLModel, table=True):
     issue_comments: list[dict[str, Any]] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
+    # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when Sync saw it.
+    trigger_label: str | None = None
+    trigger_detected_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+    # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None
+    # for a Run that was not Cancelled. Only a Cancel by something other than the user notifies.
+    cancelled_by: str | None = None
 
 
 class Step(SQLModel, table=True):
@@ -105,6 +111,12 @@ class Attempt(SQLModel, table=True):
     turns: int | None = None
     duration_ms: int | None = None
     tokens: dict[str, int] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    # The Plan limit readings in the Agent's stream, as {start, end}, each `{five_hour, seven_day,
+    # status, resets_at}` as far as it gave them; None if it gave none. Never the Attempt's own
+    # use: the user's Sessions draw on the same limits.
+    plan_limits: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     # Of a step that changes files, as it began: every branch and tag by its full name, and a hash
     # of each nested Agent configuration file, which the checks after it are made against.
     refs_before: dict[str, str] | None = Field(
@@ -115,3 +127,44 @@ class Attempt(SQLModel, table=True):
     )
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+
+
+class OwnLabel(SQLModel, table=True):
+    """A label cdeck's own Issue step wrote (ADR-0018). The next Sync that sees it on the Issue
+    takes it into the baseline without a Trigger firing, and drops this record.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(index=True)
+    issue_number: int
+    label: str  # case folded: GitHub does not tell labels apart by case
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class TriggerFiring(SQLModel, table=True):
+    """A label gain Sync saw that a live Trigger names, not yet carried into a Run or dropped. It
+    holds the Issue text as Sync read it at detection (ADR-0018); the Comments are read when the
+    Run begins. It exists so that a gain is not lost between the Sync and the Run.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(index=True)
+    task_id: int
+    issue_number: int
+    label: str  # as the Issue has it
+    workflow_id: str
+    detected_at: datetime
+    title: str
+    body: str
+
+
+class TriggerNote(SQLModel, table=True):
+    """The note left on a Task's Card by a gain that was dropped, until it is dismissed."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(index=True)
+    workflow_name: str
+    label: str
+    reason: str  # a code
+    message: str
+    created_at: datetime = Field(default_factory=utcnow)

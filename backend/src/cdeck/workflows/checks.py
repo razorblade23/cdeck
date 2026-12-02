@@ -5,6 +5,7 @@ step's directory. A snapshot is taken as the step starts and another when it has
 
 import hashlib
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
@@ -12,6 +13,11 @@ from typing import TypedDict
 # What a step may never write at the top of its directory and is failed for writing deeper down.
 CONFIGURATION_FILES = (".mcp.json",)
 CONFIGURATION_DIRECTORIES = (".claude",)
+
+
+# The branch cdeck makes for a Task's Worktree (`branch_name` in `board/worktrees.py`). One made
+# for another Task while a step runs is not the step's doing, so a new one is not a change.
+WORKTREE_BRANCH = re.compile(r"refs/heads/cdeck/\d+-")
 
 
 class RefChange(TypedDict):
@@ -30,7 +36,9 @@ def ref_changes(
     return [
         {"ref": ref, "old": before.get(ref), "new": after.get(ref)}
         for ref in sorted(before.keys() | after.keys())
-        if ref != own and before.get(ref) != after.get(ref)
+        if ref != own
+        and before.get(ref) != after.get(ref)
+        and not (ref not in before and WORKTREE_BRANCH.match(ref))
     ]
 
 

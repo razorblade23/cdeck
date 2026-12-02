@@ -51,6 +51,9 @@ class WorkflowFile:
     # What the Workflow needs of the Task it runs on, which only a valid file can say.
     uses_issue: bool = False
     changes_files: bool = False
+    # The label of the file's Trigger, if it has one, and whether it is switched on (ADR-0018).
+    trigger_label: str | None = None
+    trigger_enabled: bool = True
     document: dict[str, Any] | None = field(default=None, compare=False)
 
     def names_project(self, project_name: str) -> bool:
@@ -120,6 +123,8 @@ def read_path(path: Path, project_names: Collection[str]) -> WorkflowFile:
         error=None,
         uses_issue=_uses_issue(document["steps"]),
         changes_files=_changes_files(document["steps"]),
+        trigger_label=document.get("trigger", {}).get("label"),
+        trigger_enabled=document.get("trigger", {}).get("enabled", True),
         document=document,
     )
 

@@ -644,6 +644,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Run
+         * @description Cancel an unfinished Run, which stops its Agent step. It is the user's doing.
+         */
+        post: operations["cancel_run_api_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/attempts/{attempt_id}/log": {
         parameters: {
             query?: never;
@@ -658,6 +678,26 @@ export interface paths {
         get: operations["get_attempt_log_api_runs__run_id__attempts__attempt_id__log_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/attempts/{attempt_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Attempt
+         * @description Resume an Agent step's conversation in a Session, once its Run has ended.
+         */
+        post: operations["resume_attempt_api_runs__run_id__attempts__attempt_id__resume_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -786,6 +826,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs-needing-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Runs Needing You
+         * @description The Runs that need you, across all Projects: each Task's latest Run, if it needs you.
+         */
+        get: operations["read_runs_needing_you_api_runs_needing_you_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/trigger-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Trigger Notes */
+        get: operations["list_trigger_notes_api_tasks__task_id__trigger_notes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trigger-notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Dismiss Trigger Note */
+        delete: operations["dismiss_trigger_note_api_trigger_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -839,6 +933,10 @@ export interface components {
             /** Tokens */
             tokens: {
                 [key: string]: number;
+            } | null;
+            /** Plan Limits */
+            plan_limits: {
+                [key: string]: unknown;
             } | null;
             /**
              * Started At
@@ -1252,6 +1350,24 @@ export interface components {
             workflow_id: string;
             approved?: components["schemas"]["ApprovedIssue"] | null;
         };
+        /**
+         * RunNeedingYou
+         * @description A Run that needs you, for the header's `◆ n` and the list it opens.
+         */
+        RunNeedingYou: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Project Id */
+            project_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** State */
+            state: string;
+        };
         /** RunRead */
         RunRead: {
             /** Id */
@@ -1270,6 +1386,10 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Trigger Label */
+            trigger_label: string | null;
+            /** Trigger Detected At */
+            trigger_detected_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1277,11 +1397,15 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at: string | null;
+            /** Cancelled By */
+            cancelled_by: string | null;
             /** Steps */
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;
             /** Reached File Changing Step */
             reached_file_changing_step: boolean;
+            /** Outline */
+            outline: components["schemas"]["OutlineStep"][];
         };
         /** RunRetry */
         RunRetry: {
@@ -1525,6 +1649,26 @@ export interface components {
             /** Body */
             body?: string | null;
         };
+        /** TriggerNoteRead */
+        TriggerNoteRead: {
+            /** Id */
+            id: number;
+            /** Task Id */
+            task_id: number;
+            /** Workflow Name */
+            workflow_name: string;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** UsageRead */
         UsageRead: {
             /** Context Percentage */
@@ -1568,6 +1712,10 @@ export interface components {
             usable: boolean;
             /** Unusable Reason */
             unusable_reason: string | null;
+            /** Trigger Label */
+            trigger_label: string | null;
+            /** Trigger State */
+            trigger_state: string | null;
         };
     };
     responses: never;
@@ -2868,6 +3016,37 @@ export interface operations {
             };
         };
     };
+    cancel_run_api_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_attempt_log_api_runs__run_id__attempts__attempt_id__log_get: {
         parameters: {
             query?: never;
@@ -2887,6 +3066,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_attempt_api_runs__run_id__attempts__attempt_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+                attempt_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskOpenSession"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
                 };
             };
             /** @description Validation Error */
@@ -3087,6 +3302,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RunSummary"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_runs_needing_you_api_runs_needing_you_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNeedingYou"][];
+                };
+            };
+        };
+    };
+    list_trigger_notes_api_tasks__task_id__trigger_notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerNoteRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_trigger_note_api_trigger_notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

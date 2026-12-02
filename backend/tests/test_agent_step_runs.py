@@ -515,3 +515,103 @@ def test_the_app_carries_a_run_on_by_itself_while_it_runs(
             time.sleep(0.05)
 
         assert get_run(client, run["id"])["state"] == "completed"
+
+
+def reading(status: str, five: float, seven: float, resets: int = 1_800_000_000) -> dict:
+    windows = {
+        "five_hour": {"utilization": five, "resetsAt": resets},
+        "seven_day": {"utilization": seven, "resetsAt": resets + 86_400},
+    }
+    return {
+        "type": "rate_limit_event",
+        "rate_limit_info": {"status": status, "unifiedWindows": windows, "resetsAt": resets},
+    }
+
+
+def test_an_attempt_records_tokens_cost_and_the_plan_limit_readings_at_its_start_and_end(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    stand_in_claude.script(
+        claude,
+        lines=[
+            stand_in_claude.init(),
+            reading("allowed", 0.4, 0.1),
+            reading("allowed", 0.45, 0.12),
+            stand_in_claude.result(GOOD_OUTPUT),
+        ],
+    )
+
+    done = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    [attempt] = done["steps"][0]["attempts"]
+    assert attempt["cost_usd"] == 0.0123
+    assert attempt["tokens"] == {"input": 10, "output": 20}
+    start, end = attempt["plan_limits"]["start"], attempt["plan_limits"]["end"]
+    assert (start["five_hour"]["utilization"], end["five_hour"]["utilization"]) == (0.4, 0.45)
+    assert (start["seven_day"]["utilization"], end["seven_day"]["utilization"]) == (0.1, 0.12)
+    assert end["five_hour"]["resets_at"] == "2027-01-15T08:00:00+00:00"
+
+
+def test_an_attempt_that_saw_no_plan_limit_reading_records_none(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    succeeds(claude)
+
+    done = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert done["steps"][0]["attempts"][0]["plan_limits"] is None
+
+
+def test_a_plan_limit_stop_says_when_the_limit_resets_in_the_failure_and_keeps_the_readings(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    stand_in_claude.script(
+        claude,
+        lines=[
+            stand_in_claude.init(),
+            reading("allowed", 0.9, 0.5),
+            reading("rejected", 1.0, 0.5),
+            stand_in_claude.result(),
+        ],
+    )
+
+    done = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    [step] = done["steps"]
+    assert (done["state"], step["failure_reason"]) == ("failed", "stopped_by_plan_limit")
+    assert "2027-01-15T08:00:00+00:00" in step["failure_message"]
+    attempt = step["attempts"][0]
+    assert attempt["reset"] == "2027-01-15T08:00:00+00:00"
+    assert attempt["plan_limits"]["end"]["status"] == "rejected"
+    assert attempt["plan_limits"]["end"]["five_hour"]["utilization"] == 1.0
+
+
+def test_a_run_stopped_by_a_plan_limit_is_retried_from_its_step_like_any_failed_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init(), reading("rejected", 1.0, 0.5), stand_in_claude.result()],
+    )
+    done = finished(client, dispatched(client, task["id"], "triage")["id"])
+    succeeds(claude)
+
+    response = client.post(f"/api/runs/{done['id']}/retry", json={})
+
+    assert response.status_code == 200, response.text
+    again = finished(client, done["id"])
+    assert again["state"] == "completed"
+    states = [a["state"] for a in again["steps"][0]["attempts"]]
+    assert states == ["stopped_by_plan_limit", "succeeded"]

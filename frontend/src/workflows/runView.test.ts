@@ -3,15 +3,23 @@ import { test } from 'node:test'
 import {
   acceptOffer,
   answerToSend,
+  canResumeAttempt,
+  resumeConfirmation,
   attemptFigures,
   cardRunLine,
   describeEvent,
+  cancelQuestion,
+  cancelledNote,
+  isUnfinished,
   failureDock,
   formatDuration,
   gateDock,
   limitsToSend,
   outlineRows,
   reviewNotice,
+  reachedSteps,
+  stepsNotReached,
+  planLimitLines,
   runStateLabel,
   type OutlineSource,
 } from './runView.ts'
@@ -81,6 +89,7 @@ test('an Attempt shows its time and spend against its limits, the spend as an es
     time: '1 min 30 s of 30 min',
     spend: '$0.01 of $5.00 (estimate)',
     turns: '3 turns',
+    tokens: 'tokens unknown',
   })
 })
 
@@ -118,6 +127,65 @@ test('log events read as one line each, saying what kind they are', () => {
 test('a usage reading and an event of a kind not known are left out of the log', () => {
   assert.equal(describeEvent({ kind: 'usage', cost_usd: 1 }), null)
   assert.equal(describeEvent({ kind: 'from_the_future' }), null)
+})
+
+const PIPELINE: OutlineSource[] = [
+  { key: 'triage', type: 'agent', detail: null, branches: [] },
+  {
+    key: 'route',
+    type: 'condition',
+    detail: 'triage.outcome',
+    branches: [
+      { name: 'go', steps: [{ key: 'ask', type: 'gate', detail: null, branches: [] }] },
+      { name: 'otherwise', steps: [{ key: 'label', type: 'issue', detail: null, branches: [] }] },
+    ],
+  },
+  { key: 'after', type: 'agent', detail: null, branches: [] },
+]
+
+test('only a Run that has not ended can be Cancelled', () => {
+  for (const state of ['queued', 'running', 'at_gate']) assert.equal(isUnfinished(state), true)
+  for (const state of ['completed', 'failed', 'cancelled']) assert.equal(isUnfinished(state), false)
+})
+
+test('the question before a Cancel names the Workflow and the Task', () => {
+  const question = cancelQuestion({ workflow_name: 'Triage', task_title: 'Fix it' })
+  assert.match(question, /Triage/)
+  assert.match(question, /Fix it/)
+})
+
+test('a Cancelled Run says whether the user did it, and a Run not Cancelled says nothing', () => {
+  assert.equal(cancelledNote({ state: 'cancelled', cancelled_by: 'user' }), 'Cancelled by you.')
+  assert.match(cancelledNote({ state: 'cancelled', cancelled_by: 'task_done' }) ?? '', /Done/)
+  assert.equal(cancelledNote({ state: 'cancelled', cancelled_by: null }), 'Cancelled.')
+  assert.equal(cancelledNote({ state: 'failed', cancelled_by: null }), null)
+})
+
+test('a Step a Condition passed by is not a Step the Run reached', () => {
+  const steps = [
+    { key: 'triage', state: 'succeeded' },
+    { key: 'route', state: 'succeeded' },
+    { key: 'label', state: 'skipped' },
+    { key: 'ask', state: 'running' },
+  ]
+  assert.deepEqual(
+    reachedSteps(steps).map((s) => s.key),
+    ['triage', 'route', 'ask'],
+  )
+})
+
+test('the Steps not reached are those skipped and those the Run never came to, in file order', () => {
+  const steps = [
+    { key: 'triage', state: 'succeeded' },
+    { key: 'route', state: 'succeeded' },
+    { key: 'label', state: 'skipped' },
+    { key: 'ask', state: 'cancelled' },
+  ]
+  assert.deepEqual(
+    stepsNotReached(steps, PIPELINE).map((r) => r.key),
+    ['label', 'after'],
+  )
+  assert.deepEqual(stepsNotReached([], []), [])
 })
 
 test('the outline lists Steps in order, a Condition followed by its branches one level deeper', () => {
@@ -198,6 +266,50 @@ test('a limit that is not a positive number, or turns that are not whole, are re
   assert.match(String(limitsToSend({ minutes: '30', usd: '5', turns: '2.5' }, current).error), /turns/)
 })
 
+const reading = (five: number, seven: number, resets = '2027-01-15T08:00:00+00:00') => ({
+  five_hour: { utilization: five, resets_at: resets },
+  seven_day: { utilization: seven, resets_at: resets },
+})
+
+test('tokens are shown as the Agent counted them, and none given are said to be unknown', () => {
+  const none = { cost_usd: null, turns: null, duration_ms: null, limits: {}, tokens: null }
+  const figures = attemptFigures({ ...none, tokens: { input: 1200, output: 30, cache_read: 5 } })
+  assert.equal(figures.tokens, '1,200 in · 30 out · 5 cache read')
+  assert.equal(attemptFigures(none).tokens, 'tokens unknown')
+})
+
+test('the Plan limit readings show the change over an Attempt, said not to be its own use', () => {
+  const lines = planLimitLines({ start: reading(0.4, 0.1), end: reading(0.45, 0.12) })
+  assert.deepEqual(lines, [
+    '5-hour limit: 40% at the start, 45% at the end',
+    'Weekly limit: 10% at the start, 12% at the end',
+    'Your Sessions draw on these limits too, so the change is not only this Attempt.',
+  ])
+})
+
+test('a Plan limit reading with only an end, or one in percent, or none, is told as it is', () => {
+  assert.deepEqual(planLimitLines({ start: null, end: reading(55, 3) }).slice(0, 2), [
+    '5-hour limit: 55% at the end',
+    'Weekly limit: 3% at the end',
+  ])
+  assert.deepEqual(planLimitLines(null), [])
+  assert.deepEqual(planLimitLines({ start: null, end: { status: 'rejected' } }), [])
+})
+
+test('a Run stopped by a Plan limit pins when the limit resets, and is retried like any other', () => {
+  const run = failedRun()
+  run.steps[1].failure_reason = 'stopped_by_plan_limit'
+  run.steps[1].failure_message = 'It resets at 2027-01-15T08:00:00+00:00.'
+  run.steps[1].attempts = [
+    { number: 1, limits: { minutes: 30 }, reset: '2027-01-15T08:00:00+00:00' } as never,
+  ]
+  const dock = failureDock(run)
+  assert.match(String(dock?.reason), /^Stopped by Plan limit\. The limit resets /)
+  assert.equal(dock?.planLimitReset, '2027-01-15T08:00:00+00:00')
+  assert.equal(dock?.stepKey, 'implement')
+  assert.equal(failureDock(failedRun())?.planLimitReset, null)
+})
+
 const gated = {
   state: 'at_gate',
   gate: { step_key: 'ask', message: 'Post it?', answers: ['go', 'no'] },
@@ -257,4 +369,17 @@ test('Accept is not offered for any other failure, a Run that did not fail or an
 test('the review notice is shown once a Run reached a step that changes files', () => {
   assert.match(String(reviewNotice({ reached_file_changing_step: true })), /stranger's pull request/)
   assert.equal(reviewNotice({ reached_file_changing_step: false }), null)
+})
+
+test('an Attempt can be Resumed only once its Run has ended', () => {
+  for (const state of ['queued', 'running', 'at_gate']) assert.equal(canResumeAttempt(state), false)
+  for (const state of ['completed', 'failed', 'cancelled']) {
+    assert.equal(canResumeAttempt(state), true)
+  }
+})
+
+test('the confirmation names the Task and the Attempt', () => {
+  const text = resumeConfirmation('Fix it', 2)
+  assert.match(text, /Attempt 2/)
+  assert.match(text, /"Fix it"/)
 })

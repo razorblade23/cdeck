@@ -6,11 +6,22 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
+from cdeck.board import sessions
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
-from cdeck.routers.deps import GitHubDep, RunsDep, SessionDep
+from cdeck.routers.deps import (
+    ChangedDep,
+    GitDep,
+    GitHubDep,
+    LauncherDep,
+    RunsDep,
+    SessionDep,
+    SessionHostDep,
+)
+from cdeck.routers.outline import OutlineStep, outline
+from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.runs import reached_file_changing_step, waiting_gate
@@ -63,6 +74,8 @@ class AttemptRead(BaseModel):
     turns: int | None
     duration_ms: int | None
     tokens: dict[str, int] | None
+    # The Plan limit readings the Agent gave, as {start, end}; None if it gave none.
+    plan_limits: dict[str, Any] | None
     started_at: datetime
     finished_at: datetime | None
 
@@ -125,13 +138,21 @@ class RunRead(BaseModel):
     task_title: str
     issue_number: int | None
     issue_url: str | None
+    # Set where a Trigger began the Run: its label, and when Sync saw the label gained.
+    trigger_label: str | None
+    trigger_detected_at: datetime | None
     created_at: datetime
     finished_at: datetime | None
+    # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
+    cancelled_by: str | None
     steps: list[StepRead]
     gate: GateRead | None
     # Whether the Run reached a step that may change files: the drawer then tells the user to
     # review the code like a stranger's pull request (ADR-0013).
     reached_file_changing_step: bool
+    # The Steps of the Workflow as the Run began with it, so that the drawer can show those not
+    # reached, which `steps` leaves out.
+    outline: list[OutlineStep]
 
 
 class EventsRead(BaseModel):
@@ -161,6 +182,7 @@ def read_run(db: Session, run: Run) -> RunRead:
         **run.model_dump(),
         steps=reads,
         gate=gate,
+        outline=outline(run.workflow["steps"]),
         reached_file_changing_step=reached_file_changing_step(run, steps),
     )
 
@@ -205,6 +227,13 @@ def get_run(run_id: int, session: SessionDep):
     return read_run(session, _get_run(session, run_id))
 
 
+@router.post("/runs/{run_id}/cancel", response_model=RunRead)
+def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
+    """Cancel an unfinished Run, which stops its Agent step. It is the user's doing."""
+    runs.cancel(session, run_id)
+    return read_run(session, _get_run(session, run_id))
+
+
 @router.get("/runs/{run_id}/attempts/{attempt_id}/log", response_model=EventsRead)
 def get_attempt_log(run_id: int, attempt_id: int, session: SessionDep):
     """The log of an Attempt, which is read-only and kept until the Task is deleted."""
@@ -213,6 +242,25 @@ def get_attempt_log(run_id: int, attempt_id: int, session: SessionDep):
     if attempt is None or step is None or step.run_id != run_id:
         raise NotFound("attempt_not_found", f"Run {run_id} has no Attempt {attempt_id}.")
     return EventsRead(events=records.read_events(Path(attempt.directory)))
+
+
+@router.post("/runs/{run_id}/attempts/{attempt_id}/resume", response_model=TaskRead)
+def resume_attempt(
+    run_id: int,
+    attempt_id: int,
+    body: TaskOpenSession,
+    session: SessionDep,
+    host: SessionHostDep,
+    launcher: LauncherDep,
+    git: GitDep,
+    changed: ChangedDep,
+):
+    """Resume an Agent step's conversation in a Session, once its Run has ended."""
+    options = sessions.OpenOptions(**body.model_dump())
+    task = sessions.resume_attempt(
+        session, host, launcher, git, changed, run_id, attempt_id, options
+    )
+    return _read_task(task, host)
 
 
 @router.post("/runs/{run_id}/retry", response_model=RunRead)

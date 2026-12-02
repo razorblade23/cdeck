@@ -1,14 +1,14 @@
 """Keep what the checks after a file-changing step compare, and what Accept shows.
 
-Revision ID: 0017
-Revises: 0015
+Revision ID: 0019
+Revises: 0018
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0017"
-down_revision = "0015"
+revision = "0019"
+down_revision = "0018"
 branch_labels = None
 depends_on = None
 

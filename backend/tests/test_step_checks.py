@@ -27,6 +27,22 @@ def test_the_tasks_own_branch_may_move() -> None:
     assert checks.ref_changes(before, after, own_branch="cdeck/1-x") == []
 
 
+def test_a_new_branch_made_for_another_tasks_checkout_is_not_a_change() -> None:
+    before = {"refs/heads/main": "m"}
+    after = {"refs/heads/main": "m", "refs/heads/cdeck/7-fix-it": "a", "refs/heads/cdeck/x": "b"}
+
+    found = checks.ref_changes(before, after, own_branch=None)
+
+    assert [c["ref"] for c in found] == ["refs/heads/cdeck/x"]
+
+
+def test_another_tasks_branch_that_moved_or_went_is_still_a_change() -> None:
+    before = {"refs/heads/cdeck/7-fix-it": "a", "refs/heads/cdeck/8-x": "b"}
+    after = {"refs/heads/cdeck/7-fix-it": "c"}
+
+    assert len(checks.ref_changes(before, after, own_branch=None)) == 2
+
+
 def test_a_tag_of_the_same_name_as_the_own_branch_is_still_watched() -> None:
     before = {"refs/tags/cdeck/1-x": "a1"}
     after = {"refs/tags/cdeck/1-x": "a2"}
