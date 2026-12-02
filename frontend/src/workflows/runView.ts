@@ -228,3 +228,46 @@ export function answerToSend(
   if (picked === null || !offered.includes(picked)) return { error: 'Pick one of the answers.' }
   return { answer: picked, note: note.trim() || null }
 }
+
+type RefChangeSource = { ref: string; old: string | null; new: string | null }
+
+/** One ref's change as the dock lists it: what happened to it, and its old and new value. */
+export type RefChangeLine = {
+  ref: string
+  kind: 'created' | 'deleted' | 'moved'
+  old: string | null
+  new: string | null
+}
+
+/** What Accept shows: the Step it carries the Run past and each ref that changed. */
+export type AcceptOffer = { stepKey: string; changes: RefChangeLine[] }
+
+/**
+ * Accept is offered only for a Run whose Step failed solely because branches or tags changed (the
+ * reason `refs_changed`): not for a change of nested Agent configuration, nor for any other
+ * failure. Null otherwise.
+ */
+export function acceptOffer(run: {
+  state: string
+  steps: { key: string; state: string; failure_reason?: string | null; ref_changes?: RefChangeSource[] | null }[]
+}): AcceptOffer | null {
+  if (run.state !== 'failed') return null
+  const step = run.steps.find((s) => s.state === 'failed')
+  if (!step || step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
+  return {
+    stepKey: step.key,
+    changes: step.ref_changes.map((change) => ({
+      ref: change.ref,
+      kind: change.old === null ? 'created' : change.new === null ? 'deleted' : 'moved',
+      old: change.old,
+      new: change.new,
+    })),
+  }
+}
+
+/** The notice for a Run that reached a step that changes files, or null for one that did not. */
+export function reviewNotice(run: { reached_file_changing_step: boolean }): string | null {
+  return run.reached_file_changing_step
+    ? "Review this Run's code like a stranger's pull request: an Agent that read an Issue wrote it."
+    : null
+}

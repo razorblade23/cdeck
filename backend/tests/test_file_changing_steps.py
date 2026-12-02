@@ -207,10 +207,20 @@ def test_the_cap_counts_read_only_steps_too_and_the_oldest_queued_run_goes_first
 
 
 def test_the_cap_is_a_setting(
-    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+    client: TestClient,
+    parallel: dict,
+    session_host: FakeSessionHost,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
 ) -> None:
     write_workflow(workflows, "build", BUILD, projects=parallel["name"])
     first, second = two_tasks(client, parallel)
+    # Each Task has its Worktree already: a branch made for one while the other's step runs would
+    # be a change of a branch, which fails that step (ADR-0013).
+    for task in (first, second):
+        started(client, task["id"])
+        session_host.end(task["id"])
     gate = script(claude, tmp_path, held=True)
     client.app.state.runs._agent_step_limit = 2
 

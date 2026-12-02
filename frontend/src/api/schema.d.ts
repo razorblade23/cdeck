@@ -684,6 +684,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Run
+         * @description Accept the branch and tag changes a failed Step made and carry the Run on, which is an
+         *     Approval. Only for a Step that failed solely because branches or tags changed.
+         */
+        post: operations["accept_run_api_runs__run_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/answer": {
         parameters: {
             query?: never;
@@ -1202,6 +1223,22 @@ export interface components {
             /** Turns */
             turns?: number | null;
         };
+        /**
+         * RefChangeRead
+         * @description A branch or tag that changed while a step ran: None where it did not exist, or is gone.
+         */
+        RefChangeRead: {
+            /** Ref */
+            ref: string;
+            /** Old */
+            old: string | null;
+            /** New */
+            new: string | null;
+        };
+        /** RunAccept */
+        RunAccept: {
+            approved?: components["schemas"]["ApprovedIssue"] | null;
+        };
         /** RunAnswer */
         RunAnswer: {
             /** Answer */
@@ -1243,6 +1280,8 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;
+            /** Reached File Changing Step */
+            reached_file_changing_step: boolean;
         };
         /** RunRetry */
         RunRetry: {
@@ -1325,6 +1364,10 @@ export interface components {
             failure_reason: string | null;
             /** Failure Message */
             failure_message: string | null;
+            /** Ref Changes */
+            ref_changes: components["schemas"]["RefChangeRead"][] | null;
+            /** Accepted */
+            accepted: boolean;
             /**
              * Started At
              * Format: date-time
@@ -2869,6 +2912,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunRetry"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_run_api_runs__run_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunAccept"];
             };
         };
         responses: {

@@ -13,7 +13,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.routers.deps import GitHubDep, RunsDep, SessionDep
 from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.runs import waiting_gate
+from cdeck.workflows.runs import reached_file_changing_step, waiting_gate
 
 router = APIRouter(tags=["runs"])
 
@@ -67,6 +67,14 @@ class AttemptRead(BaseModel):
     finished_at: datetime | None
 
 
+class RefChangeRead(BaseModel):
+    """A branch or tag that changed while a step ran: None where it did not exist, or is gone."""
+
+    ref: str
+    old: str | None
+    new: str | None
+
+
 class StepRead(BaseModel):
     id: int
     key: str
@@ -79,6 +87,9 @@ class StepRead(BaseModel):
     took_otherwise: bool
     failure_reason: str | None
     failure_message: str | None
+    # The branches and tags a file-changing step changed, which Accept shows; kept once accepted.
+    ref_changes: list[RefChangeRead] | None
+    accepted: bool
     started_at: datetime
     finished_at: datetime | None
     attempts: list[AttemptRead]
@@ -118,6 +129,9 @@ class RunRead(BaseModel):
     finished_at: datetime | None
     steps: list[StepRead]
     gate: GateRead | None
+    # Whether the Run reached a step that may change files: the drawer then tells the user to
+    # review the code like a stranger's pull request (ADR-0013).
+    reached_file_changing_step: bool
 
 
 class EventsRead(BaseModel):
@@ -127,7 +141,7 @@ class EventsRead(BaseModel):
 
 
 def read_run(db: Session, run: Run) -> RunRead:
-    steps = db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     reads = []
     for step in steps:
         attempts = db.exec(
@@ -143,7 +157,12 @@ def read_run(db: Session, run: Run) -> RunRead:
     if (found := waiting_gate(db, run)) is not None:
         step, definition, message = found
         gate = GateRead(step_key=step.key, message=message, answers=definition["answers"])
-    return RunRead(**run.model_dump(), steps=reads, gate=gate)
+    return RunRead(
+        **run.model_dump(),
+        steps=reads,
+        gate=gate,
+        reached_file_changing_step=reached_file_changing_step(run, steps),
+    )
 
 
 def _get_run(db: Session, run_id: int) -> Run:
@@ -206,6 +225,20 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
         body.limits.model_dump(exclude_none=True),
         _approved(body.approved),
     )
+    return read_run(session, _get_run(session, run_id))
+
+
+class RunAccept(BaseModel):
+    # Needed for a Linked Task, as at Dispatch, since Accepting is an Approval too.
+    approved: ApprovedIssue | None = None
+
+
+@router.post("/runs/{run_id}/accept", response_model=RunRead)
+def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHubDep, runs: RunsDep):
+    """Accept the branch and tag changes a failed Step made and carry the Run on, which is an
+    Approval. Only for a Step that failed solely because branches or tags changed.
+    """
+    runs.accept(session, github, run_id, _approved(body.approved))
     return read_run(session, _get_run(session, run_id))
 
 

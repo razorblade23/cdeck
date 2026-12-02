@@ -1,0 +1,76 @@
+"""The checks made after a step that changes files: branches, tags and nested Agent configuration
+(ADR-0013), as pure comparisons over snapshots.
+"""
+
+from pathlib import Path
+
+from cdeck.workflows import checks
+
+
+def test_a_moved_created_and_deleted_ref_are_each_reported_with_old_and_new() -> None:
+    before = {"refs/heads/main": "a1", "refs/tags/v1": "t1", "refs/heads/old": "o1"}
+    after = {"refs/heads/main": "a2", "refs/tags/v1": "t1", "refs/tags/v2": "t2"}
+
+    found = checks.ref_changes(before, after, own_branch=None)
+
+    assert found == [
+        {"ref": "refs/heads/main", "old": "a1", "new": "a2"},
+        {"ref": "refs/heads/old", "old": "o1", "new": None},
+        {"ref": "refs/tags/v2", "old": None, "new": "t2"},
+    ]
+
+
+def test_the_tasks_own_branch_may_move() -> None:
+    before = {"refs/heads/cdeck/1-x": "a1", "refs/heads/main": "m"}
+    after = {"refs/heads/cdeck/1-x": "a2", "refs/heads/main": "m"}
+
+    assert checks.ref_changes(before, after, own_branch="cdeck/1-x") == []
+
+
+def test_a_tag_of_the_same_name_as_the_own_branch_is_still_watched() -> None:
+    before = {"refs/tags/cdeck/1-x": "a1"}
+    after = {"refs/tags/cdeck/1-x": "a2"}
+
+    assert len(checks.ref_changes(before, after, own_branch="cdeck/1-x")) == 1
+
+
+def write(top: Path, name: str, text: str = "x") -> None:
+    (top / name).parent.mkdir(parents=True, exist_ok=True)
+    (top / name).write_text(text)
+
+
+def test_nested_configuration_is_found_below_the_top_only(tmp_path: Path) -> None:
+    write(tmp_path, ".claude/settings.json")
+    write(tmp_path, ".mcp.json")
+    write(tmp_path, "pkg/.mcp.json")
+    write(tmp_path, "pkg/sub/.claude/commands/x.md")
+    write(tmp_path, "pkg/readme.md")
+    write(tmp_path, ".git/.claude/x")
+
+    assert sorted(checks.nested_configuration(tmp_path)) == [
+        "pkg/.mcp.json",
+        "pkg/sub/.claude/commands/x.md",
+    ]
+
+
+def test_new_and_changed_and_removed_nested_configuration_are_reported(tmp_path: Path) -> None:
+    write(tmp_path, "a/.mcp.json", "one")
+    write(tmp_path, "b/.mcp.json", "one")
+    write(tmp_path, "c/.claude/x.md", "one")
+    before = checks.nested_configuration(tmp_path)
+    write(tmp_path, "a/.mcp.json", "two")
+    write(tmp_path, "d/.claude/new.md", "new")
+    (tmp_path / "c/.claude/x.md").unlink()
+
+    assert checks.configuration_changes(before, checks.nested_configuration(tmp_path)) == [
+        "a/.mcp.json",
+        "c/.claude/x.md",
+        "d/.claude/new.md",
+    ]
+
+
+def test_nothing_changed_reports_nothing(tmp_path: Path) -> None:
+    write(tmp_path, "a/.mcp.json")
+    snapshot = checks.nested_configuration(tmp_path)
+
+    assert checks.configuration_changes(snapshot, checks.nested_configuration(tmp_path)) == []
