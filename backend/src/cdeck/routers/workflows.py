@@ -11,7 +11,7 @@ router = APIRouter(tags=["workflows"])
 
 
 class WorkflowRead(BaseModel):
-    id: str  # the file name without `.yaml`
+    id: str  # the file name without `.yaml` or `.yml`
     name: str
     description: str | None
     usable: bool

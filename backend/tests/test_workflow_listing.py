@@ -11,6 +11,7 @@ from test_sync import REPO
 from test_tasks import make_task
 from workflow_helpers import (
     CHANGES_FILES,
+    MINIMAL,
     WITH_ISSUE_REFERENCE,
     WITH_ISSUE_STEP,
     listed,
@@ -190,3 +191,46 @@ def test_the_json_schema_is_published(client: TestClient) -> None:
     schema = response.json()
     assert schema["$schema"].startswith("https://json-schema.org/")
     assert schema["required"] == ["version", "projects", "steps"]
+
+
+def test_a_file_named_yml_is_a_workflow_and_can_be_dispatched_from_its_sheet(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "x", MINIMAL, ".yml", name="Ex", projects="mine")
+    task = make_task(client, project["id"])
+
+    [entry] = listed(client, task["id"])
+    sheet = client.get(f"/api/tasks/{task['id']}/workflows/x/sheet")
+
+    assert (entry["id"], entry["name"], entry["usable"]) == ("x", "Ex", True)
+    assert sheet.status_code == 200, sheet.text
+    assert client.get(f"/api/tasks/{task['id']}/workflows/nope/sheet").status_code == 404
+
+
+def test_an_invalid_yml_file_is_listed_as_unusable_with_its_reason(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    write_workflow(workflows, "flow", "version: 1\nprojects: [mine]\nsteps: oops\n", ".yml")
+
+    [entry] = listed(client, task["id"])
+
+    assert entry["id"] == "flow"
+    assert entry["usable"] is False
+    assert "steps" in entry["unusable_reason"]
+
+
+def test_where_both_extensions_exist_only_the_yaml_file_is_read_and_the_id_is_listed_once(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    write_workflow(workflows, "x", MINIMAL, ".yml", name="From yml", projects="mine")
+    write_workflow(workflows, "x", MINIMAL, ".yaml", name="From yaml", projects="mine")
+    write_workflow(workflows, "a", MINIMAL, ".yml", name="A", projects="mine")
+
+    entries = listed(client, task["id"])
+
+    assert [(e["id"], e["name"]) for e in entries] == [("a", "A"), ("x", "From yaml")]

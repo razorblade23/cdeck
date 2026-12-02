@@ -37,7 +37,7 @@ class Run(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     task_id: int = Field(foreign_key="task.id", index=True)
-    workflow_id: str  # the file name without `.yaml`
+    workflow_id: str  # the file name without `.yaml` or `.yml`
     workflow_name: str
     # The Workflow file as it was read at Dispatch, parsed.
     workflow: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
