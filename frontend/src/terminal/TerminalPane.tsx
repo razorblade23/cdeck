@@ -5,6 +5,7 @@ import { ImageNotice } from './ImageNotice'
 import { KeyBar } from './KeyBar'
 import { SelectText } from './SelectText'
 import { BACKGROUND, TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
+import { EMPTY_SCREEN_TEXT, type ScreenText } from './unwrap'
 import { useImagePaste } from './useImagePaste'
 import { useStickyCtrl } from './useStickyCtrl'
 
@@ -37,7 +38,7 @@ export function TerminalPane({
   const ctrl = useStickyCtrl(!touch || keysDisabled)
   const images = useImagePaste(ref, screen.taskId, screen.readOnly)
   // What was on the screen as Select text was tapped, while that is shown.
-  const [selectable, setSelectable] = useState<string | null>(null)
+  const [selectable, setSelectable] = useState<ScreenText | null>(null)
 
   return (
     <>
@@ -87,11 +88,11 @@ export function TerminalPane({
           }}
           onSelectText={() => {
             ctrl.disarm()
-            setSelectable(ref.current?.readText() ?? '')
+            setSelectable(ref.current?.readText() ?? EMPTY_SCREEN_TEXT)
           }}
         />
       )}
-      {selectable !== null && <SelectText text={selectable} onClose={() => setSelectable(null)} />}
+      {selectable !== null && <SelectText {...selectable} onClose={() => setSelectable(null)} />}
     </>
   )
 }
