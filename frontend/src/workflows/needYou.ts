@@ -27,3 +27,13 @@ export function needYouRows(runs: NeedingSource[]) {
     stateLabel: runStateLabel(run.state),
   }))
 }
+
+/**
+ * The badge on the Workflows header entry: the count of Runs At a Gate among those needing you, or
+ * `null` at zero (or before the list is read), when there is no badge.
+ */
+export function gateBadge(runs: NeedingSource[] | undefined) {
+  const n = runs?.filter((run) => run.state === 'at_gate').length ?? 0
+  if (n === 0) return null
+  return { text: String(n), label: `${n} ${n === 1 ? 'Run' : 'Runs'} At a Gate` }
+}
