@@ -93,7 +93,7 @@ def read_all(project_names: Collection[str]) -> list[WorkflowFile]:
         for p in directory.glob(f"*{extension}"):
             if p.is_file() and not p.name.startswith("."):
                 paths.setdefault(p.name.removesuffix(extension), p)
-    return [read_path(paths[file_id], project_names) for file_id in sorted(paths)]
+    return [read_path(p, project_names) for p in sorted(paths.values(), key=lambda p: p.name)]
 
 
 def read(file_id: str, project_names: Collection[str]) -> WorkflowFile | None:
