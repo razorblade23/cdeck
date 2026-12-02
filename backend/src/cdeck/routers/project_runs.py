@@ -1,0 +1,83 @@
+"""A Project's Runs, for the Workflows page."""
+
+from datetime import datetime
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+from sqlmodel import col, select
+
+from cdeck.board.models import Task
+from cdeck.board.projects import get_project
+from cdeck.routers.deps import SessionDep
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run, Step, WaitingFor
+
+router = APIRouter(tags=["runs"])
+
+# How many finished Runs the list keeps, the most recent.
+FINISHED_LIMIT = 20
+
+_UNFINISHED_ORDER = {state: n for n, state in enumerate(("at_gate", "running", "queued"))}
+
+
+class ProjectRun(BaseModel):
+    run_id: int
+    task_id: int
+    task_title: str
+    workflow_id: str
+    workflow_name: str
+    state: str
+    step_key: str | None  # the Step it has reached last
+    created_at: datetime
+    finished_at: datetime | None
+    # Of a Queued Run: what it waits for, and when a Plan limit that holds it resets.
+    queued_for: WaitingFor | None
+    queued_reset: str | None
+    # Of a Queued Run: its place in the Queue, from 1, in the order the Runs will start. The one
+    # source of that order; None for a Run that is not Queued.
+    queue_position: int | None
+
+
+@router.get("/projects/{project_id}/runs", response_model=list[ProjectRun])
+def list_project_runs(project_id: int, session: SessionDep):
+    """The Project's Runs: those At a Gate, Running, then Queued (in the order they will run),
+    then the most recent finished ones, newest first.
+    """
+    get_project(session, project_id)
+    task_ids = col(Run.task_id).in_(select(Task.id).where(Task.project_id == project_id))
+    unfinished = list(
+        session.exec(
+            select(Run).where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids).order_by(Run.id)
+        )
+    )
+    unfinished.sort(key=lambda run: _UNFINISHED_ORDER[run.state])  # stable: oldest Run first
+    recent = session.exec(
+        select(Run)
+        .where(col(Run.state).not_in(UNFINISHED_RUN_STATES), task_ids)
+        .order_by(col(Run.id).desc())
+        .limit(FINISHED_LIMIT)
+    )
+    position = 0
+    reads = []
+    for run in [*unfinished, *recent]:
+        step = session.exec(
+            select(Step).where(Step.run_id == run.id).order_by(col(Step.position).desc())
+        ).first()
+        queued = run.state == "queued"
+        position += queued
+        reads.append(
+            ProjectRun(
+                run_id=run.id,
+                task_id=run.task_id,
+                task_title=run.task_title,
+                workflow_id=run.workflow_id,
+                workflow_name=run.workflow_name,
+                state=run.state,
+                step_key=step.key if step else None,
+                created_at=run.created_at,
+                finished_at=run.finished_at,
+                queued_for=step.waiting_for if step and queued else None,
+                queued_reset=step.waiting_reset if step and queued else None,
+                queue_position=position if queued else None,
+            )
+        )
+    return reads

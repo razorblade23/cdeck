@@ -786,6 +786,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Runs
+         * @description The Project's Runs: those At a Gate, Running, then Queued (in the order they will run),
+         *     then the most recent finished ones, newest first.
+         */
+        get: operations["list_project_runs_api_projects__project_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/workflows/{workflow_id}/sheet": {
         parameters: {
             query?: never;
@@ -1250,6 +1271,36 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** ProjectRun */
+        ProjectRun: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** State */
+            state: string;
+            /** Step Key */
+            step_key: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Queued For */
+            queued_for: ("cap" | "session" | "worktree" | "plan_limit") | null;
+            /** Queued Reset */
+            queued_reset: string | null;
+            /** Queue Position */
+            queue_position: number | null;
         };
         /** ProjectUpdate */
         ProjectUpdate: {
@@ -3246,6 +3297,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueChangeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_runs_api_projects__project_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRun"][];
                 };
             };
             /** @description Validation Error */
