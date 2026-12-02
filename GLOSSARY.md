@@ -191,6 +191,10 @@ _Avoid_: Active Run
 Said of a Run, or its Agent step, that is waiting for its turn to run, or for the Plan limits to fall below the threshold you set.
 _Avoid_: Pending, waiting
 
+**Queue**:
+A Project's Queued Runs, in the order they will run. It is not the Next Column.
+_Avoid_: Backlog, task queue
+
 **At a Gate**:
 Said of a Run that has reached a Gate and awaits your Answer.
 _Avoid_: Waiting on you (which is about a Session), paused
