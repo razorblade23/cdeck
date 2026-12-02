@@ -161,7 +161,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
         >
           {/* In the phone layout, on a line of its own among the controls. */}
           {!slim && (
-            <UsageReadout taskId={taskId} style={narrow ? { flexBasis: '100%' } : undefined} />
+            <UsageReadout taskId={taskId} style={narrow ? { flexBasis: '100%' } : { flex: '1 1 0', minWidth: 0 }} />
           )}
           <ReadOnlyToggle
             readOnly={readOnly}

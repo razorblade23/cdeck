@@ -34,6 +34,7 @@ USAGE = "@cdeck_usage"
 WINDOWS = ("five_hour", "seven_day")
 MAX_PERCENTAGE = 1000  # past which a figure is nonsense
 MAX_TIME = 1e11  # Unix time far enough off to be nonsense
+MAX_MODEL_LENGTH = 100  # of a model's name, past which it is nonsense
 
 TMUX_TIMEOUT_SECONDS = 2
 
@@ -59,6 +60,7 @@ class UsageRecord(TypedDict):
     context: int | None  # whole percent used; None while unknown
     five_hour: LimitRecord | None  # None until the Session reports the window
     seven_day: LimitRecord | None
+    model: str | None  # the name of the model in use; None while unknown
 
 
 class SavedExchange(TypedDict):
@@ -99,8 +101,10 @@ def decode_state(value: str) -> tuple[SessionState, float] | None:
 
 
 def encode_usage(record: UsageRecord) -> str:
-    """The value of the `USAGE` option."""
-    return json.dumps(record, separators=(",", ":"))
+    """The value of the `USAGE` option. It holds no space, as the Session host reads it among
+    others in a line split at spaces; a model's name may have some, which are escaped.
+    """
+    return json.dumps(record, separators=(",", ":")).replace(" ", "\\u0020")
 
 
 def decode_usage(value: str) -> UsageRecord | None:
@@ -118,6 +122,7 @@ def decode_usage(value: str) -> UsageRecord | None:
         context=None if context is None else whole_percentage(context),
         five_hour=None,
         seven_day=None,
+        model=model_name(found.get("model")),  # absent from records of older versions
     )
     for window in WINDOWS:
         record[window] = _recorded_limit(found.get(window))
@@ -133,6 +138,13 @@ def _recorded_limit(recorded: object) -> LimitRecord | None:
     if used is None or resets_at is None or reported_at is None:
         return None
     return LimitRecord(used=whole_percentage(used), resets_at=resets_at, reported_at=reported_at)
+
+
+def model_name(value: object) -> str | None:
+    """The value, if it is a sensible name for a model: a short string with something in it."""
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MODEL_LENGTH:
+        return None
+    return value.strip() if value.isprintable() else None
 
 
 def number_up_to(value: object, most: float) -> float | None:

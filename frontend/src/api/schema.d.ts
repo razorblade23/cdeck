@@ -1683,6 +1683,8 @@ export interface components {
             context_percentage: number | null;
             five_hour: components["schemas"]["LimitUseRead"] | null;
             seven_day: components["schemas"]["LimitUseRead"] | null;
+            /** Model */
+            model?: string | null;
         };
         /** ValidationError */
         ValidationError: {

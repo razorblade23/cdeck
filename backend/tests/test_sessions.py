@@ -66,7 +66,7 @@ def test_a_session_is_listed_with_the_usage_it_has_reported(
     task = make_task(client, make_project(client, tmp_path)["id"], "a")
     started(client, task["id"])
     five_hour = LimitUse(23, resets_at=day(3), reported_at=day(2))
-    session_host.report_usage(task["id"], Usage(8, five_hour=five_hour))
+    session_host.report_usage(task["id"], Usage(8, five_hour=five_hour, model="Opus 4.1"))
 
     [session] = listed(client)
 
@@ -78,6 +78,7 @@ def test_a_session_is_listed_with_the_usage_it_has_reported(
             "reported_at": "2026-01-02T00:00:00Z",
         },
         "seven_day": None,
+        "model": "Opus 4.1",
     }
 
 

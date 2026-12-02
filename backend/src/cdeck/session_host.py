@@ -90,6 +90,7 @@ class Usage:
     context_percentage: int | None = None  # of the context window; None while unknown
     five_hour: LimitUse | None = None  # None until the Session reports the window
     seven_day: LimitUse | None = None
+    model: str | None = None  # the name of the model in use; None while unknown
 
 
 @dataclass(frozen=True)
@@ -917,7 +918,12 @@ def _reported_usage(recorded: str) -> Usage | None:
     found = reporting.decode_usage(recorded)
     if found is None:
         return None
-    return Usage(found["context"], _limit_use(found["five_hour"]), _limit_use(found["seven_day"]))
+    return Usage(
+        found["context"],
+        _limit_use(found["five_hour"]),
+        _limit_use(found["seven_day"]),
+        found["model"],
+    )
 
 
 def _limit_use(found: reporting.LimitRecord | None) -> LimitUse | None:

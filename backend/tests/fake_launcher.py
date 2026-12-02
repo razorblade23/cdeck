@@ -23,7 +23,7 @@ with reporting.own_session(tmux) as found:
     reporting.save_prompt(destination, " ".join(prompt))
     reporting.save_exchange(destination, "stand-in reply")
     limit = reporting.LimitRecord(used=7, resets_at=2000000000, reported_at=1900000000)
-    usage = reporting.UsageRecord(context=42, five_hour=limit, seven_day=None)
+    usage = reporting.UsageRecord(context=42, five_hour=limit, seven_day=None, model="Stand-in 1")
     reporting.set_options(
         tmux,
         session,
