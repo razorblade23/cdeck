@@ -127,6 +127,9 @@ class RunRead(BaseModel):
     task_title: str
     issue_number: int | None
     issue_url: str | None
+    # Set where a Trigger began the Run: its label, and when Sync saw the label gained.
+    trigger_label: str | None
+    trigger_detected_at: datetime | None
     created_at: datetime
     finished_at: datetime | None
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.

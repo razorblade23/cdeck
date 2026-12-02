@@ -1,0 +1,489 @@
+"""Label Triggers in Sync (ADR-0018): which label gains begin a Run, and which never do."""
+
+from pathlib import Path
+
+import pytest
+from fake_github import FakeGitHub
+from fastapi.testclient import TestClient
+from helpers import moved
+from run_helpers import finished
+from test_projects import make_project
+from test_sync import REPO, sync
+from test_tasks import board
+from workflow_helpers import listed, write_workflow
+
+GATE = """\
+version: 1
+name: {name}
+projects: [mine]
+trigger: {{label: {label}{enabled}}}
+steps:
+  - id: ask
+    type: gate
+    message: Go?
+    answers: [go, no]
+"""
+
+LABELLING = """\
+version: 1
+projects: [mine]
+steps:
+  - id: label
+    type: issue
+    add: [{label}]
+"""
+
+
+def triggered(
+    workflows: Path, file_id: str, label: str = "needs-triage", enabled: bool | None = None
+) -> None:
+    switch = "" if enabled is None else f", enabled: {str(enabled).lower()}"
+    write_workflow(workflows, file_id, GATE, name=file_id, label=label, enabled=switch)
+
+
+def synced_project(client: TestClient, github: FakeGitHub, tmp_path: Path, *issues: int) -> dict:
+    """A Project that has had its first Sync with these open Issues, which have no labels."""
+    for number in issues:
+        github.open_issue(REPO, number, f"issue {number}")
+    project = make_project(client, tmp_path, "mine", github_repo=REPO)
+    sync(client, project["id"])
+    return project
+
+
+def label(github: FakeGitHub, number: int, *names: str) -> None:
+    """Add labels the way you do on GitHub, outside cdeck."""
+    now = github.labels_of(REPO, number)
+    github.edit_issue(REPO, number, labels=(*now, *names))
+
+
+def unlabel(github: FakeGitHub, number: int, name: str) -> None:
+    github.edit_issue(
+        REPO, number, labels=tuple(x for x in github.labels_of(REPO, number) if x != name)
+    )
+
+
+def runs_of(client: TestClient, project: dict) -> list[dict]:
+    """Every Run on the Project's Tasks, oldest first."""
+    state = board(client, project["id"])
+    tasks = [t for column in ("now", "next", "later", "done") for t in state[column]]
+    runs = [r for t in tasks for r in client.get(f"/api/tasks/{t['id']}/runs").json()]
+    return sorted(runs, key=lambda r: r["id"])
+
+
+def task_of(client: TestClient, project: dict, number: int) -> dict:
+    state = board(client, project["id"])
+    [task] = [
+        t
+        for column in ("now", "next", "later", "done")
+        for t in state[column]
+        if t["issue_number"] == number
+    ]
+    return task
+
+
+def notes_of(client: TestClient, task_id: int) -> list[dict]:
+    response = client.get(f"/api/tasks/{task_id}/trigger-notes")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# --- the file ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "complaint"),
+    [
+        ("trigger: {}", "label"),
+        ("trigger: {label: ''}", "label"),
+        ("trigger: {label: x, labels: [y]}", "labels"),
+        ("trigger: {label: x, enabled: sometimes}", "enabled"),
+        ("trigger: [x]", "trigger"),
+        ("triggers: [{label: x}]", "triggers"),
+    ],
+)
+def test_a_trigger_that_does_not_name_one_label_makes_the_file_unusable(
+    client: TestClient, tmp_path: Path, workflows: Path, line: str, complaint: str
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    (workflows / "bad.yaml").write_text(
+        f"version: 1\nprojects: [mine]\n{line}\n"
+        "steps:\n  - {id: ask, type: gate, message: Go, answers: [go]}\n"
+    )
+    task = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "t"}).json()
+
+    [entry] = listed(client, task["id"])
+
+    assert entry["usable"] is False
+    assert complaint in entry["unusable_reason"]
+
+
+def test_a_file_with_a_trigger_is_usable_and_lists_it(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    triggered(workflows, "a", "needs-triage")
+    triggered(workflows, "b", "other", enabled=False)
+    task = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "t"}).json()
+
+    by_id = {w["id"]: w for w in listed(client, task["id"])}
+
+    assert by_id["a"]["usable"] is True
+    assert (by_id["a"]["trigger_label"], by_id["a"]["trigger_state"]) == ("needs-triage", "live")
+    assert (by_id["b"]["trigger_label"], by_id["b"]["trigger_state"]) == ("other", "disabled")
+
+
+def test_two_enabled_workflows_naming_one_label_are_reported_clashing_and_can_be_dispatched(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    triggered(workflows, "a", "Needs-Triage")
+    triggered(workflows, "b", "needs-triage")
+    triggered(workflows, "c", "needs-triage", enabled=False)  # off: no part in a clash
+    task = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "t"}).json()
+
+    by_id = {w["id"]: w for w in listed(client, task["id"])}
+
+    assert by_id["a"]["trigger_state"] == "clashing"
+    assert by_id["b"]["trigger_state"] == "clashing"
+    assert by_id["c"]["trigger_state"] == "disabled"
+    response = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": "a"})
+    assert response.status_code == 201, response.text
+
+
+def test_clashing_workflows_neither_fire(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "a")
+    triggered(workflows, "b")
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+
+
+# --- gains ------------------------------------------------------------------------------------
+
+
+def test_a_label_you_add_begins_a_run_holding_the_issue_text_and_the_trigger(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    github.edit_issue(REPO, 1, body="It breaks.")
+    github.comment(REPO, 1, "Seen on 2.0", author="ann")
+    github.comment(REPO, 1, "spam", author="eve", hidden=True)
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    [run] = runs_of(client, project)
+    assert (run["workflow_id"], run["state"]) == ("triage", "at_gate")
+    assert run["trigger_label"] == "needs-triage"
+    assert run["trigger_detected_at"] is not None
+    assert run["issue_number"] == 1
+    detail = client.get(f"/api/runs/{run['id']}").json()
+    assert detail["trigger_label"] == "needs-triage"
+    changed = client.get(f"/api/runs/{run['id']}/issue-change").json()
+    assert changed == {"changed": False}  # the copy is the Issue's title, body and visible Comments
+
+
+def test_a_dispatched_run_records_no_trigger(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    task = task_of(client, project, 1)
+
+    response = client.post(
+        f"/api/tasks/{task['id']}/runs",
+        json={
+            "workflow_id": "triage",
+            "approved": {"title": "issue 1", "body": "", "comments": []},
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["trigger_label"] is None
+
+
+def test_a_label_already_stored_never_fires_even_when_the_trigger_comes_later(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    github.open_issue(REPO, 1, "issue 1", labels=("needs-triage",))
+    project = make_project(client, tmp_path, "mine", github_repo=REPO)
+    sync(client, project["id"])
+    triggered(workflows, "triage")  # enabled now, on an Issue that has carried the label since
+
+    sync(client, project["id"])
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+
+
+def test_the_first_sync_of_a_project_fires_nothing_but_a_later_new_issue_does(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    triggered(workflows, "triage")
+    github.open_issue(REPO, 1, "issue 1", labels=("needs-triage",))
+    project = make_project(client, tmp_path, "mine", github_repo=REPO)  # its first Sync
+    assert board(client, project["id"])["sync_status"]["last_synced_at"] is not None
+    assert runs_of(client, project) == []
+
+    github.open_issue(REPO, 2, "issue 2", labels=("needs-triage",))
+    sync(client, project["id"])
+
+    [run] = runs_of(client, project)
+    assert run["issue_number"] == 2
+
+
+def test_enabled_false_disables_the_trigger(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage", enabled=False)
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+
+
+def test_a_label_the_trigger_does_not_name_fires_nothing(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    label(github, 1, "bug")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+
+
+def test_an_invalid_file_has_no_live_trigger(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    (workflows / "bad.yaml").write_text(
+        "version: 1\nprojects: [mine]\ntrigger: {label: needs-triage}\nsteps: []\n"
+    )
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+
+
+# --- cdeck's own writes -----------------------------------------------------------------------
+
+
+def test_a_label_cdecks_own_issue_step_wrote_never_fires(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    github.define_labels(REPO, "needs-triage")
+    triggered(workflows, "triage")
+    write_workflow(workflows, "label", LABELLING, label="needs-triage")
+    task = task_of(client, project, 1)
+    response = client.post(
+        f"/api/tasks/{task['id']}/runs",
+        json={
+            "workflow_id": "label",
+            "approved": {"title": "issue 1", "body": "", "comments": []},
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    done = finished(client, response.json()["id"])
+
+    assert done["state"] == "completed"
+    assert github.labels_of(REPO, 1) == ("needs-triage",)
+    assert task_of(client, project, 1)["issue_labels"] == ["needs-triage"]  # a Sync followed
+    assert [r["workflow_id"] for r in runs_of(client, project)] == ["label"]
+    sync(client, project["id"])
+    assert [r["workflow_id"] for r in runs_of(client, project)] == ["label"]
+
+
+def test_a_label_you_add_after_cdecks_own_write_of_it_was_taken_in_fires(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    github.define_labels(REPO, "needs-triage")
+    triggered(workflows, "triage")
+    write_workflow(workflows, "label", LABELLING, label="needs-triage")
+    task = task_of(client, project, 1)
+    run = client.post(
+        f"/api/tasks/{task['id']}/runs",
+        json={"workflow_id": "label", "approved": {"title": "issue 1", "body": "", "comments": []}},
+    ).json()
+    finished(client, run["id"])
+    unlabel(github, 1, "needs-triage")
+    sync(client, project["id"])  # seen removed
+    label(github, 1, "needs-triage")  # now you add it
+
+    sync(client, project["id"])
+
+    assert [r["workflow_id"] for r in runs_of(client, project)] == ["label", "triage"]
+
+
+# --- repeats ----------------------------------------------------------------------------------
+
+
+def test_a_label_that_stays_on_fires_once_and_removing_and_adding_it_again_fires_again(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    label(github, 1, "needs-triage")
+    sync(client, project["id"])
+    [first] = runs_of(client, project)
+    client.post(f"/api/runs/{first['id']}/answer", json={"answer": "go"})
+    sync(client, project["id"])
+    sync(client, project["id"])
+    assert len(runs_of(client, project)) == 1
+
+    unlabel(github, 1, "needs-triage")
+    sync(client, project["id"])
+    label(github, 1, "needs-triage")
+    sync(client, project["id"])
+
+    assert [r["state"] for r in runs_of(client, project)] == ["completed", "at_gate"]
+
+
+# --- drops ------------------------------------------------------------------------------------
+
+
+def test_a_gain_on_a_task_with_an_unfinished_run_is_dropped_with_a_note_and_not_queued(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    label(github, 1, "needs-triage")
+    sync(client, project["id"])
+    [first] = runs_of(client, project)
+    unlabel(github, 1, "needs-triage")
+    sync(client, project["id"])
+    label(github, 1, "needs-triage")  # again, while the first Run is At a Gate
+
+    sync(client, project["id"])
+
+    assert [r["id"] for r in runs_of(client, project)] == [first["id"]]
+    task = task_of(client, project, 1)
+    [note] = notes_of(client, task["id"])
+    assert (note["label"], note["reason"]) == ("needs-triage", "already_has_a_run")
+    # Not queued: the Run ends, nothing begins from the dropped gain.
+    client.post(f"/api/runs/{first['id']}/answer", json={"answer": "go"})
+    sync(client, project["id"])
+    assert [r["id"] for r in runs_of(client, project)] == [first["id"]]
+
+
+def test_a_note_is_dismissed_and_gone(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    triggered(workflows, "other", "second")
+    label(github, 1, "needs-triage", "second")  # two at once, on one Task: one begins, one drops
+    sync(client, project["id"])
+    task = task_of(client, project, 1)
+    [note] = notes_of(client, task["id"])
+
+    assert client.delete(f"/api/trigger-notes/{note['id']}").status_code == 204
+
+    assert notes_of(client, task["id"]) == []
+    assert client.delete(f"/api/trigger-notes/{note['id']}").status_code == 404
+
+
+def test_a_gain_on_a_task_in_done_is_dropped_with_a_note(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    task = task_of(client, project, 1)
+    moved(client, task["id"], "done")
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+    [note] = notes_of(client, task["id"])
+    assert note["reason"] == "task_done"
+
+
+def test_a_gain_whose_workflow_cannot_be_dispatched_is_dropped_with_its_reason(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    write_workflow(
+        workflows,
+        "build",
+        "version: 1\nprojects: [mine]\ntrigger: {label: build}\n"
+        "steps:\n  - {id: b, type: agent, prompt: Build it.}\n",
+    )  # it changes files, and Parallel Sessions are off
+    label(github, 1, "build")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+    [note] = notes_of(client, task_of(client, project, 1)["id"])
+    assert note["reason"] == "workflow_unusable"
+    assert "Parallel Sessions" in note["message"]
+
+
+# --- many at once, downtime ---------------------------------------------------------------------
+
+
+def test_every_match_gets_its_own_run_queued_in_issue_number_order(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 3, 1, 2)
+    triggered(workflows, "triage")
+    for number in (3, 1, 2):
+        label(github, number, "needs-triage")
+
+    sync(client, project["id"])
+
+    runs = runs_of(client, project)
+    assert [r["issue_number"] for r in runs] == [1, 2, 3]
+    assert [r["trigger_label"] for r in runs] == ["needs-triage"] * 3
+
+
+def test_a_gain_seen_after_failed_syncs_still_fires_with_the_text_as_read_at_detection(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    label(github, 1, "needs-triage")
+    github.failure = "GitHub is down"
+    sync(client, project["id"])
+    sync(client, project["id"])
+    assert runs_of(client, project) == []
+    github.failure = None
+    github.edit_issue(REPO, 1, title="Renamed", body="Late text")
+
+    sync(client, project["id"])
+
+    [run] = runs_of(client, project)
+    assert run["task_title"] == "Renamed"
+    github.edit_issue(REPO, 1, title="Edited after")
+    assert client.get(f"/api/runs/{run['id']}").json()["task_title"] == "Renamed"
+
+
+def test_a_gain_whose_comments_cannot_be_read_waits_for_the_next_sync(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    label(github, 1, "needs-triage")
+    github.during_fetch = lambda: setattr(github, "failure", "comments unreadable")
+
+    assert sync(client, project["id"])["last_error"] is None  # the Sync itself went well
+    assert runs_of(client, project) == []
+    github.failure = None
+    sync(client, project["id"])
+
+    [run] = runs_of(client, project)
+    assert run["trigger_label"] == "needs-triage"
+    assert task_of(client, project, 1)["issue_labels"] == ["needs-triage"]

@@ -36,6 +36,8 @@ def test_a_valid_file_is_listed_for_a_task_of_a_project_it_names_and_not_for_oth
             "description": None,
             "usable": True,
             "unusable_reason": None,
+            "trigger_label": None,
+            "trigger_state": None,
         }
     ]
     assert listed(client, other_task["id"]) == []

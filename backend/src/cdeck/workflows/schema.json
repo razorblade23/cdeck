@@ -17,6 +17,20 @@
       "items": { "type": "string", "minLength": 1 },
       "description": "The Projects, by name, that the Workflow is offered for. There is no 'all'."
     },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A label you add to an Issue of the Project that begins a Run, unless the Task has an unfinished Run (ADR-0018)."
+        },
+        "enabled": { "type": "boolean", "description": "True unless said." }
+      },
+      "description": "Begins a Run when an Issue gains the label. One label; cdeck's own label writes never count."
+    },
     "grants": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/grant" },
