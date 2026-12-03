@@ -112,17 +112,19 @@ def read(file_id: str, project_names: Collection[str]) -> WorkflowFile | None:
 
 def read_path(path: Path, project_names: Collection[str]) -> WorkflowFile:
     file_id = path.stem
+    # Told before anything wrong with the content, as a renaming is needed whatever it holds.
+    name_problem = _name_problem(file_id)
     try:
         document = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
-        return _invalid(file_id, None, f"The file can't be read as YAML: {_first_line(error)}")
+        problem = f"The file can't be read as YAML: {_first_line(error)}"
+        return _invalid(file_id, None, name_problem or problem)
     if not isinstance(document, dict):
-        return _invalid(
-            file_id, None, "The file must be a mapping with `version`, `projects` and `steps`."
-        )
+        problem = "The file must be a mapping with `version`, `projects` and `steps`."
+        return _invalid(file_id, None, name_problem or problem)
 
     if (
-        (problem := _name_problem(file_id))
+        (problem := name_problem)
         or (problem := _schema_problem(document))
         or (problem := _meaning_problem(document, project_names))
     ):

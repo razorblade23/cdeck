@@ -279,3 +279,14 @@ def test_a_dot_underscore_or_hyphen_after_the_first_character_leaves_a_file_usab
     assert entry["usable"] is True
     response = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": entry["id"]})
     assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize("text", ["version: [", "just text"])
+def test_a_badly_named_file_that_cannot_be_read_is_still_told_to_be_renamed(
+    client: TestClient, workflows: Path, text: str
+) -> None:
+    (workflows / "my triage.yaml").write_text(text)
+
+    [entry] = client.get("/api/workflows").json()
+
+    assert "Rename the file" in entry["unusable_reason"]
