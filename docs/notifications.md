@@ -1,0 +1,59 @@
+# Notifications
+
+cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. It sends one when a Session starts [waiting on you](sessions.md#waiting-on-you), and a test one when you ask.
+
+## Enabling
+
+Notifications are off until you enable them, in each browser you want them in. There are no keys, accounts or settings to set up.
+
+1. Open cdeck at `localhost` on its own machine, or over HTTPS, such as through [`tailscale serve`](setup.md#over-tailscale-with-https). Browsers allow no web push over plain HTTP to another machine.
+2. Press **Notifications: off** in the header (in the [phone layout](phone.md#phone-layout), open **Menu**), then **Enable notifications**, and allow them when the browser asks.
+3. Press **Send test notification**. It shows even though you are looking at cdeck.
+
+**Disable notifications**, in the same place, turns them off for that browser. If enabling is unavailable or fails, the same place says why.
+
+"Each browser" means each browser profile and address: `localhost` and the Tailscale address count as two, and so do two browsers on one device. Each gets its own Notifications, and looking at cdeck in one neither quiets nor clears the other.
+
+## What notifies
+
+Each enabled browser gets a Notification when a Session of any Project becomes **Needs input** or **Ready** and stays so for 10 seconds. It reads like **Needs input · Fix login redirect**, with the Project's name beneath. The message holds the state, the Task's id and title and the Project's name, with a very long title or name shortened, and nothing else of the work: no question and no reply.
+
+- Each wait is told of once. A move between Needs input and Ready notifies again; a further prompt while the Session still reads Needs input doesn't, and neither does going back to **Working**.
+- A Session that ends, or moves on, within the 10 seconds sends nothing.
+- A browser stays quiet about Sessions while a cdeck window in it is visible and focused. A window that is visible but not focused, such as one on a second monitor while you type elsewhere, does not quiet it, and neither does looking at the Session with `tmux attach`. What a browser kept quiet about is not shown after you switch away. Your other browsers are notified all the same, and the test Notification always shows.
+- Sessions already waiting when cdeck starts send nothing, nor do changes made while it was down. After tmux has been unqueryable for a while, nothing is sent a second time.
+- A push service keeps a message for an hour for a browser it can't reach, then drops it. A newer message about a Task replaces one still undelivered. While one is still being sent to a browser, only the newest of those that follow it about that Task is sent after it.
+- A send that fails is logged and not retried.
+- A Notification follows the [Session state](sessions.md#session-state), so it can be missing or out of date where that misleads, and a Session that reports nothing sends none.
+
+`CDECK_NOTIFICATION_DELAY_SECONDS` changes the 10 seconds, to anything above 0 and up to 3600.
+
+## Replacing, tapping and clearing
+
+- A browser shows at most one Notification about each Task. A newer one replaces it and gets your attention again.
+- Tapping one about a Session brings an open cdeck window forward and takes it to that Task's [Terminal](terminal.md#terminal) page without reloading, or opens a window there if none is open. Of several, it picks the focused one, else a visible one. A window that leaves another page for it loses what was typed there and not saved. If the Session has ended meanwhile, you see what that page shows without one.
+- Tapping a test Notification brings an open cdeck window forward as it is, or opens the board.
+- Loading cdeck in a focused window, or coming back to one, clears all of that browser's Notifications. A window that is only visible clears nothing. One answered elsewhere, such as in another browser or with `tmux attach`, stays until you open or come back to cdeck in that browser, or dismiss it.
+
+## Supported browsers
+
+| Browser | Support |
+| --- | --- |
+| Firefox and Brave on the desktop, Chrome and Brave on Android | Supported |
+| Firefox on Android, and every other browser | Best effort |
+
+- **Brave on the desktop** needs **Use Google services for push messaging** switched on in `brave://settings/privacy`. Without it, enabling fails.
+- A **desktop browser that is fully closed** should be expected to receive nothing.
+- **Brave on Android** relies on Google Play Services, and delivery with it closed is unconfirmed. Android may delay messages to save battery, and a force-stopped browser probably receives nothing.
+- Private windows may not support web push.
+- **Safari** and **iOS web apps**, best effort like the rest, require every push to show something, as far as is known (untested). [Staying quiet](#what-notifies) while cdeck is focused may then lead them to drop the subscription or the permission. If Notifications stop there, enable them again.
+
+## What turns them off
+
+Besides **Disable notifications**: blocking notifications for the site in the browser's settings or resetting that permission, or clearing the site's data. Allowing them again does not turn them back on: enable them again in cdeck. A push service that says a browser's subscription is gone has cdeck forget it, at the next send. An enabled browser registers itself again each time cdeck loads in it, so a changed subscription is picked up then.
+
+For every browser at once, `CDECK_SESSION_WATCH_ENABLED=false` turns off the Notifications about Sessions, as it stops the [checks of tmux](board.md#live-updates) they come from. The test one still works.
+
+## What leaves your machine
+
+Messages go through the push service of the browser's vendor, so cdeck needs outbound internet access to send them. They are encrypted for your browser: the service sees when a message goes and to which browser, not what it says. cdeck gives push services the placeholder contact `mailto:notifications@example.com`, nothing about you. It keeps its own signing key pair and the subscriptions in its database.

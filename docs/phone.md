@@ -1,0 +1,106 @@
+# Phone
+
+## Phone layout
+
+A window 600 px wide or narrower gets the **phone layout**: that takes in a phone held upright, and a narrow desktop window too. Only the width decides it, so a tablet or a phone held sideways gets whichever layout its width calls for, and widening or narrowing a window switches at once.
+
+In it the board's header fits on one line:
+
+| Control | What it does |
+| --- | --- |
+| The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
+| **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
+| **2 waiting** | Shows how many Sessions are [waiting on you](sessions.md#waiting-on-you), and opens the [Sessions](sessions.md#sessions) list, with none waiting too (**0 waiting**). It reads **? waiting** while the Sessions can't be listed. |
+| **Menu** | Holds, in this order, **Focus view**, **Inbox**, the [**Notifications**](notifications.md#notifications) controls, **New project**, **Edit project**, **Archived projects** and [**Settings**](sessions.md#settings). Before the first Project it has neither **New project** nor **Edit project**. |
+
+A wider window has no **Menu**. Its header holds **cdeck**, the Project switcher (from the first Project on), **Focus view**, **Inbox**, **Notifications**, **More** and the [**Sessions**](sessions.md#sessions) list's button. **More** holds **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
+
+## The board
+
+In the phone layout the board is one Column wide, with nothing to scroll sideways:
+
+- **Now** is pinned above the other Columns: it stays there whichever of them you view, with its WIP limit status, such as **1 of 1**.
+- **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project.
+- **+** adds a Task to Now or to the Column you are viewing. In **Done**, **Show all** brings in the Tasks finished more than 14 days ago, which the tab's count leaves out until then.
+
+Cards and what is on them work as on a wider window, with bigger controls to tap, and each Card also has [**Move**](#move). With a mouse, a Card drags between Now and the Column you are viewing, as only those show. By touch, [hold a Card to drag it](#hold-to-drag) up or down its own Column.
+
+## Move
+
+In the [phone layout](#phone-layout), each Card and the [Task panel](#task-panel-and-dialogs) have a **Move** button, which changes a Task's Column. Tap it, then **Now**, **Next**, **Later** or **Done**; the Task's own Column can't be picked, and tapping **Move** again leaves the Task where it is.
+
+- The Task goes to the bottom of the Column. In **Done** it goes to the top instead, as Done always lists the newest finished first.
+- Moving into a full **Now** asks for a **Swap**, so that the WIP limit holds: pick the Task that leaves and where it goes, or **Cancel**.
+- Moving a Task with a live Session to **Done** first asks whether to **Stop** the Session, **Keep it running** or **Cancel**.
+- A move that fails says why, and the Task stays where it was.
+
+A wider window has no **Move**: drag its Cards, by touch [holding them first](#hold-to-drag).
+
+## Hold to drag
+
+By touch, press and hold a Card for a moment, until it fades, then drag it. A swipe that starts on a Card without that pause moves no Card: it scrolls, or in the phone layout changes tab. Holding a Card's Issue link, **Move**, or its Session state and controls picks nothing up.
+
+- In the [phone layout](#phone-layout), dragging reorders a Card within its Column, Now included. To change its Column, use [**Move**](#move).
+- In the wider layout, at any width that gets it, a held Card drags between Columns as with a mouse.
+- **Done** stays in the order its Tasks were finished, the newest first.
+
+A dragged Card, by mouse or touch, drops where the pointer or finger is, wherever on the Card you picked it up: onto the Card there, taking its place, or else into the Column there, at its end. Between two Cards of a Column it takes the place of the nearer one, as it does above the top Card of its own Column. Where Cards sit side by side, as **Now**'s can in a wider window, the nearer one is judged across or down, whichever way the Cards are apart, and the empty space after the last Card in its row counts as the Column's end, as the space below it does. Released outside every Column, it stays where it was.
+
+A move made this way is like any other: moving into a full Now offers a Swap, and moving a Task with a live Session to Done asks whether to **Stop** it. This goes by what touches the Card, at any width: a mouse drags as soon as it moves, without holding, and in a narrow window too it drags between Columns.
+
+## Task panel and dialogs
+
+In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume, [**Move**](#move) and the Handoff note to **Close**, **Delete** and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
+
+The dialogs, which ask for a [Starter skill](sessions.md#starter-skills-at-start), for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
+
+A wider window shows the panel beside the board, as before. The Card of the Task it shows has a violet border.
+
+## Back button
+
+In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel or dialog instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, the Sessions list, [Select text](terminal.md#select-text) or the browser's own confirmation questions.
+
+In a wider window, a phone held sideways included, back moves between pages as before: close the panel and dialogs with their buttons.
+
+## Quick capture
+
+With touch input (the same `pointer: coarse` condition as the [key bar](terminal.md#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, **Capture idea** in the header opens quick capture.
+
+## Ideas, Projects and Sessions
+
+You manage them in the phone layout as on a wider window, with each screen fitting its width:
+
+- **Ideas**: choose **Inbox** in the **Menu**, or tap **Ideas** beside the Project's name on its board. Filter by Project, and **Edit**, **Promote** or **Drop** an Idea.
+- **Projects**: **New project**, **Edit project** and **Archived projects**, where **Unarchive** is, are in the **Menu**. **Archive project** and **Sync now** are above the board.
+- **Sessions**: tap the waiting count in the header for the [Sessions](sessions.md#sessions) list, with **Open terminal**, **Stop** and the attach command with its **Copy** button. Should copying fail, the command is left selected, to copy by hand.
+
+## The Focus view and the Terminal page
+
+In the phone layout both fit the width of the screen.
+
+The [Focus view](focus-view.md#focus-view)'s bar holds **Back to board**, **Capture idea** and the count of Sessions [waiting on you](sessions.md#waiting-on-you), such as **1 waiting**, which opens the [Sessions](sessions.md#sessions) list. As on a wider window, that count leaves out the current Task's Session. With two Tasks in Now, the buttons that switch between them take a line of their own.
+
+While the current Task has a live Session, its Terminal gets nearly the whole screen. The title is cut to one line, with the Session state, **Show details** and **Done** under it. **Show details** opens the Handoff note, to read or edit, with the Task's body and the link to its Issue, and **Hide details** puts them all away again. **Read-only** and **Stop** stay above the Terminal. Without a live Session, the Handoff note shows as on a wider window, with **Start**, or **Resume** and **Start fresh**.
+
+The [Terminal](terminal.md#terminal) page's bar has two lines: **Back to board** beside the title and the Session state, then **Read-only**, **Stop**, **Capture idea** and the waiting count. On a very narrow screen, or with the read-only warning, the controls take more lines.
+
+In both bars the [usage readout](sessions.md#context-use-and-plan-limits) takes a line of its own while it has something to show.
+
+## While the on-screen keyboard is open
+
+With touch input, at any width, typing into a Terminal leaves only a slim top bar, the Terminal and the [key bar](terminal.md#key-bar), in the Focus view and on the Terminal page. The top bar shows the title and the Session state, and a read-only Terminal keeps its warning. Close the keyboard, such as with Android's back button, to bring the rest back.
+
+The browser doesn't say whether the keyboard is open, so cdeck guesses: a Terminal has the cursor, and the page is more than 150 px shorter than the tallest it has been at the same width. So if you turn the phone while the keyboard is open, close it and open it again should the bars stay.
+
+## Installing
+
+cdeck can be installed to your phone's home screen, with its own name and icon. It then opens like an app, full screen, on the board. Installing needs HTTPS, so set up [`tailscale serve`](setup.md#over-tailscale-with-https) first.
+
+1. In Chrome on Android, open `https://machine.tailnet-name.ts.net`.
+2. Open the browser's menu (⋮), choose **Add to Home screen**, then **Install**.
+
+The installed app is the same cdeck: it needs to reach your machine over your tailnet, as there is no offline use. [Notifications](notifications.md#notifications) can be enabled in it.
+
+## Pull-to-reload
+
+Pulling down never reloads the page, on any screen at any width, so that scrolling and dragging can't reload it by accident. The page [keeps up by itself](board.md#live-updates). To reload it anyway, use the browser's reload button, or close the installed app and open it again.
