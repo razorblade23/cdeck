@@ -81,6 +81,8 @@ By default (`KillMode=control-group`), stopping a service also kills a tmux serv
 KillMode=process
 ```
 
+Sessions can inherit cdeck's environment. In `ExecStart`, run the virtualenv's `backend/.venv/bin/cdeck` rather than `uv run cdeck`, which would put that virtualenv on their `PATH`. Put `CDECK_*` settings in `backend/.env`, with `backend/` as the `WorkingDirectory`, rather than in `Environment=` or `EnvironmentFile=`.
+
 Also check the unit's `PATH` (it often lacks `~/.local/bin`, where `claude` may live), and don't set `PrivateTmp=true`: cdeck and the tmux server must see the same temporary directory.
 
 ## Security
