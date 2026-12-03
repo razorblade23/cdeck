@@ -27,7 +27,8 @@ where they are off the file is listed as unusable and can't be Dispatched.
    Run that has Completed leaves the Task free for it.
 
 The labels `bug`, `enhancement`, `needs-triage`, `needs-info` and `ready-for-agent` must exist in
-the repository, or the Issue step fails before writing anything.
+the repository. An Issue step that names a missing label fails before it writes anything; what earlier
+steps wrote stays.
 
 The `node` and `tests` grants and the `usd` and `minutes` limits are the ones the prototype used.
 The `node` read path names one machine's Node version: change it to yours. Review what `/implement`
