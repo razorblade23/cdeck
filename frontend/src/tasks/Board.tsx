@@ -450,6 +450,14 @@ function SortableCard({
         <CardRunLine taskId={task.id} projectId={task.project_id} />
         {offersWorkflow(task) && <WorkflowMenu taskId={task.id} taskTitle={task.title} />}
       </div>
+      {task.pull_request_url && (
+        <div className="card-part">
+          {/* Outside the button, as a link can't nest in it; no drag starts from here. */}
+          <a href={task.pull_request_url} target="_blank" rel="noreferrer" {...noDrag}>
+            Pull request
+          </a>
+        </div>
+      )}
       {task.issue_url && (
         <div className="card-part card-issue">
           {/* Outside the button: a link can't nest in it. Pressing it must not start a drag. */}

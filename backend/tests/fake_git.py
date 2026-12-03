@@ -57,6 +57,12 @@ class FakeGit:
         self.unchecked_failure: str | None = None
         # Called once, as a Worktree is about to be checked for unfinished work.
         self.during_check: Callable[[], object] | None = None
+        # The commit each branch began at, by the repository and the branch's name.
+        self._began_at: dict[tuple[Path, str], str] = {}
+        # Every branch pushed, in order, as (the Worktree's top directory, the branch).
+        self.pushed: list[tuple[str, str]] = []
+        # Set to make every push fail with this message.
+        self.push_failure: str | None = None
 
     def make_repository(self, directory: Path) -> None:
         """Make the directory the main checkout of a repository with one commit."""
@@ -156,6 +162,7 @@ class FakeGit:
             name = f"{branch}-{number}"
         head = self._repositories[repository].head
         self.branches[repository, name] = head
+        self._began_at[repository, name] = head
         return self._check_out(repository, directory, name, head)
 
     def restore_worktree(
@@ -255,6 +262,16 @@ class FakeGit:
         if self._untracked_files(path):
             return "it has uncommitted changes or untracked files."
         return None
+
+    def commits_ahead_of_default(self, worktree: str, branch: str) -> int:
+        repository = self._shared(worktree)
+        began = self._began_at.get((repository, branch), self._repositories[repository].head)
+        return 0 if self.branches[repository, branch] == began else 1
+
+    def push_branch(self, worktree: str, branch: str) -> None:
+        if self.push_failure is not None:
+            raise GitError(self.push_failure)
+        self.pushed.append((worktree, branch))
 
     def _untracked_files(self, worktree: Path) -> list[Path]:
         """Its files: as the fake commits only folders, any file but `.git` is untracked."""

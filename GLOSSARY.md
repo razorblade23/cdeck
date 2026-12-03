@@ -22,6 +22,10 @@ How a Task appears on the board. "Moving a card" means moving its Task.
 **Issue**:
 A GitHub issue in a Project's repo. Every open Issue is backed onto the board as one Task, and a Task is linked to at most one Issue. An Issue is not itself a Task.
 
+**Pull request**:
+A draft on GitHub of a Task's Worktree branch, which only you open, by hand. A Task's Pull request is whichever one GitHub shows for its branch.
+_Avoid_: PR (in prose about the model), merge request
+
 **Comment**:
 A message on an Issue, which its Linked Task shows read-only, apart from its body.
 _Avoid_: Reply, note

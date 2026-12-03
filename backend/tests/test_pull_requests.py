@@ -1,0 +1,297 @@
+"""A Task's Pull request (ADR-0020): when one may be opened, and opening it as a draft."""
+
+import shutil
+from pathlib import Path
+
+import pytest
+from fake_git import FakeGit
+from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from sqlmodel import Session
+from test_start import started
+from test_sync import REPO, sync
+from test_tasks import make_task
+from worktree_helpers import with_worktree
+
+from cdeck.workflows.models import Run, Step
+
+pytestmark = pytest.mark.parallel_sessions(repo=True)
+
+
+def read(client: TestClient, task_id: int) -> Response:
+    return client.get(f"/api/tasks/{task_id}/pull-request")
+
+
+def state(client: TestClient, task_id: int) -> dict:
+    response = read(client, task_id)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def stored_url(client: TestClient, project: dict, task_id: int) -> str | None:
+    """The link the Task keeps, as the board shows it."""
+    board = client.get(f"/api/projects/{project['id']}/board").json()
+    [found] = [
+        t
+        for column in ("now", "next", "later", "done")
+        for t in board[column]
+        if t["id"] == task_id
+    ]
+    return found["pull_request_url"]
+
+
+def open_one(client: TestClient, task_id: int, title: str = "A title", body: str = "") -> Response:
+    return client.post(f"/api/tasks/{task_id}/pull-request", json={"title": title, "body": body})
+
+
+def committed(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict, **extra
+) -> tuple[dict, Path]:
+    """A Task whose Worktree branch has a commit of its own."""
+    task, worktree = with_worktree(client, session_host, project, **extra)
+    git.commit(worktree)
+    return task, worktree
+
+
+def add_run(client: TestClient, task: dict, state: str, output: dict | None, kind="agent") -> None:
+    with Session(client.app.state.engine) as db:
+        run = Run(
+            task_id=task["id"],
+            workflow_id="w",
+            workflow_name="w",
+            workflow={"steps": []},
+            task_title=task["title"],
+            state=state,
+        )
+        db.add(run)
+        db.commit()
+        db.add(
+            Step(run_id=run.id, key="s", position=0, type=kind, state="succeeded", output=output)
+        )
+        db.commit()
+
+
+def test_an_eligible_task_may_be_given_a_pull_request_with_its_title_filled_in(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+
+    assert state(client, task["id"]) == {
+        "available": True,
+        "url": None,
+        "disabled_reason": None,
+        "warning": None,
+        "title": "task",
+        "body": "",
+    }
+
+
+def test_the_action_is_hidden_for_a_project_without_a_github_repo(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+    client.patch(f"/api/projects/{project['id']}", json={"github_repo": None})
+
+    assert state(client, task["id"])["available"] is False
+    assert open_one(client, task["id"]).status_code == 409
+
+
+def test_a_task_without_a_worktree_branch_is_disabled_with_the_reason(
+    client: TestClient, project: dict
+) -> None:
+    task = make_task(client, project["id"])
+
+    found = state(client, task["id"])
+    assert found["available"] is True
+    assert "no Worktree" in found["disabled_reason"]
+
+
+def test_a_branch_without_new_commits_is_disabled(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    task, _ = with_worktree(client, session_host, project)
+
+    assert "no commits" in state(client, task["id"])["disabled_reason"]
+    assert open_one(client, task["id"]).status_code == 409
+
+
+def test_a_gone_worktree_is_disabled(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, worktree = committed(client, session_host, git, project)
+    shutil.rmtree(worktree)
+
+    assert "gone" in state(client, task["id"])["disabled_reason"]
+
+
+def test_an_unfinished_run_disables_it(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+    add_run(client, task, "running", None)
+
+    assert "unfinished Run" in state(client, task["id"])["disabled_reason"]
+    assert open_one(client, task["id"]).status_code == 409
+
+
+def test_a_finished_run_does_not(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+    add_run(client, task, "completed", None)
+
+    assert state(client, task["id"])["disabled_reason"] is None
+
+
+def test_uncommitted_files_only_warn(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, worktree = committed(client, session_host, git, project)
+    (worktree / "notes.txt").write_text("not committed")
+
+    found = state(client, task["id"])
+    assert found["disabled_reason"] is None
+    assert "uncommitted" in found["warning"]
+    assert open_one(client, task["id"]).status_code == 200
+
+
+def test_opening_pushes_the_branch_and_opens_a_draft_against_github(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    task, worktree = committed(client, session_host, git, project)
+    branch = git.branch_of(worktree)
+
+    response = open_one(client, task["id"], "Edited title", "Edited body")
+
+    assert response.status_code == 200, response.text
+    url = response.json()["url"]
+    assert git.pushed == [(str(worktree.resolve()), branch)]
+    assert github.writes == [
+        ("create_draft_pull_request", REPO, branch, "Edited title", "Edited body")
+    ]
+    assert github.open_pull_request(REPO, branch) == url
+    # The Task keeps the link, nothing else moves.
+    assert stored_url(client, project, task["id"]) == url
+    assert client.get(f"/api/projects/{project['id']}/board").json()["now"][0]["id"] == task["id"]
+    assert [write[0] for write in github.writes] == ["create_draft_pull_request"]
+
+
+def test_a_branch_that_has_a_pull_request_on_github_gets_no_second_one(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    task, worktree = committed(client, session_host, git, project)
+    url = github.open_pull_request_on(REPO, git.branch_of(worktree))
+
+    assert state(client, task["id"])["url"] == url
+    response = open_one(client, task["id"])
+
+    assert response.json()["url"] == url
+    assert git.pushed == []
+    assert github.writes == []
+
+
+def test_the_stored_link_is_dropped_once_github_shows_none(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    task, worktree = committed(client, session_host, git, project)
+    branch = git.branch_of(worktree)
+    github.open_pull_request_on(REPO, branch)
+    state(client, task["id"])
+    github.close_pull_request(REPO, branch)
+
+    assert state(client, task["id"])["url"] is None
+    assert stored_url(client, project, task["id"]) is None
+
+
+def test_a_linked_tasks_body_closes_its_issue_and_holds_the_last_summary(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    github.open_issue(REPO, 5, "Fix the bug")
+    sync(client, project["id"])
+    board = client.get(f"/api/projects/{project['id']}/board").json()
+    [linked] = [t for t in board["next"] + board["later"] if t["issue_number"] == 5]
+
+    started(client, linked["id"])
+    session_host.end(linked["id"])
+    git.commit(Path(session_host.launches[-1].working_dir))
+    add_run(client, linked, "completed", {"summary": "Fixed it."})
+
+    found = state(client, linked["id"])
+
+    assert found["title"] == "Fix the bug"
+    assert found["body"] == "Closes #5\n\nFixed it."
+
+
+def test_a_run_whose_output_has_no_summary_leaves_only_closes(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    project: dict,
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+    add_run(client, task, "completed", {"outcome": "done"})
+
+    assert state(client, task["id"])["body"] == ""
+
+
+def test_a_push_that_fails_opens_nothing(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+    git.push_failure = "rejected: non-fast-forward"
+
+    response = open_one(client, task["id"])
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "push_failed"
+    assert "non-fast-forward" in response.json()["message"]
+    assert github.writes == []
+    assert state(client, task["id"])["url"] is None
+
+
+def test_a_github_failure_is_shown_and_stores_nothing(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+    github.pull_request_failure = "Validation failed"
+
+    response = open_one(client, task["id"])
+
+    assert response.status_code == 502
+    assert "Validation failed" in response.text
+    assert state(client, task["id"])["url"] is None
+
+
+def test_an_empty_title_is_refused(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+
+    assert open_one(client, task["id"], "  ").status_code == 422
+    assert git.pushed == []
