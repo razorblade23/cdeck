@@ -2,7 +2,9 @@
 
 A Trigger fires when a Sync finds a label on an Issue that its Task did not have stored at the
 previous Sync. Nothing is read from GitHub's timeline. A label cdeck's own Issue step wrote is
-recorded and never a gain, and the Project's first Sync only sets the baseline.
+recorded and never a gain, and the Project's first Sync only sets the baseline. The record is
+dropped once a Sync sees the label on the open Issue of a Linked Task, or sees the Issue without it
+after the write (see `OwnLabel`).
 
 Sync gives each Issue to a `Detector`, which saves the gains a live Trigger names as
 `TriggerFiring`s, in the Sync's own transaction. `Runs.begin_triggered` carries them into Runs.
@@ -10,12 +12,13 @@ Sync gives each Issue to a `Detector`, which saves the gains a live Trigger name
 
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlmodel import Session, col, select
 
-from cdeck.board.models import Project
+from cdeck.board.models import Project, utcnow
+from cdeck.github import Issue
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.models import OwnLabel, TriggerFiring
@@ -81,6 +84,12 @@ def record_own_labels(
     return [r.id for r in records if r.id is not None]
 
 
+def mark_own_labels_written(db: Session, ids: Sequence[int]) -> None:
+    """Note that the write those records were for has succeeded."""
+    db.execute(update(OwnLabel).where(col(OwnLabel.id).in_(ids)).values(written_at=utcnow()))
+    db.commit()
+
+
 def forget_own_labels(db: Session, ids: Sequence[int]) -> None:
     """Take those records back, as the write they were for failed."""
     if ids:
@@ -97,17 +106,39 @@ class Detector:
         project: Project,
         live: dict[str, WorkflowFile],
         detected_at: datetime,
+        read_at: datetime,
     ) -> None:
+        """`read_at` is when the Sync began reading GitHub."""
         assert project.id is not None
         self._db = db
         self._project_id = project.id
         self._live = live
         self._detected_at = detected_at
+        self._read_at = read_at
         # Only the Project's first Sync, which sets the baseline, fires nothing.
         self._fires = project.last_synced_at is not None
+        self._records = list(db.exec(select(OwnLabel).where(OwnLabel.project_id == project.id)))
         self._own: dict[int, set[str]] = defaultdict(set)
-        for record in db.exec(select(OwnLabel).where(OwnLabel.project_id == project.id)):
+        for record in self._records:
             self._own[record.issue_number].add(record.label)
+
+    def forget_removed(self, issues: Iterable[Issue]) -> None:
+        """Drop the records of labels an Issue read no longer has, where cdeck's write of the label
+        had succeeded before the read began, so that your next adding of it is a gain. `issues`
+        are every one the Sync read, open or closed; a closed one fires nothing.
+        """
+        labels = {issue.number: {fold(x) for x in issue.labels} for issue in issues}
+        gone = [
+            record.id
+            for record in self._records
+            if record.issue_number in labels
+            and record.label not in labels[record.issue_number]
+            and record.written_at is not None
+            # SQLite hands times back without a zone; they were saved as UTC.
+            and record.written_at.replace(tzinfo=UTC) < self._read_at
+        ]
+        if gone:
+            self._db.execute(delete(OwnLabel).where(col(OwnLabel.id).in_(gone)))
 
     def see(
         self,

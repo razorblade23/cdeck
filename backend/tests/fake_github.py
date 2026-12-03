@@ -33,6 +33,8 @@ class FakeGitHub:
         self.comment_time_limits: list[float | None] = []
         # Set to make every read fail with this message.
         self.failure: str | None = None
+        # Set to make only snapshots, which Syncs read, fail with this message.
+        self.snapshot_failure: str | None = None
         # Reading one of these repos raises the given exception, adapter error or not.
         self.crashes: dict[str, Exception] = {}
         # Runs once, after the next read and before it returns or fails.
@@ -135,7 +137,7 @@ class FakeGitHub:
         # GitHub ignores capitalisation in a repo's name.
         names = {name.casefold(): name for name in self._open}
         repo = names.get(repo.casefold(), repo)
-        failure = self.failure
+        failure = self.snapshot_failure or self.failure
         if failure is None and repo not in self._open:
             failure = f"Could not resolve to a Repository with the name '{repo}'."
         open_issues = self._open.get(repo, {})

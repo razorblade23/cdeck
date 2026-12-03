@@ -2,7 +2,7 @@
 
 A Trigger names one label. It fires when a Sync finds that label on an Issue whose Task did not have it stored at the previous Sync, so detection is a comparison of state and nothing is read from GitHub's timeline. A label that was already stored is never a gain, so enabling a Trigger, adding a Workflow to a Project or restarting never runs on existing Issues. An Issue first seen already carrying the label is a gain, except in a Project's first Sync, which only sets the baseline. A gain detected late, after downtime or failed Syncs, still fires with no time window, and the Run holds the Issue text as Sync read it at detection.
 
-A label that cdeck's own Issue step wrote is never a gain: cdeck records each label it writes, and the next Sync takes it into the baseline without firing. What cdeck does is never an Approval (ADR-0013), so no loop can form and Workflows cannot be chained through labels. Only a label you add, or a Dispatch, begins a Run.
+A label that cdeck's own Issue step wrote is never a gain: cdeck records each label it writes, and while the record stands, a Sync that sees the label takes it into the baseline without firing. The record is dropped once a Sync sees the label on the open Issue of a Linked Task, or sees the Issue, open or closed, without it after having begun to read GitHub once the write had succeeded, so that your next adding fires. What cdeck does is never an Approval (ADR-0013), so no loop can form and Workflows cannot be chained through labels. Only a label you add, or a Dispatch, begins a Run.
 
 Each observed gain is one occurrence, so removing and re-adding a label is how you run a Task again. A label that stays on fires nothing more. An occurrence on a Task that has an unfinished Run, is in Done or is no longer Linked is dropped, not queued, and leaves a dismissible note on the Card. Every other match gets its own Run, Queued in Issue-number order behind the cap of one Agent step and the Plan threshold, with no further cap.
 
@@ -19,4 +19,4 @@ A Trigger is live when its file is valid, unless it says `enabled: false`. Two e
 ## Consequences
 
 - Between two Syncs a label added and removed again is never seen, and the text can change between your labelling and detection. Dispatch avoids both.
-- Sync gains a record of labels cdeck wrote, used once and dropped.
+- Sync gains a record of labels cdeck wrote, dropped once the label is seen on the open Issue of a Linked Task or seen gone. A label cdeck wrote that is removed and added back before any Sync does not fire, as comparing stored state cannot see it.

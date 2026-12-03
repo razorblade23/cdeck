@@ -112,7 +112,7 @@ trigger:
 > **Anyone's label counts.** cdeck does not check who added it, so a collaborator, a bot, an Action or an Issue template that adds the label begins a Run on text you have not seen. Only labels that cdeck's own Issue steps wrote are ignored. Name a label that only you add.
 
 - The label is noticed by Sync, so a Run begins at the next one, however long after. A label added and removed between two Syncs is never seen.
-- Only gaining the label fires. One already there when the Project was last synced, or found by the Project's first Sync, does nothing. To run again, remove it, let a Sync see that, and add it back. A label that cdeck wrote and you removed before a Sync saw it [swallows your next adding](https://github.com/razorblade23/cdeck/issues/280).
+- Only gaining the label fires. One already there when the Project was last synced, or found by the Project's first Sync, does nothing. To run again, remove it, let a Sync see that, and add it back. The same goes for a label that cdeck wrote: removed and added back before any Sync, it does not fire. If cdeck never noted that its write succeeded (an earlier cdeck wrote the label, or cdeck stopped just after writing), your first adding may not fire either.
 - Only an open Issue of a Linked Task is looked at. Linking a Task to an Issue that already has the label fires nothing, and a Dismissed Issue never fires.
 - The Run holds the title and body as that Sync read them, and the Comments as they are when the Run begins.
 - Several gains at once each get a Run, which [queue](#queued-runs) in Issue-number order.

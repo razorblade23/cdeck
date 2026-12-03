@@ -1,14 +1,16 @@
 """Label Triggers in Sync (ADR-0018): which label gains begin a Run, and which never do."""
 
 from pathlib import Path
+from threading import Thread
 
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from helpers import moved
-from run_helpers import finished
+from helpers import link, moved
+from run_helpers import approved_text, dispatched, finished, get_run
 from test_projects import make_project
 from test_sync import REPO, sync
+from test_sync_timer import wait_until
 from test_tasks import board
 from workflow_helpers import listed, write_workflow
 
@@ -326,6 +328,130 @@ def test_a_label_you_add_after_cdecks_own_write_of_it_was_taken_in_fires(
     sync(client, project["id"])
 
     assert [r["workflow_id"] for r in runs_of(client, project)] == ["label", "triage"]
+
+
+def write_a_label_no_sync_sees(
+    client: TestClient, github: FakeGitHub, project: dict, workflows: Path
+) -> None:
+    """cdeck's Issue step writes `needs-triage` on #1, and no Sync has seen it there yet: the
+    one that follows the step fails.
+    """
+    github.define_labels(REPO, "needs-triage")
+    triggered(workflows, "triage")
+    write_workflow(workflows, "label", LABELLING, label="needs-triage")
+    task = task_of(client, project, 1)
+    run = dispatched(client, task["id"], "label", approved_text("issue 1"))
+    github.snapshot_failure = "GitHub is down"
+    assert finished(client, run["id"])["state"] == "completed"
+    github.snapshot_failure = None
+    assert github.labels_of(REPO, 1) == ("needs-triage",)
+    assert task_of(client, project, 1)["issue_labels"] == []
+
+
+def begun(client: TestClient, project: dict) -> list[str]:
+    """The Workflow of every Run on the Project's Tasks, oldest first."""
+    return [r["workflow_id"] for r in runs_of(client, project)]
+
+
+def test_your_adding_fires_after_cdecks_label_was_removed_before_any_sync_saw_it(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    write_a_label_no_sync_sees(client, github, project, workflows)
+    unlabel(github, 1, "needs-triage")
+    sync(client, project["id"])  # sees it gone
+    label(github, 1, "needs-triage")  # now you add it
+
+    sync(client, project["id"])
+
+    assert begun(client, project) == ["label", "triage"]
+
+
+def test_your_adding_fires_after_the_sync_that_saw_cdecks_label_gone_found_the_issue_closed(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    write_a_label_no_sync_sees(client, github, project, workflows)
+    unlabel(github, 1, "needs-triage")
+    github.close_issue(REPO, 1)
+    sync(client, project["id"])  # sees it gone, on the closed Issue
+    github.reopen_issue(REPO, 1)  # no Sync sees it open and without the label
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert begun(client, project) == ["label", "triage"]
+
+
+@pytest.mark.parametrize("task_removed", [False, True])
+@pytest.mark.parametrize("name", ["needs-triage", "Needs-Triage"])
+def test_a_closed_issue_still_carrying_cdecks_label_does_not_fire_when_reopened(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    task_removed: bool,
+    name: str,
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    write_a_label_no_sync_sees(client, github, project, workflows)
+    github.edit_issue(REPO, 1, labels=(name,))  # GitHub may spell it differently
+    github.close_issue(REPO, 1, "not_planned" if task_removed else "completed")
+    sync(client, project["id"])
+    assert (runs_of(client, project) == []) is task_removed  # the Task, and its Runs, are gone
+    sync(client, project["id"])
+    github.reopen_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    assert begun(client, project) == ([] if task_removed else ["label"])
+
+
+def test_your_adding_fires_after_cdecks_label_was_removed_from_a_dismissed_issue(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    write_a_label_no_sync_sees(client, github, project, workflows)
+    assert client.delete(f"/api/tasks/{task_of(client, project, 1)['id']}").status_code == 204
+    unlabel(github, 1, "needs-triage")
+    sync(client, project["id"])  # sees it gone, on an Issue no Task is linked to
+    local = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "again"}).json()
+    assert link(client, local["id"], 1).status_code == 200
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert begun(client, project) == ["triage"]
+
+
+@pytest.mark.file_database  # the Issue step runs while a Sync is under way
+def test_a_sync_that_began_reading_before_cdecks_write_succeeded_keeps_cdecks_label_from_firing(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    github.define_labels(REPO, "needs-triage")
+    triggered(workflows, "triage")
+    write_workflow(workflows, "label", LABELLING, label="needs-triage")
+    task = task_of(client, project, 1)
+    # Its own thread: the Sync that follows the step waits for the one under way to end.
+    step = Thread(target=client.app.state.runs.look)
+
+    def write_during_the_read() -> None:
+        run = dispatched(client, task["id"], "label", approved_text("issue 1"))
+        github.snapshot_failure = "GitHub is down"  # for the Sync that follows the step
+        step.start()
+        wait_until(lambda: get_run(client, run["id"])["state"] == "completed")
+
+    github.during_fetch = write_during_the_read
+    assert sync(client, project["id"])["last_error"] is None  # read without the label
+    step.join(timeout=10)
+    assert not step.is_alive()
+    assert github.labels_of(REPO, 1) == ("needs-triage",)
+    github.snapshot_failure = None
+
+    sync(client, project["id"])
+
+    assert begun(client, project) == ["label"]
 
 
 # --- repeats ----------------------------------------------------------------------------------
