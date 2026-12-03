@@ -31,10 +31,13 @@ MAX_TOKENS = 1e12
 def record_after(
     before: reporting.UsageRecord | None, data: Mapping, now: float
 ) -> reporting.UsageRecord:
-    """The Session's record once Claude Code has reported `data`. The context figure is replaced,
-    even by an unknown one. A window the report lacks, or one it only repeats, stays as it was.
+    """The Session's record once Claude Code has reported `data`. The context figure and the model
+    are replaced, even by unknown ones. A window the report lacks, or one it only repeats, stays
+    as it was.
     """
-    after = reporting.UsageRecord(context=_context(data), five_hour=None, seven_day=None)
+    after = reporting.UsageRecord(
+        context=_context(data), five_hour=None, seven_day=None, model=_model(data)
+    )
     limits = data.get("rate_limits")
     # Claude Code names the windows as the record does.
     for window in reporting.WINDOWS:
@@ -43,6 +46,14 @@ def record_after(
         repeated = last and found and {**found, "reported_at": last["reported_at"]} == last
         after[window] = last if found is None or repeated else found
     return after
+
+
+def _model(data: Mapping) -> str | None:
+    """The name of the model in use, if the report tells it: its display name, else its id."""
+    model = data.get("model")
+    if not isinstance(model, dict):
+        return None
+    return reporting.model_name(model.get("display_name")) or reporting.model_name(model.get("id"))
 
 
 def _context(data: Mapping) -> int | None:

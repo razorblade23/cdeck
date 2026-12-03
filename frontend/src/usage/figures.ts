@@ -34,3 +34,12 @@ export function usageFigures(
   }
   return figures
 }
+
+/** The model the live Session of the Task `taskId` is using, if it has one and has reported it. */
+export function usageModel(
+  sessions: SessionUsage[],
+  taskId: number | undefined,
+): string | undefined {
+  if (taskId === undefined) return undefined
+  return sessions.find((s) => s.task_id === taskId)?.usage?.model || undefined
+}

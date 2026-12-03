@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { usageFigures, type SessionUsage } from './figures.ts'
+import { usageFigures, usageModel, type SessionUsage } from './figures.ts'
 
 const NOW = Date.parse('2026-01-10T12:00:00Z')
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
@@ -86,4 +86,20 @@ test('passes over an expired report for an older one still running', () => {
   ]
 
   assert.deepEqual(shown(sessions, 1), ['5h 10%'])
+})
+
+test('shows the model of the Task’s own Session, not another’s', () => {
+  const sessions = [session(1, { model: 'Opus 4.1' }), session(2, { model: 'Sonnet 4' })]
+
+  assert.equal(usageModel(sessions, 1), 'Opus 4.1')
+  assert.equal(usageModel(sessions, 2), 'Sonnet 4')
+})
+
+test('shows no model while it is unknown', () => {
+  assert.equal(usageModel([], 1), undefined)
+  assert.equal(usageModel([session(1, null)], 1), undefined)
+  assert.equal(usageModel([session(1, { model: null })], 1), undefined)
+  assert.equal(usageModel([session(1, { model: '' })], 1), undefined)
+  assert.equal(usageModel([session(2, { model: 'Opus 4.1' })], 1), undefined)
+  assert.equal(usageModel([session(1, { model: 'Opus 4.1' })], undefined), undefined)
 })

@@ -235,3 +235,13 @@ def test_a_damaged_figure_in_a_record_is_left_out(
 
     assert (five_hour, seven_day) == (None, 20)
     assert context in (None, 8)
+
+
+def test_a_models_name_with_spaces_is_reported_by_the_host(session: Session) -> None:
+    data = {**reported(8), "model": {"id": "claude-opus-4-1", "display_name": "Opus 4.1"}}
+
+    session.status_line(data)
+
+    usage = usage_of(session)
+    assert usage is not None and usage.model == "Opus 4.1"
+    assert usage.context_percentage == 8

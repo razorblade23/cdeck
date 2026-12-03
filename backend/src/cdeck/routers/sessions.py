@@ -22,6 +22,7 @@ class UsageRead(BaseModel):
     context_percentage: int | None  # of the context window; None while unknown
     five_hour: LimitUseRead | None  # None while the Session has not reported the window
     seven_day: LimitUseRead | None
+    model: str | None = None  # of the Session; None while unknown
 
 
 class LiveSessionRead(BaseModel):

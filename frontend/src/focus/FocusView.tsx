@@ -160,6 +160,8 @@ export function FocusView() {
         )}
         {/* In the phone layout, on a line of its own, last. */}
         {narrow && <UsageReadout taskId={current?.id} style={{ order: 2, flexBasis: '100%' }} />}
+        {/* In the desktop layout, centred in the room between the other controls. */}
+        {!narrow && <UsageReadout taskId={current?.id} style={{ flex: '1 1 0', minWidth: 0 }} />}
         <div
           style={{
             display: 'flex',
@@ -169,7 +171,6 @@ export function FocusView() {
             flexShrink: 0,
           }}
         >
-          {!narrow && <UsageReadout taskId={current?.id} />}
           <button disabled={!canCapture} onClick={() => setCapturing(true)}>
             Capture idea
           </button>

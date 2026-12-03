@@ -53,7 +53,7 @@ def test_another_agent_is_launched_reports_and_is_stopped(tmux: Tmux, tmp_path: 
     limit = LimitUse(
         7, datetime.fromtimestamp(2000000000, UTC), datetime.fromtimestamp(1900000000, UTC)
     )
-    assert live.usage == Usage(42, limit, None)
+    assert live.usage == Usage(42, limit, None, "Stand-in 1")
 
     host.stop(1)
 
