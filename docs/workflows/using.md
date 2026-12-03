@@ -46,9 +46,9 @@ An Agent step waits, and its Run is **Queued**, while:
 - the optional [Plan limit hold](#plan-limits) applies;
 - the Task's Worktree is still to be made, for a Step that changes files.
 
-It then starts by itself. A Run never stops a Session. While a Step is running, you can't open a Session on its Task or remove the Task's Worktree. When a place frees up, the oldest waiting Run that can start goes first, but a Step reached while there is already a free place starts at once, ahead of older Queued Runs.
+It then starts by itself. A Run never stops a Session. While a Step is running, you can't open a Session on its Task or remove the Task's Worktree. When a place frees up, the oldest Queued Run that can start goes first, but a Step reached while there is already a free place starts at once, ahead of older Queued Runs.
 
-Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs. A Project with an unfinished Run can't be archived or have its working directory changed.
+Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk). A Project with an unfinished Run can't be archived or have its working directory changed.
 
 ## The Run drawer
 
@@ -73,7 +73,7 @@ What needs you is pinned at the bottom.
 
 At a Gate, the bottom of the drawer shows the Gate's message, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
 
-A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue.
+A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue, or it has been closed.
 
 A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. You can only answer in cdeck, not on GitHub.
 
@@ -81,12 +81,12 @@ A Gate waits as long as you leave it, with no default, timeout or reminder, and 
 
 The bottom of the drawer shows which Step failed and why.
 
-- **Retry from** that Step runs it again as a new Attempt, with a new conversation. For an Agent step with limits you can first raise its `minutes`, `usd` and `turns`; a field left empty keeps the last limit.
+- **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its `minutes`, `usd` and `turns`; a field left empty keeps the last limit.
 - **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing.
 
 For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue as it is now, and they are refused if it changes again or is closed. For a Linked Task, neither works once the Workflow file has been removed, made invalid or become unusable on the Task.
 
-Both are refused for a Task in Done or with another unfinished Run. Nothing is retried by itself. A Cancelled Run can't be retried: Dispatch the Workflow again.
+Both are refused for a Task in Done or with another unfinished Run. Nothing is retried by itself. A Cancelled Run [can't be retried yet](https://github.com/razorblade23/cdeck/issues/272): Dispatch the Workflow again.
 
 ## The Workflows page
 
@@ -94,7 +94,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 | Tab | What it lists |
 | --- | --- |
-| **Runs** | One Project's Runs, grouped: At a Gate, Running, Queued and Finished, the last holding the 20 most recent. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
+| **Runs** | One Project's Runs, grouped: At a Gate, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project, read-only: name, description, Projects, whether it is usable (and the error if not) and its [Trigger](#triggers). |
 
@@ -111,8 +111,8 @@ trigger:
 
 > **Anyone's label counts.** cdeck does not check who added it, so a collaborator, a bot, an Action or an Issue template that adds the label begins a Run on text you have not seen. Only labels that cdeck's own Issue steps wrote are ignored. Name a label that only you add.
 
-- The label is noticed by [Sync](../setup.md#settings), so a Run begins at the next one, however long after. A label added and removed between two Syncs is never seen.
-- Only gaining the label fires. One already there when the Project was last synced, or found by the Project's first Sync, does nothing. To run again, remove it, let a Sync see that, and add it back.
+- The label is noticed by Sync, so a Run begins at the next one, however long after. A label added and removed between two Syncs is never seen.
+- Only gaining the label fires. One already there when the Project was last synced, or found by the Project's first Sync, does nothing. To run again, remove it, let a Sync see that, and add it back. A label that cdeck wrote and you removed before a Sync saw it [swallows your next adding](https://github.com/razorblade23/cdeck/issues/280).
 - Only an open Issue of a Linked Task is looked at. Linking a Task to an Issue that already has the label fires nothing, and a Dismissed Issue never fires.
 - The Run holds the title and body as that Sync read them, and the Comments as they are when the Run begins.
 - Several gains at once each get a Run, which [queue](#queued-runs) in Issue-number order.
@@ -128,10 +128,10 @@ Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#cont
 
 [`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit reads at or above it. The Run is Queued, the drawer says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
 
-cdeck runs nothing to find out the figures. For each limit it takes the highest that a live Session reported, or else the final reading of the last Agent step, if that finished within 30 minutes. A limit past its reset time is ignored, and with nothing known **nothing is held**.
+cdeck runs nothing to find out the figures. For each limit it takes the highest that a live Session reported, or else the final reading of the latest Attempt that has one, if that finished within 30 minutes. A limit past its reset time is ignored, and with nothing known **nothing is held**.
 
 ### Stopped by Plan limit
 
-An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent. cdeck doesn't wait and resume. [Retry](#a-run-that-failed) after the reset.
+An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent. cdeck doesn't wait for the reset and carry on by itself. [Retry](#a-run-that-failed) after it.
 
 How cdeck recognises such a hit is [not yet confirmed against a real one](https://github.com/razorblade23/cdeck/issues/222), so one may show as an ordinary failure, or the other way round.
