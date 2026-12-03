@@ -194,7 +194,8 @@ export function useRunIssue(runId: number, enabled: boolean) {
     queryKey: [SHEET_KEY, 'run-issue', runId],
     queryFn: () => getRunIssue(runId),
     enabled,
-    staleTime: Infinity,
+    // Not even invalidating every query, as other actions here do, reads it again.
+    staleTime: 'static',
     gcTime: 0,
     retry: false,
   })

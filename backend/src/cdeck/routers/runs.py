@@ -41,6 +41,15 @@ class ApprovedIssue(BaseModel):
     body: str | None = None
     comments: list[ApprovedComment] = []
 
+    @classmethod
+    def from_read(cls, read: approval.IssueText) -> "ApprovedIssue":
+        """The text cdeck read, as the user is shown it and sends it back."""
+        return cls(
+            title=read.title,
+            body=read.body,
+            comments=[ApprovedComment(author=a, text=t) for a, t in read.comments],
+        )
+
 
 class RunDispatch(BaseModel):
     workflow_id: str
@@ -330,9 +339,4 @@ def get_run_issue(run_id: int, session: SessionDep, github: GitHubDep):
         raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
     repo, number = require_repo(get_project(session, task.project_id)), run.issue_number
     session.commit()  # no transaction stays open while GitHub is read
-    read = approval.read_issue(github, repo, number)
-    return ApprovedIssue(
-        title=read.title,
-        body=read.body,
-        comments=[ApprovedComment(author=a, text=t) for a, t in read.comments],
-    )
+    return ApprovedIssue.from_read(approval.read_issue(github, repo, number))

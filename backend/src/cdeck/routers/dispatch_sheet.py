@@ -12,7 +12,7 @@ from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.routers.deps import GitHubDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
-from cdeck.routers.runs import ApprovedComment, ApprovedIssue
+from cdeck.routers.runs import ApprovedIssue
 from cdeck.workflows import approval, cancelling, files
 from cdeck.workflows.models import Run, Step, WaitingFor
 
@@ -57,12 +57,7 @@ def read_sheet(task_id: int, workflow_id: str, session: SessionDep, github: GitH
     ):
         repo, number = require_repo(project), task.issue_number
         session.commit()  # no transaction stays open while GitHub is read
-        read = approval.read_issue(github, repo, number)
-        approved = ApprovedIssue(
-            title=read.title,
-            body=read.body,
-            comments=[ApprovedComment(author=a, text=t) for a, t in read.comments],
-        )
+        approved = ApprovedIssue.from_read(approval.read_issue(github, repo, number))
     return SheetRead(
         workflow_id=workflow.id,
         name=workflow.name,
