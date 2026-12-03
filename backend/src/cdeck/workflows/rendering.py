@@ -1,4 +1,4 @@
-"""Filling the `{{ ... }}` references of a Step's text (docs/workflow-spec.md).
+"""Filling the `{{ ... }}` references of a Step's text (docs/workflows/spec.md).
 
 A reference is plain: `issue`, `task.title` or `<step>.<field>`, with no filters or logic. The
 Issue's text appears only where `{{ issue }}` is written.

@@ -4,19 +4,6 @@ What cdeck's Workflow engine does, in one place, for whoever slices it into issu
 
 The reference pipeline every decision was tested against is the real one: `/triage` then `/implement` on cdeck's own Issues and labels.
 
-## Build order
-
-Each slice is one end to end, and leaves cdeck working.
-
-1. **Tracer bullet.** Load and validate Workflow files, list them for a Task, Dispatch a one-step Workflow whose read-only Agent step triages the Task's Issue, and show its structured result. It takes in Run and Step storage, the supervisor and the Claude Code adapter with its sandbox profile (ADR-0019, ADR-0013), a minimal Dispatch sheet and the Run drawer.
-2. **Condition, Issue and Notify steps**, with `fails_on`, Cancel, Retry, restarts and Notifications. The triage pipeline then runs to its needs-input branch.
-3. **The file-changing Agent step** (`/implement`): Worktree only, the cap of one Agent step, waiting for a Task's Session, the branch, tag and nested configuration checks, and Accept.
-4. **Plan limits:** recording per attempt, Stopped by Plan limit and the optional hold (ADR-0017).
-5. **Gates** and the `◆ n` button (ADR-0016).
-6. **Label Triggers** in Sync (ADR-0018).
-
-Confirming that a Plan limit hit is detected waits for a real one, and is a standing follow-up, not a slice.
-
 ## Concepts
 
 - **Workflow, Step, Run, Dispatch, Approval, Trigger, Gate, Answer, Attempt** and the Run and Step states are in `GLOSSARY.md`. A Run is about exactly one Task, Linked or Local, and never one in Done. A Task has at most one unfinished Run.

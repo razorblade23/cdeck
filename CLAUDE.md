@@ -4,6 +4,10 @@
 
 The shell is zsh. Arrays are indexed from 1, not 0.
 
+## Documentation
+
+`README.md` is for people: what cdeck is, how to run it and how to develop it. How it behaves and works belongs in the topic files under `docs/`, indexed by `docs/README.md`. A change in behaviour updates `docs/`; `README.md` changes only when features, setup or commands do.
+
 ## Agent skills
 
 ### Issue tracker
@@ -25,7 +29,7 @@ Project subagents live in `.claude/agents/`. The main session orchestrates: it o
 | Agent | Model | Use it for |
 | --- | --- | --- |
 | `researcher` | Sonnet | One focused question answered from primary sources (docs for the locked version, changelogs, this codebase, GitHub issues) before a design decision. Read-only. |
-| `issue-writer` | Sonnet | Turning settled decisions or a `project_plan.md` section into GitHub issues: vertical slices, acceptance criteria, triage label, parent/blocking links. Say "draft" or "create" explicitly. |
+| `issue-writer` | Sonnet | Turning settled decisions or a spec or design summary into GitHub issues: vertical slices, acceptance criteria, triage label, parent/blocking links. Say "draft" or "create" explicitly. |
 | `implementer` | Sonnet | Code and tests for one settled slice (an issue number or precise spec), plus running the affected checks. Leaves changes uncommitted unless told otherwise. |
 | `test-runner` | Haiku | Any test, lint or build run whose full output the orchestrator doesn't need. Give it test IDs, changed files or a suite name; it returns only failures. |
 

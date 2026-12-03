@@ -1,0 +1,134 @@
+# Sessions
+
+**Start** on a Card runs `claude` in the Project's working directory, or in the Task's [Worktree](worktrees.md#parallel-sessions), in a tmux session named `task-<task id>` on your default tmux server. Join it with the command shown in the Task panel and the [Sessions](#sessions) list, such as `tmux attach -t '=task-1'`. The tmux session closes when Claude Code exits, along with any panes or windows you added to it. (Closing Claude's pane with `tmux kill-pane` from a shell outside that session can leave your other panes behind; end them before the next Start.) A Start of a Linked Task first reads its Issue's [Comments](#comments-in-the-starting-prompt), for which it waits at most 10 seconds; nothing is held for the Task yet, so a refusal, such as for a full Now, can also take that long to appear. If you move the Task to another Column during that read, it stays where you put it, with its Session, and nothing is swapped; a move to Done refuses the Start. **Stop it and continue** doesn't stop a Session that appeared meanwhile on a Task you didn't confirm: the Start is refused and you are asked again. The launch then takes a few seconds: if Claude Code exits in that time, the Start fails, the board stays as it was and what Claude Code printed is shown. During those seconds the Task's slot in Now, and the Swap you chose, are held for it: a change that would take the slot is refused, so try it again once the Start is over. If you move the Task itself meanwhile, it stays where you put it, with its Session.
+
+Once a Task has had a Session, its Card offers **Resume** and **Start fresh** instead. Resume runs `claude --resume` where a Start would run, in the Project's current working directory or the Task's [Worktree](worktrees.md#parallel-sessions), which continues the Task's last conversation without sending the starting prompt again; a long conversation may open with a Claude Code dialog, which you answer in its Terminal or by attaching. Start fresh begins a new conversation, which replaces the old one once the launch succeeds, or as soon as cdeck sees that a prompt has been sent in it: it then stays, even if the launch fails, as it is the one last prompted in. Resume follows the same rules as Start and likewise fails if Claude Code exits within a few seconds. Claude Code deletes transcripts after 30 days by default; set `cleanupPeriodDays` in your Claude Code settings to change that. A Resume of a deleted conversation fails and offers Start fresh.
+
+The Task's last conversation is the one in which a prompt was last sent, even if you switched inside the Session, such as with `/clear` or `/resume`. A conversation you switched to and sent nothing in doesn't count: after `/clear` and an exit, Resume continues the one before. A prompt need not be one you typed, as Claude Code also sends one when a background subagent or shell finishes. cdeck learns of the conversation from its [hooks](#session-state), looking about once a second while it runs, and again as you **Stop** a Session, also by moving its Task to Done or with **Stop it and continue**. So Resume continues an earlier conversation in these cases:
+
+- You switched and sent a prompt, and the Session ended by itself, not by a Stop from the board, within about a second or while cdeck was down. With `CDECK_SESSION_WATCH_ENABLED=false` only a Stop from the board notices a switch.
+- The Session reports nothing, as when it was launched by an earlier version of cdeck or hooks are turned off (such as by `disableAllHooks`): Resume then continues the conversation cdeck launched it with.
+
+**Sessions** in the header counts the live Sessions of all Projects, and those [waiting on you](#waiting-on-you), and opens a list of them, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](terminal.md#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+
+A Task has at most one Session at a time, and so does a Project unless it has [Parallel Sessions](worktrees.md#parallel-sessions) on. With the switch off, a Start or Resume in a busy Project is refused, naming every Task that holds a Session, and offers **Stop it and continue** (**Stop them and continue** if there are several), which after your confirmation stops the Sessions of the Tasks named and opens the new one. If another Task of the Project has got a Session since you were asked, for example from another device, nothing is stopped or opened, and you are asked again about those that hold one then. Your confirmation is for the Tasks, so it also covers a newer Session of a Task named, and one that has ended meanwhile is no obstacle. If the new Session then fails to launch, those stopped stay stopped.
+
+- Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks and its [status line command](#context-use-and-plan-limits), which runs yours, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text and some of its Comments, which on a public repo someone else may have written, so choose the permission mode with that in mind.
+- `tmux` and `claude` must be on the `PATH` of the cdeck process.
+
+## Starter skills at Start
+
+If a Task's Project has [Starter skills](#settings), the global ones and its own, **Start** and **Start fresh**, wherever they are offered, first ask which one to use: **No skill**, or one of the skills, in alphabetical order. One tap starts; **Cancel** starts nothing. Nothing is preselected or remembered. A button shows a skill's name without its plugin's, such as **pr** for `tools:pr`, unless two would look the same: those show their whole names. A Swap or **Stop it and continue** that the Start then asks for keeps the choice. With no Starter skills for the Project there is no question, and Resume never asks.
+
+The chosen skill opens the new conversation: the [starting prompt](#comments-in-the-starting-prompt) is sent as `/<skill> ` followed by all of what it holds without a skill, so that the skill gets the Task's text. cdeck offers what is saved, without asking Claude Code, so a skill that is gone is still offered: Claude Code says in the Terminal that it doesn't know it, and **Start fresh**, once the Session is stopped or over, begins again. The server refuses a skill that is not switched on for the Task's Project, as when it was switched off while the question was open.
+
+**Don't switch on a skill or command whose own `!` shell lines include its arguments**, in any form, such as `$ARGUMENTS`, `$1` or `$ARGUMENTS[0]`: custom commands, `SKILL.md` skills and plugins' ones alike. The arguments hold the Task's text, including a Linked Task's Issue and Comments, which on a public repo others may have written. Where the allowed tools permit it, shell syntax in that text can then run, such as `; rm …` or `$(…)` (seen with a custom command using `$ARGUMENTS`, Claude Code 2.1.332 and `allowed-tools: Bash`; the other forms and kinds were not tried). `!` lines and fences written in the Task's text itself are escaped and not run. cdeck doesn't check this or restrict which skills you can switch on.
+
+## Comments in the starting prompt
+
+A new conversation is sent the starting prompt, after the [chosen skill](#starter-skills-at-start) if any: the Task's title and body and, for a Linked Task, the Issue's link and its 3 oldest [Comments](comments.md#comments) that aren't hidden, each with its author and date (in UTC). Every line of a Comment is quoted with `> `, after a line telling Claude that the quoted text is what commenters wrote, so that a Comment can't pass for another one or for cdeck's own words. If there are more, it says how many and tells Claude to read them on GitHub. They are read from GitHub at each Start, **Start fresh** included, and never stored; Resume sends no prompt and reads none, and the Start of a Local Task reads nothing from GitHub.
+
+The Comments, with their quoting and the line introducing them, take at most 50 KB of the prompt, or less where the title, the body and any [chosen skill](#starter-skills-at-start) leave less of the 131,071 bytes that can be passed to `claude`. One that doesn't fit is left out whole and counted among those to read on GitHub. If they can't be read in full within 10 seconds, the Start goes ahead and the prompt tells Claude to read them on GitHub; cdeck's log says why. (Should the rest of the prompt leave no room even for such a line, it is left out too.)
+
+## Settings
+
+**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves them. **Back to board** leaves the page.
+
+The page has a **Global** section and one for each Project that isn't archived, which you expand by its name. Each skill has a box to switch it on or off:
+
+- **Global** holds what Claude Code lists whichever Project it runs in, such as your own, plugin and claude.ai synced skills. A global skill is switched on once, for every Project; no Project can override it.
+- A Project's section holds what Claude Code lists only in that Project's working directory, and switching one on is for that Project alone.
+- Everything Claude Code lists gets a box, custom slash commands included, except what it marks as built-in.
+
+A Project's Starter skills are kept when you archive it or change its working directory. One that Claude Code no longer lists is shown first, marked **Missing**, and can be switched off. If a Project's skill turns up in the global list, the global box takes over: once cdeck has seen it there, it removes that name from every Project's Starter skills, and the skill is a Starter skill only if switched on under **Global**.
+
+### How skills are listed
+
+Skills are listed as you open a section, and not again by themselves: **Global** as the page opens, a Project each time you expand it, which lists the global skills too, to tell the two apart. Nothing is listed for a Project you haven't expanded. To list again, leave the page and come back, or collapse the Project and expand it. If listing fails, the section says why, shows the Starter skills saved for it and lets you switch them off.
+
+cdeck runs `claude -p`, found on its `PATH`, apart from your Sessions: in the Project's working directory, or for the global skills in an empty directory of its own (`global-skills`, beside [the exchanges](handoff-notes.md#where-a-note-comes-from)). It sends no prompt, so there is no model call, saves no conversation (`--no-session-persistence`), starts no MCP servers (`--strict-mcp-config`) and runs no hooks (those managed by an administrator still run). As with any `claude -p`, Claude Code asks no trust question about the directory, so list only Projects whose settings you trust. A listing is given up after 20 seconds.
+
+`CDECK_CLAUDE_ARGS` doesn't apply to it, so skills added only through those arguments don't appear. cdeck asks for the list with the request the Claude Agent SDK uses, which is not a documented part of the command line: should a Claude Code update change it, the page says that listing failed.
+
+## Session state
+
+A running Card, in the Now strip too, the Task panel and each entry of the **Sessions** list show what the Session is doing and for how long, such as **Ready · 4 min**:
+
+| State | Meaning |
+| --- | --- |
+| **Working** | Claude Code is busy with a prompt, with subagents it launched that are still running or waiting on background work they started, or with a `/compact` of yours. |
+| **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. |
+| **Ready** | A turn has ended with no subagent still running and no background work of a subagent's still going, a `/compact` of yours has finished, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
+
+Each state has its own colour, wherever it is shown: **Working** is blue, **Ready** green, and **Needs input** a filled amber label, to stand out. Green only ever means **Ready**.
+
+A Session that has reported nothing has no Session state, and shows just **Running**, in the **Working** blue, as cdeck doesn't guess: for example, it is still at Claude Code's trust dialog, or was launched by an earlier version of cdeck. It keeps working as any other.
+
+The state is what Claude Code reports through its hooks. It says nothing about whether the Task is finished, never moves a Task between Columns, and goes when the Session ends.
+
+Subagents, background work and compaction count like this:
+
+- A subagent's prompt reads **Needs input** like any other, even after the main agent's turn has ended. One unanswered prompt is enough, however busy the other agents are.
+- A turn that leaves subagents running keeps the Session **Working**. So does one that leaves running a background shell or monitor a subagent started, as a subagent waiting on those isn't listed as running. As each subagent finishes in the background, Claude Code takes another turn to hear of it, and the Session reads **Ready** once a turn ends with no such subagent, shell or monitor left.
+- A subagent that starts or resumes puts the Session to **Working**, even after the main agent's turn has ended, though not while something needs your input.
+- The main agent's own background shells, such as a dev server, and its monitors don't count, nor do scheduled prompts: a turn that leaves only those behind reads **Ready**.
+- The agents Claude Code runs for its own ends are ignored.
+- `/compact` reads **Working** until it has finished, then **Ready**. It clears a failed turn and the main agent's prompts, though not a subagent's, which keeps the Session in **Needs input**. Automatic compaction clears nothing and leaves the state as it is.
+
+**Needs input** lasts until nothing waits for you any more, and then the Session reads Working or Ready again:
+
+- A permission prompt, a question or a plan is cleared once you have approved or answered it and what it asked about has run.
+- An MCP server's request for input is cleared once you answer, decline or cancel it.
+- The end of the main agent's turn clears its prompts, and those of subagents no longer running, though not a failed turn.
+- The end of a subagent clears its prompts.
+- Your next prompt, or a `/compact` of yours, clears a failed turn and the main agent's prompts.
+- Starting, resuming or clearing a conversation clears every prompt, subagents' included, and a failed turn.
+
+Claude Code doesn't report everything, so a few cases mislead:
+
+- Answering **No** to a permission prompt, or dismissing a prompt or question with Escape, leaves **Needs input**, as Claude Code reports nothing then. If the turn stops there, your next prompt clears it. A subagent's stays until that subagent finishes its tool calls or ends, or a turn of the main agent's ends without it running.
+- After you approve a slow command, **Needs input** stays until the command has finished.
+- A sandboxed command's request to reach the network shows only after about six seconds without your typing, as Claude Code reports it no sooner.
+- A background shell or persistent monitor a subagent started that never ends, such as a dev server, keeps the Session **Working**, even after that subagent has finished. The Session then gets no Notification and isn't counted as [waiting on you](#waiting-on-you).
+- If a subagent's background work ends and Claude Code reports nothing after it, or a resumed subagent finishes with no turn of the main agent's following, the Session stays **Working** until the main agent's next turn ends, and no Notification is sent.
+
+There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on the Session's tmux session and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, not follow a `/compact`, or read **Ready** while a resumed subagent works.
+
+## Context use and plan limits
+
+The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](focus-view.md#focus-view) shows how much is used, in whole percent, such as **Context 42% · 5h 12% · Week 30%**:
+
+| Figure | Meaning |
+| --- | --- |
+| **Context** | The context window of the shown Task's Session. |
+| **5h** | Your account's 5-hour limit. |
+| **Week** | Your account's 7-day limit. |
+
+The figures are the ones Claude Code gives its [status line](https://code.claude.com/docs/en/statusline), and cdeck reads no transcript and asks no service for them. The limits are the account's, so each is taken from whichever live Session reported it last, and the Focus view shows them even while the current Task has no Session, as long as another live Session has reported them. A report counts as new for a limit only if its figures differ from the Session's last ones. Changes show [without reloading](board.md#live-updates), and a limit goes within a few seconds of its reset time. While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), the readout is hidden.
+
+Anything unknown is left out, and with nothing known there is no readout:
+
+- A Session has reported nothing until you have accepted Claude Code's trust dialog.
+- **Context** is unknown until the first response of a conversation, and after a `/compact` until the next one.
+- **5h** and **Week** appear only for claude.ai subscribers, or behind a gateway with a spend limit, after a Session's first response, and either can be missing on its own.
+- A Session launched by an earlier version of cdeck reports nothing, nor does one where `disableAllHooks` or managed settings keep cdeck's status line command from running. A `statusLine` in managed settings wins over cdeck's.
+- Nothing is kept once the Sessions that reported it have ended.
+
+To get the figures, cdeck passes each Session a `statusLine` command of its own, in the same `claude --settings` as its hooks. That replaces yours for the Session, so cdeck's command records the figures on the Session's tmux session and then becomes yours: the one Claude Code would have run, from a `--settings` in `CDECK_CLAUDE_ARGS`, the local settings (`.claude/settings.local.json`, at the top of the main checkout or else in the working directory), the Project's (`.claude/settings.json`) or your own (`settings.json` in `CLAUDE_CONFIG_DIR`, or else `~/.claude`), in that order. It gets the same input and environment, and what it prints and how it exits reach Claude Code unchanged. Its other options, such as `padding` and `refreshInterval`, are those it had when the Session was launched, while edits to the command apply to a running Session. cdeck changes none of these files.
+
+With no status line of your own, cdeck's prints nothing. Claude Code still treats a status line as set up, and so hides some footer hints, such as `? for shortcuts`.
+
+Claude Code heeds only one `--settings`, so cdeck combines one in `CDECK_CLAUDE_ARGS` with its own: your hooks run beside cdeck's, and your other settings apply. A file given that way is read as the Session is launched, and the combined settings are saved, readable only by you, in `settings` beside [the exchanges](handoff-notes.md#where-a-note-comes-from), until a later launch finds that Session ended. A Start or Resume fails if it can't be read as JSON.
+
+## Waiting on you
+
+A Session in **Needs input** or **Ready** is waiting on you. cdeck shows how many are, across all Projects, so that you notice them from anywhere:
+
+- The header reads like **Sessions: 3 · 2 waiting**, in a Terminal's bar too. With none waiting it reads just **Sessions: 3**. In the [Focus view](focus-view.md#focus-view) the number waiting leaves out the current Task's Session.
+- The browser tab title reads like **(2) cdeck**, and has no count when none is waiting.
+
+A Session counts for as long as it is in either state, whether or not you have looked at it, in the browser or with `tmux attach`. The count drops once Claude Code gets going again, within the limits of what [Claude Code reports](#session-state).
+
+The **Sessions** list puts those in Needs input first, then Ready, then Working, then those that show only Running. Within each group the Session longest in that state comes first, and among the Running ones the one that started earliest, so the top entry is where to go next.
+
+All of this follows [changes](board.md#live-updates) without reloading.
