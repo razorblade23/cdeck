@@ -332,7 +332,10 @@ def test_accept_is_an_approval_that_checks_the_issue_as_retry_does(
     assert (stale.status_code, stale.json()["reason"]) == (409, "issue_changed")
     assert get_run(client, run["id"])["state"] == "failed"
 
-    ok = accept(client, run["id"], approved=approved_text("issue 1", "Changed after the failure"))
+    (workflows / "build.yaml").unlink()  # Accept carries on with the Run's own copy
+    shown = client.get(f"/api/runs/{run['id']}/issue").json()
+    assert shown == approved_text("issue 1", "Changed after the failure")
+    ok = accept(client, run["id"], approved=shown)
     assert ok.status_code == 200, ok.text
     assert finished(client, run["id"])["state"] == "completed"
 

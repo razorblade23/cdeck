@@ -12,8 +12,9 @@ import {
   useResumeAttempt,
   useRetry,
   useRun,
-  useSheet,
+  useRunIssue,
   useTaskRuns,
+  type ApprovedIssue,
   type Run,
   type RunAttempt,
   type RunStep,
@@ -192,16 +193,17 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   const [edited, setEdited] = useState<Partial<LimitFields>>({})
   const [problem, setProblem] = useState<string | null>(null)
   const linked = run.issue_number !== null
-  const sheet = useSheet(run.task_id, run.workflow_id)
+  const issue = useRunIssue(run.id, linked)
   const fields = { ...dock.fields, ...edited }
   const last = run.steps.find((s) => s.key === dock.stepKey)?.attempts.at(-1)?.limits ?? {}
-  const waiting = linked && !sheet.data
+  const waiting = linked && (!issue.data || issue.isError)
+  const approved = issue.data ?? null
 
   function submit() {
     const sending = limitsToSend(fields, last)
     if (sending.error !== undefined) return setProblem(sending.error)
     setProblem(null)
-    retry.mutate({ limits: sending.limits, approved: sheet.data?.approved ?? null })
+    retry.mutate({ limits: sending.limits, approved })
   }
 
   return (
@@ -212,11 +214,11 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
       {linked && (
         <details>
           <summary>Text you approve by retrying</summary>
-          {sheet.isPending && <p>Reading…</p>}
-          {sheet.error && <p role="alert">{sheet.error.message}</p>}
-          {sheet.data && <ApprovedText approved={sheet.data.approved} />}
+          {issue.isPending && <p>Reading…</p>}
+          {issue.data && <ApprovedText approved={issue.data} />}
         </details>
       )}
+      {issue.error && <p role="alert">{issue.error.message}</p>}
       <form
         className="run-row"
         onSubmit={(e) => {
@@ -242,7 +244,7 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
       </form>
       {problem && <p role="alert">{problem}</p>}
       {retry.error && <p role="alert">{retry.error.message}</p>}
-      <AcceptOffer run={run} waiting={waiting} />
+      <AcceptOffer run={run} waiting={waiting} approved={approved} />
     </footer>
   )
 }
@@ -252,10 +254,17 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
  * new value, and **Accept**, which counts the Step as succeeded and carries the Run on. Nothing is
  * restored, and Accepting is an Approval, so for a Linked Task it sends the Issue text shown above.
  */
-function AcceptOffer({ run, waiting }: { run: Run; waiting: boolean }) {
+function AcceptOffer({
+  run,
+  waiting,
+  approved,
+}: {
+  run: Run
+  waiting: boolean
+  approved: ApprovedIssue | null
+}) {
   const offer = acceptOffer(run)
   const accept = useAccept(run.id)
-  const sheet = useSheet(run.task_id, run.workflow_id)
   if (!offer) return null
   return (
     <section aria-label="Accept">
@@ -273,7 +282,7 @@ function AcceptOffer({ run, waiting }: { run: Run; waiting: boolean }) {
       <button
         type="button"
         disabled={waiting || accept.isPending}
-        onClick={() => accept.mutate({ approved: sheet.data?.approved ?? null })}
+        onClick={() => accept.mutate({ approved })}
       >
         Accept these changes and carry on
       </button>

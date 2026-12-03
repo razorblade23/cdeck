@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPost } from '../api/client'
-import { acceptRun, answerRun, getIssueChange, resumeAttempt, retryRun } from './runRequests'
+import {
+  acceptRun,
+  answerRun,
+  getIssueChange,
+  getRunIssue,
+  resumeAttempt,
+  retryRun,
+} from './runRequests'
 import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
@@ -171,6 +178,21 @@ export function useIssueChange(runId: number, enabled: boolean) {
   return useQuery({
     queryKey: [SHEET_KEY, 'issue-change', runId],
     queryFn: () => getIssueChange(runId),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/**
+ * The Issue text Retrying or Accepting a Run would approve, whatever became of its Workflow file.
+ * Read once as the dock opens, as the Dispatch sheet is: the text on screen is what is sent.
+ */
+export function useRunIssue(runId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'run-issue', runId],
+    queryFn: () => getRunIssue(runId),
     enabled,
     staleTime: Infinity,
     gcTime: 0,

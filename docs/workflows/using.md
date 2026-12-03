@@ -84,7 +84,7 @@ The bottom of the drawer shows which Step failed and why.
 - **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its `minutes`, `usd` and `turns`; a field left empty keeps the last limit.
 - **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing.
 
-For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue as it is now, and they are refused if it changes again or is closed. For a Linked Task, neither works once the Workflow file has been removed, made invalid or become unusable on the Task.
+For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue as it is now, and they are refused if it changes again or is closed. Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy. If the Issue's text can't be read, the dock says why and neither button works.
 
 Both are refused for a Task in Done or with another unfinished Run. Nothing is retried by itself. A Cancelled Run [can't be retried yet](https://github.com/razorblade23/cdeck/issues/272): Dispatch the Workflow again.
 

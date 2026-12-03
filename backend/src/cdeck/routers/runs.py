@@ -315,3 +315,24 @@ def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
         tuple((c.get("author"), c.get("text")) for c in run.issue_comments or []),
     )
     return IssueChangeRead(changed=(read.title, read.body, read.comments) != held)
+
+
+@router.get("/runs/{run_id}/issue", response_model=ApprovedIssue)
+def get_run_issue(run_id: int, session: SessionDep, github: GitHubDep):
+    """The Issue text as it is now, which Retrying or Accepting the Run would approve. It asks
+    nothing of the Workflow file: both carry on with the Run's own copy.
+    """
+    run = _get_run(session, run_id)
+    if run.issue_number is None:
+        raise RuleViolation("run_without_issue", "A Local Task's Run has no Issue text to approve.")
+    task = get_task(session, run.task_id)
+    if task.issue_number != run.issue_number:
+        raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
+    repo, number = require_repo(get_project(session, task.project_id)), run.issue_number
+    session.commit()  # no transaction stays open while GitHub is read
+    read = approval.read_issue(github, repo, number)
+    return ApprovedIssue(
+        title=read.title,
+        body=read.body,
+        comments=[ApprovedComment(author=a, text=t) for a, t in read.comments],
+    )
