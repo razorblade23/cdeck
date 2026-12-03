@@ -43,7 +43,7 @@ from hook_events import (
 from test_sync_timer import wait_until
 from tmux_server import CONVERSATION_ID, Tmux, new, project_dir
 
-from cdeck.agents.claude_code.session_hook import RECORD
+from cdeck.agents.reporting import RECORD
 
 
 def test_a_session_that_has_reported_nothing_has_no_state(session: Session) -> None:

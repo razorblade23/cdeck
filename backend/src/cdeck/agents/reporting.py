@@ -29,6 +29,9 @@ STATE = "@cdeck_state"
 # A tmux pane option holding the id of the Agent's current conversation once a prompt has been
 # sent in it; empty until then.
 CONVERSATION = "@cdeck_conversation"
+# A tmux pane option holding what the adapter needs for its next report, in its own format, which
+# the Session host only moves about.
+RECORD = "@cdeck_record"
 # A tmux pane option holding what the Session has reported of context use and plan limits: a
 # `UsageRecord` as JSON without spaces.
 USAGE = "@cdeck_usage"

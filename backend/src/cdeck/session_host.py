@@ -42,6 +42,7 @@ from cdeck.agents.launcher import (
 from cdeck.agents.reporting import (
     AGENT_PANE,
     CONVERSATION,
+    RECORD,
     STATE,
     USAGE,
     ExchangeDestination,
@@ -115,6 +116,8 @@ class LiveSession:
     usage: Usage | None = None  # None while the Session has reported none
     # Whether the tmux session it is viewed through also holds another Task's Agent.
     shared: bool = False
+    # Where its pane is, as a tmux target, once the user has moved it; None while it has not been.
+    moved_to: str | None = None
 
 
 class Attachment(Protocol):
@@ -252,9 +255,8 @@ OWN_SESSION = "@cdeck_task"
 # A tmux pane option on the Agent's pane holding when the Session was launched, in Unix time. One
 # launched by an earlier version of cdeck has none, until its records are moved onto its pane.
 STARTED = "@cdeck_started"
-# The records the Agent's programs keep on its pane: the Session state, the conversation, the
-# usage, and what the adapter needs for the next report, which the host does not read.
-RECORDS = (STATE, CONVERSATION, USAGE, "@cdeck_record")
+# The records the Agent's programs keep on its pane.
+RECORDS = (STATE, CONVERSATION, USAGE, RECORD)
 # The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
 # With the mouse on, the wheel scrolls back through what the Agent printed, or reaches it if it
 # takes the mouse itself. With `detach-on-destroy` on, a viewer of an ended Session is not moved to
@@ -443,6 +445,7 @@ class TmuxSessionHost:
                     pane.conversation or None,
                     _reported_usage(pane.usage),
                     shared,
+                    None if self._is_home(pane) else pane.target,
                 )
             )
         return found
@@ -475,8 +478,10 @@ class TmuxSessionHost:
         if self._is_home(pane):
             self._ensure_session_options(task_id)
             target = f"={_session_name(task_id)}"
+            window_id = None  # the viewer follows the Agent among the windows of its own
         else:
             target = pane.target  # which selects the window and the pane too
+            window_id = pane.window_id
         command = [
             *(os.path.abspath(tmux), *self._socket, *self._config),
             # Never a server of cdeck's making. UTF-8 whatever the locale, and what the
@@ -504,7 +509,8 @@ class TmuxSessionHost:
                 os.close(theirs)
         except OSError as error:
             raise SessionHostError(f"Could not run a tmux client: {error}") from error
-        return _TmuxAttachment(ours, client, partial(self._is_stale, task_id, pane.session_id))
+        is_stale = partial(self._is_stale, task_id, pane.session_id, window_id)
+        return _TmuxAttachment(ours, client, is_stale)
 
     def paste_image(self, task_id: int, name: str, content: bytes) -> None:
         live = self._live_panes()
@@ -521,18 +527,18 @@ class TmuxSessionHost:
     def attach_command(self, task_id: int) -> str | None:
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
         # `=` makes tmux match the name exactly; unquoted, zsh would expand it.
-        home = f"tmux {socket}attach -t '={_session_name(task_id)}'"
+        home_command = f"tmux {socket}attach -t '={_session_name(task_id)}'"
         try:
             live = self._live_panes()
             if not any(pane.task_id == task_id for pane in live):
-                return home
+                return home_command
             pane, shared = self._viewed(task_id, live)
             if shared:
                 return None
             if self._is_home(pane):
-                return home
+                return home_command
         except SessionHostError:
-            return home  # no caller can do better with the failure
+            return home_command  # no caller can do better with the failure
         return f"tmux {socket}attach -t {shlex.quote(pane.target)}"
 
     def _agent_environment(self) -> dict[str, str]:
@@ -626,27 +632,41 @@ class TmuxSessionHost:
         """
         home = next((pane for pane in places if self._is_home(pane)), None)
         pane = home or places[0]
+        # `-o` leaves what the Session has reported meanwhile, and `-q` makes that no error.
+        set_once = ("set-option", "-poq", "-t", pane.target)
         if home is not None:
             # While it is where it was launched, the formats give the session's records.
-            flags, values = "-poqF", [(name, f"#{{{name}}}") for name in RECORDS]
+            commands = [
+                ("set-option", "-poqF", "-t", pane.target, name, f"#{{{name}}}") for name in RECORDS
+            ]
             started = home.created
         else:
-            # Where it is now, they would give another's.
-            flags, values = "-poq", [(name, "") for name in RECORDS]
-            started = self._home_created(pane.task_id) or pane.created
-        # `-o` leaves what the Session has reported meanwhile, and `-q` makes that no error.
-        commands = [("set-option", flags, "-t", pane.target, *value) for value in values]
-        commands.append(("set-option", "-poq", "-t", pane.target, STARTED, started))
+            # Where it is now, they would give another's. Its own are still on the tmux session
+            # it was launched in, unless that has gone.
+            left, created = self._left_behind(pane.task_id)
+            commands = [(*set_once, name, left.get(name, "")) for name in RECORDS]
+            started = created or pane.created
+        commands.append((*set_once, STARTED, started))
+        # Read by tmux from standard input, as a record can outgrow what it takes as arguments.
         # A pane gone meanwhile has nothing to move.
-        self._tmux(*(word for command in commands for word in (*command, ";")))
+        self._tmux("source-file", "-", input="".join(f"{shlex.join(c)}\n" for c in commands))
 
-    def _home_created(self, task_id: int) -> str | None:
-        """When the Task's own tmux session was created, if cdeck's is still there."""
+    def _left_behind(self, task_id: int) -> tuple[dict[str, str], str | None]:
+        """The records on the tmux session cdeck made for the Task, and when that was created;
+        nothing if it is not there.
+
+        Raises SessionHostError if tmux can't be queried.
+        """
         if not self._is_cdecks(task_id):
-            return None
-        form = "#{session_created}"
-        result = self._tmux("list-panes", "-t", f"={_session_name(task_id)}:", "-F", form)
-        return result.stdout.split()[0] if result.returncode == 0 and result.stdout else None
+            return {}, None
+        target = f"={_session_name(task_id)}:"
+        records = {}
+        for name in RECORDS:
+            # The session's own option: a format would give that of its active pane, if it has one.
+            result = self._tmux("show-options", "-qv", "-t", target, name)
+            records[name] = result.stdout.removesuffix("\n")
+        result = self._tmux("list-panes", "-t", target, "-F", "#{session_created}")
+        return records, next(iter(result.stdout.split()), None)
 
     def _is_cdecks(self, task_id: int) -> bool:
         """Whether there is a tmux session of the Task's name that cdeck made.
@@ -700,17 +720,18 @@ class TmuxSessionHost:
         """
         return {pane.key for pane in self._live_panes()}
 
-    def _is_stale(self, task_id: int, session_id: str) -> bool:
-        """Whether a viewer of this tmux session no longer sees the Task's Session alone.
+    def _is_stale(self, task_id: int, session_id: str, window_id: str | None) -> bool:
+        """Whether a viewer of this tmux session no longer sees the Task's Session alone; with
+        `window_id`, also whether the Agent's pane has left that window of it.
 
         Raises SessionHostError if tmux can't be queried.
         """
-        there = {
-            pane.task_id
-            for pane in self._marked_panes()
-            if pane.session_id == session_id and not pane.dead
-        }
-        return there != {task_id}
+        there = [
+            pane for pane in self._marked_panes() if pane.session_id == session_id and not pane.dead
+        ]
+        if {pane.task_id for pane in there} != {task_id}:
+            return True
+        return window_id is not None and all(pane.window_id != window_id for pane in there)
 
     def _give_key(self, pane: str) -> str:
         """Give the pane of a Session without a key one, and return the key it then has.
@@ -945,14 +966,14 @@ class TmuxSessionHost:
         sessions = {pane_id: set() for pane_id in ids}
         for pane in own:
             sessions[pane.id].add(pane.session_id)
-        home = all(len(found) == 1 for found in sessions.values()) and all(
+        at_home = all(len(found) == 1 for found in sessions.values()) and all(
             self._is_home(pane) for pane in own
         )
         alone = not any(
             pane.session_name == _session_name(task_id) and pane.task_id != task_id
             for pane in panes
         )
-        if home and alone:
+        if at_home and alone:
             # `=`: without it tmux would also take a session whose name only begins like this.
             self._kill(f"={_session_name(task_id)}")
             return
@@ -990,7 +1011,9 @@ class TmuxSessionHost:
             if self._is_cdecks(task_id):
                 self._close_leftover(task_id)
 
-    def _tmux(self, *args: str, cwd: str | None = None) -> subprocess.CompletedProcess[str]:
+    def _tmux(
+        self, *args: str, cwd: str | None = None, input: str = ""
+    ) -> subprocess.CompletedProcess[str]:
         command = ["tmux", *self._socket, *self._config, *args]
         env = _tmux_environment()
         for attempt in range(1, SERVER_EXIT_RETRIES + 1):
@@ -999,7 +1022,7 @@ class TmuxSessionHost:
                     command,
                     cwd=cwd,
                     env=env,
-                    stdin=subprocess.DEVNULL,
+                    input=input,  # never what cdeck was given
                     capture_output=True,
                     text=True,
                     encoding="utf-8",

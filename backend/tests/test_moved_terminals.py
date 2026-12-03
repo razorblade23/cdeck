@@ -10,6 +10,7 @@ import shlex
 import shutil
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -156,6 +157,65 @@ def received_to_the_close(socket: WebSocketTestSession) -> tuple[list[str], int]
         if message.get("text") is not None:
             texts.append(json.loads(message["text"])["type"])
     return texts, message["code"]
+
+
+@pytest.mark.parametrize("looked", ["polling", "on-input"])
+def test_a_viewer_of_a_moved_session_never_types_where_the_agent_was(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, looked: str
+) -> None:
+    if looked == "on-input":  # no polling, so that only the look taken before input holds it back
+        monkeypatch.setattr("cdeck.session_host.STALE_INTERVAL_SECONDS", 60)
+    received = tmp_path / "received"
+    users_program = f"stty raw -echo; exec cat > {shlex.quote(str(received))}"
+    tmux_ok(tmux, "new-session", "-d", "-s", "mine", users_program)
+    wait_until(received.exists)
+    host = interactive_session(tmux, tmp_path)
+    typed = tmux.claude.parent / "typed"
+    pane = move_agent(tmux)
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"colour")
+        # To another window of the same tmux session, which leaves the viewer on the user's pane.
+        tmux_ok(tmux, "break-pane", "-d", "-s", pane, "-t", "=mine:")
+        assert current_pane(tmux, "mine") != pane
+
+        if looked == "on-input":
+            async with asyncio.timeout(10):
+                await viewer.write(b"secret")
+
+        await read_to_the_end(viewer)
+        await viewer.close()
+        again = host.attach(1, 80, 24)
+        await read_until(again, b"colour")
+        assert current_pane(tmux, "mine") == pane
+        await again.close()
+
+    asyncio.run(view())
+
+    assert (typed.read_bytes(), received.read_bytes()) == (b"", b"")
+
+
+def test_a_viewer_of_a_moved_session_stays_while_the_user_looks_at_another_window(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    host, pane = moved_behind_a_window(tmux, tmp_path)
+    typed = tmux.claude.parent / "typed"
+
+    async def view() -> None:
+        viewer = host.attach(1, 80, 24)
+        await read_until(viewer, b"colour")
+        tmux_ok(tmux, "select-window", "-t", "=mine:1")
+        assert current_pane(tmux, "mine") != pane
+
+        await viewer.write(b"x")
+        tmux_ok(tmux, "select-window", "-t", pane)
+
+        await viewer.write(b"y")
+        await eventually(lambda: typed.read_bytes().endswith(b"y"))
+        await viewer.close()
+
+    asyncio.run(view())
 
 
 @pytest.mark.parametrize(
@@ -402,7 +462,8 @@ def test_an_earlier_session_stays_listed_and_has_its_records_moved_onto_its_pane
 
     move_agent(tmux)
 
-    assert host.live_sessions() == [live]
+    [after] = host.live_sessions()
+    assert replace(after, moved_to=None) == live
 
 
 def test_a_report_of_an_earlier_session_puts_even_an_unchanged_state_onto_the_pane(
@@ -417,24 +478,57 @@ def test_a_report_of_an_earlier_session_puts_even_an_unchanged_state_onto_the_pa
     assert own_value(tmux, pane, "@cdeck_state") == "working:1700000000.000000"
 
 
-def test_an_earlier_session_moved_before_it_was_listed_takes_no_others_records(
+def session_value(tmux: Tmux, session: str, option: str) -> str:
+    """The option as set on the tmux session itself."""
+    return tmux_ok(tmux, "show-options", "-qv", "-t", f"={session}:", option)
+
+
+def test_an_earlier_session_moved_before_it_was_listed_keeps_its_records(
     tmux: Tmux, tmp_path: Path
 ) -> None:
     users_session(tmux)
     launched_by_an_earlier_version(tmux, tmp_path)
-    add_pane(tmux, "task-1")
-    tmux_ok(tmux, "set-option", "-t", "=mine:", "@cdeck_state", "ready:1700000000.000000")
+    added = add_pane(tmux, "task-1")
+    # What was left there is not to be taken from a pane that is active in the leftover, as that
+    # of another Task's Agent is, nor from where the Agent now is.
+    tmux_ok(tmux, "set-option", "-p", "-t", added, "@cdeck_state", "ready:1800000000.000000")
+    tmux_ok(tmux, "select-pane", "-t", added)
+    tmux_ok(tmux, "set-option", "-t", "=mine:", "@cdeck_state", "ready:1900000000.000000")
+    # Longer than tmux takes in one command, and with what it or a config file could act on.
+    record = "r" * 40_000
+    given = f"set-option -t =task-1: @cdeck_record {record}\n"
+    assert tmux.run("source-file", "-", input=given).returncode == 0
+    usage = {"context": 12, "five_hour": None, "seven_day": None, "model": "a #{pid} 'b';"}
+    encoded = json.dumps(usage, separators=(",", ":")).replace(" ", "\\u0020")
+    tmux_ok(tmux, "set-option", "-t", "=task-1:", "@cdeck_usage", encoded)
     started = created(tmux, "task-1")
-    move_agent(tmux)
+    pane = move_agent(tmux)
     host = tmux.host()
 
     [live] = host.live_sessions()
 
-    assert (live.reported, live.conversation_id, live.usage) == (None, None, None)
+    assert live.reported is not None and live.reported.state == "working"
+    assert (live.conversation_id, figures(live.usage)[0]) == (CONVERSATION_ID, 12)
+    assert live.usage is not None and live.usage.model == "a #{pid} 'b';"
     assert int(live.started_at.timestamp()) == started
+    assert own_value(tmux, pane, "@cdeck_record") == record
+    assert own_value(tmux, pane, "@cdeck_usage") == session_value(tmux, "task-1", "@cdeck_usage")
     # Its leftover is known for cdeck's by its hooks: Stop closes it.
     host.stop(1)
     assert tmux.session_names() == ["mine"]
+
+
+def test_an_earlier_session_whose_tmux_session_is_gone_takes_no_others_records(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    users_session(tmux)
+    launched_by_an_earlier_version(tmux, tmp_path)
+    tmux_ok(tmux, "set-option", "-t", "=mine:", "@cdeck_state", "ready:1700000000.000000")
+    move_agent(tmux)  # all there was, so `task-1` and what it held are gone
+
+    [live] = tmux.host().live_sessions()
+
+    assert (live.reported, live.conversation_id, live.usage) == (None, None, None)
 
 
 def test_an_earlier_sessions_leftover_is_renamed_by_the_next_launch(

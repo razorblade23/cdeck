@@ -5,6 +5,7 @@ Every Session here runs a stand-in `claude`. "Mine" is a tmux session of the use
 """
 
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -87,10 +88,18 @@ def test_a_moved_agent_is_still_the_tasks_live_session(
         add_pane(tmux, "task-1")
     [before] = host.live_sessions()
 
-    move_agent(tmux)
+    pane = move_agent(tmux)
 
     [after] = host.live_sessions()
     assert (after.task_id, after.started_at, after.shared) == (1, before.started_at, False)
+    # A move is a change of its own, for the watch to tell of.
+    assert before.moved_to is None
+    assert after.moved_to is not None and after.moved_to.endswith(f".{pane}")
+
+    tmux_ok(tmux, "break-pane", "-d", "-s", pane, "-t", "=mine:")
+
+    [again] = host.live_sessions()
+    assert again.moved_to not in (None, after.moved_to)
 
 
 @pytest.mark.parametrize("others_left", [True, False], ids=["leaving-panes", "all-there-was"])
@@ -379,7 +388,7 @@ def test_a_moved_agent_goes_on_reporting_and_keeps_what_it_reported_before(
 
     move_agent(tmux)
 
-    assert session.listed() == before
+    assert replace(session.listed(), moved_to=None) == before
     assert (before.conversation_id, figures(before.usage)[0]) == (CONVERSATION_ID, 8)
 
     session.report(turn_ended(last_assistant_message="moved and done"))

@@ -24,10 +24,6 @@ else:  # run by path, as a Session does, with nothing of cdeck's to be found
 
 Activity = Literal["working", "ready"]  # what Claude Code does while no prompt or failure waits
 
-# A tmux pane option holding the Session's record, from which the Session state follows: a
-# `Record` as JSON, in base64.
-RECORD = "@cdeck_record"
-
 # Claude Code's events that say something of the Session, by the names it gives them.
 CONVERSATION_BEGAN = "SessionStart"
 PROMPT_SUBMITTED = "UserPromptSubmit"
@@ -180,7 +176,9 @@ def prompted_conversation(record: Record) -> str | None:
 
 
 def _encode_record(record: Record) -> str:
-    """The value of the `RECORD` option."""
+    """The value of the `reporting.RECORD` option, from which the Session state follows: the
+    record as JSON, in base64.
+    """
     # In base64, as tmux would not give back every character of a name as it was.
     return base64.b64encode(json.dumps(record).encode()).decode()
 
@@ -269,7 +267,7 @@ def record_event(tmux: str, event: dict) -> None:
     Agent's pane of one of cdeck's Sessions, and with it the Session state and the conversation.
     The state's time stays unless the state changes.
     """
-    with reporting.own_pane(tmux, reporting.STATE, RECORD) as found:
+    with reporting.own_pane(tmux, reporting.STATE, reporting.RECORD) as found:
         if found is None:
             return
         pane, [state, recorded] = found
@@ -277,7 +275,7 @@ def record_event(tmux: str, event: dict) -> None:
         after = record_after(before, event)
         if after is None or after == before:
             return
-        changes = {RECORD: _encode_record(after)}
+        changes = {reporting.RECORD: _encode_record(after)}
         changes[reporting.CONVERSATION] = prompted_conversation(after) or ""
         now = state_of(after)
         shown = reporting.decode_state(state)
