@@ -48,6 +48,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, NewWorktree
 from cdeck.github import Comment, Comments, GitHub
 from cdeck.session_host import (
+    SHARED_SESSION_MESSAGE,
     Attachment,
     Conversation,
     LiveSession,
@@ -82,13 +83,22 @@ class SessionStates:
     error: str | None = None  # why the Sessions could not be queried
     # The Session state of each live Session that has reported one, by Task id.
     reported: Mapping[int, ReportedState] = field(default_factory=dict)
+    # The Tasks whose Session shares its tmux session with another Task's Agent.
+    shared: frozenset[int] = frozenset()
 
     def has_session(self, task_id: int) -> bool | None:
         """Whether the Task has a live Session; None if that could not be found out."""
         return None if self.error is not None else task_id in self.live_task_ids
 
     def attach_command(self, task_id: int) -> str | None:
-        return self.host.attach_command(task_id) if self.has_session(task_id) else None
+        """The command that joins the Task's Session; None without one, or for a shared one."""
+        if not self.has_session(task_id) or task_id in self.shared:
+            return None
+        return self.host.attach_command(task_id)
+
+    def attach_blocked(self, task_id: int) -> str | None:
+        """Why the Task's live Session has no attach command or Terminal; None if nothing does."""
+        return SHARED_SESSION_MESSAGE if task_id in self.shared else None
 
 
 def read_states(host: SessionHost) -> SessionStates:
@@ -100,7 +110,12 @@ def read_states(host: SessionHost) -> SessionStates:
     except SessionHostError as error:
         return SessionStates(host, frozenset(), str(error))
     reported = {s.task_id: s.reported for s in live if s.reported is not None}
-    return SessionStates(host, frozenset(s.task_id for s in live), reported=reported)
+    return SessionStates(
+        host,
+        frozenset(s.task_id for s in live),
+        reported=reported,
+        shared=frozenset(s.task_id for s in live if s.shared),
+    )
 
 
 @dataclass(frozen=True)
@@ -112,7 +127,8 @@ class ListedSession:
     project_id: int
     project_name: str
     started_at: datetime
-    attach_command: str
+    attach_command: str | None  # None for a shared Session
+    attach_blocked: str | None  # why there is no attach command or Terminal
     session_state: SessionState | None
     session_state_since: datetime | None
     usage: Usage | None
@@ -160,7 +176,8 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
             project_id=project.id,
             project_name=project.name,
             started_at=live[task.id].started_at,
-            attach_command=host.attach_command(task.id),
+            attach_command=None if live[task.id].shared else host.attach_command(task.id),
+            attach_blocked=SHARED_SESSION_MESSAGE if live[task.id].shared else None,
             **state_fields(live[task.id].reported),
             usage=live[task.id].usage,
         )
@@ -186,13 +203,17 @@ def stop_session(
 def attach_viewer(
     db: Session, host: SessionHost, task_id: int, columns: int, rows: int
 ) -> Attachment:
-    """Join a viewer to a Task's live Session, refusing a Task that has none."""
+    """Join a viewer to a Task's live Session, refusing a Task that has none, or whose Session is
+    shared.
+    """
     get_task(db, task_id)
     states = read_states(host)
     if states.error is not None:
         raise _sessions_unreadable("check for the Session", states.error)
     if not states.has_session(task_id):
         raise RuleViolation("no_session", "This Task has no live Session.", task_id=task_id)
+    if states.attach_blocked(task_id) is not None:
+        raise RuleViolation("shared_session", SHARED_SESSION_MESSAGE, task_id=task_id)
     try:
         return host.attach(task_id, columns, rows)
     except SessionHostError as error:

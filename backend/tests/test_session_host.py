@@ -263,8 +263,7 @@ def test_claude_exiting_in_a_session_of_the_users_leaves_that_session_alone(
 ) -> None:
     host, claude = launched_among_the_users_panes(tmux, tmp_path)
     assert tmux.run("join-pane", "-d", "-s", claude, "-t", "=mine:").returncode == 0
-    # Claude is no longer in the Task's tmux session, which the user can still close.
-    assert live_ids(host) == []
+    assert live_ids(host) == [1]
     assert tmux.session_names() == ["mine", "task-1"]
 
     tmux.let_claude_exit()
@@ -1057,10 +1056,9 @@ def test_a_viewer_ends_with_its_session(tmux: Tmux, tmp_path: Path, how: str) ->
     assert child_processes() == []
 
 
-def test_a_viewer_joins_only_exactly_the_tasks_session(tmux: Tmux, tmp_path: Path) -> None:
-    interactive_session(tmux, tmp_path)
+def test_a_viewer_joins_only_exactly_the_tasks_session(tmux: Tmux) -> None:
     # Task 1 has none, but tmux would take this one for it, unless told to match exactly.
-    tmux.run("rename-session", "-t", "=task-1", "task-12")
+    tmux.run("new-session", "-d", "-s", "task-12", "sleep", "30")
 
     async def view() -> None:
         viewer = tmux.host().attach(1, 80, 24)
@@ -1602,7 +1600,7 @@ def test_a_session_of_the_users_that_only_has_a_tasks_name_is_not_changed(tmux: 
 
     async def view() -> None:
         viewer = tmux.host().attach(1, 80, 24)
-        await eventually(lambda: viewers(tmux))
+        await read_to_the_end(viewer)
         await viewer.close()
 
     asyncio.run(view())
@@ -1704,7 +1702,6 @@ def test_a_session_closing_leaves_no_error_for_the_next_viewer(
     host = interactive_session(tmux, tmp_path)
     move_claude(tmux, where)
     claude = claude_pane(tmux)
-    moved_away = "session of the user's" in where
 
     if how == "claude-exits":
         tmux.let_claude_exit()
@@ -1720,9 +1717,7 @@ def test_a_session_closing_leaves_no_error_for_the_next_viewer(
         result = tmux.run(how, "-t", claude)
         assert (result.returncode, result.stderr) == (0, "")
 
-    # Claude's pane goes, except when a Stop leaves it where the user moved it.
-    if not (how == "stopped" and moved_away):
-        wait_until(lambda: claude_pane(tmux) == "")
+    wait_until(lambda: claude_pane(tmux) == "")
     if how in ("claude-exits", "stopped"):
         wait_until(lambda: "task-1" not in tmux.session_names())
 

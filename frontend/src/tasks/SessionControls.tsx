@@ -46,9 +46,7 @@ export function SessionControls({
         ) : (
           <>
             {link}
-            {task.attach_command && (
-              <CopyableText text={task.attach_command} copyLabel="Copy attach command" />
-            )}
+            <AttachCommand session={task} />
             {stop}
           </>
         )}
@@ -86,6 +84,18 @@ export function SessionControls({
       )}
     </div>
   )
+}
+
+/** The command that joins a live Session from a terminal, or why there is none. */
+export function AttachCommand({
+  session,
+}: {
+  session: Pick<Task, 'attach_command' | 'attach_blocked'>
+}) {
+  if (session.attach_command) {
+    return <CopyableText text={session.attach_command} copyLabel="Copy attach command" />
+  }
+  return session.attach_blocked && <small>{session.attach_blocked}</small>
 }
 
 /**

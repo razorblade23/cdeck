@@ -198,7 +198,7 @@ def test_a_session_that_ends_takes_its_usage_with_it(session: Session, tmux: Tmu
 
 
 def test_a_damaged_record_of_usage_is_taken_for_none(session: Session, tmux: Tmux) -> None:
-    tmux.run("set-option", "-t", "=task-1:", "@cdeck_usage", "{oops")
+    tmux.run("set-option", "-p", "-t", "=task-1:", "@cdeck_usage", "{oops")
 
     assert usage_of(session) is None
 
@@ -206,12 +206,12 @@ def test_a_damaged_record_of_usage_is_taken_for_none(session: Session, tmux: Tmu
     assert figures(usage_of(session)) == (8, None, None)
 
 
-def test_a_renamed_session_whose_name_ends_like_a_tasks_is_not_listed(
+def test_a_session_whose_tmux_session_the_user_renamed_is_still_listed(
     session: Session, tmux: Tmux
 ) -> None:
     tmux.run("rename-session", "-t", "=task-1:", "old task-1")
 
-    assert session.host.live_sessions() == []
+    assert [s.task_id for s in session.host.live_sessions()] == [1]
 
 
 @pytest.mark.parametrize(
@@ -229,7 +229,7 @@ def test_a_damaged_figure_in_a_record_is_left_out(
 ) -> None:
     week = {"used": 20, "resets_at": A_WEEK_ON, "reported_at": 1}
     recorded = json.dumps({**damaged, "seven_day": week}, separators=(",", ":"))
-    tmux.run("set-option", "-t", "=task-1:", "@cdeck_usage", recorded)
+    tmux.run("set-option", "-p", "-t", "=task-1:", "@cdeck_usage", recorded)
 
     context, five_hour, seven_day = figures(usage_of(session))
 

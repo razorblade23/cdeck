@@ -1,5 +1,5 @@
 """One of the Claude Code adapter's programs that run inside a Session: the hook cdeck gives its
-`claude`, which records the Session state and the conversation on the Session's own tmux session
+`claude`, which records the Session state and the conversation on the Agent's tmux pane
 (ADR-0005), and saves the exchange of the last finished turn in a file (ADR-0006), both through
 `cdeck.agents.reporting`.
 
@@ -24,7 +24,7 @@ else:  # run by path, as a Session does, with nothing of cdeck's to be found
 
 Activity = Literal["working", "ready"]  # what Claude Code does while no prompt or failure waits
 
-# A tmux session option holding the Session's record, from which the Session state follows: a
+# A tmux pane option holding the Session's record, from which the Session state follows: a
 # `Record` as JSON, in base64.
 RECORD = "@cdeck_record"
 
@@ -265,14 +265,14 @@ def save_exchange(destination: reporting.ExchangeDestination, event: dict) -> No
 
 
 def record_event(tmux: str, event: dict) -> None:
-    """Bring the record on the tmux session this runs in up to date with the event, if it is one
-    of cdeck's Sessions, and with it the Session state and the conversation. The state's time stays
-    unless the state changes.
+    """Bring the record on the tmux pane this runs in up to date with the event, if it is the
+    Agent's pane of one of cdeck's Sessions, and with it the Session state and the conversation.
+    The state's time stays unless the state changes.
     """
-    with reporting.own_session(tmux, reporting.STATE, RECORD) as found:
+    with reporting.own_pane(tmux, reporting.STATE, RECORD) as found:
         if found is None:
             return
-        session, [state, recorded] = found
+        pane, [state, recorded] = found
         before = _decode_record(recorded) if recorded else None
         after = record_after(before, event)
         if after is None or after == before:
@@ -281,9 +281,12 @@ def record_event(tmux: str, event: dict) -> None:
         changes[reporting.CONVERSATION] = prompted_conversation(after) or ""
         now = state_of(after)
         shown = reporting.decode_state(state)
+        # Written even when it stays, with its time: what was read may still be on the tmux
+        # session of a Session launched by an earlier version of cdeck, where a move leaves it.
         if shown is None or shown[0] != now:
-            changes[reporting.STATE] = reporting.encode_state(now, time.time())
-        reporting.set_options(tmux, session, changes)
+            state = reporting.encode_state(now, time.time())
+        changes[reporting.STATE] = state
+        reporting.set_options(tmux, pane, changes)
 
 
 def main(tmux: str, *saving: str) -> None:

@@ -1,7 +1,8 @@
 """The record format in which an Agent reports on a Session, which an adapter's programs inside the
 Session write and the Session host reads: the Session state, the conversation and the usage on the
-Session's own tmux session (ADR-0005), and the exchange of the last finished turn in a file
-(ADR-0006). Names saying "claude" are stored already, and so stay as they are (ADR-0009).
+Agent's tmux pane, so that they travel with it (ADR-0005), and the exchange of the last finished
+turn in a file (ADR-0006). Names saying "claude" are stored already, and so stay as they are
+(ADR-0009).
 
 Programs inside a Session run without installed packages. So this imports only the standard
 library, and little of it.
@@ -21,12 +22,14 @@ SessionState = Literal["working", "ready", "needs_input"]
 
 # A tmux pane option holding the Task's id, which tells the Agent's pane from any the user adds.
 AGENT_PANE = "@cdeck_claude"
-# A tmux session option holding the Session state and when it began, as `encode_state` writes it.
+# The options below are on the Agent's pane. A Session launched by an earlier version of cdeck had
+# them on its tmux session, until the Session host moved them.
+# A tmux pane option holding the Session state and when it began, as `encode_state` writes it.
 STATE = "@cdeck_state"
-# A tmux session option holding the id of the Agent's current conversation once a prompt has been
+# A tmux pane option holding the id of the Agent's current conversation once a prompt has been
 # sent in it; empty until then.
 CONVERSATION = "@cdeck_conversation"
-# A tmux session option holding what the Session has reported of context use and plan limits: a
+# A tmux pane option holding what the Session has reported of context use and plan limits: a
 # `UsageRecord` as JSON without spaces.
 USAGE = "@cdeck_usage"
 
@@ -203,10 +206,10 @@ def _write_private(destination: ExchangeDestination, suffix: str, content: objec
 
 
 @contextlib.contextmanager
-def own_session(tmux: str, *options: str) -> Iterator[tuple[str, list[str]] | None]:
-    """The tmux session this runs in, if it is one of cdeck's: its id and the values of the named
-    options, none of which may hold a space. None otherwise. Whatever runs inside a Session takes
-    turns to be in here.
+def own_pane(tmux: str, *options: str) -> Iterator[tuple[str, list[str]] | None]:
+    """The tmux pane this runs in, if it is the Agent's pane of a Session of cdeck's, in whichever
+    tmux session it is: its id and the values of the named options, none of which may hold a space.
+    None otherwise. Whatever runs inside a Session takes turns to be in here.
     """
     server, pane = os.environ.get("TMUX"), os.environ.get("TMUX_PANE")
     if not server or not pane:  # not in tmux: whatever server tmux would find is not ours
@@ -219,25 +222,25 @@ def own_session(tmux: str, *options: str) -> Iterator[tuple[str, list[str]] | No
     turn = os.open(os.path.dirname(socket), os.O_RDONLY)
     try:
         fcntl.flock(turn, fcntl.LOCK_EX)
-        # The name comes last, as it may hold spaces.
+        # The end mark keeps the values whole, however many of the last are empty.
         values = "".join(f"#{{{option}}} " for option in options)
-        fields = f"#{{session_id}} #{{{AGENT_PANE}}} {values}#{{session_name}}"
+        fields = f"#{{pane_id}} #{{{AGENT_PANE}}} {values}."
         found = run_tmux(tmux, "display-message", "-p", "-t", pane, fields)
-        session, task_id, *read = found.rstrip("\n").split(" ", len(options) + 2)
-        name = read.pop()
-        # cdeck's own: the Agent's pane, in the tmux session of its Task.
-        yield (session, read) if task_id and name == f"task-{task_id}" else None
+        shown, task_id, *read, _ = found.rstrip("\n").split(" ")
+        # cdeck's own: the pane is marked as an Agent's.
+        yield (shown, read) if task_id and shown == pane else None
     finally:
         os.close(turn)
 
 
-def set_options(tmux: str, session: str, values: Mapping[str, str]) -> None:
-    """Set these options on the tmux session, all in one command."""
+def set_options(tmux: str, pane: str, values: Mapping[str, str]) -> None:
+    """Set these options on the tmux pane, all in one command."""
     # Read by tmux from standard input, as it refuses a command with arguments past about
     # 16 KiB, which a record can outgrow. Each word is quoted as for a shell, which suits
     # tmux too.
     commands = [
-        shlex.join(["set-option", "-t", session, option, value]) for option, value in values.items()
+        shlex.join(["set-option", "-p", "-t", pane, option, value])
+        for option, value in values.items()
     ]
     run_tmux(tmux, "source-file", "-", input="\n".join(commands) + "\n")
 
