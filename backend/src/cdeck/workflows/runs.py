@@ -1270,6 +1270,8 @@ class Runs:
                 with Session(self._engine) as own:
                     triggers.forget_own_labels(own, noted)
                 raise
+            with Session(self._engine) as own:
+                triggers.mark_own_labels_written(own, noted)
         if remove:
             still_unfinished()
             github.remove_labels(repo, number, remove)

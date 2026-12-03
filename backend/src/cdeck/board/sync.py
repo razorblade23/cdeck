@@ -149,11 +149,12 @@ def _read_and_apply(
     # Which Task holds each Issue now, before the fetch.
     tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
     session.commit()  # no transaction stays open while GitHub is read
+    read_at = utcnow()
     try:
         snapshot = github.snapshot(repo, tracked.keys())
     except GitHubError as error:
         return _record_failure(session, project_id, repo, str(error)), [], []
-    return _apply(session, host, project_id, repo, snapshot, tracked)
+    return _apply(session, host, project_id, repo, snapshot, tracked, read_at)
 
 
 @dataclass(frozen=True)
@@ -261,6 +262,7 @@ def _apply(
     repo: str,
     snapshot: Snapshot,
     tracked: dict[int, int],
+    read_at: datetime,
 ) -> tuple[SyncStatus, list[int], list[tuple[int, int]]]:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
@@ -271,7 +273,7 @@ def _apply(
 
     An outdated snapshot is discarded. The board is read afresh here, so changes made while the
     snapshot was fetched are respected. `tracked` maps each Issue number asked about to the id
-    of the Task that held it then.
+    of the Task that held it then, and `read_at` is when that fetch began.
     """
     project, outdated = _lock_to_save(session, project_id, repo)
     if outdated:
@@ -286,10 +288,12 @@ def _apply(
         project,
         triggers.live_triggers(project.name, project_names(session)),
         utcnow(),
+        read_at,
     )
     try:
         still_open = {issue.number: issue for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
+        detector.forget_removed((*snapshot.open_issues, *snapshot.closed))
         for task in linked_tasks(session, project_id):
             # A Task linked after the fetch began is newer than the snapshot: leave it be.
             if tracked.get(task.issue_number) != task.id:

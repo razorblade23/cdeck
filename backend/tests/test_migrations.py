@@ -7,6 +7,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, text
+from test_triggers import triggered
 
 from cdeck.config import Settings
 from cdeck.db import MIGRATIONS_DIR, make_engine
@@ -126,7 +127,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0021"]
+    assert _version(engine) == ["0022"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -237,3 +238,64 @@ def test_tasks_already_recorded_as_closed_move_only_on_a_later_reclose(tmp_path:
         assert after.keys() == {2}
         assert after[2][:2] == ("done", 0)
         assert after[2][2].startswith("2026-04-05T00:00:00")
+
+
+def _database_with_a_label_cdeck_wrote(url: str, working_dir: Path) -> None:
+    """A database from before it was kept when a write succeeded (revision 0021), with a Linked
+    Task and a record of `needs-triage` as written to its Issue, which no Sync has seen there.
+    """
+    engine = make_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0021")
+        conn.execute(
+            text(
+                "insert into project (id, name, working_dir, github_repo, archived, "
+                "parallel_sessions, last_synced_at, created_at, updated_at) "
+                "values (1, 'mine', :dir, 'octo/p', 0, 0, '2026-01-01', '2026-01-01', "
+                "'2026-01-01')"
+            ),
+            {"dir": str(working_dir)},
+        )
+        conn.execute(
+            text(
+                'insert into task (project_id, title, "column", position, issue_number, '
+                "issue_state, issue_labels, issue_url, created_at, updated_at) "
+                "values (1, 'issue 1', 'later', 0, 1, 'open', '[]', "
+                "'https://github.com/octo/p/issues/1', '2026-01-01', '2026-01-01')"
+            )
+        )
+        conn.execute(
+            text(
+                "insert into ownlabel (project_id, issue_number, label, created_at) "
+                "values (1, 1, 'needs-triage', '2026-01-01')"
+            )
+        )
+    engine.dispose()
+
+
+def test_a_label_recorded_before_write_times_were_kept_is_dropped_only_once_seen_on_the_issue(
+    tmp_path: Path, workflows: Path
+) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _database_with_a_label_cdeck_wrote(url, tmp_path)
+    triggered(workflows, "triage")
+    github = FakeGitHub()
+    github.open_issue("octo/p", 1, "issue 1")
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=github, session_host=FakeSessionHost())
+    ) as client:
+
+        def runs_after_a_sync_seeing(*labels: str) -> int:
+            github.edit_issue("octo/p", 1, labels=labels)
+            assert client.post("/api/projects/1/sync").json()["last_error"] is None
+            [task] = client.get("/api/projects/1/board").json()["later"]
+            return len(client.get(f"/api/tasks/{task['id']}/runs").json())
+
+        assert runs_after_a_sync_seeing() == 0  # without the label: the record stays
+        assert runs_after_a_sync_seeing("needs-triage") == 0  # taken for cdeck's write
+        assert runs_after_a_sync_seeing() == 0
+        assert runs_after_a_sync_seeing("needs-triage") == 1

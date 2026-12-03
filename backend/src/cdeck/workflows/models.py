@@ -140,15 +140,18 @@ class Attempt(SQLModel, table=True):
 
 
 class OwnLabel(SQLModel, table=True):
-    """A label cdeck's own Issue step wrote (ADR-0018). The next Sync that sees it on the Issue
-    takes it into the baseline without a Trigger firing, and drops this record.
+    """A label cdeck's own Issue step wrote (ADR-0018). While this record stands, seeing the
+    label on the Issue is no gain. A Sync drops it once it sees the label on the open Issue of a
+    Linked Task, taking it into the baseline, or sees the Issue without it, having begun to read
+    after `written_at`.
     """
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(index=True)
     issue_number: int
     label: str  # case folded: GitHub does not tell labels apart by case
-    created_at: datetime = Field(default_factory=utcnow)
+    created_at: datetime = Field(default_factory=utcnow)  # before the write
+    written_at: datetime | None = None  # when the write succeeded; None until it is known to have
 
 
 class TriggerFiring(SQLModel, table=True):
