@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
@@ -22,7 +23,7 @@ from test_sync import REPO
 from test_sync_timer import wait_until
 from test_tasks import make_task
 from test_web_push import register
-from workflow_helpers import write_workflow
+from workflow_helpers import CHANGES_FILES, write_workflow
 
 FAILS_ON_LINE = "    changes_files: false\n    fails_on: {{outcome: [needs_info]}}\n"
 FAILS_ON = TRIAGE_LOCAL.replace("    changes_files: false\n", FAILS_ON_LINE)
@@ -192,3 +193,105 @@ def test_a_failure_on_retry_sends_the_failed_notification_again(
     assert finished(client, run["id"])["state"] == "failed"
 
     wait_until(lambda: len(push_sender.sent) > before)
+
+
+def issue_text(client: TestClient, run_id: int) -> Response:
+    return client.get(f"/api/runs/{run_id}/issue")
+
+
+def failed_linked_run(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> dict:
+    task = linked_task(client, github, tmp_path)
+    write_workflow(workflows, "triage", FAILS_ON_LINKED, projects="alpha")
+    succeeds(claude)
+    run = dispatched(client, task["id"], "triage", approved_text("issue 1"))
+    return finished(client, run["id"])
+
+
+@pytest.mark.parametrize(
+    "file_text",
+    [
+        None,  # removed
+        "not: [valid",
+        FAILS_ON_LINKED.replace("{projects}", "other").replace("{{", "{").replace("}}", "}"),
+        # Unusable on the Task: it changes files and Parallel Sessions are off.
+        CHANGES_FILES.replace("{projects}", "alpha"),
+    ],
+    ids=["removed", "invalid", "names-another-project", "unusable"],
+)
+def test_the_issue_text_to_retry_with_is_read_whatever_became_of_the_workflow_file(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    file_text: str | None,
+) -> None:
+    run = failed_linked_run(client, github, tmp_path, workflows, claude)
+    file = workflows / "triage.yaml"
+    if file_text is None:
+        file.unlink()
+    else:
+        file.write_text(file_text)
+    github.edit_issue(REPO, 1, title="As it is now", body="Changed after the failure")
+    github.comment(REPO, 1, "Seen it too.", author="hubot")
+    github.comment(REPO, 1, "Spam", hidden=True)
+
+    response = issue_text(client, run["id"])
+
+    assert response.status_code == 200, response.text
+    assert response.json() == approved_text(
+        "As it is now",
+        "Changed after the failure",
+        [{"author": "hubot", "text": "Seen it too."}],
+    )
+    retried = retry(client, run["id"], approved=response.json())
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["state"] == "running"
+    finished(client, run["id"])
+
+
+def test_a_retry_with_text_read_before_the_issue_changed_is_refused(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run = failed_linked_run(client, github, tmp_path, workflows, claude)
+    shown = issue_text(client, run["id"]).json()
+    github.comment(REPO, 1, "One more thing.")
+
+    response = retry(client, run["id"], approved=shown)
+
+    assert (response.status_code, response.json()["reason"]) == (409, "issue_changed")
+
+
+def test_the_issue_text_is_refused_where_it_cannot_be_read_and_says_why(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run = failed_linked_run(client, github, tmp_path, workflows, claude)
+
+    def refusal() -> tuple[int, str]:
+        response = issue_text(client, run["id"])
+        return response.status_code, response.json()["reason"]
+
+    github.failure = "GitHub says no."
+    assert refusal() == (502, "github_unreadable")
+    github.failure = None
+    github.close_issue(REPO, 1)
+    assert refusal() == (409, "issue_not_open")
+    github.reopen_issue(REPO, 1)
+    project_id = client.get("/api/runs-needing-you").json()[0]["project_id"]
+    cleared = client.patch(f"/api/projects/{project_id}", json={"github_repo": None})
+    assert cleared.status_code == 200, cleared.text  # which unlinks its Tasks
+    assert refusal() == (409, "task_changed")
+
+
+def test_the_issue_text_is_not_read_for_a_local_task_or_an_unknown_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+
+    local = issue_text(client, done["id"])
+    unknown = issue_text(client, done["id"] + 1)
+
+    assert (local.status_code, local.json()["reason"]) == (409, "run_without_issue")
+    assert (unknown.status_code, unknown.json()["reason"]) == (404, "run_not_found")

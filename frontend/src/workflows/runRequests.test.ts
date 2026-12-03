@@ -6,6 +6,7 @@ import {
   acceptRun,
   answerRun,
   getIssueChange,
+  getRunIssue,
   resumeAttempt,
   retryRun,
 } from './runRequests.ts'
@@ -44,6 +45,11 @@ test('Answer posts to /api/runs/<id>/answer', async () => {
 test('the issue-change check gets /api/runs/<id>/issue-change', async () => {
   const calls = await requested(() => getIssueChange(7))
   assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/issue-change' }])
+})
+
+test('the Issue text to approve gets /api/runs/<id>/issue', async () => {
+  const calls = await requested(() => getRunIssue(7))
+  assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/issue' }])
 })
 
 test('Resume posts to /api/runs/<id>/attempts/<id>/resume', async () => {
