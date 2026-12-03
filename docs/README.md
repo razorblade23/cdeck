@@ -4,7 +4,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 
 ## Running it
 
-- [Setup](setup.md): requirements, settings, allowed hosts, Tailscale, systemd and security.
+- [Setup](setup.md): requirements, the settings reference, allowed hosts, Tailscale, systemd and security.
 
 ## Using it
 
@@ -23,6 +23,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 
 ## Workflows
 
+- [Using Workflows](workflows/using.md): Dispatch, the Run drawer, Gates, the Workflows page, Triggers and Plan limits.
 - [Example Workflows](workflows/README.md)
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
 

@@ -38,6 +38,23 @@ If the working directory is a subfolder of the repository, Sessions run in the s
 
 The Task panel of a Task that has a Worktree shows the **Worktree directory** and the **Worktree branch**, each with a **Copy** button, with the switch off too. Should copying fail, the text is left selected, to copy by hand. The directory is the top of the Worktree, also when Sessions run in a subfolder of it, and the branch is the one the Worktree was made on, even if you have switched branches inside it since. A Task without a Worktree shows neither.
 
+## Opening a Pull request
+
+**Open Pull request** is in the Task panel of a Task that has a Worktree, below its branch, and in the [Run drawer](workflows/using.md#the-run-drawer) of a Run that reached a step that changes files. It works for any Task with a Worktree branch, whether or not it has had a Run. Only you open one, by hand and only as a draft.
+
+It opens a dialog with the **Title**, filled with the Task's, and the **Description**: `Closes #N` for a Linked Task, followed by the `summary` in the output of the Task's last Agent step, where it has one. Edit both as you like; a title is required. **Open draft** pushes the Task's branch as it is to `origin`, never forcing, and opens a draft Pull request against the default branch of the Project's GitHub repo, as the user `gh` is logged in as. Uncommitted changes or untracked files in the Worktree only bring a warning: they are not in the Pull request, as cdeck never commits or stashes for you.
+
+Where GitHub already shows an open Pull request for the branch, a **Pull request** link stands in place of the button, and none is made. The Card shows the link too, once cdeck has found or made the Pull request. cdeck asks GitHub afresh when the Task panel or drawer shows it, so a link on a Card may be of one since merged or closed.
+
+The action is hidden for a Project with no GitHub repo. It is disabled, with the reason, when:
+
+- the Task has an unfinished Run (Queued, Running or At a Gate);
+- the branch has no commits that the default branch lacks, or cdeck can't tell;
+- the Worktree's directory is gone;
+- in the Run drawer, the Task no longer has a Worktree.
+
+If GitHub can't be asked about the branch, that is said in its place. A push that fails, as when the remote branch has diverged or you lack the rights, opens nothing. If the push succeeds and GitHub then refuses the Pull request, the branch stays pushed. Opening one moves no Card, labels no Issue and changes nothing about when the Worktree is removed.
+
 ## Reuse and Resume
 
 A Task has one Worktree, and every later Session of it runs there, with the uncommitted changes the last one left. Its branch is fixed when it is made: renaming the Task changes nothing, and if you switch branches inside the Worktree, cdeck leaves it so.

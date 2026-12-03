@@ -10,7 +10,7 @@ Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](worktrees.md#parallel-sess
 make serve          # builds the frontend, then serves everything on :8420
 ```
 
-Settings come from `CDECK_*` environment variables or `backend/.env` (see `.env.example`).
+Settings come from `CDECK_*` environment variables or `backend/.env`; see [Settings](#settings).
 
 cdeck has no login and listens on `127.0.0.1` unless `CDECK_HOST` says otherwise.
 
@@ -33,6 +33,44 @@ This covers the whole app: API, pages and WebSockets. A request for any other ho
 3. Run `tailscale serve --bg 8420`, then open `https://machine.tailnet-name.ts.net`.
 
 Anyone on your tailnet who can reach that address can use cdeck. Use `tailscale serve`, never `tailscale funnel`, which publishes it to the internet.
+
+## Settings
+
+Each setting is an environment variable, or a line in a `.env` file in the directory cdeck is started in, which for `make serve` is `backend/`. An environment variable wins over the file. [`.env.example`](../.env.example) is a starting point to copy to `backend/.env`.
+
+cdeck reads them when it starts, so restart it after a change. A value it can't accept stops it from starting. A name it doesn't know is ignored, so check the spelling of a setting that seems to do nothing. A true or false setting also takes `1` or `0`, `yes` or `no` and `on` or `off`.
+
+### Server
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `CDECK_HOST` | `127.0.0.1` | An address or host name | The address cdeck listens on. `make dev-backend` takes no notice of it. See [Security](#security). |
+| `CDECK_PORT` | `8420` | A port number | The port cdeck listens on. `make dev-backend` takes no notice of it. |
+| `CDECK_ALLOWED_HOSTS` | empty | Host names separated by commas, without scheme or port | Host names cdeck answers for besides `localhost`, `127.0.0.1` and `::1`. See [Allowed hosts](#allowed-hosts). |
+| `CDECK_DATABASE_URL` | `sqlite:///./cdeck.db` | A SQLAlchemy URL of an SQLite database | Where cdeck keeps its data. A relative path is taken from the directory cdeck is started in. |
+| `CDECK_FRONTEND_DIST` | `frontend/dist` of this checkout | A directory | The built frontend served at `/`. If it has no `index.html`, cdeck serves only the API. |
+
+### Sync, Sessions and Notifications
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `CDECK_SYNC_TIMER_ENABLED` | `true` | `true` or `false` | Whether every Project with a GitHub repo is Synced at startup and then on an interval. |
+| `CDECK_SYNC_INTERVAL_SECONDS` | `300` | Above 0 | The seconds between those Syncs. |
+| `CDECK_SESSION_WATCH_ENABLED` | `true` | `true` or `false` | Whether cdeck checks tmux for Sessions that appear, change or end. See [Live updates](board.md#live-updates) for what stops with it off. |
+| `CDECK_SESSION_WATCH_INTERVAL_SECONDS` | `1` | Above 0 | The pause between two checks. It also paces the writing of [Handoff notes](handoff-notes.md#handoff-notes) and the clean-up of images of ended Sessions, with the watch off too. |
+| `CDECK_NOTIFICATION_DELAY_SECONDS` | `10` | Above 0, at most 3600 | How long a Session must have been Needs input or Ready before a [Notification](notifications.md#what-notifies) is sent. |
+| `CDECK_CLAUDE_ARGS` | empty | Arguments, split as a shell would split them | Extra arguments for the `claude` of every [Session](sessions.md#sessions). Agent steps of Workflows and the Handoff note's model call don't get them. |
+| `CDECK_HANDOFF_SUMMARY` | `true` | `true` or `false` | Whether a model call condenses an ended Session's last exchange into its Task's [Handoff note](handoff-notes.md#the-model-call-its-cost-and-how-to-turn-it-off). |
+| `CDECK_HANDOFF_MODEL` | `haiku` | A model, as `claude --model` takes it | The model that call uses. |
+
+### Workflows
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `CDECK_AGENT_STEP_LIMIT` | `1` | A whole number, 1 or more | How many Agent steps may run at once across all Projects. Sessions don't count. The others are [Queued](workflows/using.md#queued-runs). |
+| `CDECK_PLAN_HOLD_PERCENT` | unset (no hold) | A whole number from 1 to 100 | Holds an Agent step Queued while either [Plan limit](workflows/using.md#plan-limits) is at or above this percent. Leave it out to turn the hold off: an empty value is refused. |
+| `CDECK_RUN_OBSERVER_ENABLED` | `true` | `true` or `false` | Whether cdeck looks at unfinished Runs to carry them on. With `false`, a Run doesn't move past an Agent step that has ended, a Queued step is not started later and an Issue step is not written, so leave it on. |
+| `CDECK_RUN_OBSERVER_INTERVAL_SECONDS` | `1` | Above 0 | The pause between two of those looks. |
 
 ## Under systemd
 
