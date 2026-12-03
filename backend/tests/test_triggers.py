@@ -613,3 +613,24 @@ def test_a_gain_whose_comments_cannot_be_read_waits_for_the_next_sync(
     [run] = runs_of(client, project)
     assert run["trigger_label"] == "needs-triage"
     assert task_of(client, project, 1)["issue_labels"] == ["needs-triage"]
+
+
+def test_a_file_whose_name_cannot_identify_a_workflow_has_no_live_trigger_and_clashes_with_none(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1, 2)
+    triggered(workflows, "my triage")
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+    assert notes_of(client, task_of(client, project, 1)["id"]) == []  # no firing was recorded
+
+    triggered(workflows, "valid")
+    label(github, 2, "needs-triage")
+    sync(client, project["id"])
+
+    states = {w["id"]: w["trigger_state"] for w in client.get("/api/workflows").json()}
+    assert states == {"my triage": None, "valid": "live"}
+    wait_until(lambda: len(runs_of(client, project)) == 1)
