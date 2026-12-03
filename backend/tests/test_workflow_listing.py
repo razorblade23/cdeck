@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
@@ -236,3 +237,56 @@ def test_where_both_extensions_exist_only_the_yaml_file_is_read_and_the_id_is_li
     entries = listed(client, task["id"])
 
     assert [(e["id"], e["name"]) for e in entries] == [("a", "A"), ("x", "From yaml")]
+
+
+@pytest.mark.parametrize(
+    ("file_id", "extension"),
+    [
+        ("my triage", ".yaml"),
+        ("_x", ".yml"),
+        ("a+b", ".yaml"),
+        ("triage (v2)", ".yml"),
+        ("čišćenje", ".yaml"),
+    ],
+)
+def test_a_file_whose_name_cannot_identify_a_workflow_is_listed_unusable(
+    client: TestClient, tmp_path: Path, workflows: Path, file_id: str, extension: str
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, file_id, MINIMAL, extension=extension, name="Shown", projects="mine")
+    task = make_task(client, project["id"])
+
+    [in_menu] = listed(client, task["id"])
+    [in_overview] = client.get("/api/workflows").json()
+
+    for entry in (in_menu, in_overview):
+        assert entry["id"] == file_id
+        assert entry["name"] == "Shown"
+        assert entry["usable"] is False
+        assert "Rename the file" in entry["unusable_reason"]
+        assert "ASCII letters, digits, `.`, `_` and `-`" in entry["unusable_reason"]
+
+
+def test_a_dot_underscore_or_hyphen_after_the_first_character_leaves_a_file_usable(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    minimal(workflows, "2-triage_v1.2", "mine")
+    task = make_task(client, project["id"])
+
+    [entry] = listed(client, task["id"])
+
+    assert entry["usable"] is True
+    response = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": entry["id"]})
+    assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize("text", ["version: [", "just text"])
+def test_a_badly_named_file_that_cannot_be_read_is_still_told_to_be_renamed(
+    client: TestClient, workflows: Path, text: str
+) -> None:
+    (workflows / "my triage.yaml").write_text(text)
+
+    [entry] = client.get("/api/workflows").json()
+
+    assert "Rename the file" in entry["unusable_reason"]

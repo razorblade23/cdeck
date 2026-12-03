@@ -19,6 +19,9 @@ from jsonschema.exceptions import best_match
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
 
+# What a file name without its extension must be to identify a Workflow.
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
 # The text of a Step a `{{ ... }}` may stand in; Labels are literal and `output` is a schema.
@@ -98,7 +101,7 @@ def read_all(project_names: Collection[str]) -> list[WorkflowFile]:
 
 def read(file_id: str, project_names: Collection[str]) -> WorkflowFile | None:
     """The Workflow file with this id, read now, or None where there is none."""
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", file_id):
+    if not _ID.fullmatch(file_id):
         return None
     for extension in EXTENSIONS:
         path = workflows_directory() / f"{file_id}{extension}"
@@ -109,17 +112,21 @@ def read(file_id: str, project_names: Collection[str]) -> WorkflowFile | None:
 
 def read_path(path: Path, project_names: Collection[str]) -> WorkflowFile:
     file_id = path.stem
+    # Told before anything wrong with the content, as a renaming is needed whatever it holds.
+    name_problem = _name_problem(file_id)
     try:
         document = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
-        return _invalid(file_id, None, f"The file can't be read as YAML: {_first_line(error)}")
+        problem = f"The file can't be read as YAML: {_first_line(error)}"
+        return _invalid(file_id, None, name_problem or problem)
     if not isinstance(document, dict):
-        return _invalid(
-            file_id, None, "The file must be a mapping with `version`, `projects` and `steps`."
-        )
+        problem = "The file must be a mapping with `version`, `projects` and `steps`."
+        return _invalid(file_id, None, name_problem or problem)
 
-    if (problem := _schema_problem(document)) or (
-        problem := _meaning_problem(document, project_names)
+    if (
+        (problem := name_problem)
+        or (problem := _schema_problem(document))
+        or (problem := _meaning_problem(document, project_names))
     ):
         return _invalid(file_id, document, problem)
     return WorkflowFile(
@@ -147,6 +154,16 @@ def _invalid(file_id: str, document: dict | None, error: str) -> WorkflowFile:
         if isinstance(listed, list) and listed and all(isinstance(p, str) for p in listed):
             projects = tuple(listed)
     return WorkflowFile(file_id, name, description, projects, error)
+
+
+def _name_problem(file_id: str) -> str | None:
+    """What is wrong with the file name, which `read` must accept for the file to be usable."""
+    if _ID.fullmatch(file_id):
+        return None
+    return (
+        "Rename the file: before its extension, a file name may use only ASCII letters, digits, "
+        "`.`, `_` and `-`, and must start with a letter or digit."
+    )
 
 
 def _first_line(error: Exception) -> str:

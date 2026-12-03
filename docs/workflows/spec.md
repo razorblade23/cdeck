@@ -12,7 +12,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 ## Workflow files (ADR-0014)
 
-- YAML in `$XDG_CONFIG_HOME/cdeck/workflows/` (by default `~/.config/cdeck/workflows/`), `*.yaml` or `*.yml`, never read from a repository; names starting with a dot are ignored. The file name without its extension identifies the Workflow (where both `x.yaml` and `x.yml` exist, only `x.yaml` is read) and should hold only ASCII letters, digits, `.`, `_` and `-`, starting with a letter or digit ([#278](https://github.com/razorblade23/cdeck/issues/278)). `name` is shown, or else the file name; `version: 1` is required.
+- YAML in `$XDG_CONFIG_HOME/cdeck/workflows/` (by default `~/.config/cdeck/workflows/`), `*.yaml` or `*.yml`, never read from a repository; names starting with a dot are ignored. The file name without its extension identifies the Workflow (where both `x.yaml` and `x.yml` exist, only `x.yaml` is read). It may use only ASCII letters, digits, `.`, `_` and `-`, and must start with a letter or digit; a file named otherwise is invalid, and its error says to rename it. `name` is shown, or else the file name; `version: 1` is required.
 - `projects:` lists Projects by name. It is required, there is no "all", and an unknown name is an error.
 - Plain data, described by one JSON Schema that cdeck publishes at `/api/workflow-schema`. Unknown keys are errors. `description:` holds anything worth keeping.
 - An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version. The Workflows tab lists every file; a Task's `▷ Workflow` lists those that name its Project or whose `projects` can't be read. Files are read afresh whenever they are needed, and a Run keeps the copy it began with.
