@@ -37,12 +37,25 @@ from fake_session_host import FakeSessionHost
 from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from hook_events import Session
+from process_cleanup import end_processes
 from test_sync import REPO, make_synced_project
 from tmux_server import STAND_IN, Tmux, project_dir
 from worktree_helpers import switched_on, updated
 
 from cdeck.config import Settings
 from cdeck.main import create_app
+
+
+@pytest.fixture(autouse=True)
+def ended_processes(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Ends the supervisors and Agents a test started, however it ended. Being autouse, it is torn
+    down after the app and whatever else might still start one.
+    """
+    # Asked for before the test runs, as it can no longer be at teardown.
+    has_directory = "tmp_path" in request.fixturenames
+    tmp_path = request.getfixturevalue("tmp_path") if has_directory else None
+    yield
+    end_processes(tmp_path)
 
 
 @pytest.fixture
