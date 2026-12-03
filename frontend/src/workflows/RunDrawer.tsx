@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useBackToClose } from '../navigation'
 import { useNarrowScreen } from '../layout'
 import { LAYERS } from '../layers'
@@ -119,6 +120,13 @@ function RunView({ run }: { run: Run }) {
           <p className="run-warning" role="note">
             {notice}
           </p>
+        )}
+        {notice && (
+          <PullRequestSection
+            taskId={run.task_id}
+            hasBranch
+            unfinishedRun={isUnfinished(run.state)}
+          />
         )}
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
         {note && <p className="muted">{note}</p>}

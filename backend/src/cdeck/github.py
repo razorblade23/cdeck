@@ -1,5 +1,6 @@
 """The GitHub adapter: the only code that talks to GitHub. It reads, and writes only what an Issue
-step does (ADR-0010): labels and a comment on an Issue."""
+step does (ADR-0010): labels and a comment on an Issue, and what the user does by hand: opening a
+draft Pull request (ADR-0020)."""
 
 import json
 import os
@@ -97,6 +98,19 @@ class GitHub(Protocol):
 
     def post_comment(self, repo: str, number: int, body: str) -> None:
         """Add a Comment to the Issue, as the user `gh` is logged in as. Raises GitHubError if
+        GitHub refuses.
+        """
+        ...
+
+    def open_pull_request(self, repo: str, branch: str) -> str | None:
+        """The URL of the open Pull request from the branch in the `owner/name` repo, or None if
+        there is none. Raises GitError unless GitHub answered.
+        """
+        ...
+
+    def create_draft_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
+        """Open a draft Pull request from the branch, which must be pushed, against the repo's
+        default branch, as the user `gh` is logged in as; returns its URL. Raises GitHubError if
         GitHub refuses.
         """
         ...
@@ -247,6 +261,33 @@ class GhCli:
     def post_comment(self, repo: str, number: int, body: str) -> None:
         self._rest("POST", f"repos/{repo}/issues/{number:d}/comments", ["-f", f"body={body}"])
 
+    def open_pull_request(self, repo: str, branch: str) -> str | None:
+        output = self._gh(
+            ["pr", "list", "--repo", repo, "--head", branch, "--state", "open"]
+            + ["--json", "url", "--limit", "1"]
+        )
+        try:
+            found = json.loads(output)
+            return found[0]["url"] if found else None
+        except (ValueError, TypeError, KeyError, IndexError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def create_draft_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
+        default = self._gh(
+            ["repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]
+        ).strip()
+        if not default:
+            raise GitHubError(f"GitHub did not say which branch is the default of {repo}.")
+        output = self._gh(
+            ["pr", "create", "--repo", repo, "--head", branch, "--base", default, "--draft"]
+            + ["--title", title, "--body", body]
+        )
+        # gh prints the new Pull request's URL last.
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        if not lines or not lines[-1].startswith("https://"):
+            raise GitHubError(NOT_UNDERSTOOD)
+        return lines[-1]
+
     def _rest(
         self, method: str, path: str, options: Sequence[str] = (), ignore: str | None = None
     ) -> Any:
@@ -264,6 +305,15 @@ class GhCli:
     ) -> str:
         """Run `gh api` and return its stdout, empty for a failure that holds `ignore`."""
         command = ["gh", "api", "--hostname", "github.com", "-X", method, *options, path]
+        return self._run_gh(command, ignore)
+
+    def _gh(self, arguments: Sequence[str]) -> str:
+        """Run a `gh` command, which is told the host by the environment, and return its stdout."""
+        return self._run_gh(["gh", *arguments], None, {"GH_HOST": "github.com"})
+
+    def _run_gh(
+        self, command: Sequence[str], ignore: str | None, environment: dict[str, str] | None = None
+    ) -> str:
         try:
             result = subprocess.run(
                 command,
@@ -272,7 +322,12 @@ class GhCli:
                 text=True,
                 encoding="utf-8",
                 timeout=TIMEOUT_SECONDS,
-                env={**os.environ, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1"},
+                env={
+                    **os.environ,
+                    "GH_PROMPT_DISABLED": "1",
+                    "GH_NO_UPDATE_NOTIFIER": "1",
+                    **(environment or {}),
+                },
             )
         except FileNotFoundError as error:
             raise GitHubError("GitHub CLI (gh) is not installed or not on PATH.") from error

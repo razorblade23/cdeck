@@ -8,6 +8,7 @@ import {
 import { useCallback } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
+import type { PullRequestState } from './pullRequest'
 
 export type Task = components['schemas']['TaskRead']
 export type Board = components['schemas']['BoardRead']
@@ -209,6 +210,36 @@ export function useSetHandoffNote(
       await queryClient.invalidateQueries({ queryKey: allBoards })
       onSaved(task, text)
     },
+  })
+}
+
+/**
+ * Where a Task's Pull request stands, which asks GitHub whether its branch has one. It is read
+ * afresh whenever the view using it appears, and again when `unfinishedRun` changes, which the
+ * answer depends on. Pass `false` for `enabled` where the Task has no Worktree branch.
+ */
+export function usePullRequest(taskId: number, unfinishedRun: boolean, enabled = true) {
+  return useQuery({
+    queryKey: ['pull-request', taskId, unfinishedRun],
+    queryFn: () => apiGet<PullRequestState>(`/tasks/${taskId}/pull-request`),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** Push the Task's branch and open a draft Pull request from it, with the title and body given. */
+export function useOpenPullRequest(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { title: string; body: string }) =>
+      apiPost<PullRequestState>(`/tasks/${taskId}/pull-request`, body),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: allBoards }),
+        queryClient.invalidateQueries({ queryKey: ['pull-request', taskId] }),
+      ]),
   })
 }
 

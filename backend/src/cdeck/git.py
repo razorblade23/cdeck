@@ -142,6 +142,18 @@ class Git(Protocol):
         """
         ...
 
+    def commits_ahead_of_default(self, worktree: str, branch: str) -> int:
+        """How many commits the branch has that the default branch of `origin` lacks, as of the
+        default branch the repository knows. Raises GitError if that can't be found out.
+        """
+        ...
+
+    def push_branch(self, worktree: str, branch: str) -> None:
+        """Push the branch to the remote `origin` as it is, under its own name, never forcing:
+        a remote branch that has diverged refuses it. Raises GitError, saying why, if it fails.
+        """
+        ...
+
     def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
         """Remove the Worktree, given its top directory, with the files git ignores in it, through
         the repository its `.git` file leads to. No branch is changed or removed.
@@ -316,6 +328,16 @@ class GitCli:
         except GitError as error:
             return f"its state can't be checked: {error}"
         return None
+
+    def commits_ahead_of_default(self, worktree: str, branch: str) -> int:
+        base = self._default_branch_ref(worktree)
+        counted = _query(worktree, "rev-list", "--count", f"{base}..refs/heads/{branch}")
+        return int(counted.strip())
+
+    def push_branch(self, worktree: str, branch: str) -> None:
+        ref = f"refs/heads/{branch}"
+        # No `--force`, and no `+` in the refspec: only a fast-forward is pushed.
+        self._ask_remote(worktree, "push", "--", REMOTE, f"{ref}:{ref}")
 
     def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
         if deleted_by_hand(worktree):

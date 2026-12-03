@@ -15,6 +15,7 @@ import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
+import { PullRequestSection } from './PullRequestSection'
 import { SessionControls, type Opening } from './SessionControls'
 
 type Props = {
@@ -219,6 +220,11 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
           <CopyableText text={branch} copyLabel="Copy Worktree branch" />
         </div>
       )}
+      <PullRequestSection
+        taskId={task.id}
+        hasBranch={branch !== null}
+        unfinishedRun={task.has_unfinished_run}
+      />
       {removeError && (
         <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
           Could not remove the Worktree: {removeError}

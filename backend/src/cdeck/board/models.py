@@ -116,6 +116,9 @@ class Task(SQLModel, table=True):
     # Whether the Worktree was kept, when last it was to be removed from a Done Task, because it
     # holds unfinished work. It says nothing once the Task has left Done or has no Worktree.
     worktree_unfinished: bool = False
+    # The Pull request last known for the Worktree's branch, only a cache of what GitHub shows
+    # (ADR-0020): None until one was opened or found.
+    pull_request_url: str | None = None
     # The Handoff note. Its time is that of the user's edit, or of the turn of an automatic note,
     # and tells what may replace it. A cleared note has no text, but keeps who cleared it and when.
     handoff_text: str | None = None

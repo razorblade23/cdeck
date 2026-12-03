@@ -807,6 +807,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/pull-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Pull Request
+         * @description Whether the Task may be given a Pull request, and its link if GitHub shows one.
+         */
+        get: operations["read_pull_request_api_tasks__task_id__pull_request_get"];
+        put?: never;
+        /**
+         * Open Pull Request
+         * @description Push the Task's branch and open a draft Pull request from it, which only the user does.
+         */
+        post: operations["open_pull_request_api_tasks__task_id__pull_request_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/runs": {
         parameters: {
             query?: never;
@@ -1223,6 +1247,8 @@ export interface components {
             worktree_branch: string | null;
             /** Worktree Unfinished */
             worktree_unfinished: boolean;
+            /** Pull Request Url */
+            pull_request_url: string | null;
             /**
              * Has Unfinished Run
              * @default false
@@ -1359,6 +1385,34 @@ export interface components {
         PublicKeyRead: {
             /** Public Key */
             public_key: string;
+        };
+        /** PullRequestOpen */
+        PullRequestOpen: {
+            /** Title */
+            title: string;
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+        };
+        /**
+         * PullRequestRead
+         * @description Where a Task's Pull request stands, and what the dialog that opens one starts with.
+         */
+        PullRequestRead: {
+            /** Available */
+            available: boolean;
+            /** Url */
+            url: string | null;
+            /** Disabled Reason */
+            disabled_reason: string | null;
+            /** Warning */
+            warning: string | null;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
         };
         /** PushAddress */
         PushAddress: {
@@ -1699,6 +1753,8 @@ export interface components {
             worktree_branch: string | null;
             /** Worktree Unfinished */
             worktree_unfinished: boolean;
+            /** Pull Request Url */
+            pull_request_url: string | null;
             /**
              * Has Unfinished Run
              * @default false
@@ -3357,6 +3413,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueChangeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_pull_request_api_tasks__task_id__pull_request_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PullRequestRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_pull_request_api_tasks__task_id__pull_request_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PullRequestOpen"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PullRequestRead"];
                 };
             };
             /** @description Validation Error */

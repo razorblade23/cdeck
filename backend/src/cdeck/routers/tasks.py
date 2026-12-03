@@ -50,6 +50,7 @@ class TaskRead(BaseModel):
     worktree_branch: str | None  # the branch that Worktree was made on; None without one
     # Whether the Task is Done and its Worktree was kept because it holds unfinished work.
     worktree_unfinished: bool
+    pull_request_url: str | None  # the cached link to its Pull request; None for none known
     has_unfinished_run: bool = (
         False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
     )

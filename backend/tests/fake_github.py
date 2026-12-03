@@ -45,6 +45,10 @@ class FakeGitHub:
         # Every write made, in order: ("add_labels" | "remove_labels", repo, number, labels) or
         # ("post_comment", repo, number, body).
         self.writes: list[tuple] = []
+        # The open Pull requests, as the URL of each by (repo, branch).
+        self._pull_requests: dict[tuple[str, str], str] = {}
+        # Set to make creating a Pull request fail with this message.
+        self.pull_request_failure: str | None = None
 
     def open_issue(
         self,
@@ -196,6 +200,26 @@ class FakeGitHub:
         self._issue(repo, number)
         self.writes.append(("post_comment", repo, number, body))
         self.comment(repo, number, body, author="me")
+
+    def open_pull_request_on(self, repo: str, branch: str, number: int = 900) -> str:
+        """Have a Pull request from the branch be open, as one made by hand is."""
+        url = f"https://github.com/{repo}/pull/{number}"
+        self._pull_requests[repo, branch] = url
+        return url
+
+    def close_pull_request(self, repo: str, branch: str) -> None:
+        del self._pull_requests[repo, branch]
+
+    def open_pull_request(self, repo: str, branch: str) -> str | None:
+        self._fail_if_asked(repo)
+        return self._pull_requests.get((repo, branch))
+
+    def create_draft_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
+        self._fail_if_asked(repo)
+        if self.pull_request_failure is not None:
+            raise GitHubError(self.pull_request_failure)
+        self.writes.append(("create_draft_pull_request", repo, branch, title, body))
+        return self.open_pull_request_on(repo, branch, 900 + len(self.writes))
 
     def _issue(self, repo: str, number: int) -> Issue:
         found = self._open.get(repo, {}).get(number) or self._closed.get(repo, {}).get(number)
