@@ -52,6 +52,7 @@ def test_the_live_sessions_of_all_projects_are_listed(
         "project_id": one,
         "project_name": "one",
         "attach_command": f"fake attach task-{a['id']}",
+        "attach_blocked": None,
         "session_state": None,
         "session_state_since": None,
         "usage": None,

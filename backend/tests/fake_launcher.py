@@ -18,15 +18,15 @@ from cdeck.agents import reporting
 
 record, tmux, directory, key, task_id, launched_at, settings, conversation, *prompt = sys.argv[1:]
 destination = reporting.ExchangeDestination(directory, key, int(task_id), float(launched_at))
-with reporting.own_session(tmux) as found:
-    session, _ = found
+with reporting.own_pane(tmux) as found:
+    pane, _ = found
     reporting.save_prompt(destination, " ".join(prompt))
     reporting.save_exchange(destination, "stand-in reply")
     limit = reporting.LimitRecord(used=7, resets_at=2000000000, reported_at=1900000000)
     usage = reporting.UsageRecord(context=42, five_hour=limit, seven_day=None, model="Stand-in 1")
     reporting.set_options(
         tmux,
-        session,
+        pane,
         {
             reporting.CONVERSATION: conversation,
             reporting.USAGE: reporting.encode_usage(usage),

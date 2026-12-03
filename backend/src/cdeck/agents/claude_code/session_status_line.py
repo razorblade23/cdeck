@@ -1,6 +1,6 @@
 """The Claude Code adapter's other program that runs inside a Session: the status line command
 cdeck gives its `claude`. It records the context use and plan limits Claude Code reports on the
-Session's own tmux session (ADR-0005), through `cdeck.agents.reporting`, and then becomes the
+Agent's tmux pane (ADR-0005), through `cdeck.agents.reporting`, and then becomes the
 status line command the user would otherwise have had, if any.
 
 Claude Code runs this file as a program, with cdeck's interpreter, with the report as JSON on
@@ -85,21 +85,21 @@ def _limit(window: object, now: float) -> reporting.LimitRecord | None:
 
 
 def record_report(tmux: str, report: bytes) -> None:
-    """Bring the record on the tmux session this runs in up to date with the report, if the session
-    is one of cdeck's.
+    """Bring the record on the tmux pane this runs in up to date with the report, if it is the
+    Agent's pane of one of cdeck's Sessions.
     """
     data = json.loads(report)
     if not isinstance(data, dict):
         return
-    with reporting.own_session(tmux, reporting.USAGE) as found:
+    with reporting.own_pane(tmux, reporting.USAGE) as found:
         if found is None:
             return
-        session, [recorded] = found
+        pane, [recorded] = found
         before = reporting.decode_usage(recorded)
         after = record_after(before, data, time.time())
         if after != before:
             value = reporting.encode_usage(after)
-            reporting.run_tmux(tmux, "set-option", "-t", session, reporting.USAGE, value)
+            reporting.run_tmux(tmux, "set-option", "-p", "-t", pane, reporting.USAGE, value)
 
 
 def is_inline(source: str) -> bool:

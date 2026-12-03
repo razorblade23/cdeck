@@ -84,7 +84,7 @@ def test_a_report_is_recorded_before_the_users_status_line_runs(
     tmux: Tmux, tmp_path: Path, user_settings: Path
 ) -> None:
     recorded = tmp_path / "recorded"
-    command = f"tmux -L {tmux.socket} show-options -v -t =task-1: @cdeck_usage > {recorded}"
+    command = f"tmux -L {tmux.socket} show-options -pv -t =task-1: @cdeck_usage > {recorded}"
     write_settings(user_settings, status_line(command))
     session = launched(tmux, project_dir(tmp_path))
 

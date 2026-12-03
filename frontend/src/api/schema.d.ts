@@ -1207,7 +1207,9 @@ export interface components {
              */
             started_at: string;
             /** Attach Command */
-            attach_command: string;
+            attach_command: string | null;
+            /** Attach Blocked */
+            attach_blocked: string | null;
             /** Session State */
             session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */
@@ -1257,6 +1259,8 @@ export interface components {
             has_session: boolean | null;
             /** Attach Command */
             attach_command: string | null;
+            /** Attach Blocked */
+            attach_blocked: string | null;
             /** Session State */
             session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */
@@ -1763,6 +1767,8 @@ export interface components {
             has_session: boolean | null;
             /** Attach Command */
             attach_command: string | null;
+            /** Attach Blocked */
+            attach_blocked: string | null;
             /** Session State */
             session_state: ("working" | "ready" | "needs_input") | null;
             /** Session State Since */

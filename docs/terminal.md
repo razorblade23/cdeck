@@ -24,6 +24,16 @@ If the connection drops while the Session is live, as when cdeck restarts or a l
 
 A Session that ends never moves its viewers to another tmux session: cdeck turns tmux's `detach-on-destroy` option on for its own Sessions, whatever your tmux config says, and changes nothing for your other sessions. A Session launched by an earlier version of cdeck gets it when a Terminal first opens on it.
 
+## Moved Sessions
+
+If you [move Claude's pane](sessions.md#moving-claudes-pane) into another tmux session, the Terminal and the attach command go there and switch to its window and pane, with a command such as `tmux attach -t '$3:@5.%7'`. Switching also changes what other clients attached to that tmux session show.
+
+A Terminal that is open as the pane moves, even to another window of a tmux session of yours, reconnects to where Claude now is, showing **Reconnecting…** for a moment. When Claude Code exits or the Session is stopped, a Terminal showing a tmux session of yours disconnects and says **Session ended**, though that tmux session lives on. Should Claude's pane have been the only one in that tmux session, which then closes, your `detach-on-destroy` setting may have tmux show another of your sessions there for a moment first; nothing you type reaches that one through cdeck.
+
+While two Tasks' Claudes are in one tmux session, neither Task has a Terminal or an attach command: both say **Another Task's Agent is in the same tmux session. Move one of them out to use its Terminal or attach command.** A Terminal already open there disconnects, and passes on nothing you type from the moment the other Claude is there, so it can't reach the wrong one. It keeps retrying, and connects once one of them has moved out. **Stop** works as ever.
+
+cdeck sets none of its tmux options on a tmux session it didn't create.
+
 ## Keys, copy and paste, and links
 
 What you type goes to Claude Code, with these differences from a plain terminal:
@@ -103,4 +113,4 @@ With touch input, swipe on the Terminal to scroll it, on the Terminal page and i
 
 The same Session can be open in several tabs, on several devices and in native terminals at once; opening one never disconnects another. They all show the same window, which takes the size of the most recently active viewer (tmux's default `window-size latest`), so a larger screen shows unused space around it and a smaller one only part of it until you type there.
 
-cdeck turns tmux's `mouse` option on for its own Sessions, and for no other tmux session. Your tmux config, status bar, key bindings and server-wide options are left as they are. This also shows when you join a Session with `tmux attach`: the wheel scrolls it, clicks and drags go to tmux (or to Claude Code, if it takes the mouse), and selecting text in your terminal's own way usually needs Shift-drag. A Session launched by an earlier version of cdeck gets the option when a Terminal first opens on it.
+cdeck turns tmux's `mouse` option on for the tmux sessions it creates for Sessions, and for no other, so not for [one you moved Claude into](#moved-sessions). Your tmux config, status bar, key bindings and server-wide options are left as they are. This also shows when you join a Session with `tmux attach`: the wheel scrolls it, clicks and drags go to tmux (or to Claude Code, if it takes the mouse), and selecting text in your terminal's own way usually needs Shift-drag. A Session launched by an earlier version of cdeck gets the option when a Terminal first opens on it.

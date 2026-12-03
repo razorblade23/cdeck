@@ -41,7 +41,9 @@ class TaskRead(BaseModel):
     updated_at: datetime
     has_conversation: bool  # whether there is an earlier conversation to Resume
     has_session: bool | None  # None when the Sessions can't be queried
-    attach_command: str | None  # joins the live Session from a terminal; None without one
+    # Joins the live Session from a terminal; None without one, or for a shared one.
+    attach_command: str | None
+    attach_blocked: str | None  # why a live Session has no attach command or Terminal
     # What the live Session reports; None without one, or while it has reported nothing.
     session_state: SessionState | None
     session_state_since: datetime | None  # when that state began; None without one
@@ -155,6 +157,7 @@ def _derived_fields(
         "has_conversation": conversation_id is not None,
         "has_session": states.has_session(task_id),
         "attach_command": states.attach_command(task_id),
+        "attach_blocked": states.attach_blocked(task_id),
         **sessions.state_fields(states.reported.get(task_id)),
     }
 

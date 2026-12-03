@@ -43,7 +43,7 @@ from hook_events import (
 from test_sync_timer import wait_until
 from tmux_server import CONVERSATION_ID, Tmux, new, project_dir
 
-from cdeck.agents.claude_code.session_hook import RECORD
+from cdeck.agents.reporting import RECORD
 
 
 def test_a_session_that_has_reported_nothing_has_no_state(session: Session) -> None:
@@ -413,7 +413,7 @@ def test_a_session_with_a_record_from_an_earlier_version_of_cdeck_goes_on(
         "prompted": True,
     }
     encoded = base64.b64encode(json.dumps(earlier).encode()).decode()
-    assert tmux.run("set-option", "-t", "=task-1:", RECORD, encoded).returncode == 0
+    assert tmux.run("set-option", "-p", "-t", "=task-1:", RECORD, encoded).returncode == 0
     task = background_task("shell", "b7x2")
 
     session.report(turn_ended(task))
@@ -438,14 +438,14 @@ def test_a_record_too_long_for_a_tmux_command_argument_is_still_brought_up_to_da
     }
     encoded = base64.b64encode(json.dumps(long).encode()).decode()
     # Given on standard input, as it is too long to be an argument.
-    given = f"set-option -t =task-1: {RECORD} {encoded}\n"
+    given = f"set-option -p -t =task-1: {RECORD} {encoded}\n"
     assert tmux.run("source-file", "-", input=given).returncode == 0
 
     session.report(prompt_submitted())
 
     assert session.state() == "working"
     assert session.listed().conversation_id == CONVERSATION_ID
-    stored = tmux.run("show-options", "-v", "-t", "=task-1:", RECORD).stdout
+    stored = tmux.run("show-options", "-pv", "-t", "=task-1:", RECORD).stdout
     assert json.loads(base64.b64decode(stored)) == {**long, "activity": "working", "prompted": True}
 
     # The conversation is emptied too, until a prompt is sent in the one just begun.
@@ -1093,7 +1093,7 @@ def test_a_hook_writes_nothing_to_a_session_that_is_not_cdecks(
     assert [(s.task_id, s.reported) for s in session.host.live_sessions()] == [(1, None)]
 
 
-def test_a_hook_writes_nothing_once_claude_is_in_a_session_of_the_users(
+def test_a_hook_writes_nothing_on_a_tmux_session_that_claude_is_moved_into(
     tmux: Tmux, session: Session
 ) -> None:
     session.report(prompt_submitted())

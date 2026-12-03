@@ -3,8 +3,7 @@ import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
 import { TerminalLink } from '../terminal/TerminalLink'
 import { useLiveSessions, useWaitingCount } from './api'
-import { CopyableText } from './CopyableText'
-import { StopSession } from './SessionControls'
+import { AttachCommand, StopSession } from './SessionControls'
 import { SessionStateMarker } from './SessionStateMarker'
 
 /**
@@ -106,7 +105,7 @@ export function SessionsMenu({
                     onOpenTerminal?.(session.task_id)
                   }}
                 />
-                <CopyableText text={session.attach_command} copyLabel="Copy attach command" />
+                <AttachCommand session={session} />
                 <StopSession taskId={session.task_id} title={session.task_title} />
               </li>
             ))}

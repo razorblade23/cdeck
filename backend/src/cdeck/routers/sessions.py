@@ -31,7 +31,8 @@ class LiveSessionRead(BaseModel):
     project_id: int
     project_name: str
     started_at: datetime
-    attach_command: str  # joins the Session from a terminal
+    attach_command: str | None  # joins the Session from a terminal; None for a shared one
+    attach_blocked: str | None  # why there is no attach command or Terminal
     session_state: SessionState | None  # None while the Session has reported nothing
     session_state_since: datetime | None  # when that state began; None without one
     usage: UsageRead | None  # None while the Session has reported none

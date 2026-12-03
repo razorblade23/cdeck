@@ -7,6 +7,7 @@ from itertools import count
 from threading import Lock
 
 from cdeck.session_host import (
+    SHARED_SESSION_MESSAGE,
     Conversation,
     Exchange,
     LiveSession,
@@ -87,6 +88,7 @@ class FakeSessionHost:
         self._reported: dict[int, ReportedState] = {}
         self._conversations: dict[int, str] = {}
         self._usage: dict[int, Usage] = {}
+        self._shared: set[int] = set()
         # The exchange of each live Session's last finished turn, by Task id, and those of ended
         # Sessions that have not been discarded.
         self._exchanges: dict[int, Exchange] = {}
@@ -166,6 +168,12 @@ class FakeSessionHost:
         self._reported.pop(task_id, None)  # a new Session has reported nothing
         self._conversations.pop(task_id, None)
         self._usage.pop(task_id, None)
+        self._shared.discard(task_id)
+
+    def share(self, task_id: int) -> None:
+        """Have the tmux session of the Task's live Session hold another Task's Agent too."""
+        assert task_id in self._live
+        self._shared.add(task_id)
 
     def report_usage(self, task_id: int, usage: Usage) -> None:
         """Have the Task's live Session hold this report of context use and plan limits."""
@@ -253,6 +261,7 @@ class FakeSessionHost:
                 self._reported.get(task_id),
                 self._conversations.get(task_id),
                 self._usage.get(task_id),
+                task_id in self._shared,
             )
             for task_id, started in self._live.items()
         ]
@@ -284,6 +293,8 @@ class FakeSessionHost:
     def attach(self, task_id: int, columns: int, rows: int) -> FakeAttachment:
         if self.attach_failure is not None:
             raise SessionHostError(self.attach_failure)
+        if task_id in self._shared:
+            raise SessionHostError(SHARED_SESSION_MESSAGE)
         attachment = FakeAttachment(task_id, columns, rows)
         if task_id not in self._live:
             attachment.exit()  # as `tmux attach` to a session that isn't there
@@ -308,5 +319,5 @@ class FakeSessionHost:
             live = set().union(*self._live_images.values())
             self.images = [image for image in self.images if image.path in live]
 
-    def attach_command(self, task_id: int) -> str:
-        return f"fake attach task-{task_id}"
+    def attach_command(self, task_id: int) -> str | None:
+        return None if task_id in self._shared else f"fake attach task-{task_id}"
