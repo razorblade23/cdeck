@@ -146,6 +146,9 @@ export function TerminalScreen({
     handleKeys(terminal)
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
+    // Keeps the on-screen keyboard down however the textarea gets the focus. `disableStdin` must
+    // still go off on a read-only screen, as it would block the mouse wheel too.
+    if (readOnly) terminal.textarea!.inputMode = 'none'
     const stopSwipeScroll = scrollOnSwipe(terminal)
     const stopFilePaste = takeFilePastes(element, (files) => takesFiles.current(files))
     shownTerminal.current = terminal
