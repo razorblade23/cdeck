@@ -13,13 +13,14 @@ from cdeck.workflows import records
 TIMEOUT = 10.0
 
 
-def _parent(pid: int) -> int | None:
+def _parent_if_running(pid: int) -> int | None:
     try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
+        # Bytes, as a process's name need not be text that can be decoded.
+        stat = Path(f"/proc/{pid}/stat").read_bytes()
     except OSError:
         return None
-    state, parent = stat.rsplit(")", 1)[1].split()[:2]
-    return None if state == "Z" else int(parent)
+    state, parent = stat.rsplit(b")", 1)[1].split()[:2]
+    return None if state == b"Z" else int(parent)
 
 
 def _belongs(pid: int, directory: str) -> bool:
@@ -32,7 +33,7 @@ def _belongs(pid: int, directory: str) -> bool:
         return False  # gone, a zombie, or another user's
 
 
-def _left_running(directory: str, supervisors: set[int]) -> list[int]:
+def _left_running(directory: str | None, supervisors: set[int]) -> list[int]:
     """The processes still running that are a supervisor's Agent, or belong to the directory."""
     pids = [int(path.name) for path in Path("/proc").glob("[0-9]*")]
     return [
@@ -40,8 +41,8 @@ def _left_running(directory: str, supervisors: set[int]) -> list[int]:
         for pid in pids
         if pid != os.getpid()
         and pid not in supervisors
-        and (parent := _parent(pid)) is not None
-        and (parent in supervisors or _belongs(pid, directory))
+        and (parent := _parent_if_running(pid)) is not None
+        and (parent in supervisors or (directory is not None and _belongs(pid, directory)))
     ]
 
 
@@ -53,15 +54,15 @@ def _kill(pid: int) -> None:
         os.kill(pid, signal.SIGKILL)
 
 
-def end_processes(tmp_path: Path) -> None:
+def end_processes(tmp_path: Path | None) -> None:
     """End every supervisor this process started and has not reaped, with all they started, and
-    whatever else is still running of the test whose directory this is, such as the Agent of a
-    supervisor that was killed. Reaps the supervisors.
+    whatever else is still running of the test whose directory this is, if it has one, such as the
+    Agent of a supervisor that was killed. Reaps the supervisors.
 
     Rather than wait out the stages in which a supervisor ends an Agent, it kills the Agent, and
     leaves the supervisor to see that and end by itself.
     """
-    directory = f"{tmp_path.resolve()}/"
+    directory = None if tmp_path is None else f"{tmp_path.resolve()}/"
     running = [process for process in records._children if process.poll() is None]
     for process in running:
         # So that one yet to start its Agent ends it as soon as it has.
