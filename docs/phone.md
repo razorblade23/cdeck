@@ -10,10 +10,11 @@ In it the board's header fits on one line:
 | --- | --- |
 | The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
 | **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
+| **◆ 1** | Shows how many [Runs need you](workflows/using.md#in-the-header), and lists them. It is there only while some do. |
 | **2 waiting** | Shows how many Sessions are [waiting on you](sessions.md#waiting-on-you), and opens the [Sessions](sessions.md#sessions) list, with none waiting too (**0 waiting**). It reads **? waiting** while the Sessions can't be listed. |
-| **Menu** | Holds, in this order, **Focus view**, **Inbox**, the [**Notifications**](notifications.md#notifications) controls, **New project**, **Edit project**, **Archived projects** and [**Settings**](sessions.md#settings). Before the first Project it has neither **New project** nor **Edit project**. |
+| **Menu** | Holds, in this order, **Focus view**, **Inbox**, the [**Notifications**](notifications.md#notifications) controls, [**Workflows**](workflows/using.md#the-workflows-page), **New project**, **Edit project**, **Archived projects** and [**Settings**](sessions.md#settings). Before the first Project it has neither **New project** nor **Edit project**. |
 
-A wider window has no **Menu**. Its header holds **cdeck**, the Project switcher (from the first Project on), **Focus view**, **Inbox**, **Notifications**, **More** and the [**Sessions**](sessions.md#sessions) list's button. **More** holds **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
+A wider window has no **Menu**. Its header holds **cdeck**, the Project switcher (from the first Project on), **Focus view**, **Inbox**, **Notifications**, **More**, **◆ n** while Runs need you and the [**Sessions**](sessions.md#sessions) list's button. **More** holds **Workflows**, **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only **Workflows** and the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
 
 ## The board
 

@@ -1,0 +1,137 @@
+# Using Workflows
+
+A **Workflow** is a file of Steps that cdeck carries out on a Task, and a **Run** is one carrying out of it. This page is about using them in cdeck. To write one, see the [file format](spec.md#workflow-files-adr-0014) and the [example](README.md); the terms are those of the [glossary](../../GLOSSARY.md#workflows).
+
+A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running or At a Gate), and no Run begins on a Task in Done.
+
+## Dispatch
+
+A Card has a **▷ Workflow** button, except in Done or while its Task has an unfinished Run. It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read. One that can't be used stays in the list, disabled, with its reason:
+
+- the file is invalid;
+- it reads or writes an Issue, and the Task is a Local Task;
+- it has a Step that changes files, and [Parallel Sessions](../worktrees.md) are off for the Project.
+
+Picking one opens a sheet with the outline of its Steps and, for a Linked Task, the **text you approve**: the Issue's title, body and visible Comments. Anyone may have written that text, so read it. **Dispatch** begins the Run with exactly that text and opens its [drawer](#the-run-drawer). If the Issue has changed since the sheet read it, or is no longer open, nothing starts.
+
+A Run keeps its own copy of the Workflow file and of the Issue text, so editing either doesn't change a Run already begun. Only a [Retry or an Accept](#a-run-that-failed) takes in the Issue's text again.
+
+## Following a Run
+
+### On the Card
+
+A Card shows its Task's latest Run, and pressing the line opens the drawer:
+
+| Run | The Card shows |
+| --- | --- |
+| Queued or Running | The Step it is on, and for a Queued Run what it waits for |
+| At a Gate | A banner, **At a Gate** |
+| Failed | A banner, **Failed** |
+| Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
+
+### In the header
+
+**◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, Failed, or Cancelled by something other than you. It lists them, and each opens its drawer. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
+
+### Notifications
+
+With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, fails, or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's drawer. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
+
+### Queued Runs
+
+An Agent step waits, and its Run is **Queued**, while:
+
+- as many Agent steps are running as [`CDECK_AGENT_STEP_LIMIT`](../setup.md#workflows) allows, 1 by default, across all Projects (Sessions don't count);
+- its Task has a Session, or cdeck can't tell whether it has one;
+- the optional [Plan limit hold](#plan-limits) applies;
+- the Task's Worktree is still to be made, for a Step that changes files.
+
+It then starts by itself. A Run never stops a Session. While a Step is running, you can't open a Session on its Task or remove the Task's Worktree. When a place frees up, the oldest Queued Run that can start goes first, but a Step reached while there is already a free place starts at once, ahead of older Queued Runs.
+
+Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk). A Project with an unfinished Run can't be archived or have its working directory changed.
+
+## The Run drawer
+
+The drawer opens over the page, at the right edge in a wide window and over the whole screen in the [phone layout](../phone.md#phone-layout).
+
+Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step and leaves what it had done. Below come why a Queued or Cancelled Run is so, and, for a Task with several Runs, a picker of the earlier ones.
+
+The timeline lists the Steps the Run reached, in order. A Condition says which branch it took. **Show Steps not reached** adds the rest. A Step with structured output has it under **Result**.
+
+An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits, and inside it:
+
+- turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
+- why it ended, and for one Stopped by Plan limit the reset time if known;
+- the log, read-only: what the Agent said, the tools it used and what it was denied;
+- **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox.
+
+A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
+
+What needs you is pinned at the bottom.
+
+## Gates and Answers
+
+At a Gate, the bottom of the drawer shows the Gate's message, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
+
+A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue, or it has been closed.
+
+A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. You can only answer in cdeck, not on GitHub.
+
+## A Run that failed
+
+The bottom of the drawer shows which Step failed and why.
+
+- **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its `minutes`, `usd` and `turns`; a field left empty keeps the last limit.
+- **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing.
+
+For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue as it is now, and they are refused if it changes again or is closed. For a Linked Task, neither works once the Workflow file has been removed, made invalid or become unusable on the Task.
+
+Both are refused for a Task in Done or with another unfinished Run. Nothing is retried by itself. A Cancelled Run [can't be retried yet](https://github.com/razorblade23/cdeck/issues/272): Dispatch the Workflow again.
+
+## The Workflows page
+
+**Workflows** opens it, at `/workflows`. The button is under **More** in the header, or under **Menu** in the phone layout, and carries the number of Runs At a Gate when there are any. **← Board** goes back.
+
+| Tab | What it lists |
+| --- | --- |
+| **Runs** | One Project's Runs, grouped: At a Gate, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
+| **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
+| **Workflows** | Every Workflow file, whatever its Project, read-only: name, description, Projects, whether it is usable (and the error if not) and its [Trigger](#triggers). |
+
+Runs and Queue have a Project picker. The cap on Agent steps counts all Projects, so a Project's Queue can wait on another's Run. Pressing a Run opens its drawer. cdeck has no editor for Workflow files: edit them on disk, and they are read afresh.
+
+## Triggers
+
+A Trigger begins a Run without a Dispatch when an Issue gains a label. It is set in the [Workflow file](spec.md#triggers-adr-0018):
+
+```yaml
+trigger:
+  label: needs-triage
+```
+
+> **Anyone's label counts.** cdeck does not check who added it, so a collaborator, a bot, an Action or an Issue template that adds the label begins a Run on text you have not seen. Only labels that cdeck's own Issue steps wrote are ignored. Name a label that only you add.
+
+- The label is noticed by Sync, so a Run begins at the next one, however long after. A label added and removed between two Syncs is never seen.
+- Only gaining the label fires. One already there when the Project was last synced, or found by the Project's first Sync, does nothing. To run again, remove it, let a Sync see that, and add it back. A label that cdeck wrote and you removed before a Sync saw it [swallows your next adding](https://github.com/razorblade23/cdeck/issues/280).
+- Only an open Issue of a Linked Task is looked at. Linking a Task to an Issue that already has the label fires nothing, and a Dismissed Issue never fires.
+- The Run holds the title and body as that Sync read them, and the Comments as they are when the Run begins.
+- Several gains at once each get a Run, which [queue](#queued-runs) in Issue-number order.
+- A gain on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, is dropped, not queued. **Nothing on screen says so.** Add the label again to try again.
+
+The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**. Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works. An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for labels already stored.
+
+## Plan limits
+
+Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#context-use-and-plan-limits) as your Sessions. cdeck sets no spend limit across Runs. Each Attempt has time and spend limits of its own, and its cost is an estimate. Where the Agent reported readings of the Plan limits, the Attempt shows them as at its start and end, which is not its own use alone.
+
+### Holding Steps back
+
+[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit reads at or above it. The Run is Queued, the drawer says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
+
+cdeck runs nothing to find out the figures. For each limit it takes the highest that a live Session reported, or else the final reading of the latest Attempt that has one, if that finished within 30 minutes. A limit past its reset time is ignored, and with nothing known **nothing is held**.
+
+### Stopped by Plan limit
+
+An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent. cdeck doesn't wait for the reset and carry on by itself. [Retry](#a-run-that-failed) after it.
+
+How cdeck recognises such a hit is [not yet confirmed against a real one](https://github.com/razorblade23/cdeck/issues/222), so one may show as an ordinary failure, or the other way round.

@@ -1,6 +1,6 @@
 # Notifications
 
-cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. It sends one when a Session starts [waiting on you](sessions.md#waiting-on-you), and a test one when you ask.
+cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. It sends one when a Session starts [waiting on you](sessions.md#waiting-on-you), about a [Run of a Workflow](workflows/using.md#notifications), and a test one when you ask.
 
 ## Enabling
 
@@ -28,9 +28,11 @@ Each enabled browser gets a Notification when a Session of any Project becomes *
 
 `CDECK_NOTIFICATION_DELAY_SECONDS` changes the 10 seconds, to anything above 0 and up to 3600.
 
+A [Run](workflows/using.md#notifications) notifies at once when it reaches a Gate, fails or is Cancelled by something other than you, and when a Notify step runs. Such a Notification holds the Task's title, the Project's name and a short line, which for a Notify step is its message. What is said above about Sessions, the delay and staying quiet included, does not apply to it.
+
 ## Replacing, tapping and clearing
 
-- A browser shows at most one Notification about each Task. A newer one replaces it and gets your attention again.
+- A browser shows at most one Notification about each Task's Session, and one about each Run. A newer one replaces it and gets your attention again.
 - Tapping one about a Session brings an open cdeck window forward and takes it to that Task's [Terminal](terminal.md#terminal) page without reloading, or opens a window there if none is open. Of several, it picks the focused one, else a visible one. A window that leaves another page for it loses what was typed there and not saved. If the Session has ended meanwhile, you see what that page shows without one.
 - Tapping a test Notification brings an open cdeck window forward as it is, or opens the board.
 - Loading cdeck in a focused window, or coming back to one, clears all of that browser's Notifications. A window that is only visible clears nothing. One answered elsewhere, such as in another browser or with `tmux attach`, stays until you open or come back to cdeck in that browser, or dismiss it.

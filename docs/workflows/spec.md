@@ -1,6 +1,6 @@
 # Workflow spec
 
-What cdeck's Workflow engine does, in one place, for whoever slices it into issues or builds a slice. It holds no decision of its own: each section says where the decision was made. Terms are those of `GLOSSARY.md`; reasons are in the ADRs. Where this and an ADR differ, the ADR wins, and this should be corrected.
+How cdeck's Workflow engine behaves, in one place. Decisions and their reasons are in the ADRs, cited where one applies. Terms are those of `GLOSSARY.md`. Where this and an ADR differ, the ADR wins, and this should be corrected. Where the code does not yet do what is said here, the issue is linked. For using Workflows in the app, see [Using Workflows](using.md).
 
 The reference pipeline every decision was tested against is the real one: `/triage` then `/implement` on cdeck's own Issues and labels.
 
@@ -12,62 +12,66 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 ## Workflow files (ADR-0014)
 
-- YAML in `~/.config/cdeck/workflows/*.yaml` or `*.yml`, never read from a repository. The file name without its extension identifies the Workflow (where both `x.yaml` and `x.yml` exist, only `x.yaml` is read); `name` is shown; `version: 1` is required.
+- YAML in `$XDG_CONFIG_HOME/cdeck/workflows/` (by default `~/.config/cdeck/workflows/`), `*.yaml` or `*.yml`, never read from a repository; names starting with a dot are ignored. The file name without its extension identifies the Workflow (where both `x.yaml` and `x.yml` exist, only `x.yaml` is read) and should hold only ASCII letters, digits, `.`, `_` and `-`, starting with a letter or digit ([#278](https://github.com/razorblade23/cdeck/issues/278)). `name` is shown, or else the file name; `version: 1` is required.
 - `projects:` lists Projects by name. It is required, there is no "all", and an unknown name is an error.
-- Plain data, described by one JSON Schema that cdeck publishes. Unknown keys are errors. `description:` holds anything worth keeping.
-- An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version. Files are read when listed and at Dispatch, and a Run keeps the copy it began with.
+- Plain data, described by one JSON Schema that cdeck publishes at `/api/workflow-schema`. Unknown keys are errors. `description:` holds anything worth keeping.
+- An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version. The Workflows tab lists every file; a Task's `▷ Workflow` lists those that name its Project or whose `projects` can't be read. Files are read afresh whenever they are needed, and a Run keeps the copy it began with.
 - A file with an Issue step or `{{ issue }}` is refused at Dispatch on a Local Task. A file with a file-changing Agent step is refused where Parallel Sessions are off (ADR-0012).
 
 ### Steps
 
 A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`, `notify` or `gate`.
 
-- **agent:** optional `skill:` and an inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `limits` and `model`. A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself.
+- **agent:** optional `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits` of `minutes`, `usd` and `turns`, by default 30 minutes, 5 USD and no turn limit. A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself.
 - **condition:** `value:` names one earlier value, matched exactly against `cases:`, with a required `otherwise` (it may be empty). No expressions. After a branch the Run carries on with what follows the Condition. There are no jumps and no `end`.
-- **issue:** adds or removes labels and posts a comment on the Task's Issue, literal labels only, and nothing else (ADR-0010).
+- **issue:** adds or removes labels and posts a comment on the Task's Issue, at least one of the three, literal labels only, and nothing else (ADR-0010).
 - **notify:** sends its message, naming the Task.
 - **gate:** `message` and `answers` (at least one, no default), both required. Later Steps read `{{ <gate>.answer }}` and `{{ <gate>.note }}` (ADR-0016).
 
 ### Grants and values
 
-- Everything that widens an Agent step sits in a named `grants:` block in the same file: domains, read paths, web tools, Unix sockets and the command timeout, machine-specific paths included. A Step's grants add up. Nothing can turn the sandbox off, add MCP servers, hand over credentials or remove the time or spend limit (ADR-0013).
+- Everything that widens what an Agent step may reach sits in a named `grants:` block in the same file: domains, read paths, web tools, Unix sockets and the command timeout, machine-specific paths included. Its limits are set on the Step. A Step's grants add up. Nothing can turn the sandbox off, add MCP servers, hand over credentials or remove the time or spend limit (ADR-0013). Read paths are not yet checked for credentials ([#275](https://github.com/razorblade23/cdeck/issues/275)).
 - `{{ ... }}` is a plain reference: `issue`, `task.title`, `<step>.<field>`. No filters or logic. It may name only a Step certain to have run. Lists render one item per line. The Issue text appears only where `{{ issue }}` is written.
 
 ### Triggers (ADR-0018)
 
-A Trigger names one label and is live unless `enabled: false`. Sync compares an Issue's labels with those stored on its Task: a gain fires, a stored label never does, and cdeck's own label writes never do. Rules on repeats, drops, clashes, many at once, downtime and the Project's first Sync are in the ADR.
+A Trigger names one label. It is live while its file is valid, it does not say `enabled: false` and no other enabled Trigger of the same Project names the label. Sync compares an open Issue's labels with those stored on its Task, ignoring case: a gain fires, a stored label never does, and cdeck's own label writes never do (but see [#280](https://github.com/razorblade23/cdeck/issues/280)). Rules on repeats, drops, clashes, many at once, downtime and the Project's first Sync are in the ADR. The note a dropped gain should leave on the Card is not shown yet ([#271](https://github.com/razorblade23/cdeck/issues/271)).
 
 In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled: false` to switch it off; one per file, no other keys.
 
 ## Starting and ending a Run
 
-- **Approval** is your Dispatch, or a label you added yourself for a Trigger. The Run gets the Issue's title, body and visible Comments as approved, refuses if they changed before cdeck read them, and keeps that copy (ADR-0013).
-- Only Issue steps write to GitHub, and a Sync follows each (ADR-0010, ADR-0003).
-- A Run is Queued, Running, At a Gate, Completed, Failed or Cancelled. A failed Step fails the Run, with no "continue on error". Retry and Accept are by hand and count as Approval. Nothing is retried automatically (ADR-0015, `GLOSSARY.md`).
-- cdeck notifies you when a Run reaches a Gate, fails, or is Cancelled by something other than you, and when a Notify step runs. Following one opens that Run's drawer.
-- A Task reaching Done, or being deleted or Dismissed, Cancels its Run. A Project with an unfinished Run can't be archived or have its working directory changed.
+- **Approval** is your Dispatch or, for a Trigger, a label you added yourself (ADR-0013). A Dispatched Run gets the Issue's title, body and visible Comments as you were shown them, is refused if they changed before cdeck read them, and keeps that copy. A triggered Run gets the title and body as Sync read them and the Comments as they are when it begins. cdeck does not yet check who added a label ([#270](https://github.com/razorblade23/cdeck/issues/270)).
+- In a Run, only Issue steps write to GitHub, and a Sync follows each (ADR-0010, ADR-0003). The one other write to GitHub is the draft Pull request that only you open, by hand (ADR-0020; see [Opening a Pull request](../worktrees.md#opening-a-pull-request)).
+- A Run is Queued, Running, At a Gate, Completed, Failed or Cancelled. A failed Step fails the Run, with no "continue on error". Retry carries on a Failed or Cancelled Run, though only a Failed one can be retried so far ([#272](https://github.com/razorblade23/cdeck/issues/272)). Accept is offered only where a Step failed solely because branches or tags changed. Both are by hand and count as Approval. Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).
+- cdeck notifies you when a Run reaches a Gate, fails, or is Cancelled by something other than you, and when a Notify step runs. A Task reaching Done counts as that, even when you moved it; deleting or Dismissing one does not. Following one opens that Run's drawer.
+- A Task reaching Done, or being deleted or Dismissed, Cancels its Run, whether you or Sync did it. A deleted or Dismissed Task's Runs and their logs are removed with it, except a log the supervisor is still writing. A Project with an unfinished Run can't be archived or have its working directory changed.
 
 ## Agent steps
 
-- The interface, record and supervisor are ADR-0019. Containment, the profile and what a step may reach are ADR-0013. When one waits, which Worktree it uses and the cap are ADR-0012. Survival of restarts and storage are ADR-0015.
-- Cost, tokens and Plan limit readings per attempt, the optional hold and Stopped by Plan limit are ADR-0017.
+- The interface, record and supervisor are ADR-0019. Containment, the profile and what a step may reach are ADR-0013. Waiting for a Session or the cap, which Worktree a step uses and the cap itself are ADR-0012; waiting for the Plan limits is ADR-0017. Survival of restarts and storage are ADR-0015.
+- Cost, tokens and Plan limit readings per attempt, the optional hold and Stopped by Plan limit are ADR-0017. A Run's total cost is not shown yet ([#276](https://github.com/razorblade23/cdeck/issues/276)).
+- A step reached while there is a free place starts at once, ahead of older Queued Runs ([#274](https://github.com/razorblade23/cdeck/issues/274)).
+- Cancel marks the Run and its Attempt Cancelled at once, while the supervisor may still be ending the Agent ([#277](https://github.com/razorblade23/cdeck/issues/277)).
+- A Retry of a step that failed before it had an Attempt runs it under the default limits, not the file's ([#273](https://github.com/razorblade23/cdeck/issues/273)).
 - A step has no Session state and leaves the Handoff note alone. You can Resume its conversation in a Session only after its Run has ended, after a confirmation (ADR-0011, ADR-0013).
 
 ## Screens
 
-- **Dispatch:** a `▷ Workflow` button on the Card, hidden while the Task has an unfinished Run or is in Done. It lists the Workflows that name the Task's Project, and an unusable one stays, disabled, with its reason. Picking one opens a sheet of the Step outline and the text you approve, then **Dispatch**.
-- **Run drawer:** over the board, full screen on a phone. Header with the Task, Workflow and Run state, Cancel Run (after a confirmation) and a picker of earlier Runs. A timeline in order, a Condition as "took *branch*", Steps not reached hidden unless asked for. An Agent step has a fold per attempt with time and spend against its limits, the read-only log and the reason it failed. A notice to review the code of a Run that reached implement like a stranger's pull request.
-- **Pinned at the bottom** is what needs you: a Gate (message, answers, optional note, a warning that is not blocking if the Issue changed), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and **Accept** with each ref's old and new value).
-- **Card:** an amber banner At a Gate, a red one when Failed, the Step's name while Queued or Running, a quiet "Last Run" line otherwise. **Header:** `◆ n`, only while Runs need you.
+- **Dispatch:** a `▷ Workflow` button on the Card, hidden while the Task has an unfinished Run or is in Done. It lists the Workflows for the Task's Project, and an unusable one stays, disabled, with its reason. Picking one opens a sheet of the Step outline and, for a Linked Task, the text you approve, then **Dispatch**.
+- **Run drawer:** over the board, full screen on a phone. Header with the Task, Workflow and Run state, Cancel Run (after a confirmation) and a picker of earlier Runs. A timeline in order, a Condition as "took *branch*", Steps not reached hidden unless asked for. An Agent step has a fold per attempt with time and spend against its limits, the read-only log and the reason it failed. A notice to review the code of a Run that reached a file-changing Step like a stranger's pull request, with **Open Pull request** (ADR-0020). Each Attempt can be Resumed in a Session once the Run has ended.
+- **Pinned at the bottom** is what needs you: a Gate (message, answers, optional note, a warning that is not blocking if the Issue changed), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value). A Cancelled Run has no such dock yet ([#272](https://github.com/razorblade23/cdeck/issues/272)), and for a Linked Task neither button works once the Workflow can't be used ([#279](https://github.com/razorblade23/cdeck/issues/279)).
+- **Card:** an amber banner At a Gate, a red one when Failed, the Step's name while Queued or Running, a quiet "Last Run" line otherwise. **Header:** `◆ n`, only while Runs need you. Its **More** menu (**Menu** on a phone) has **Workflows**, with the number of Runs At a Gate.
+- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first) and **Workflows** (every file, read-only, with its error and its Trigger as Live, Disabled or Clashing).
 
 ## The reference pipeline
 
 1. A `/triage` Agent step returns the outcome as structured output, with propose-only writes.
-2. A Condition on its category. `ready_for_human`, `wontfix` and `blocked` only notify. The category Condition sits inside both writing branches.
-3. Needs input: an Issue step comments the questions and relabels `needs-info`, a Notify step sends a Notification, and the Run is Completed. A reply gets a new Run.
-4. Otherwise a Gate asks you to post the brief and implement it. On "go", Issue steps write the labels and brief, and an `/implement` Agent step takes the brief through `{{ triage.comment }}`. On "no", nothing is written.
+2. A Condition on that outcome. `ready_for_human`, `wontfix`, `blocked` and any other only notify. A Condition on the category sits inside both writing branches.
+3. Needs input: Issue steps label the category, comment the questions and relabel `needs-info`, a Notify step sends a Notification, and the Run is Completed. Once a reply arrives, Dispatch again.
+4. Ready for an agent: a Gate asks you to post the brief and implement it. On "go", Issue steps write the labels and brief, an `/implement` Agent step takes the brief through `{{ triage.comment }}`, and a Notify step reports how it ended. On "no", nothing is written.
 
-The files written by hand in the prototypes (`prototype/definition-208`) are the starting point, and are not to be merged.
+The file is [`triage.yaml`](triage.yaml), described in [Example Workflows](README.md).
 
 ## Not in this spec
 
