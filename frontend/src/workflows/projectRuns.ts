@@ -97,9 +97,10 @@ export function runRow(
 }
 
 /**
- * The Runs in groups, in the order of the tab: At a Gate, Has questions (Asking), Running, Queued,
- * then finished. A group with none is left out. The server's order holds within a group, which for the Queued is the
- * order they will run; here it is kept by position, in case the list comes in another.
+ * The Runs in groups, in the order of the tab: At a Gate, Has questions (Asking), Running,
+ * Queued, then finished. A group with none is left out. The server's order holds within a group,
+ * which for the Queued is the order they will run; here it is kept by position, in case the list
+ * comes in another.
  */
 export function groupRuns(
   runs: ProjectRunSource[] | undefined,

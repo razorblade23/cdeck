@@ -483,12 +483,36 @@ export function recommendedReply(dock: AskingDock, text: string) {
   return { ...round, text: trimmed }
 }
 
+/** Why **Go with recommended** is disabled, in words, or null where it is not. */
+export function recommendedBlocked(dock: AskingDock, text: string): string | null {
+  if (recommendedReply(dock, text)) return null
+  const room = (ANSWER_MAX_LENGTH - RECOMMENDED_PREFIX.length).toLocaleString('en-US')
+  return `To go with recommended, your text can be at most ${room} characters, as the phrase counts too.`
+}
+
+/**
+ * What to show of a reply that was refused, whatever the Run, read afresh, now asks. `drafts` is
+ * the text typed for each round, by the Attempt that asked: `kept` is that of the refused round
+ * where its box is gone from the screen, and null where it is still there or nothing was typed.
+ * Null where no reply was refused.
+ */
+export function refusedReply(
+  dock: AskingDock | null,
+  reply: { error: { message: string } | null; variables?: { attempt_id: number } },
+  drafts: Record<number, string>,
+): { message: string; kept: string | null } | null {
+  if (!reply.error || !reply.variables) return null
+  const round = reply.variables.attempt_id
+  const kept = dock?.attemptId === round ? null : drafts[round]
+  return { message: reply.error.message, kept: kept?.trim() ? kept : null }
+}
+
 /** What **Carry on without answering** sends: the round it leaves unanswered. */
 export function carryOnReply(dock: AskingDock) {
   return { attempt_id: dock.attemptId, choice: 'carry_on' as const }
 }
 
-type RefChangeSource ={ ref: string; old: string | null; new: string | null }
+type RefChangeSource = { ref: string; old: string | null; new: string | null }
 
 /** One ref's change as the dock lists it: what happened to it, and its old and new value. */
 export type RefChangeLine = {

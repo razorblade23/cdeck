@@ -145,6 +145,8 @@ class RunAnswer(BaseModel):
 
 # What "Go with recommended" answers, before anything the user typed (ADR-0021).
 RECOMMENDED = "Go with recommended"
+# The most characters an Answer to a Run that is Asking holds, the phrase above included.
+ANSWER_MAX_LENGTH = 10_000
 
 
 class AskingReply(BaseModel):
@@ -168,8 +170,8 @@ class AskingReply(BaseModel):
     @model_validator(mode="after")
     def _an_answer_holds_1_to_10000_characters(self) -> Self:
         answer = self.answer()
-        if answer is not None and not 1 <= len(answer) <= 10_000:
-            raise ValueError("An Answer holds from 1 to 10,000 characters.")
+        if answer is not None and not 1 <= len(answer) <= ANSWER_MAX_LENGTH:
+            raise ValueError(f"An Answer holds from 1 to {ANSWER_MAX_LENGTH:,} characters.")
         return self
 
 

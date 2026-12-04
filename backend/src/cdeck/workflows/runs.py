@@ -192,6 +192,12 @@ def reached_file_changing_step(run: Run, steps: list[Step]) -> bool:
     )
 
 
+def last_attempt(db: Session, step_id: int) -> Attempt | None:
+    """The newest Attempt of a Step, or None where it has had none."""
+    query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number).desc())
+    return db.exec(query).first()
+
+
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     """The Step of a Run that is Asking and the Attempt that asked, whose questions await the
     user's Answer, or None for a Run that is not Asking.
@@ -202,9 +208,7 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     step = db.exec(query).first()
     if step is None:
         return None
-    attempt = db.exec(
-        select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
-    ).first()
+    attempt = last_attempt(db, step.id)
     return None if attempt is None else (step, attempt)
 
 
@@ -563,9 +567,7 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         step = next(s for s in steps if s.state == "failed")
-        last = db.exec(
-            select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
-        ).first()
+        last = last_attempt(db, step.id)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
         base = last.limits if last is not None and last.answer is None else {}
@@ -606,18 +608,23 @@ class Runs:
 
     # --- Answer --------------------------------------------------------------------------
 
-    def answer(self, db: Session, run_id: int, answer: str, note: str | None) -> None:
-        """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
-        does this, in cdeck (ADR-0016): there is no other way for a Gate to be passed.
-
-        Raises NotFound, RuleViolation or InvalidInput for what stops it.
-        """
+    def _locked_run(self, db: Session, run_id: int) -> Run:
+        """The Run as it is once other changes are locked out. Raises NotFound."""
         if db.get(Run, run_id) is None:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         lock_out_other_changes(db)
         run = db.get(Run, run_id)
         assert run is not None
         db.refresh(run)
+        return run
+
+    def answer(self, db: Session, run_id: int, answer: str, note: str | None) -> None:
+        """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
+        does this, in cdeck (ADR-0016): there is no other way for a Gate to be passed.
+
+        Raises NotFound, RuleViolation or InvalidInput for what stops it.
+        """
+        run = self._locked_run(db, run_id)
         found = waiting_gate(db, run)
         if found is None:
             raise RuleViolation("run_not_at_gate", "This Run is not waiting for an Answer.")
@@ -644,7 +651,7 @@ class Runs:
 
         Raises NotFound or RuleViolation for what stops it.
         """
-        run, step, attempt = self._asked_by(db, run_id, attempt_id)
+        run, step, attempt = self._lock_asking_round(db, run_id, attempt_id)
         attempt.answer = text
         # As at a Retry: what the Step last gave is not its result while it runs again.
         step.state, step.finished_at = "running", None
@@ -678,7 +685,7 @@ class Runs:
 
         Raises NotFound or RuleViolation for what stops it.
         """
-        run, step, _ = self._asked_by(db, run_id, attempt_id)
+        run, step, _ = self._lock_asking_round(db, run_id, attempt_id)
         step.state, step.finished_at = "succeeded", utcnow()
         run.state = "running"
         self._forget_notifications()
@@ -687,17 +694,14 @@ class Runs:
         self._send_notifications()
         self._changed()
 
-    def _asked_by(self, db: Session, run_id: int, attempt_id: int) -> tuple[Run, Step, Attempt]:
+    def _lock_asking_round(
+        self, db: Session, run_id: int, attempt_id: int
+    ) -> tuple[Run, Step, Attempt]:
         """The Run, locked against other changes, with the Step and the Attempt whose questions
         await the user. Refused unless the Run is Asking those very questions, so that the first
         choice about a round is final and a stale press can't reach a later one.
         """
-        if db.get(Run, run_id) is None:
-            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
-        lock_out_other_changes(db)
-        run = db.get(Run, run_id)
-        assert run is not None
-        db.refresh(run)
+        run = self._locked_run(db, run_id)
         found = asking_attempt(db, run)
         if found is None:
             raise RuleViolation("run_not_asking", "This Run is not Asking.")
@@ -775,6 +779,10 @@ class Runs:
             if run.state not in ("queued", "running"):
                 return False
             if attempt is None:
+                # That there was no Attempt was read before the lock: a request since, such as
+                # an Answer, may have put a Step in hand.
+                if self._has_step_in_hand(db, run_id):
+                    return False
                 self._begin_next(db, run, get_task(db, run.task_id))
             else:
                 db.refresh(attempt)
@@ -792,6 +800,13 @@ class Runs:
             .where(Step.run_id == run_id, Attempt.state == "running")
         )
         return db.exec(query).first()
+
+    def _has_step_in_hand(self, db: Session, run_id: int) -> bool:
+        """Whether a Step of the Run is yet to end: it runs, or waits to or for the user."""
+        query = select(Step.id).where(
+            Step.run_id == run_id, col(Step.state).in_(("running", "waiting"))
+        )
+        return db.exec(query).first() is not None
 
     def _waiting_step(self, db: Session, run: Run) -> Step | None:
         """The Agent step a Queued Run waits to start, if there is one."""
@@ -1302,9 +1317,7 @@ class Runs:
             run.task_title = issue.title
             run.issue_title, run.issue_body = issue.title, issue.body
             run.issue_comments = issue.as_comments()
-        last = db.exec(
-            select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
-        ).first()
+        last = last_attempt(db, step.id)
         if last is not None:
             last.state, last.reason = "succeeded", None
         step.state, step.accepted, step.finished_at = "succeeded", True, utcnow()

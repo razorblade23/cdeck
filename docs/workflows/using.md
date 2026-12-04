@@ -109,7 +109,7 @@ An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have qu
 - **Go with recommended** sends `Go with recommended`, followed by anything you typed, such as an exception. It is always there, whether or not the questions recommend anything: cdeck can't tell.
 - **Carry on without answering** sends nothing, and ignores what you typed. The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as commenting them on the Issue.
 
-Each acts at once, without a confirmation, and **is final**. A press for questions that have since been dealt with, such as on a second device, is refused. To drop the Run instead, **Cancel** it. An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included.
+Each acts at once, without a confirmation, and **is final**. A press for questions that have since been dealt with, such as on a second device, is refused: the drawer says why and still shows what you typed, so that you can copy it. To drop the Run instead, **Cancel** it. An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included; where your text leaves no room for the phrase, that button is disabled and says so.
 
 As at a Gate, a warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. If they matter, Cancel and Dispatch again.
 

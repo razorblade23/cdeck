@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useBackToClose } from '../navigation'
 import { useNarrowScreen } from '../layout'
@@ -39,6 +39,8 @@ import {
   askingDock,
   carryOnReply,
   recommendedReply,
+  recommendedBlocked,
+  refusedReply,
   failureDock,
   gateDock,
   isUnfinished,
@@ -359,23 +361,64 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
  */
 function AskingDockHost({ run }: { run: Run }) {
   const dock = askingDock(run)
-  // Keyed by the round, so that what was typed for one is never sent for the next.
-  return dock ? <AskingDockBody key={dock.attemptId} run={run} dock={dock} /> : null
+  // Held here, as a refused reply reads the Run afresh, which may replace or remove the dock.
+  const reply = useReplyToAsking(run.id)
+  // By round, so that what was typed for one is never sent for the next.
+  const [drafts, setDrafts] = useState<Record<number, string>>({})
+  const refused = refusedReply(dock, reply, drafts)
+  const refusal = refused && (
+    <>
+      <p role="alert">{refused.message}</p>
+      {refused.kept !== null && (
+        <label className="run-limit">
+          What you typed, which was not sent
+          <textarea rows={3} readOnly value={refused.kept} />
+        </label>
+      )}
+    </>
+  )
+  if (dock) {
+    return (
+      <AskingDockBody
+        key={dock.attemptId}
+        run={run}
+        dock={dock}
+        reply={reply}
+        text={drafts[dock.attemptId] ?? ''}
+        setText={(text) => setDrafts({ ...drafts, [dock.attemptId]: text })}
+        refusal={refusal}
+      />
+    )
+  }
+  return (
+    refusal && (
+      <footer className="run-dock" data-kind="asking" aria-label="Reply refused">
+        {refusal}
+      </footer>
+    )
+  )
 }
 
 function AskingDockBody({
   run,
   dock,
+  reply,
+  text,
+  setText,
+  refusal,
 }: {
   run: Run
   dock: NonNullable<ReturnType<typeof askingDock>>
+  reply: ReturnType<typeof useReplyToAsking>
+  text: string
+  setText: (text: string) => void
+  refusal: ReactNode
 }) {
-  const reply = useReplyToAsking(run.id)
   // Read afresh for each round.
   const change = useIssueChange(run.id, run.issue_number !== null, dock.attemptId)
-  const [text, setText] = useState('')
   const sending = answerReply(dock, text)
   const recommended = recommendedReply(dock, text)
+  const blocked = recommendedBlocked(dock, text)
   return (
     <footer className="run-dock" data-kind="asking" aria-label="Asking">
       <p className="run-gate-message">{dock.questions}</p>
@@ -420,8 +463,9 @@ function AskingDockBody({
           </button>
         </div>
       </form>
+      {blocked && <p className="muted">{blocked}</p>}
       <p className="muted">Your choice is final.</p>
-      {reply.error && <p role="alert">{reply.error.message}</p>}
+      {refusal}
     </footer>
   )
 }

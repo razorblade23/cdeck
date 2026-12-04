@@ -52,9 +52,9 @@ test('the Workflows badge counts only the Runs At a Gate or Asking, and is null 
 })
 
 test('the Workflows badge includes the Asking Runs, and its label tells them apart', () => {
-  assert.deepEqual(workflowsBadge([run(1, 'asking')]), { text: '1', label: '1 Run Asking' })
+  assert.deepEqual(workflowsBadge([run(1, 'asking')]), { text: '1', label: '1 Run with questions' })
   assert.deepEqual(workflowsBadge([run(1, 'asking'), run(2, 'at_gate'), run(3, 'asking')]), {
     text: '3',
-    label: '1 Run At a Gate, 2 Runs Asking',
+    label: '1 Run At a Gate, 2 Runs with questions',
   })
 })

@@ -2,6 +2,7 @@
 (ADR-0021).
 """
 
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from run_helpers import (
     TRIAGE,
     TRIAGE_LOCAL,
     approved_text,
+    attempt_directory,
     dispatch,
     dispatched,
     finished,
@@ -32,6 +34,7 @@ from test_web_push import register
 from workflow_helpers import write_workflow
 from worktree_helpers import switched_on, updated
 
+from cdeck.workflows import runs as workflow_runs
 from cdeck.workflows.runs import Runs
 
 ASK = """\
@@ -683,3 +686,45 @@ def test_a_retry_of_an_answered_step_whose_attempt_never_began_has_the_files_lim
     last = done["steps"][0]["attempts"][-1]
     assert (last["number"], last["limits"]["usd"]) == (3, expected_usd)
     assert "Version 2." in stand_in_claude.calls(claude)[-1]["stdin"]
+
+
+@pytest.mark.file_database
+def test_a_look_that_read_the_run_as_asking_does_not_reach_the_next_step_after_an_answer(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Answer commits between what a look reads and its taking the write lock."""
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", ASKS, projects="mine")
+    task = make_task(client, project["id"], "Fix the thing")
+    returns(claude, GOOD_OUTPUT)
+    run = dispatched(client, task["id"], "triage")
+    deadline = time.monotonic() + 20
+    while not (attempt_directory(run) / "outcome.json").exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    runs = client.app.state.runs
+    look_at, lock = runs._look_at, workflow_runs.lock_out_other_changes
+    replies = []
+
+    def answer_then_lock(db) -> None:
+        monkeypatch.setattr(workflow_runs, "lock_out_other_changes", lock)
+        returns(claude, SETTLED)
+        replies.append(answer(client, get_run(client, run["id"]), "Version 2."))
+        lock(db)
+
+    def made_asking_then_looked_at(run_id: int) -> bool:
+        look_at(run_id)  # the Run is Asking from here on
+        monkeypatch.setattr(workflow_runs, "lock_out_other_changes", answer_then_lock)
+        return look_at(run_id)
+
+    monkeypatch.setattr(runs, "_look_at", made_asking_then_looked_at)
+    runs.look()
+
+    [reply] = replies
+    assert reply.status_code == 200, reply.text
+    after = get_run(client, run["id"])
+    assert [(s["key"], s["state"]) for s in after["steps"]] == [("triage", "running")]

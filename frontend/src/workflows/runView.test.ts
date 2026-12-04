@@ -7,6 +7,8 @@ import {
   askingDock,
   carryOnReply,
   recommendedReply,
+  recommendedBlocked,
+  refusedReply,
   canResumeAttempt,
   resumeConfirmation,
   attemptFigures,
@@ -449,6 +451,41 @@ test('Go with recommended takes less text than an Answer, as the phrase counts t
   const room = 10_000 - 'Go with recommended\n\n'.length
   assert.notEqual(recommendedReply(dock, 'a'.repeat(room)), null)
   assert.equal(recommendedReply(dock, 'a'.repeat(room + 1)), null)
+})
+
+test('a disabled Go with recommended says why, and only when it is the length', () => {
+  const room = 10_000 - 'Go with recommended\n\n'.length
+  assert.equal(recommendedBlocked(askingDock(askingRun)!, ''), null)
+  assert.equal(recommendedBlocked(askingDock(askingRun)!, 'a'.repeat(room)), null)
+  assert.equal(
+    recommendedBlocked(askingDock(askingRun)!, 'a'.repeat(room + 1)),
+    `To go with recommended, your text can be at most ${room.toLocaleString('en-US')} characters, as the phrase counts too.`,
+  )
+})
+
+const refusal = { message: 'These questions have been dealt with.' }
+
+test('there is no refusal to show while no reply was refused', () => {
+  assert.equal(refusedReply(askingDock(askingRun), { error: null }, {}), null)
+  assert.equal(refusedReply(null, { error: null, variables: { attempt_id: 4 } }, {}), null)
+})
+
+test('a refused reply whose round is still on screen leaves the text in its box', () => {
+  const reply = { error: refusal, variables: { attempt_id: 4 } }
+  assert.deepEqual(refusedReply(askingDock(askingRun), reply, { 4: 'Version 2.' }), {
+    message: refusal.message,
+    kept: null,
+  })
+})
+
+test('a refused reply keeps what was typed once its round is gone from the screen', () => {
+  const reply = { error: refusal, variables: { attempt_id: 3 } }
+  const kept = { message: refusal.message, kept: 'Version 2.' }
+  // The Run is no longer Asking, or is Asking new questions.
+  assert.deepEqual(refusedReply(null, reply, { 3: 'Version 2.' }), kept)
+  assert.deepEqual(refusedReply(askingDock(askingRun), reply, { 3: 'Version 2.' }), kept)
+  assert.deepEqual(refusedReply(null, reply, { 3: '  ' }), { message: refusal.message, kept: null })
+  assert.deepEqual(refusedReply(null, reply, {}), { message: refusal.message, kept: null })
 })
 
 test('carrying on without answering names the round and sends no text', () => {
