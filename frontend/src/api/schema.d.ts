@@ -816,7 +816,7 @@ export interface paths {
         /**
          * Get Issue Change
          * @description Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
-         *     shows as a warning that does not block its Answer.
+         *     or an Asking Run shows as a warning that does not block its Answer.
          */
         get: operations["get_issue_change_api_runs__run_id__issue_change_get"];
         put?: never;

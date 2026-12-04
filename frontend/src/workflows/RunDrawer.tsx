@@ -25,6 +25,8 @@ import { ApprovedText } from './DispatchSheet'
 import {
   acceptOffer,
   attemptFigures,
+  attemptRound,
+  retryBaseLimits,
   canResumeAttempt,
   resumeConfirmation,
   cancelledNote,
@@ -203,7 +205,7 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   const linked = run.issue_number !== null
   const issue = useRunIssue(run.id, linked)
   const fields = { ...dock.fields, ...edited }
-  const last = run.steps.find((s) => s.key === dock.stepKey)?.attempts.at(-1)?.limits ?? {}
+  const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey))
   const waiting = linked && (!issue.data || issue.isError)
   const approved = issue.data ?? null
 
@@ -349,27 +351,35 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
 
 /**
  * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer and
- * **Answer**, which runs the Step again with it. Your Answer is final.
+ * **Answer**, which runs the Step again with it, and, if the Issue changed since you approved it, a
+ * warning that does not stop you. Your Answer is final.
  */
 function AskingDockHost({ run }: { run: Run }) {
   const dock = askingDock(run)
   // Keyed by the round, so that what was typed for one is never sent for the next.
-  return dock ? <AskingDockBody key={dock.attemptId} runId={run.id} dock={dock} /> : null
+  return dock ? <AskingDockBody key={dock.attemptId} run={run} dock={dock} /> : null
 }
 
 function AskingDockBody({
-  runId,
+  run,
   dock,
 }: {
-  runId: number
+  run: Run
   dock: NonNullable<ReturnType<typeof askingDock>>
 }) {
-  const reply = useReplyToAsking(runId)
+  const reply = useReplyToAsking(run.id)
+  // Read afresh for each round.
+  const change = useIssueChange(run.id, run.issue_number !== null, dock.attemptId)
   const [text, setText] = useState('')
   const sending = answerReply(dock, text)
   return (
     <footer className="run-dock" data-kind="asking" aria-label="Asking">
       <p className="run-gate-message">{dock.questions}</p>
+      {change.data?.changed && (
+        <p className="run-warning" role="status">
+          The Issue has changed since you approved it. You can still answer.
+        </p>
+      )}
       <form
         className="run-stack"
         onSubmit={(e) => {
@@ -434,6 +444,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const [open, setOpen] = useState(attempt.state === 'running')
   const log = useAttemptLog(runId, attempt.id, open)
   const figures = attemptFigures(attempt)
+  const round = attemptRound(attempt)
   const lines = (log.data?.events ?? []).flatMap((event) => describeEvent(event) ?? [])
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -467,6 +478,18 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         </p>
       )}
       {resume.error && <p role="alert">{resume.error.message}</p>}
+      {round && (
+        <dl className="run-round">
+          <dt>Questions</dt>
+          <dd>{round.questions}</dd>
+          {round.answer !== null && (
+            <>
+              <dt>Your Answer</dt>
+              <dd>{round.answer}</dd>
+            </>
+          )}
+        </dl>
+      )}
       <ol className="run-log" aria-label="Log">
         {lines.map((line, index) => (
           <li key={index} data-kind={line.kind}>

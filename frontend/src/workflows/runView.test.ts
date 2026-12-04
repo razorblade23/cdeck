@@ -8,6 +8,7 @@ import {
   canResumeAttempt,
   resumeConfirmation,
   attemptFigures,
+  attemptRound,
   cardRunLine,
   describeEvent,
   cancelQuestion,
@@ -408,6 +409,26 @@ test('an Answer to questions names their round, and there is none to send while 
   })
   assert.equal(answerReply(dock, ''), null)
   assert.equal(answerReply(dock, '  \n '), null)
+})
+
+test('an Attempt that asked has its round, with the Answer once there is one', () => {
+  assert.deepEqual(attemptRound({ questions: 'What version?', answer: 'Version 2.' }), {
+    questions: 'What version?',
+    answer: 'Version 2.',
+  })
+  assert.deepEqual(attemptRound({ questions: 'What version?', answer: null }), {
+    questions: 'What version?',
+    answer: null,
+  })
+  assert.equal(attemptRound({ questions: null, answer: null }), null)
+})
+
+test('a Step whose Answer began no Attempt has no limit fields: Retry takes the file’s', () => {
+  const run = failedRun()
+  run.steps[1].attempts = [
+    { number: 1, limits: { minutes: 30, usd: 9 }, answer: 'Version 2.' } as never,
+  ]
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
 })
 
 test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {

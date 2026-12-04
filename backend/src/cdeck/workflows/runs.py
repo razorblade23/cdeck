@@ -566,7 +566,9 @@ class Runs:
         last = db.exec(
             select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
         ).first()
-        base = last.limits if last is not None else {}  # no Attempt yet: the file's apply
+        # The file's apply where there is no Attempt yet, or none since the last one was answered:
+        # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
+        base = last.limits if last is not None and last.answer is None else {}
         if issue is not None:
             run.task_title = issue.title
             run.issue_title, run.issue_body = issue.title, issue.body
@@ -661,6 +663,7 @@ class Runs:
         # As at a Retry: what the Step last gave is not its result while it runs again.
         step.state, step.finished_at = "running", None
         step.output = step.ref_changes = None
+        step.accepted = False
         run.state = "running"
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
@@ -1239,7 +1242,8 @@ class Runs:
         self, db: Session, github: GitHub, run_id: int, approved: approval.Approved | None
     ) -> None:
         """Count the Step that failed the Run as succeeded and carry the Run on past it, which the
-        user may do only where it failed solely because branches or tags changed (ADR-0013).
+        user may do only where it failed solely because branches or tags changed (ADR-0013). Where
+        its output also asks by its `ask`, the Run is Asking instead (ADR-0021).
         Nothing is restored. Like Retry it is an Approval: a Linked Task's Issue is read again and
         must be as approved.
 
@@ -1285,7 +1289,12 @@ class Runs:
             db.rollback()
             raise _already_has_a_run() from error
         self._forget_notifications()
-        self._begin_next(db, run, task)
+        ask = _definition(run, step.key).get("ask")
+        if last is not None and (questions := questions_of(ask, step.output)) is not None:
+            step.finished_at = None
+            self._wait_while_asking(run, step, last, questions)
+        else:
+            self._begin_next(db, run, task)
         db.commit()
         self._send_notifications()
         self._changed()

@@ -311,7 +311,21 @@ type DockStep = {
   state: string
   failure_reason?: string | null
   failure_message?: string | null
-  attempts: { number: number; limits: { [key: string]: unknown }; reset?: string | null }[]
+  attempts: {
+    number: number
+    limits: { [key: string]: unknown }
+    reset?: string | null
+    answer?: string | null
+  }[]
+}
+
+/**
+ * The limits a Retry of the Step starts from: those of its last Attempt. None where it has no
+ * Attempt, or none since the last one was answered, as the file's then apply.
+ */
+export function retryBaseLimits(step: DockStep | undefined): { [key: string]: unknown } {
+  const last = step?.attempts.at(-1)
+  return last && last.answer == null ? last.limits : {}
 }
 
 /** What the pinned dock of a Failed Run shows. The fields are the limits as text to edit. */
@@ -330,13 +344,14 @@ const asField = (value: unknown) => (typeof value === 'number' ? String(value) :
 /**
  * What is pinned at the bottom of the drawer of a Run that failed: the reason, the Step to Retry
  * from and the limits its last Attempt ran under, to raise. Null for any other Run. A Step that
- * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise.
+ * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise, nor has one whose
+ * Answer began none.
  */
 export function failureDock(run: { state: string; steps: DockStep[] }): FailureDock | null {
   if (run.state !== 'failed') return null
   const step = run.steps.find((s) => s.state === 'failed')
   if (!step) return null
-  const last = step.attempts.at(-1)?.limits ?? {}
+  const last = retryBaseLimits(step)
   const stopped = step.failure_reason === 'stopped_by_plan_limit'
   const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
   const reason = stopped
@@ -414,6 +429,15 @@ export const ANSWER_MAX_LENGTH = 10_000
 
 /** What is pinned at the bottom of the drawer of an Asking Run. */
 export type AskingDock = { stepKey: string; attemptId: number; questions: string }
+
+/**
+ * The round an Attempt began by asking, as the drawer shows it with that Attempt: its questions,
+ * and the Answer if it was given one. Null for an Attempt that did not ask.
+ */
+export function attemptRound(attempt: { questions: string | null; answer: string | null }) {
+  const { questions, answer } = attempt
+  return questions === null ? null : { questions, answer }
+}
 
 /** The questions a Run is Asking, or null for a Run that is not Asking. */
 export function askingDock(run: {

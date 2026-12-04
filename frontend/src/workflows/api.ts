@@ -188,9 +188,10 @@ export function useReplyToAsking(runId: number) {
  * Whether the Issue differs now from the copy the Run holds, for the warning a Gate shows. Read
  * once as the dock opens, and not again when the server says something changed.
  */
-export function useIssueChange(runId: number, enabled: boolean) {
+export function useIssueChange(runId: number, enabled: boolean, round?: number) {
   return useQuery({
-    queryKey: [SHEET_KEY, 'issue-change', runId],
+    // An Asking Run's rounds each read it again.
+    queryKey: [SHEET_KEY, 'issue-change', runId, round],
     queryFn: () => getIssueChange(runId),
     enabled,
     staleTime: Infinity,

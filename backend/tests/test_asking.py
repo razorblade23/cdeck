@@ -4,6 +4,7 @@
 
 from pathlib import Path
 
+import pytest
 import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -21,6 +22,7 @@ from run_helpers import (
     finished,
     get_run,
 )
+from test_post_step_checks import accept, run_with_change
 from test_projects import make_project
 from test_run_notifications import sent
 from test_start import started
@@ -28,7 +30,7 @@ from test_sync import REPO, make_synced_project, sync
 from test_tasks import board, make_task
 from test_web_push import register
 from workflow_helpers import write_workflow
-from worktree_helpers import switched_on
+from worktree_helpers import switched_on, updated
 
 from cdeck.workflows.runs import Runs
 
@@ -223,6 +225,27 @@ def test_an_answered_step_waits_its_turn_like_any_agent_step(
     assert "Version 2." in stand_in_claude.calls(claude)[-1]["stdin"]
 
 
+def test_an_asking_run_says_if_the_issue_changed_and_that_does_not_block_the_answer(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    github.open_issue(REPO, 1, "issue 1", "the body")
+    project = make_synced_project(client, tmp_path, "mine")
+    sync(client, project["id"])
+    [task] = board(client, project["id"])["later"]
+    write_workflow(workflows, "triage", TRIAGE + ASK, projects="mine")
+    returns(claude, GOOD_OUTPUT)
+    run = dispatched(client, task["id"], "triage", approved_text("issue 1", "the body"))
+    run = finished(client, run["id"])
+    url = f"/api/runs/{run['id']}/issue-change"
+    assert client.get(url).json() == {"changed": False}
+
+    github.comment(REPO, 1, "Version 3, by the way.")
+
+    assert client.get(url).json() == {"changed": True}
+    returns(claude, SETTLED)
+    assert answered(client, run, "Version 2.")["state"] == "completed"
+
+
 def test_nothing_is_written_to_github_because_a_step_asked(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
@@ -379,3 +402,121 @@ def test_an_output_that_does_not_match_ask_carries_the_run_on(
 
     assert (run["state"], run["asking"]) == ("completed", None)
     assert run["steps"][0]["attempts"][0]["questions"] is None
+
+
+# The asking step, but one that may change files, so that its branches and tags are checked.
+CHANGING_ASKS = ASKS.replace("    changes_files: false\n", "")
+
+
+def test_accepting_a_step_whose_output_also_matches_ask_leaves_the_run_asking(
+    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = switched_on(client, git, tmp_path)
+    write_workflow(workflows, "triage", CHANGING_ASKS, projects=project["name"])
+    task = make_task(client, project["id"], "Fix the thing")
+    failed = run_with_change(
+        client,
+        "triage",
+        task,
+        claude,
+        tmp_path,
+        lambda: git.make_tag(tmp_path / "repository", "v1"),
+    )
+    assert (failed["state"], failed["asking"]) == ("failed", None)
+    assert failed["steps"][0]["failure_reason"] == "refs_changed"
+
+    run = accept(client, failed["id"]).json()
+
+    assert (run["state"], run["finished_at"]) == ("asking", None)
+    [step] = run["steps"]  # the Step after it has not been reached
+    assert (step["state"], step["accepted"], step["finished_at"]) == ("waiting", True, None)
+    assert (step["failure_reason"], step["output"]) == (None, GOOD_OUTPUT)
+    [attempt] = step["attempts"]
+    assert (attempt["state"], attempt["questions"]) == ("succeeded", "What version?")
+    assert run["asking"] == {
+        "step_key": "triage",
+        "attempt_id": attempt["id"],
+        "questions": "What version?",
+    }
+
+    returns(claude, SETTLED)
+    done = answered(client, run, "Version 2.")
+
+    assert done["state"] == "completed"
+    triage = done["steps"][0]
+    # What was accepted was the earlier Attempt's changes, not what the Step gives now.
+    assert (triage["accepted"], triage["ref_changes"]) == (False, None)
+    assert "Version 2." in stand_in_claude.calls(claude)[-1]["stdin"]
+
+
+def retried(client: TestClient, run: dict, **limits) -> dict:
+    """The Run once the Step it failed at, Retried, has ended or asks."""
+    response = client.post(f"/api/runs/{run['id']}/retry", json={"limits": limits})
+    assert response.status_code == 200, response.text
+    return finished(client, run["id"])
+
+
+def fails(claude: Path) -> None:
+    """The stand-in Agent reports an error from here on."""
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result(None, is_error=True)]
+    )
+
+
+def test_a_retry_after_an_answer_keeps_every_earlier_round(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    returns(claude, {"outcome": "needs_info", "comment": "Which system?"})
+    again = answered(client, run, "Version 2.")
+    fails(claude)
+    failed = answered(client, again, "Linux.")
+    assert failed["state"] == "failed"
+    returns(claude, SETTLED)
+
+    done = retried(client, failed)
+
+    assert done["state"] == "completed"
+    *_, before, prompt = [call["stdin"] for call in stand_in_claude.calls(claude)]
+    assert prompt == before  # that of the Attempt that failed
+    rounds = ("What version?", "Version 2.", "Which system?", "Linux.")
+    positions = [prompt.index(text) for text in rounds]
+    assert positions == sorted(positions)
+    answers = [a["answer"] for a in done["steps"][0]["attempts"]]
+    assert answers == ["Version 2.", "Linux.", None, None]
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected_usd"), [({}, 2.5), ({"usd": 4}, 4)], ids=["file", "raised"]
+)
+def test_a_retry_of_an_answered_step_whose_attempt_never_began_has_the_files_limits(
+    client: TestClient,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    raised: dict,
+    expected_usd: float,
+) -> None:
+    project = switched_on(client, git, tmp_path)
+    text = CHANGING_ASKS.replace("ask:", "limits: {{ usd: 2.5 }}\n    ask:")
+    write_workflow(workflows, "triage", text, projects=project["name"])
+    task = make_task(client, project["id"], "Fix the thing")
+    fails(claude)
+    failed = finished(client, dispatched(client, task["id"], "triage")["id"])
+    returns(claude, GOOD_OUTPUT)
+    run = retried(client, failed, usd=9)  # the Attempt that asks has more than the file gives
+    assert run["asking"] is not None
+    updated(client, project["id"], parallel_sessions=False)
+    refused = answered(client, run, "Version 2.")  # no Attempt can begin
+    assert refused["steps"][0]["failure_reason"] == "parallel_sessions_off"
+    assert len(refused["steps"][0]["attempts"]) == 2
+    updated(client, project["id"], parallel_sessions=True)
+    returns(claude, SETTLED)
+
+    done = retried(client, refused, **raised)
+
+    assert done["state"] == "completed"
+    last = done["steps"][0]["attempts"][-1]
+    assert (last["number"], last["limits"]["usd"]) == (3, expected_usd)
+    assert "Version 2." in stand_in_claude.calls(claude)[-1]["stdin"]

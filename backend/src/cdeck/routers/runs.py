@@ -342,7 +342,7 @@ def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: R
 @router.get("/runs/{run_id}/issue-change", response_model=IssueChangeRead)
 def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
     """Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
-    shows as a warning that does not block its Answer.
+    or an Asking Run shows as a warning that does not block its Answer.
     """
     run = _get_run(session, run_id)
     task = session.get(Task, run.task_id)
