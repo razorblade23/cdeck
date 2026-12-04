@@ -1,5 +1,7 @@
+import os
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from alembic import command
 from alembic.config import Config
@@ -24,6 +26,24 @@ def make_engine(database_url: str) -> Engine:
     if database_url in ("sqlite://", "sqlite:///:memory:"):
         kwargs["poolclass"] = StaticPool
     return create_engine(database_url, **kwargs)
+
+
+def database_file(engine: Engine) -> str | None:
+    """The SQLite file the engine opens, as an absolute path; None for a database in memory, or
+    one that is not SQLite's.
+    """
+    if engine.url.get_backend_name() != "sqlite":
+        return None
+    # What SQLAlchemy hands to SQLite, which has a relative path resolved against the cwd.
+    (name, *_), _ = engine.dialect.create_connect_args(engine.url)
+    if name.startswith("file:"):  # a URI, with `uri=true`
+        uri = urlsplit(name)
+        if parse_qs(uri.query).get("mode") == ["memory"]:
+            return None
+        name = unquote(uri.path)
+    if name in ("", ":memory:"):
+        return None
+    return os.path.abspath(name)
 
 
 def run_migrations(engine: Engine) -> None:

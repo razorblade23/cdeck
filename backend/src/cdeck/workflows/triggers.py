@@ -22,6 +22,7 @@ from cdeck.github import Issue
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.models import OwnLabel, TriggerFiring
+from cdeck.workflows.read_paths import ReadPathPolicy
 
 LIVE, DISABLED, CLASHING = "live", "disabled", "clashing"
 
@@ -64,9 +65,12 @@ def states_across_projects(
     return result
 
 
-def live_triggers(project_name: str, project_names: Collection[str]) -> dict[str, WorkflowFile]:
+def live_triggers(
+    project_name: str, project_names: Collection[str], read_paths: ReadPathPolicy
+) -> dict[str, WorkflowFile]:
     """The Workflows with a live Trigger on the Project, read now, by the case-folded label."""
-    named = [w for w in files.read_all(project_names) if w.names_project(project_name)]
+    found = files.read_all(project_names, read_paths)
+    named = [w for w in found if w.names_project(project_name)]
     state = states(named)
     return {fold(w.trigger_label): w for w in named if state.get(w.id) == LIVE and w.trigger_label}
 

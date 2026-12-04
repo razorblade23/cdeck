@@ -3,7 +3,8 @@ skills (ADR-0009).
 
 A step runs apart from cdeck under `cdeck.agents.supervisor`, which loads the adapter's builder,
 parser and judge, three functions in one file that import only the standard library. cdeck needs
-of the adapter only what it must know before launch, and where that file is.
+of the adapter only what it must know before launch, where that file is, and which of the Agent's
+own paths a Grant may not read.
 
 The request the builder is given is the JSON of `request.json`, which cdeck writes. It holds
 intent, never an Agent's flags:
@@ -21,6 +22,7 @@ intent, never an Agent's flags:
 - `model`: or None
 """
 
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 
@@ -30,6 +32,13 @@ class StepAdapter(Protocol):
     @property
     def module_path(self) -> str:
         """The file holding the builder, parser and judge, which the supervisor loads by path."""
+        ...
+
+    @property
+    def credential_paths(self) -> Mapping[str, Sequence[str]]:
+        """The Agent's own files and directories that hold credentials, written from `~` or `/`,
+        each with the paths inside it, relative to it, that a Grant may read all the same.
+        """
         ...
 
     def new_conversation_id(self) -> str:

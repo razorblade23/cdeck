@@ -123,6 +123,9 @@ def client(
     settings = Settings(database_url=database_url, frontend_dist=tmp_path / "no-dist")
     app = create_app(
         settings,
+        # The homes tests make are under pytest's temporary directory, which is under /tmp, so a
+        # Grant's `~/...` path would be refused for that alone.
+        runtime_paths=("/run",),
         github=github,
         session_host=session_host,
         condenser=condenser,

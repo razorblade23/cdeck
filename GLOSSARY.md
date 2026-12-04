@@ -167,6 +167,10 @@ _Avoid_: Pipeline, automation, definition
 One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue, a Notify step sends a Notification, and a Gate waits for you.
 _Avoid_: Block, node, action
 
+**Grant**:
+A named block in a Workflow file that widens what the Agent steps naming it may reach. A Step's Grants add up, and none may read a place known to hold credentials, cdeck's own files or a runtime directory.
+_Avoid_: Permission, scope
+
 **Gate**:
 The kind of Step where a Run asks you, never anyone else, and waits in cdeck until you answer.
 _Avoid_: Human Gate, approval, pause

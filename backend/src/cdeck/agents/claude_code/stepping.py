@@ -36,6 +36,12 @@ PLACEHOLDERS = (
     ".mcp.json",
 )
 SUMMARY_LENGTH = 160
+# Where Claude Code keeps its login and your conversations, which no Grant may read, and what
+# inside holds the skills and plugins a step may be granted.
+CREDENTIAL_PATHS = {
+    "~/.claude.json": (),
+    "~/.claude": ("skills", "plugins/cache", "plugins/marketplaces"),
+}
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 PLAN_LIMIT_MESSAGE = re.compile(
     r"(usage|session|weekly|5-hour|five-hour) limit (reached|hit|exceeded)", re.IGNORECASE
@@ -52,6 +58,7 @@ class ClaudeCodeStepAdapter:
     """What cdeck asks of the adapter for an Agent step outside the supervisor's run of it."""
 
     display_name = "Claude Code"
+    credential_paths = CREDENTIAL_PATHS
 
     @property
     def module_path(self) -> str:

@@ -11,6 +11,7 @@ from cdeck.git import Git
 from cdeck.github import GitHub
 from cdeck.push_sender import PushSender
 from cdeck.session_host import SessionHost
+from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.runs import Runs
 
 
@@ -43,6 +44,10 @@ def get_push_sender(request: Request) -> PushSender:
     return request.app.state.push_sender
 
 
+def get_read_paths(request: Request) -> ReadPathPolicy:
+    return request.app.state.read_paths
+
+
 def get_runs(request: Request) -> Runs:
     return request.app.state.runs
 
@@ -58,3 +63,4 @@ GitDep = Annotated[Git, Depends(get_git)]
 ChangedDep = Annotated[Callable[[], object], Depends(get_changed)]
 PushSenderDep = Annotated[PushSender, Depends(get_push_sender)]
 RunsDep = Annotated[Runs, Depends(get_runs)]
+ReadPathsDep = Annotated[ReadPathPolicy, Depends(get_read_paths)]

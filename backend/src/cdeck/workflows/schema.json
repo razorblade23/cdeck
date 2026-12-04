@@ -46,7 +46,11 @@
       "additionalProperties": false,
       "properties": {
         "domains": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "read": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "read": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Absolute or `~/` paths, without glob characters. None may be, be inside or contain a place that holds credentials, cdeck's own files or a runtime directory."
+        },
         "web_tools": { "type": "boolean" },
         "unix_sockets": { "type": "boolean" },
         "command_minutes": { "type": "number", "exclusiveMinimum": 0 }

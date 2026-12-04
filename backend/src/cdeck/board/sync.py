@@ -45,6 +45,7 @@ from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
 from cdeck.session_host import SessionHost
 from cdeck.workflows import triggers
+from cdeck.workflows.read_paths import ReadPathPolicy
 
 # Close reasons meaning the work was abandoned. Any other reason, or none, counts as completed.
 REMOVING_REASONS = ("not_planned", "duplicate")
@@ -87,6 +88,7 @@ def sync_project(
     host: SessionHost,
     git: Git,
     changed: Callable[[], object],
+    read_paths: ReadPathPolicy,
     project_id: int,
     begin_triggered: Callable[[int], object] | None = None,
 ) -> SyncStatus:
@@ -99,7 +101,8 @@ def sync_project(
     `remove_done_worktree`, whose attempt may outlast the Sync. It is also called before anything
     but such a refusal is raised, as the board may have changed. Once a Sync is over, even a failed
     one, `begin_triggered(project_id)` carries the label gains it saw into Runs (ADR-0018); what it
-    raises is logged.
+    raises is logged. `read_paths` is what Workflow files are held to when their Triggers are looked
+    up.
     """
     project = get_project(session, project_id)
     ensure_not_archived(project)
@@ -110,7 +113,7 @@ def sync_project(
             with _turn_to_sync(project_id, repo):
                 try:
                     status, finished, with_worktree = _read_and_apply(
-                        session, github, host, project_id, repo
+                        session, github, host, read_paths, project_id, repo
                     )
                 except Exception as error:
                     logger.exception("Sync of Project %s failed", project_id)
@@ -139,7 +142,12 @@ def _begin_triggered(begin_triggered: Callable[[int], object] | None, project_id
 
 
 def _read_and_apply(
-    session: Session, github: GitHub, host: SessionHost, project_id: int, repo: str
+    session: Session,
+    github: GitHub,
+    host: SessionHost,
+    read_paths: ReadPathPolicy,
+    project_id: int,
+    repo: str,
 ) -> tuple[SyncStatus, list[int], list[tuple[int, int]]]:
     """Read `repo` and apply what was read, in the Sync's turn. A GitHub failure is saved in the
     status, and the board stays unchanged.
@@ -154,7 +162,7 @@ def _read_and_apply(
         snapshot = github.snapshot(repo, tracked.keys())
     except GitHubError as error:
         return _record_failure(session, project_id, repo, str(error)), [], []
-    return _apply(session, host, project_id, repo, snapshot, tracked, read_at)
+    return _apply(session, host, read_paths, project_id, repo, snapshot, tracked, read_at)
 
 
 @dataclass(frozen=True)
@@ -167,6 +175,8 @@ class BackgroundSync:
     git: Git
     # Called once a Sync is over, and after a Worktree's removal that outlasted it.
     changed: Callable[[], object]
+    # What Workflow files are held to, as a file that is not valid has no live Trigger.
+    read_paths: ReadPathPolicy
     # Carries the label gains a Sync saw into Runs, given the Project (ADR-0018).
     begin_triggered: Callable[[int], object] | None = None
 
@@ -190,6 +200,7 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
                 background.host,
                 background.git,
                 background.changed,
+                background.read_paths,
                 project_id,
                 background.begin_triggered,
             )
@@ -258,6 +269,7 @@ def _record_failure(session: Session, project_id: int, repo: str, message: str) 
 def _apply(
     session: Session,
     host: SessionHost,
+    read_paths: ReadPathPolicy,
     project_id: int,
     repo: str,
     snapshot: Snapshot,
@@ -286,7 +298,7 @@ def _apply(
     detector = triggers.Detector(
         session,
         project,
-        triggers.live_triggers(project.name, project_names(session)),
+        triggers.live_triggers(project.name, project_names(session), read_paths),
         utcnow(),
         read_at,
     )
