@@ -797,7 +797,8 @@ export interface paths {
         put?: never;
         /**
          * Reply To Asking
-         * @description Answer the questions the Run is Asking, which runs the Step again. The Answer is final.
+         * @description Answer the questions the Run is Asking, which runs the Step again, or carry on without
+         *     answering, which lets the Step succeed as it stands. Either is final.
          */
         post: operations["reply_to_asking_api_runs__run_id__asking_post"];
         delete?: never;
@@ -1034,11 +1035,11 @@ export interface components {
             attempt_id: number;
             /**
              * Choice
-             * @constant
+             * @enum {string}
              */
-            choice: "answer";
+            choice: "answer" | "recommended" | "carry_on";
             /** Text */
-            text: string;
+            text?: string | null;
         };
         /** AttemptRead */
         AttemptRead: {

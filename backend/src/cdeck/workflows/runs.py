@@ -642,21 +642,7 @@ class Runs:
 
         Raises NotFound or RuleViolation for what stops it.
         """
-        if db.get(Run, run_id) is None:
-            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
-        lock_out_other_changes(db)
-        run = db.get(Run, run_id)
-        assert run is not None
-        db.refresh(run)
-        found = asking_attempt(db, run)
-        if found is None:
-            raise RuleViolation("run_not_asking", "This Run is not Asking.")
-        step, attempt = found
-        if attempt.id != attempt_id:
-            raise RuleViolation(
-                "questions_superseded",
-                "These questions have been dealt with. The Run is Asking new ones.",
-            )
+        run, step, attempt = self._asked_by(db, run_id, attempt_id)
         attempt.answer = text
         # As at a Retry: what the Step last gave is not its result while it runs again.
         step.state, step.finished_at = "running", None
@@ -681,6 +667,44 @@ class Runs:
         if run.state == "queued":  # may only be waiting for its Worktree to be made
             self._try_to_start(db, run_id)
         self._changed()
+
+    def carry_on(self, db: Session, run_id: int, attempt_id: int) -> None:
+        """Carry on without answering the questions the Attempt asked, which is final: its Step
+        succeeds with its output as it stands, and the Workflow decides what becomes of them.
+        The round is left without an Answer. Only the user does this, in cdeck.
+
+        Raises NotFound or RuleViolation for what stops it.
+        """
+        run, step, _ = self._asked_by(db, run_id, attempt_id)
+        step.state, step.finished_at = "succeeded", utcnow()
+        run.state = "running"
+        self._forget_notifications()
+        self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
+        self._changed()
+
+    def _asked_by(self, db: Session, run_id: int, attempt_id: int) -> tuple[Run, Step, Attempt]:
+        """The Run, locked against other changes, with the Step and the Attempt whose questions
+        await the user. Refused unless the Run is Asking those very questions, so that the first
+        choice about a round is final and a stale press can't reach a later one.
+        """
+        if db.get(Run, run_id) is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        lock_out_other_changes(db)
+        run = db.get(Run, run_id)
+        assert run is not None
+        db.refresh(run)
+        found = asking_attempt(db, run)
+        if found is None:
+            raise RuleViolation("run_not_asking", "This Run is not Asking.")
+        step, attempt = found
+        if attempt.id != attempt_id:
+            raise RuleViolation(
+                "questions_superseded",
+                "These questions have been dealt with. The Run is Asking new ones.",
+            )
+        return run, step, attempt
 
     # --- carrying a Run on ---------------------------------------------------------------
 

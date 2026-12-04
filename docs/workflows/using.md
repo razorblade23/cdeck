@@ -102,9 +102,15 @@ A Gate waits as long as you leave it, with no default, timeout or reminder, and 
 
 ## Asking
 
-An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you. The Run is then **Asking**, and the bottom of the drawer shows the questions as plain text, a box for your reply and **Answer**, which is disabled while the box is empty. An Answer holds up to 10,000 characters. Pressing **Answer** sends it at once, without a confirmation, and **the Answer is final**.
+An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you. The Run is then **Asking**, and the bottom of the drawer shows the questions as plain text, a box for your reply and three buttons, on a wide screen and on a phone:
 
-The same Step then runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result.
+- **Answer** sends what you typed. It is disabled while the box is empty.
+- **Go with recommended** sends `Go with recommended`, followed by anything you typed, such as an exception. It is always there, whether or not the questions recommend anything: cdeck can't tell.
+- **Carry on without answering** sends nothing, and ignores what you typed. The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as commenting them on the Issue.
+
+Each acts at once, without a confirmation, and **is final**. A press for questions that have since been dealt with, such as on a second device, is refused. To drop the Run instead, **Cancel** it. An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included.
+
+After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result.
 
 An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. Nothing is written to GitHub because a step asked. Answering keeps the Issue text you approved.
 

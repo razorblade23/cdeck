@@ -435,6 +435,26 @@ export function answerReply(dock: AskingDock, text: string) {
   return { attempt_id: dock.attemptId, choice: 'answer' as const, text: trimmed }
 }
 
+/** What the server puts before whatever was typed with **Go with recommended**. */
+const RECOMMENDED_PREFIX = 'Go with recommended\n\n'
+
+/**
+ * What **Go with recommended** sends: the round it answers and whatever was typed, which may be
+ * nothing. Null where the phrase and the text together would be too long for an Answer.
+ */
+export function recommendedReply(dock: AskingDock, text: string) {
+  const round = { attempt_id: dock.attemptId, choice: 'recommended' as const }
+  const trimmed = text.trim()
+  if (!trimmed) return round
+  if (RECOMMENDED_PREFIX.length + trimmed.length > ANSWER_MAX_LENGTH) return null
+  return { ...round, text: trimmed }
+}
+
+/** What **Carry on without answering** sends: the round it leaves unanswered. */
+export function carryOnReply(dock: AskingDock) {
+  return { attempt_id: dock.attemptId, choice: 'carry_on' as const }
+}
+
 type RefChangeSource ={ ref: string; old: string | null; new: string | null }
 
 /** One ref's change as the dock lists it: what happened to it, and its old and new value. */

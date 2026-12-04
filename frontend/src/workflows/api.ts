@@ -173,8 +173,9 @@ export function useAnswer(runId: number) {
 }
 
 /**
- * Answer the questions a Run is Asking, which runs its Step again. The Answer is final. The Run
- * is read afresh even when refused, as the questions on screen may be stale.
+ * Answer the questions a Run is Asking, which runs its Step again, or carry on without
+ * answering. Either is final. The Run is read afresh even when refused, as the questions on
+ * screen may be stale.
  */
 export function useReplyToAsking(runId: number) {
   const queryClient = useQueryClient()
