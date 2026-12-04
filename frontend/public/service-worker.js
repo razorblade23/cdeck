@@ -52,6 +52,7 @@ const RUN_EVENT_LABELS = {
   failed: 'Run failed',
   cancelled: 'Run cancelled',
   gate: 'Waiting for you',
+  asking: 'Has questions',
 }
 
 /**

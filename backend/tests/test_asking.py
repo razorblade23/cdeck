@@ -409,8 +409,14 @@ CHANGING_ASKS = ASKS.replace("    changes_files: false\n", "")
 
 
 def test_accepting_a_step_whose_output_also_matches_ask_leaves_the_run_asking(
-    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
 ) -> None:
+    register(client)
     project = switched_on(client, git, tmp_path)
     write_workflow(workflows, "triage", CHANGING_ASKS, projects=project["name"])
     task = make_task(client, project["id"], "Fix the thing")
@@ -428,6 +434,7 @@ def test_accepting_a_step_whose_output_also_matches_ask_leaves_the_run_asking(
     run = accept(client, failed["id"]).json()
 
     assert (run["state"], run["finished_at"]) == ("asking", None)
+    assert [n["event"] for n in sent(push_sender, 2)] == ["failed", "asking"]
     [step] = run["steps"]  # the Step after it has not been reached
     assert (step["state"], step["accepted"], step["finished_at"]) == ("waiting", True, None)
     assert (step["failure_reason"], step["output"]) == (None, GOOD_OUTPUT)
