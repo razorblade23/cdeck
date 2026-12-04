@@ -81,6 +81,8 @@ def test_the_supervisor_is_a_process_of_its_own_session_that_cdeck_may_leave_beh
     assert os.getsid(pid) != os.getsid(0)
     assert records.supervisor_alive(pid, directory)
     assert not records.supervisor_alive(pid, tmp_path / "another-attempt")
+    # Nor one whose path only begins the same, as an old record's may a newer one's.
+    assert not records.supervisor_alive(pid, directory.with_name(directory.name[:-1]))
     (directory / "cancel").write_text("")
     while records.read_json(directory, "outcome.json") is None:
         time.sleep(0.02)

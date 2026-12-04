@@ -77,4 +77,7 @@ def finished(client: TestClient, run_id: int, timeout: float = 20) -> dict:
 def attempt_directory(run: dict) -> Path:
     """Where the first Attempt's record is."""
     step = run["steps"][0]
-    return records.attempt_directory(run["id"], step["id"], step["attempts"][0]["number"])
+    attempt = step["attempts"][0]
+    return records.attempt_directory(
+        run["id"], step["id"], attempt["number"], attempt["conversation_id"]
+    )

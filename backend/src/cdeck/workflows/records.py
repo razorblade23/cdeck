@@ -23,8 +23,11 @@ def runs_directory() -> Path:
     return Path(data_dir.data_directory()) / "runs"
 
 
-def attempt_directory(run_id: int, step_id: int, number: int) -> Path:
-    return runs_directory() / str(run_id) / f"step-{step_id}-attempt-{number}"
+def attempt_directory(run_id: int, step_id: int, number: int, conversation_id: str) -> Path:
+    """Where a new Attempt's record goes. Run and Step ids are given out again once deleted,
+    while the record may stay; the conversation id is what no other Attempt has had.
+    """
+    return runs_directory() / str(run_id) / f"step-{step_id}-attempt-{number}-{conversation_id}"
 
 
 def write_request(directory: Path, request: dict[str, Any]) -> None:
@@ -79,7 +82,7 @@ def supervisor_alive(pid: int | None, directory: Path) -> bool:
         return True
     except OSError:
         return False
-    return str(directory).encode() in command
+    return str(directory).encode() in command.split(b"\0")  # a whole argument of it
 
 
 def read_json(directory: Path, name: str) -> dict[str, Any] | None:
