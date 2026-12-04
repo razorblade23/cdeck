@@ -105,10 +105,11 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 
 ## The reference pipeline
 
-1. A `/triage` Agent step returns the outcome as structured output, with propose-only writes.
+1. A `/triage` Agent step returns the outcome as structured output, with propose-only writes. It declares [`ask`](#asking-adr-0021) for needs input, so you are asked in cdeck and your Answer runs it again.
 2. A Condition on that outcome. `ready_for_human`, `wontfix`, `blocked` and any other only notify. A Condition on the category sits inside both writing branches.
-3. Needs input: Issue steps label the category, comment the questions and relabel `needs-info`, a Notify step sends a Notification, and the Run is Completed. Once a reply arrives, Dispatch again.
-4. Ready for an agent: a Gate asks you to post the brief and implement it. On "go", Issue steps write the labels and brief, an `/implement` Agent step takes the brief through `{{ triage.comment }}`, and a Notify step reports how it ended. On "no", nothing is written.
+3. Needs input, reached only by carrying on without answering: Issue steps label the category, comment the questions and relabel `needs-info`, a Notify step sends a Notification, and the Run is Completed. Once a reply arrives, Dispatch again.
+4. Ready for an agent: a Gate asks you to post the brief and implement it. On "go", Issue steps write the labels and brief, an `/implement` Agent step takes the brief through `{{ triage.comment }}`, and a Notify step reports how it ended. On "no", nothing is written. The `/implement` step has a needs input outcome with `ask` too; carrying on without answering there only notifies.
+5. Both Agent steps' prompts require a recommended answer with every question, which Go with recommended relies on.
 
 The file is [`triage.yaml`](triage.yaml), described in [Example Workflows](README.md).
 
