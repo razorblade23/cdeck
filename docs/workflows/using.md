@@ -56,6 +56,11 @@ The drawer opens over the page, at the right edge in a wide window and over the 
 
 Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step and leaves what it had done. Below come why a Queued or Cancelled Run is so, and, for a Task with several Runs, a picker of the earlier ones.
 
+Once the Run has an Attempt, the drawer shows its total cost: the estimated cost of all its Attempts, those before a Retry included, but not of the Task's other Runs.
+
+- Where only some costs are known, the total is "At least" the known sum. It says how many Attempts ended with no cost reported, and whether one is still running.
+- Where no cost is known, it reads "Total cost unknown".
+
 The timeline lists the Steps the Run reached, in order. A Condition says which branch it took. **Show Steps not reached** adds the rest. A Step with structured output has it under **Result**.
 
 An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits, and inside it:

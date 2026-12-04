@@ -52,7 +52,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 ## Agent steps
 
 - The interface, record and supervisor are ADR-0019. Containment, the profile and what a step may reach are ADR-0013. Waiting for a Session or the cap, which Worktree a step uses and the cap itself are ADR-0012; waiting for the Plan limits is ADR-0017. Survival of restarts and storage are ADR-0015.
-- Cost, tokens and Plan limit readings per attempt, the optional hold and Stopped by Plan limit are ADR-0017. A Run's total cost is not shown yet ([#276](https://github.com/razorblade23/cdeck/issues/276)).
+- Cost, tokens and Plan limit readings per attempt, the optional hold and Stopped by Plan limit are ADR-0017.
 - A step reached while there is a free place starts at once, ahead of older Queued Runs ([#274](https://github.com/razorblade23/cdeck/issues/274)).
 - Cancel marks the Run and its Attempt Cancelled at once, while the supervisor may still be ending the Agent ([#277](https://github.com/razorblade23/cdeck/issues/277)).
 - A Retry of a step that failed before it had an Attempt runs it under the default limits, not the file's ([#273](https://github.com/razorblade23/cdeck/issues/273)).

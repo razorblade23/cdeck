@@ -40,6 +40,7 @@ import {
   queuedReason,
   runStateLabel,
   stepsNotReached,
+  totalCost,
   type LimitFields,
 } from './runView'
 
@@ -88,6 +89,7 @@ function RunView({ run }: { run: Run }) {
   const unreached = stepsNotReached(run.steps, run.outline)
   const note = cancelledNote(run)
   const waiting = queuedReason(run)
+  const total = totalCost(run.steps)
   return (
     <>
       <header className="run-bar">
@@ -145,6 +147,7 @@ function RunView({ run }: { run: Run }) {
             ))}
           </select>
         )}
+        {total && <p className="muted">{total}</p>}
         <ol className="run-timeline" aria-label="Steps">
           {reached.map((step) => (
             <StepEntry key={step.id} run={run} step={step} />

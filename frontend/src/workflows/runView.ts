@@ -136,6 +136,32 @@ export function attemptFigures(attempt: AttemptSource): {
   }
 }
 
+type CostedStep = { attempts: { cost_usd: number | null; state: string }[] }
+
+/**
+ * The estimated cost of a Run over every Attempt of its Steps; null where there are none. Where
+ * some cost isn't known the sum is only a minimum, and says why: an Attempt is still running, so
+ * its cost isn't due yet, or it ended without one being reported.
+ */
+export function totalCost(steps: CostedStep[]): string | null {
+  const attempts = steps.flatMap((step) => step.attempts)
+  if (attempts.length === 0) return null
+  const known = attempts.flatMap((a) => (a.cost_usd === null ? [] : [a.cost_usd]))
+  if (known.length === 0) return 'Total cost unknown'
+  const sum = `${usd(known.reduce((total, cost) => total + cost, 0))} (estimate)`
+  const unreported = attempts.filter((a) => a.cost_usd === null)
+  if (unreported.length === 0) return `Total cost ${sum}`
+  const running = unreported.filter((a) => a.state === 'running').length
+  const ended = unreported.length - running
+  return [
+    `At least ${sum}`,
+    ended > 0 && (ended === 1 ? "1 Attempt's cost unknown" : `${ended} Attempts' costs unknown`),
+    running > 0 && `${running} ${running === 1 ? 'Attempt' : 'Attempts'} still running`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 const TOKEN_NAMES: [string, string][] = [
   ['input', 'in'],
   ['output', 'out'],
