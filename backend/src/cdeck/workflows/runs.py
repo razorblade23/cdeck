@@ -1030,15 +1030,7 @@ class Runs:
         step = db.get(Step, attempt.step_id)
         assert step is not None
         facts = outcome.get("facts") or {}
-        attempt.cost_usd = facts.get("cost_usd")
-        attempt.turns = facts.get("turns")
-        attempt.duration_ms = facts.get("duration_ms")
-        attempt.tokens = facts.get("tokens")
-        if facts.get("plan_limits") or facts.get("plan_limits_start"):
-            attempt.plan_limits = {
-                "start": facts.get("plan_limits_start"),
-                "end": facts.get("plan_limits"),
-            }
+        attempt.record_facts(facts)
         attempt.finished_at = utcnow()
         result = outcome.get("result")
         found = None if result == "cancelled" else self._findings(db, run, step, attempt)

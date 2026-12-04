@@ -3,6 +3,7 @@ supervisor has gone (ADR-0011, ADR-0012). The Agent here is slow to stop: it ign
 that end it and goes on until the test lets it.
 """
 
+import time
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from run_helpers import (
+    GOOD_OUTPUT,
     TRIAGE,
     TRIAGE_LOCAL,
     approved_text,
@@ -23,7 +25,9 @@ from run_helpers import (
     get_run,
 )
 from sqlmodel import Session, select
+from test_agent_step_runs import reading
 from test_archiving import archive
+from test_plan_hold import hold
 from test_projects import make_project
 from test_pull_requests import committed, open_one, state
 from test_run_restarts import restarted
@@ -46,12 +50,12 @@ from worktree_helpers import (
 )
 
 from cdeck.workflows import records
-from cdeck.workflows.models import Attempt
+from cdeck.workflows.models import Attempt, StoppingAgent
 
 
-def slow_to_stop(claude: Path, tmp_path: Path) -> tuple[Path, Path]:
+def slow_to_stop(claude: Path, tmp_path: Path, *printed: dict) -> tuple[Path, Path]:
     """Have the next Agent ignore the signals that end it, until the file the second path names is
-    there. The first is the file it leaves once it ignores them.
+    there. The first is the file it leaves once it ignores them and has printed what it was to.
     """
     ready, release = tmp_path / "agent-ready", tmp_path / "agent-release"
     ready.unlink(missing_ok=True)
@@ -60,9 +64,9 @@ def slow_to_stop(claude: Path, tmp_path: Path) -> tuple[Path, Path]:
         claude,
         ignore_sigint=True,
         ignore_sigterm=True,
-        leave_files=[str(ready)],
-        wait_for=str(release),
-        lines=[stand_in_claude.init()],
+        lines=[stand_in_claude.init(), *printed],
+        leave_files_after_lines=[str(ready)],
+        linger_until=str(release),
     )
     return ready, release
 
@@ -83,10 +87,15 @@ class Stopping:
 
 
 def running(
-    client: TestClient, claude: Path, tmp_path: Path, task_id: int, approved: dict | None = None
+    client: TestClient,
+    claude: Path,
+    tmp_path: Path,
+    task_id: int,
+    approved: dict | None = None,
+    printed: tuple[dict, ...] = (),
 ) -> tuple[dict, Path]:
     """A Run of `triage` on the Task whose Agent will be slow to stop, and the file that lets it."""
-    ready, release = slow_to_stop(claude, tmp_path)
+    ready, release = slow_to_stop(claude, tmp_path, *printed)
     run = dispatched(client, task_id, "triage", approved)
     assert run["state"] == "running", run
     wait_until(ready.exists, seconds=20)
@@ -113,9 +122,11 @@ def running_approved(
     return running(client, claude, tmp_path, task_id, approved_text("issue 1", ""))
 
 
-def cancel(client: TestClient, claude: Path, tmp_path: Path, task_id: int) -> Stopping:
+def cancel(
+    client: TestClient, claude: Path, tmp_path: Path, task_id: int, printed: tuple[dict, ...] = ()
+) -> Stopping:
     """Dispatch on the Task and cancel the Run, whose Agent goes on."""
-    run, release = running(client, claude, tmp_path, task_id)
+    run, release = running(client, claude, tmp_path, task_id, printed=printed)
     stopping = stopping_of(client, run, release)
     response = client.post(f"/api/runs/{run['id']}/cancel")
     assert response.status_code == 200, response.text
@@ -651,3 +662,149 @@ def test_an_unfinished_run_is_named_before_the_stopping_step_and_a_pull_request_
     found = state(client, task["id"])
     assert (found["url"], found["disabled_reason"]) == (url, None)
     stopping.stop()
+
+
+# What the Agent prints before it is cancelled, when it gets as far as saying what it cost.
+REPORT = (
+    reading("allowed", 0.4, 0.1),
+    reading("allowed", 0.45, 0.12),
+    stand_in_claude.result(),
+)
+
+
+def attempt_of(client: TestClient, run: dict) -> dict:
+    return get_run(client, run["id"])["steps"][0]["attempts"][0]
+
+
+def assert_reported_what_it_cost(attempt: dict) -> None:
+    assert attempt["cost_usd"] == 0.0123
+    assert (attempt["turns"], attempt["duration_ms"]) == (3, 1200)
+    assert attempt["tokens"] == {"input": 10, "output": 20}
+    start, end = attempt["plan_limits"]["start"], attempt["plan_limits"]["end"]
+    assert (start["five_hour"]["utilization"], end["five_hour"]["utilization"]) == (0.4, 0.45)
+
+
+def test_a_cancelled_attempt_records_what_it_cost_once_its_step_has_stopped(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    task = make_task(client, project["id"])
+    stopping = cancel(client, claude, tmp_path, task["id"], printed=REPORT)
+    client.app.state.runs.look()
+    assert attempt_of(client, stopping.run)["cost_usd"] is None  # still stopping
+
+    stopping.stop()
+    told = published(client, monkeypatch)
+    client.app.state.runs.look()
+
+    assert told  # which is what has an open page ask again
+    assert_reported_what_it_cost(attempt_of(client, stopping.run))
+
+
+@pytest.mark.file_database
+def test_a_cancelled_attempt_records_what_it_cost_though_cdeck_restarted_meanwhile(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    push_sender: FakePushSender,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    task = make_task(client, project["id"])
+    stopping = cancel(client, claude, tmp_path, task["id"], printed=REPORT)
+
+    with restarted(tmp_path, github, git, push_sender) as again:
+        again.app.state.runs.look()
+        stopping.stop()
+        again.app.state.runs.look()
+
+        assert_reported_what_it_cost(attempt_of(again, stopping.run))
+
+
+def test_the_readings_of_a_cancelled_attempt_count_for_the_plan_limit_hold(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    task, other = make_task(client, project["id"]), make_task(client, project["id"], "other")
+    resets = int(time.time()) + 7200
+    printed = (reading("allowed", 0.9, 0.1, resets),)
+    stopping = cancel(client, claude, tmp_path, task["id"], printed=printed)
+    stopping.stop()
+    client.app.state.runs.look()
+    hold(client, 80)
+
+    waiting = dispatched(client, other["id"], "triage")
+
+    assert (waiting["state"], waiting["queued_for"]) == ("queued", "plan_limit")
+
+
+def test_a_cost_the_cancelled_agent_never_reported_stays_unknown(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    task = make_task(client, project["id"])
+    stopping = cancel(client, claude, tmp_path, task["id"])
+
+    stopping.stop()
+    client.app.state.runs.look()
+
+    assert (attempt_directory(stopping.run) / "outcome.json").exists()
+    attempt = attempt_of(client, stopping.run)
+    unknown = ("cost_usd", "turns", "duration_ms", "tokens", "plan_limits")
+    assert [attempt[name] for name in unknown] == [None] * len(unknown)
+
+
+def test_recording_what_it_cost_changes_nothing_else_though_the_agent_had_succeeded(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    task = make_task(client, project["id"])
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)]
+    )
+    run = dispatched(client, task["id"], "triage")
+    # The Agent ends before the Cancel, with nobody having looked.
+    wait_until((attempt_directory(run) / "outcome.json").exists, seconds=20)
+    pid = supervisor_of(client, attempt_directory(run))
+    wait_until(lambda: not records.supervisor_alive(pid, attempt_directory(run)), seconds=20)
+    before = client.post(f"/api/runs/{run['id']}/cancel").json()
+
+    client.app.state.runs.look()
+
+    after = get_run(client, run["id"])
+    [step], [attempt] = after["steps"], after["steps"][0]["attempts"]
+    assert attempt["cost_usd"] == 0.0123
+    assert (after["state"], after["cancelled_by"]) == ("cancelled", "user")
+    assert after["finished_at"] == before["finished_at"]
+    assert (step["state"], step["output"], step["failure_reason"]) == ("cancelled", None, None)
+    assert step["finished_at"] == before["steps"][0]["finished_at"]
+    [was] = before["steps"][0]["attempts"]
+    unchanged = ("state", "reason", "finished_at")
+    assert [attempt[name] for name in unchanged] == [was[name] for name in unchanged]
+    assert attempt["state"] == "cancelled"
+
+
+def test_a_stopped_step_whose_task_was_deleted_meanwhile_is_forgotten_without_error(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    task = make_task(client, project["id"])
+    stopping = cancel(client, claude, tmp_path, task["id"], printed=REPORT)
+    deleted(client, task["id"])
+
+    stopping.stop()
+    client.app.state.runs.look()
+
+    assert [r for r in caplog.records if r.levelname == "ERROR"] == []
+    with Session(client.app.state.engine) as db:
+        assert db.exec(select(StoppingAgent)).all() == []

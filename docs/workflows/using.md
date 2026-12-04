@@ -65,6 +65,8 @@ Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the A
 
 The cancelled Run's Card and drawer show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
 
+A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, and so do its turns, duration, tokens and Plan limit readings, which count for the [Plan limit hold](#plan-limits) like any other. The Run and the Attempt stay Cancelled. What the Agent didn't report stays unknown.
+
 ## The Run drawer
 
 The drawer opens over the page, at the right edge in a wide window and over the whole screen in the [phone layout](../phone.md#phone-layout).

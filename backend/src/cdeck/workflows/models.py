@@ -139,6 +139,18 @@ class Attempt(SQLModel, table=True):
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 
+    def record_facts(self, facts: dict[str, Any]) -> None:
+        """Keep what the outcome reports the Agent used. What it does not report stays None."""
+        self.cost_usd = facts.get("cost_usd")
+        self.turns = facts.get("turns")
+        self.duration_ms = facts.get("duration_ms")
+        self.tokens = facts.get("tokens")
+        if facts.get("plan_limits") or facts.get("plan_limits_start"):
+            self.plan_limits = {
+                "start": facts.get("plan_limits_start"),
+                "end": facts.get("plan_limits"),
+            }
+
 
 class StoppingAgent(SQLModel, table=True):
     """The supervisor of a cancelled Attempt. For as long as it lives, the Agent step is stopping
