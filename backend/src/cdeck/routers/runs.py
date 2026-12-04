@@ -58,7 +58,9 @@ class RunDispatch(BaseModel):
 
 
 class RaisedLimits(BaseModel):
-    """What a Retry may set for its Attempt; a limit left out stays as the last Attempt had it."""
+    """What a Retry may set for its Attempt; a limit left out stays as the last Attempt had it,
+    or as the Workflow file gives it where there is none.
+    """
 
     minutes: float | None = Field(default=None, gt=0)
     usd: float | None = Field(default=None, gt=0)

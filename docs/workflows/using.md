@@ -104,8 +104,9 @@ A Gate waits as long as you leave it, with no default, timeout or reminder, and 
 The bottom of the drawer shows which Step failed and why.
 
 - **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its `minutes`, `usd` and `turns`; a field left empty keeps the last limit.
-  - An Agent step that failed before it had an Attempt has no limit fields, so you can't see or raise its limits in the drawer.
-  - Raised limits are kept by the Attempt that runs under them. If the Step fails again before that Attempt begins, they are lost, and the next Retry doesn't use them.
+  - An Agent step that failed before it had an Attempt has no last limit: Retry runs it under the limits in the Run's copy of the Workflow file, with the defaults where that gives none.
+  - Such a step has no limit fields, so you can't see or raise its limits in the drawer.
+  - Raised limits are kept by the Attempt that runs under them. If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
 - **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing.
 
 For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue as it is now, and they are refused if it changes again or is closed. Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy. If the Issue's text can't be read, the dock says why and neither button works.

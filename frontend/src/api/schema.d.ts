@@ -1462,7 +1462,8 @@ export interface components {
         };
         /**
          * RaisedLimits
-         * @description What a Retry may set for its Attempt; a limit left out stays as the last Attempt had it.
+         * @description What a Retry may set for its Attempt; a limit left out stays as the last Attempt had it,
+         *     or as the Workflow file gives it where there is none.
          */
         RaisedLimits: {
             /** Minutes */

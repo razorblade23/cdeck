@@ -530,7 +530,7 @@ class Runs:
         last = db.exec(
             select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
         ).first()
-        base = last.limits if last is not None else DEFAULT_LIMITS
+        base = last.limits if last is not None else {}  # no Attempt yet: the file's apply
         if issue is not None:
             run.task_title = issue.title
             run.issue_title, run.issue_body = issue.title, issue.body
