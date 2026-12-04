@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cdeck.board import task_lookup, workflow_listing
-from cdeck.routers.deps import SessionDep
+from cdeck.routers.deps import ReadPathsDep, SessionDep
 from cdeck.workflows import files, triggers
 
 router = APIRouter(tags=["workflows"])
@@ -23,10 +23,10 @@ class WorkflowRead(BaseModel):
 
 
 @router.get("/tasks/{task_id}/workflows", response_model=list[WorkflowRead])
-def list_workflows(task_id: int, session: SessionDep):
+def list_workflows(task_id: int, session: SessionDep, read_paths: ReadPathsDep):
     """The Workflows the Task's `▷ Workflow` menu lists, read from their files now."""
     task = task_lookup.get_task(session, task_id)
-    listing = workflow_listing.workflows_for(session, task)
+    listing = workflow_listing.workflows_for(session, task, read_paths)
     trigger_states = triggers.states(workflow for workflow, _ in listing)
     return [
         WorkflowRead(
@@ -54,12 +54,12 @@ class WorkflowOverviewRead(BaseModel):
 
 
 @router.get("/workflows", response_model=list[WorkflowOverviewRead])
-def list_all_workflows(session: SessionDep):
+def list_all_workflows(session: SessionDep, read_paths: ReadPathsDep):
     """Every Workflow file, whatever Project it names, read now. An invalid file is listed with
     its error.
     """
     names = workflow_listing.project_names(session)
-    found = files.read_all(names)
+    found = files.read_all(names, read_paths)
     trigger_states = triggers.states_across_projects(found, names)
     return [
         WorkflowOverviewRead(

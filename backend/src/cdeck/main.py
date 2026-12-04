@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
 from functools import partial
 from threading import Event, Thread
@@ -26,7 +26,7 @@ from cdeck.board import (
 )
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
-from cdeck.db import make_engine, run_migrations
+from cdeck.db import database_file, make_engine, run_migrations
 from cdeck.errors import register_error_handlers
 from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
@@ -49,6 +49,7 @@ from cdeck.routers import (
 )
 from cdeck.session_host import SessionHost, TmuxSessionHost
 from cdeck.workflows.notifications import RunNotifier
+from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
 
 api = APIRouter(prefix="/api")
@@ -124,6 +125,7 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
         app.state.session_host,
         app.state.git,
         app.state.changes.publish,
+        app.state.read_paths,
         app.state.runs.begin_triggered,
     )
     run = partial(sync.run_timer, background, settings.sync_interval_seconds)
@@ -211,7 +213,11 @@ def create_app(
     skill_lister: SkillLister | None = None,
     launcher: Launcher | None = None,
     step_adapter: StepAdapter | None = None,
+    runtime_paths: Sequence[str] = RUNTIME_PATHS,
 ) -> FastAPI:
+    """The app, wired to what it is given. `runtime_paths` are the runtime directories no Grant
+    may read, which only a test whose files are under one of them has reason to change.
+    """
     settings = settings or get_settings()
 
     @asynccontextmanager
@@ -240,6 +246,11 @@ def create_app(
     app.state.git = git or GitCli()
     app.state.terminals = terminal.Terminals()
     app.state.step_adapter = step_adapter or ClaudeCodeStepAdapter()
+    app.state.read_paths = ReadPathPolicy(
+        database_file=database_file(app.state.engine),
+        agent_paths=app.state.step_adapter.credential_paths,
+        runtime_paths=runtime_paths,
+    )
     app.state.runs = Runs(
         app.state.engine,
         app.state.step_adapter,
@@ -250,6 +261,7 @@ def create_app(
         session_host=app.state.session_host,
         agent_step_limit=settings.agent_step_limit,
         plan_hold_percent=settings.plan_hold_percent,
+        read_paths=app.state.read_paths,
         sync=lambda project_id: sync.sync_in_background(
             sync.BackgroundSync(
                 app.state.engine,
@@ -257,6 +269,7 @@ def create_app(
                 app.state.session_host,
                 app.state.git,
                 lambda: app.state.changes.publish(),
+                app.state.read_paths,
                 lambda project_id: app.state.runs.begin_triggered(project_id),
             ),
             project_id,

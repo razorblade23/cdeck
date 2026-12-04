@@ -5,7 +5,6 @@ with its error: nothing is kept of an earlier version that was.
 """
 
 import json
-import os
 import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
@@ -16,6 +15,9 @@ from typing import Any
 import yaml
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
+
+from cdeck.data_dir import config_directory
+from cdeck.workflows.read_paths import ReadPathPolicy
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
 
@@ -66,16 +68,6 @@ class WorkflowFile:
         return self.projects is None or project_name in self.projects
 
 
-def config_directory() -> Path:
-    """cdeck's directory in the one the XDG Base Directory Specification names for an
-    application's configuration.
-    """
-    config = os.environ.get("XDG_CONFIG_HOME", "")
-    if not os.path.isabs(config):  # unset, or a value the specification says to ignore
-        config = os.path.expanduser("~/.config")
-    return Path(config) / "cdeck"
-
-
 def workflows_directory() -> Path:
     return config_directory() / "workflows"
 
@@ -86,7 +78,7 @@ def schema() -> dict[str, Any]:
     return json.loads((Path(__file__).parent / "schema.json").read_text())
 
 
-def read_all(project_names: Collection[str]) -> list[WorkflowFile]:
+def read_all(project_names: Collection[str], read_paths: ReadPathPolicy) -> list[WorkflowFile]:
     """Every Workflow file, in order of file name, read now."""
     directory = workflows_directory()
     if not directory.is_dir():
@@ -96,21 +88,26 @@ def read_all(project_names: Collection[str]) -> list[WorkflowFile]:
         for p in directory.glob(f"*{extension}"):
             if p.is_file() and not p.name.startswith("."):
                 paths.setdefault(p.name.removesuffix(extension), p)
-    return [read_path(p, project_names) for p in sorted(paths.values(), key=lambda p: p.name)]
+    ordered = sorted(paths.values(), key=lambda p: p.name)
+    return [read_path(p, project_names, read_paths) for p in ordered]
 
 
-def read(file_id: str, project_names: Collection[str]) -> WorkflowFile | None:
+def read(
+    file_id: str, project_names: Collection[str], read_paths: ReadPathPolicy
+) -> WorkflowFile | None:
     """The Workflow file with this id, read now, or None where there is none."""
     if not _ID.fullmatch(file_id):
         return None
     for extension in EXTENSIONS:
         path = workflows_directory() / f"{file_id}{extension}"
         if path.is_file():
-            return read_path(path, project_names)
+            return read_path(path, project_names, read_paths)
     return None
 
 
-def read_path(path: Path, project_names: Collection[str]) -> WorkflowFile:
+def read_path(
+    path: Path, project_names: Collection[str], read_paths: ReadPathPolicy
+) -> WorkflowFile:
     file_id = path.stem
     # Told before anything wrong with the content, as a renaming is needed whatever it holds.
     name_problem = _name_problem(file_id)
@@ -126,7 +123,7 @@ def read_path(path: Path, project_names: Collection[str]) -> WorkflowFile:
     if (
         (problem := name_problem)
         or (problem := _schema_problem(document))
-        or (problem := _meaning_problem(document, project_names))
+        or (problem := _meaning_problem(document, project_names, read_paths))
     ):
         return _invalid(file_id, document, problem)
     return WorkflowFile(
@@ -190,8 +187,12 @@ def _where(path: Iterator | Any) -> str:
     return text
 
 
-def _meaning_problem(document: dict, project_names: Collection[str]) -> str | None:
-    """What is wrong with a file that the schema allows: names that don't resolve."""
+def _meaning_problem(
+    document: dict, project_names: Collection[str], read_paths: ReadPathPolicy
+) -> str | None:
+    """What is wrong with a file that the schema allows: names that don't resolve, and paths that
+    no Step may be given.
+    """
     unknown = [p for p in document["projects"] if p not in project_names]
     if unknown:
         return (
@@ -207,6 +208,9 @@ def _meaning_problem(document: dict, project_names: Collection[str]) -> str | No
         for name in step.get("grants", []):
             if name not in grants:
                 return f"Step {step['id']!r} uses grants {name!r}, which the file doesn't define."
+    # Every Grant, whether a Step uses it or not.
+    if (problem := read_paths.grants_problem(grants, grants)) is not None:
+        return problem
     for step in walk(document["steps"]):
         for label in (*step.get("add", []), *step.get("remove", [])):
             if REFERENCE.search(label):

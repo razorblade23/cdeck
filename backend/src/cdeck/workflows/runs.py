@@ -60,6 +60,7 @@ from cdeck.workflows.models import (
     in_start_order,
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
+from cdeck.workflows.read_paths import ReadPathPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,7 @@ FAILURE_TEXT = {
         "The step changed Agent configuration below the top of its directory."
     ),
     "checks_unavailable": "Branches, tags and Agent configuration could not be checked.",
+    "read_path_refused": "A Grant of the step names a path that no step may read.",
 }
 
 
@@ -211,6 +213,8 @@ class Runs:
         session_host: SessionHost | None = None,
         agent_step_limit: int = 1,
         plan_hold_percent: int | None = None,
+        *,
+        read_paths: ReadPathPolicy,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
@@ -218,7 +222,8 @@ class Runs:
         `session_host` tells which Tasks have a Session, which an Agent step waits for;
         `agent_step_limit` is how many Agent steps may run at once (ADR-0012). Without a host,
         no Task has a Session. `plan_hold_percent` holds a step while a Plan limit is at or above it
-        (ADR-0017); None holds nothing.
+        (ADR-0017); None holds nothing. `read_paths` is what the read paths of a Grant are held to,
+        when its file is read and again when a step is about to start (ADR-0013).
         """
         self._engine = engine
         self._adapter = adapter
@@ -230,6 +235,7 @@ class Runs:
         self._session_host = session_host
         self._agent_step_limit = agent_step_limit
         self._plan_hold_percent = plan_hold_percent
+        self._read_paths = read_paths
         # The Notifications a thread's transaction has called for, sent once it has committed.
         self._outgoing = threading.local()
         # Runs that other parts of cdeck Cancel (a Task reaching Done) are announced once the
@@ -373,7 +379,7 @@ class Runs:
         """Forget a gain that can't begin a Run, leaving a note on the Task's Card if it has one."""
         code, message = problem
         if task is not None:
-            workflow = files.read(firing.workflow_id, project_names(db))
+            workflow = files.read(firing.workflow_id, project_names(db), self._read_paths)
             db.add(
                 TriggerNote(
                     task_id=task.id,
@@ -455,7 +461,7 @@ class Runs:
 
     def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
         project = get_project(db, task.project_id)
-        workflow = files.read(workflow_id, project_names(db))
+        workflow = files.read(workflow_id, project_names(db), self._read_paths)
         if workflow is None or not workflow.names_project(project.name):
             raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
         reason = unusable_reason(workflow, task, project)
@@ -903,6 +909,12 @@ class Runs:
             return
         run.state, step.waiting_limits = "running", None
         step.clear_waiting()
+        # The Run's copy of the file passed this when it was read, but links change.
+        grants = run.workflow.get("grants", {})
+        refused = self._read_paths.grants_problem(grants, definition.get("grants", []))
+        if refused is not None:
+            self._fail_step(run, step, "read_path_refused", refused)
+            return
         values = values_of(run, [s for s in steps if s is not step])
         try:
             request = self._request(db, run, task, definition, values)

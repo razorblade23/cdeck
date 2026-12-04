@@ -30,7 +30,18 @@ A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`
 
 ### Grants and values
 
-- Everything that widens what an Agent step may reach sits in a named `grants:` block in the same file: domains, read paths, web tools, Unix sockets and the command timeout, machine-specific paths included. Its limits are set on the Step. A Step's grants add up. Nothing can turn the sandbox off, add MCP servers, hand over credentials or remove the time or spend limit (ADR-0013). Read paths are not yet checked for credentials ([#275](https://github.com/razorblade23/cdeck/issues/275)).
+- Everything that widens what an Agent step may reach sits in a named `grants:` block in the same file: domains, read paths, web tools, Unix sockets and the command timeout, machine-specific paths included. Its limits are set on the Step. A Step's grants add up. Nothing can turn the sandbox off, add MCP servers, hand over credentials or remove the time or spend limit (ADR-0013). Which read paths are refused is below.
+- A path under `read:` is absolute, `~` or starts with `~/`, and has none of `* ? [ ] { }`. It is refused where it is a protected location, is inside one or contains one, so `~`, `/`, `~/.config` and `~/.local` are all refused. It is judged both as written and with symlinks resolved, against each location as written and resolved, whether or not the location exists. Granted directories are not scanned. Protected are:
+  - keys and keyrings: `~/.ssh`, `~/.gnupg`, `~/.password-store`, GNOME's `~/.local/share/keyrings` and `~/.gnome2/keyrings`, KDE's `~/.local/share/kwalletd` and `~/.kde*/share/apps/kwallet`;
+  - cloud and containers: `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`;
+  - tool logins: `~/.config/gh`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials`, `~/.cargo/credentials.toml`;
+  - the Agent: `~/.claude.json` and `~/.claude`, except `~/.claude/skills`, `~/.claude/plugins/cache`, `~/.claude/plugins/marketplaces` and what is inside them;
+  - browser profiles: Firefox, Chrome and Chromium, with their Snap and Flatpak locations;
+  - cdeck: its configuration directory, data directory (which holds the Worktrees it makes by default) and database file with SQLite's side files, wherever configured;
+  - runtime: `/run` and `/tmp`.
+
+  Where `XDG_CONFIG_HOME` or `XDG_DATA_HOME` moves any of these, the moved location is protected as well as the default one.
+- Every Grant in a file is checked, used or not, and a refused path makes the file invalid, with an error naming the Grant and the path. The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts. A path is never silently dropped and there is no override. Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
 - `{{ ... }}` is a plain reference: `issue`, `task.title`, `<step>.<field>`. No filters or logic. It may name only a Step certain to have run. Lists render one item per line. The Issue text appears only where `{{ issue }}` is written.
 
 ### Triggers (ADR-0018)

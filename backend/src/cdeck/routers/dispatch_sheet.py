@@ -10,7 +10,7 @@ from cdeck.board import task_lookup, workflow_listing
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project, require_repo
-from cdeck.routers.deps import GitHubDep, SessionDep
+from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.runs import ApprovedIssue
 from cdeck.workflows import approval, cancelling, files
@@ -44,11 +44,18 @@ class RunSummary(BaseModel):
 
 
 @router.get("/tasks/{task_id}/workflows/{workflow_id}/sheet", response_model=SheetRead)
-def read_sheet(task_id: int, workflow_id: str, session: SessionDep, github: GitHubDep):
+def read_sheet(
+    task_id: int,
+    workflow_id: str,
+    session: SessionDep,
+    github: GitHubDep,
+    read_paths: ReadPathsDep,
+):
     """The Step outline of a Workflow and the Issue text that Dispatching it would approve."""
     task = task_lookup.get_task(session, task_id)
     project = get_project(session, task.project_id)
-    workflow = files.read(workflow_id, workflow_listing.project_names(session))
+    names = workflow_listing.project_names(session)
+    workflow = files.read(workflow_id, names, read_paths)
     if workflow is None or not workflow.names_project(project.name) or workflow.document is None:
         raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
     approved = None

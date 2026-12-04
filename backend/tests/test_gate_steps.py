@@ -162,7 +162,9 @@ def test_a_run_at_a_gate_survives_a_restart_and_is_answered_through_a_fresh_runs
 ) -> None:
     _, _, run = at_a_gate(client, tmp_path, workflows)
     state = client.app.state
-    restarted = Runs(state.engine, state.step_adapter, state.git, lambda: None)
+    restarted = Runs(
+        state.engine, state.step_adapter, state.git, lambda: None, read_paths=state.read_paths
+    )
     restarted.look()  # what the observer does when cdeck is back up
 
     with Session(state.engine) as db:

@@ -1,6 +1,17 @@
 """Where cdeck keeps its files, apart from its database."""
 
 import os
+from pathlib import Path
+
+
+def config_directory() -> Path:
+    """cdeck's directory in the one the XDG Base Directory Specification names for an
+    application's configuration.
+    """
+    config = os.environ.get("XDG_CONFIG_HOME", "")
+    if not os.path.isabs(config):  # unset, or a value the specification says to ignore
+        config = os.path.expanduser("~/.config")
+    return Path(config) / "cdeck"
 
 
 def data_directory() -> str:

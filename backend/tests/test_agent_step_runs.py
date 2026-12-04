@@ -398,7 +398,10 @@ def test_a_run_that_ended_while_cdeck_was_down_is_carried_on_when_it_looks_again
     while not (attempt_directory(run) / "outcome.json").exists():  # cdeck looks at nothing
         time.sleep(0.05)
     app = client.app
-    app.state.runs = Runs(app.state.engine, app.state.step_adapter, app.state.git, lambda: None)
+    state = app.state
+    state.runs = Runs(
+        state.engine, state.step_adapter, state.git, lambda: None, read_paths=state.read_paths
+    )
 
     done = finished(client, run["id"])
 

@@ -10,7 +10,9 @@ It gets the Issue's text from cdeck, no GitHub access, no credentials beyond the
 
 The branch and tag check can't tell the step's changes from others, so when a step fails on it alone, you may accept the changes: the step then counts as succeeded and the Run carries on without running it again. cdeck shows what changed and restores nothing. When you retry a step, you may raise its time and spend limits for that attempt.
 
-A file may widen network domains, read-only paths that expose no credentials, web tools, Unix sockets and the limits. With Unix sockets granted, your runtime and temporary directories stay hidden. It can't turn the sandbox off or run a command outside it, bypass permissions, add MCP servers, hand a step credentials or remove the time or spend limit.
+A file may widen network domains, read-only paths, web tools, Unix sockets and the limits. With Unix sockets granted, your runtime and temporary directories stay hidden. It can't turn the sandbox off or run a command outside it, bypass permissions, add MCP servers, hand a step credentials or remove the time or spend limit.
+
+A read path may not be, be inside or contain a place known to hold credentials, cdeck's own files or a runtime directory, and there is no override. cdeck refuses known credential locations only: you remain responsible for any other secret under a path you grant, such as a `.env` file or a token in a marketplace's git URL.
 
 ## Considered Options
 

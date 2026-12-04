@@ -31,5 +31,6 @@ the repository. An Issue step that names a missing label fails before it writes 
 steps wrote stays.
 
 The `node` and `tests` grants and the `usd` and `minutes` limits are the ones the prototype used.
-The `node` read path names one machine's Node version: change it to yours. Review what `/implement`
+The `node` read path names one machine's Node version: change it to yours. Some read paths are
+[refused](spec.md#grants-and-values), such as those exposing credentials. Review what `/implement`
 changed like a stranger's pull request.
