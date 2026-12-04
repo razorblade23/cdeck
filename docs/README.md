@@ -23,7 +23,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 
 ## Workflows
 
-- [Using Workflows](workflows/using.md): Dispatch, the Run drawer, Gates, the Workflows page, Triggers and Plan limits.
+- [Using Workflows](workflows/using.md): Dispatch, the Run drawer, Gates, Asking, the Workflows page, Triggers and Plan limits.
 - [Example Workflows](workflows/README.md)
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
 

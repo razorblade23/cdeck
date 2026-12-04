@@ -6,7 +6,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 ## Concepts
 
-- **Workflow, Step, Run, Dispatch, Approval, Trigger, Gate, Answer, Attempt** and the Run and Step states are in `GLOSSARY.md`. A Run is about exactly one Task, Linked or Local, and never one in Done. A Task has at most one unfinished Run.
+- **Workflow, Step, Run, Dispatch, Approval, Trigger, Gate, Asking, Answer, Attempt** and the Run and Step states are in `GLOSSARY.md`. A Run is about exactly one Task, Linked or Local, and never one in Done. A Task has at most one unfinished Run.
 - A Run never moves a Card, counts toward the WIP limit or stops a Session (ADR-0012).
 - Agent steps are not Sessions (ADR-0011) and run through a supervisor and an adapter (ADR-0019, ADR-0015).
 
@@ -22,11 +22,26 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`, `notify` or `gate`.
 
-- **agent:** optional `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits` of `minutes`, `usd` and `turns`, by default 30 minutes, 5 USD and no turn limit. A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself.
+- **agent:** optional `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits` of `minutes`, `usd` and `turns`, by default 30 minutes, 5 USD and no turn limit. A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself. It may declare [`ask`](#asking-adr-0021).
 - **condition:** `value:` names one earlier value, matched exactly against `cases:`, with a required `otherwise` (it may be empty). No expressions. After a branch the Run carries on with what follows the Condition. There are no jumps and no `end`.
 - **issue:** adds or removes labels and posts a comment on the Task's Issue, at least one of the three, literal labels only, and nothing else (ADR-0010).
 - **notify:** sends its message, naming the Task.
 - **gate:** `message` and `answers` (at least one, no default), both required. Later Steps read `{{ <gate>.answer }}` and `{{ <gate>.note }}` (ADR-0016).
+
+### Asking (ADR-0021)
+
+An Agent step, file-changing or not, may say when its output means it has questions that only you can answer, and which field holds them:
+
+```yaml
+ask: { when: { outcome: [needs_info] }, questions: comment }
+```
+
+- Both keys are required. `when` has the shape of `fails_on` and is matched the same way: it matches if any field it names has one of the values given for it. Each such field must be a required `enum` of the step's `output`, and each value one of that `enum`. `questions` names a required text field (`type: string`) of the `output`. Anything else makes the file invalid.
+- After an Attempt succeeds, the output schema, `fails_on` and the checks after a file-changing step are applied first, and a failure wins. Only then, if the output matches `when`, the Run is **Asking**: the Step waits, and no later Step is reached.
+- You answer in cdeck with 1 to 10,000 characters, spaces at either end not counted. The Answer is final, and one meant for an earlier round is refused. Nothing is written to GitHub because a step asked, and answering does not read the Issue again: the Run keeps the copy you approved.
+- The Answer runs the same Step again as a new Attempt, in a new conversation, under the file's limits. It waits its turn like any Agent step. Its prompt is the skill invocation and the rendered `prompt`, followed by every round so far, each with its questions and your Answer. A Retry of a later failure keeps the rounds.
+- The new output replaces the old, so later Steps see only the latest. There is no limit on rounds. A step that changes files finds in the Worktree what the earlier Attempts left there.
+- Accepting the branch or tag changes of a step whose output also matches `ask` does not yet leave the Run Asking: it carries on ([#304](https://github.com/razorblade23/cdeck/issues/304)).
 
 ### Grants and values
 
@@ -56,7 +71,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 
 - **Approval** is your Dispatch or, for a Trigger, a label you added yourself (ADR-0013). A Dispatched Run gets the Issue's title, body and visible Comments as you were shown them, is refused if they changed before cdeck read them, and keeps that copy. A triggered Run gets the title and body as Sync read them and the Comments as they are when it begins. cdeck does not yet check who added a label ([#270](https://github.com/razorblade23/cdeck/issues/270)).
 - In a Run, only Issue steps write to GitHub, and a Sync follows each (ADR-0010, ADR-0003). The one other write to GitHub is the draft Pull request that only you open, by hand (ADR-0020; see [Opening a Pull request](../worktrees.md#opening-a-pull-request)).
-- A Run is Queued, Running, At a Gate, Completed, Failed or Cancelled. A failed Step fails the Run, with no "continue on error". Retry carries on a Failed or Cancelled Run, though only a Failed one can be retried so far ([#272](https://github.com/razorblade23/cdeck/issues/272)). Accept is offered only where a Step failed solely because branches or tags changed. Both are by hand and count as Approval. Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).
+- A Run is Queued, Running, At a Gate, Asking, Completed, Failed or Cancelled. The first four are unfinished. An Asking Run waits as long as you leave it, survives a restart, and can be Cancelled. A failed Step fails the Run, with no "continue on error". Retry carries on a Failed or Cancelled Run, though only a Failed one can be retried so far ([#272](https://github.com/razorblade23/cdeck/issues/272)). Accept is offered only where a Step failed solely because branches or tags changed. Both are by hand and count as Approval. Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).
 - cdeck notifies you when a Run reaches a Gate, fails, or is Cancelled by something other than you, and when a Notify step runs. A Task reaching Done counts as that, even when you moved it; deleting or Dismissing one does not. Following one opens that Run's drawer.
 - A Task reaching Done, or being deleted or Dismissed, Cancels its Run, whether you or Sync did it. A deleted or Dismissed Task's Runs and their logs are removed with it, except a log the supervisor is still writing. A Project with an unfinished Run, or a cancelled Agent step that is still stopping, can't be archived or have its working directory changed.
 
@@ -82,7 +97,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 
 - **Dispatch:** a `▷ Workflow` button on the Card, hidden while the Task has an unfinished Run or is in Done. It lists the Workflows for the Task's Project, and an unusable one stays, disabled, with its reason. Picking one opens a sheet of the Step outline and, for a Linked Task, the text you approve, then **Dispatch**.
 - **Run drawer:** over the board, full screen on a phone. Header with the Task, Workflow and Run state, Cancel Run (after a confirmation) and a picker of earlier Runs. A timeline in order, a Condition as "took *branch*", Steps not reached hidden unless asked for. An Agent step has a fold per attempt with time and spend against its limits, the read-only log and the reason it failed. A notice to review the code of a Run that reached a file-changing Step like a stranger's pull request, with **Open Pull request** (ADR-0020). Each Attempt can be Resumed in a Session once the Run has ended.
-- **Pinned at the bottom** is what needs you: a Gate (message, answers, optional note, a warning that is not blocking if the Issue changed), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value). A Cancelled Run has no such dock yet ([#272](https://github.com/razorblade23/cdeck/issues/272)).
+- **Pinned at the bottom** is what needs you: a Gate (message, answers, optional note, a warning that is not blocking if the Issue changed), an Asking Run (the questions as plain text, a box for your Answer and **Answer**), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value). A Cancelled Run has no such dock yet ([#272](https://github.com/razorblade23/cdeck/issues/272)).
 - **Card:** an amber banner At a Gate, a red one when Failed, the Step's name while Queued or Running, a quiet "Last Run" line otherwise. **Header:** `◆ n`, only while Runs need you. Its **More** menu (**Menu** on a phone) has **Workflows**, with the number of Runs At a Gate.
 - **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first) and **Workflows** (every file, read-only, with its error and its Trigger as Live, Disabled or Clashing).
 

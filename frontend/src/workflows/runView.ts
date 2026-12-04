@@ -4,6 +4,7 @@ const STATE_LABEL: Record<string, string> = {
   queued: 'Queued',
   running: 'Running',
   at_gate: 'At a Gate',
+  asking: 'Asking',
   completed: 'Completed',
   failed: 'Failed',
   cancelled: 'Cancelled',
@@ -81,6 +82,8 @@ export function cardRunLine(run: SummarySource | undefined): CardRunLine | null 
       const why = run.state === 'queued' ? queuedShort(run.queued_for) : null
       return { runId, tone: 'active', text: why ? `${step} · ${why}` : step }
     }
+    case 'asking': // unfinished, so never a Last Run
+      return { runId, tone: 'active', text: runStateLabel(run.state) }
     case 'at_gate':
       return { runId, tone: 'gate', text: runStateLabel(run.state) }
     case 'failed':
@@ -263,9 +266,10 @@ export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
   ])
 }
 
-/** Whether a Run is Queued, Running or At a Gate, which is what can be Cancelled. */
-export const isUnfinished = (state: string) =>
-  state === 'queued' || state === 'running' || state === 'at_gate'
+const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate', 'asking']
+
+/** Whether a Run is Queued, Running, At a Gate or Asking, which is what can be Cancelled. */
+export const isUnfinished = (state: string) => UNFINISHED_RUN_STATES.includes(state)
 
 /** What the user is asked before a Run is Cancelled. */
 export const cancelQuestion = (run: { workflow_name: string; task_title: string }) =>
@@ -405,7 +409,33 @@ export function answerToSend(
   return { answer: picked, note: note.trim() || null }
 }
 
-type RefChangeSource = { ref: string; old: string | null; new: string | null }
+/** The most characters an Answer to an Asking Run holds. */
+export const ANSWER_MAX_LENGTH = 10_000
+
+/** What is pinned at the bottom of the drawer of an Asking Run. */
+export type AskingDock = { stepKey: string; attemptId: number; questions: string }
+
+/** The questions a Run is Asking, or null for a Run that is not Asking. */
+export function askingDock(run: {
+  state: string
+  asking: { step_key: string; attempt_id: number; questions: string } | null
+}): AskingDock | null {
+  if (run.state !== 'asking' || !run.asking) return null
+  const { step_key, attempt_id, questions } = run.asking
+  return { stepKey: step_key, attemptId: attempt_id, questions }
+}
+
+/**
+ * What **Answer** sends: the text trimmed, and the round it answers. Null while there is no text,
+ * when the button is disabled.
+ */
+export function answerReply(dock: AskingDock, text: string) {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  return { attempt_id: dock.attemptId, choice: 'answer' as const, text: trimmed }
+}
+
+type RefChangeSource ={ ref: string; old: string | null; new: string | null }
 
 /** One ref's change as the dock lists it: what happened to it, and its old and new value. */
 export type RefChangeLine = {
@@ -448,10 +478,8 @@ export function reviewNotice(run: { reached_file_changing_step: boolean }): stri
     : null
 }
 
-const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate']
-
 /** Whether an Attempt's conversation can be Resumed in a Session: only once its Run has ended. */
-export const canResumeAttempt = (runState: string) => !UNFINISHED_RUN_STATES.includes(runState)
+export const canResumeAttempt = (runState: string) => !isUnfinished(runState)
 
 /** The question asked before an Attempt's conversation is Resumed in a Session. */
 export function resumeConfirmation(taskTitle: string, attemptNumber: number): string {

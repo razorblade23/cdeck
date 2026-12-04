@@ -138,17 +138,31 @@ def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
     return f"{where}: {error.message}" if where else error.message
 
 
-def fails_on_problem(fails_on: dict[str, list[str]] | None, output: Any) -> str | None:
-    """Which field of the output has a value the step's `fails_on` names, in words, or None.
-
-    Values are matched as text, as a Condition matches its cases.
+def matching_field(named: dict[str, list[str]] | None, output: Any) -> str | None:
+    """The field of the output that has one of the values `named` gives for it, or None. It is how
+    a step's `fails_on` and its `ask.when` are matched: values as text, as a Condition matches its
+    cases.
     """
-    if not fails_on or not isinstance(output, dict):
+    if not named or not isinstance(output, dict):
         return None
-    for field, values in fails_on.items():
+    for field, values in named.items():
         if field in output and rendering.as_text(output[field]) in values:
-            return f"{field} is {rendering.as_text(output[field])}."
+            return field
     return None
+
+
+def fails_on_problem(fails_on: dict[str, list[str]] | None, output: Any) -> str | None:
+    """Which field of the output has a value the step's `fails_on` names, in words, or None."""
+    if (field := matching_field(fails_on, output)) is None:
+        return None
+    return f"{field} is {rendering.as_text(output[field])}."
+
+
+def questions_of(ask: dict[str, Any] | None, output: Any) -> str | None:
+    """The questions the output asks by the step's `ask`, or None if it asks nothing."""
+    if not ask or matching_field(ask["when"], output) is None:
+        return None
+    return rendering.as_text(output[ask["questions"]])
 
 
 def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
@@ -176,6 +190,22 @@ def reached_file_changing_step(run: Run, steps: list[Step]) -> bool:
         and _definition(run, step.key).get("changes_files", True)
         for step in steps
     )
+
+
+def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
+    """The Step of a Run that is Asking and the Attempt that asked, whose questions await the
+    user's Answer, or None for a Run that is not Asking.
+    """
+    if run.state != "asking":
+        return None
+    query = select(Step).where(Step.run_id == run.id, Step.type == "agent", Step.state == "waiting")
+    step = db.exec(query).first()
+    if step is None:
+        return None
+    attempt = db.exec(
+        select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
+    ).first()
+    return None if attempt is None else (step, attempt)
 
 
 def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | None:
@@ -478,8 +508,8 @@ class Runs:
     # --- Cancel --------------------------------------------------------------------------
 
     def cancel(self, db: Session, run_id: int) -> None:
-        """Cancel the Run, at the user's bidding: refused once it has ended. A Run At a Gate is
-        cancelled too, its waiting Gate with it.
+        """Cancel the Run, at the user's bidding: refused once it has ended. A Run At a Gate or
+        Asking is cancelled too, its waiting Step with it.
         """
         lock_out_other_changes(db)
         run = db.get(Run, run_id)
@@ -601,6 +631,55 @@ class Runs:
         self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
         self._send_notifications()
+        self._changed()
+
+    # --- Asking (ADR-0021) -----------------------------------------------------------------
+
+    def answer_questions(self, db: Session, run_id: int, attempt_id: int, text: str) -> None:
+        """Answer the questions the Attempt asked, which is final, and run its Step again as a
+        new Attempt under the file's limits, which waits its turn like any other. The Run keeps
+        the Issue as it was approved: GitHub is not read. Only the user does this, in cdeck.
+
+        Raises NotFound or RuleViolation for what stops it.
+        """
+        if db.get(Run, run_id) is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        lock_out_other_changes(db)
+        run = db.get(Run, run_id)
+        assert run is not None
+        db.refresh(run)
+        found = asking_attempt(db, run)
+        if found is None:
+            raise RuleViolation("run_not_asking", "This Run is not Asking.")
+        step, attempt = found
+        if attempt.id != attempt_id:
+            raise RuleViolation(
+                "questions_superseded",
+                "These questions have been dealt with. The Run is Asking new ones.",
+            )
+        attempt.answer = text
+        # As at a Retry: what the Step last gave is not its result while it runs again.
+        step.state, step.finished_at = "running", None
+        step.output = step.ref_changes = None
+        run.state = "running"
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
+        )
+        self._forget_notifications()
+        self._launch(
+            db,
+            run,
+            get_task(db, run.task_id),
+            step,
+            _definition(run, step.key),
+            steps,
+            attempt.number + 1,
+            {},
+        )
+        db.commit()
+        self._send_notifications()
+        if run.state == "queued":  # may only be waiting for its Worktree to be made
+            self._try_to_start(db, run_id)
         self._changed()
 
     # --- carrying a Run on ---------------------------------------------------------------
@@ -916,8 +995,9 @@ class Runs:
             self._fail_step(run, step, "read_path_refused", refused)
             return
         values = values_of(run, [s for s in steps if s is not step])
+        rounds = self._answered_rounds(db, step.id)
         try:
-            request = self._request(db, run, task, definition, values)
+            request = self._request(db, run, task, definition, values, rounds)
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
@@ -959,6 +1039,12 @@ class Runs:
         run.state = "at_gate"
         db.flush()
         self._notify("gate", run, "A Run is waiting for your Answer.")
+
+    def _wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
+        """Leave the Run Asking, where it waits for the user's Answer however long it takes."""
+        attempt.questions = questions
+        step.state = "waiting"
+        run.state = "asking"
 
     def _send_message(
         self, run: Run, step: Step, definition: dict[str, Any], values: dict[str, Any]
@@ -1014,11 +1100,27 @@ class Runs:
             db.add(steps[-1])
         return True
 
+    def _answered_rounds(self, db: Session, step_id: int) -> list[tuple[str, str]]:
+        """The questions and Answer of each round the Step has been through, oldest first."""
+        query = (
+            select(Attempt)
+            .where(Attempt.step_id == step_id, col(Attempt.answer).is_not(None))
+            .order_by(col(Attempt.number))
+        )
+        return [(a.questions or "", a.answer or "") for a in db.exec(query)]
+
     def _request(
-        self, db: Session, run: Run, task: Task, step: dict[str, Any], values: dict[str, Any]
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: dict[str, Any],
+        values: dict[str, Any],
+        rounds: list[tuple[str, str]],
     ) -> dict[str, Any]:
         project: Project = get_project(db, task.project_id)
-        prompt = rendering.render(step.get("prompt", ""), values)
+        # The rounds are added after rendering, so that nothing in them is taken for a reference.
+        prompt = rendering.render(step.get("prompt", ""), values) + rendering.rounds_text(rounds)
         skill = step.get("skill")
         if skill:
             prompt = self._adapter.skill_invocation(skill) + prompt
@@ -1067,6 +1169,10 @@ class Runs:
                 self._fail_step(run, step, code, note)
                 return
             attempt.state = "succeeded"
+            # Only a Step that passed everything above can ask: a failure wins (ADR-0021).
+            if (questions := questions_of(definition.get("ask"), output)) is not None:
+                self._wait_while_asking(run, step, attempt, questions)
+                return
             step.state, step.finished_at = "succeeded", utcnow()
             self._begin_next(db, run, get_task(db, run.task_id))
         elif result == "cancelled":

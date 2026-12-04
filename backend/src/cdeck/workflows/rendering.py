@@ -39,6 +39,23 @@ def _visible(text: str | None) -> str:
     return HTML_COMMENT.sub("", text or "").strip()
 
 
+def rounds_text(rounds: list[tuple[str, str]]) -> str:
+    """What follows the rendered prompt of a step that has asked before: each round's questions
+    and the user's Answer, oldest first. Nothing where there has been none.
+    """
+    if not rounds:
+        return ""
+    parts = [
+        "You have asked the user about this before. Every round so far, oldest first, "
+        "with their answers:"
+    ]
+    for number, (questions, answer) in enumerate(rounds, 1):
+        parts.append(
+            f"Round {number}, you asked:\n{questions}\n\nRound {number}, they answered:\n{answer}"
+        )
+    return "\n\n" + "\n\n".join(parts)
+
+
 def as_text(value: Any) -> str:
     """A value as it is written in a Step's text, a list one item to a line. It is also how a
     Condition's value is matched against its cases.

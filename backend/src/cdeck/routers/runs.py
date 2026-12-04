@@ -1,9 +1,9 @@
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlmodel import Session, col, select
 
 from cdeck.board import sessions
@@ -24,7 +24,7 @@ from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
-from cdeck.workflows.runs import reached_file_changing_step, waiting_gate
+from cdeck.workflows.runs import asking_attempt, reached_file_changing_step, waiting_gate
 
 router = APIRouter(tags=["runs"])
 
@@ -89,6 +89,9 @@ class AttemptRead(BaseModel):
     plan_limits: dict[str, Any] | None
     started_at: datetime
     finished_at: datetime | None
+    # A round of asking: what this Attempt asked and the user's Answer, None where there is none.
+    questions: str | None
+    answer: str | None
 
 
 class RefChangeRead(BaseModel):
@@ -127,9 +130,27 @@ class GateRead(BaseModel):
     answers: list[str]
 
 
+class AskingRead(BaseModel):
+    """What a Run that is Asking asks: what the pinned dock shows."""
+
+    step_key: str
+    attempt_id: int  # the Attempt that asked, which an Answer names
+    questions: str
+
+
 class RunAnswer(BaseModel):
     answer: str
     note: str | None = Field(default=None, max_length=2000)
+
+
+class AskingReply(BaseModel):
+    """What the user does about the questions of a Run that is Asking."""
+
+    # The Attempt whose questions this is about, as the Run was served, so that a stale press
+    # can't answer a later round's.
+    attempt_id: int
+    choice: Literal["answer"]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000)]
 
 
 class IssueChangeRead(BaseModel):
@@ -162,6 +183,7 @@ class RunRead(BaseModel):
     cancelled_by: str | None
     steps: list[StepRead]
     gate: GateRead | None
+    asking: AskingRead | None
     # Whether the Run reached a step that may change files: the drawer then tells the user to
     # review the code like a stranger's pull request (ADR-0013).
     reached_file_changing_step: bool
@@ -193,6 +215,10 @@ def read_run(db: Session, run: Run) -> RunRead:
     if (found := waiting_gate(db, run)) is not None:
         step, definition, message = found
         gate = GateRead(step_key=step.key, message=message, answers=definition["answers"])
+    asking = None
+    if (asked := asking_attempt(db, run)) is not None:
+        step, attempt = asked
+        asking = AskingRead(step_key=step.key, attempt_id=attempt.id, questions=attempt.questions)
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
     return RunRead(
         **run.model_dump(),
@@ -200,6 +226,7 @@ def read_run(db: Session, run: Run) -> RunRead:
         queued_reset=waiting[-1].waiting_reset if waiting else None,
         steps=reads,
         gate=gate,
+        asking=asking,
         outline=outline(run.workflow["steps"]),
         reached_file_changing_step=reached_file_changing_step(run, steps),
     )
@@ -302,6 +329,13 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
     runs.answer(session, run_id, body.answer, body.note)
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.post("/runs/{run_id}/asking", response_model=RunRead)
+def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: RunsDep):
+    """Answer the questions the Run is Asking, which runs the Step again. The Answer is final."""
+    runs.answer_questions(session, run_id, body.attempt_id, body.text)
     return read_run(session, _get_run(session, run_id))
 
 

@@ -5,6 +5,7 @@ import {
   answerRun,
   getIssueChange,
   getRunIssue,
+  replyToAsking,
   resumeAttempt,
   retryRun,
 } from './runRequests'
@@ -17,6 +18,7 @@ export type ApprovedIssue = components['schemas']['ApprovedIssue']
 export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
+export type AskingReply = components['schemas']['AskingReply']
 export type RunSummary = components['schemas']['RunSummary']
 export type ProjectRun = components['schemas']['ProjectRun']
 export type RunNeedingYou = components['schemas']['RunNeedingYou']
@@ -167,6 +169,18 @@ export function useAnswer(runId: number) {
   return useMutation({
     mutationFn: (vars: { answer: string; note: string | null }) => answerRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * Answer the questions a Run is Asking, which runs its Step again. The Answer is final. The Run
+ * is read afresh even when refused, as the questions on screen may be stale.
+ */
+export function useReplyToAsking(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: AskingReply) => replyToAsking(runId, vars),
+    onSettled: () => queryClient.invalidateQueries(),
   })
 }
 

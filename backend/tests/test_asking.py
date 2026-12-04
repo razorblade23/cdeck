@@ -1,0 +1,381 @@
+"""An Agent step that declares `ask`: the Run is Asking until your Answer runs the Step again
+(ADR-0021).
+"""
+
+from pathlib import Path
+
+import stand_in_claude
+from fake_git import FakeGit
+from fake_github import FakeGitHub
+from fake_push_sender import FakePushSender
+from fake_session_host import FakeSessionHost
+from fastapi.testclient import TestClient
+from helpers import moved
+from run_helpers import (
+    GOOD_OUTPUT,
+    TRIAGE,
+    TRIAGE_LOCAL,
+    approved_text,
+    dispatch,
+    dispatched,
+    finished,
+    get_run,
+)
+from test_projects import make_project
+from test_run_notifications import sent
+from test_start import started
+from test_sync import REPO, make_synced_project, sync
+from test_tasks import board, make_task
+from test_web_push import register
+from workflow_helpers import write_workflow
+from worktree_helpers import switched_on
+
+from cdeck.workflows.runs import Runs
+
+ASK = """\
+    ask: {{ when: {{ outcome: [needs_info] }}, questions: comment }}
+  - id: tell
+    type: notify
+    message: "{{{{ triage.outcome }}}}: {{{{ triage.comment }}}}"
+"""
+# The triage step, asking when it needs information, and a Step that reads what it returned.
+ASKS = TRIAGE_LOCAL + ASK
+
+SETTLED = {"outcome": "ready_for_agent", "comment": "The brief."}
+
+
+def returns(claude: Path, output: dict) -> None:
+    """What the stand-in Agent returns from here on."""
+    stand_in_claude.script(claude, lines=[stand_in_claude.init(), stand_in_claude.result(output)])
+
+
+def asking_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, text: str = ASKS
+) -> tuple[dict, dict, dict]:
+    """A Project, a Task and a Run of the Workflow that is Asking."""
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", text, projects="mine")
+    task = make_task(client, project["id"], "Fix the thing")
+    returns(claude, GOOD_OUTPUT)
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    return project, task, run
+
+
+def test_a_step_whose_output_matches_ask_leaves_the_run_asking_with_its_questions(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task, run = asking_run(client, tmp_path, workflows, claude)
+
+    assert run["state"] == "asking"
+    assert run["finished_at"] is None
+    [step] = run["steps"]  # the Step after it has not been reached
+    assert (step["key"], step["state"], step["output"]) == ("triage", "waiting", GOOD_OUTPUT)
+    [attempt] = step["attempts"]
+    assert (attempt["state"], attempt["questions"], attempt["answer"]) == (
+        "succeeded",
+        "What version?",
+        None,
+    )
+    assert run["asking"] == {
+        "step_key": "triage",
+        "attempt_id": attempt["id"],
+        "questions": "What version?",
+    }
+    assert client.get(f"/api/tasks/{task['id']}").json()["has_unfinished_run"] is True
+
+
+def answer(client: TestClient, run: dict, text: str, attempt_id: int | None = None):
+    """Answer the questions the Run is shown as Asking, or those of the Attempt given."""
+    if attempt_id is None:
+        attempt_id = run["asking"]["attempt_id"]
+    body = {"attempt_id": attempt_id, "choice": "answer", "text": text}
+    return client.post(f"/api/runs/{run['id']}/asking", json=body)
+
+
+def answered(client: TestClient, run: dict, text: str) -> dict:
+    """The Run once the Step, run again with this Answer, has ended."""
+    response = answer(client, run, text)
+    assert response.status_code == 200, response.text
+    return finished(client, run["id"])
+
+
+def test_answering_runs_the_same_step_again_and_later_steps_read_the_new_output(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    returns(claude, SETTLED)
+
+    done = answered(client, run, "  Version 2.\nOn Linux. ")
+
+    assert (done["state"], done["asking"]) == ("completed", None)
+    triage, tell = done["steps"]
+    assert (triage["key"], triage["state"], triage["output"]) == ("triage", "succeeded", SETTLED)
+    first, second = triage["attempts"]
+    assert (first["questions"], first["answer"]) == ("What version?", "Version 2.\nOn Linux.")
+    assert (second["number"], second["state"], second["questions"]) == (2, "succeeded", None)
+    assert second["conversation_id"] != first["conversation_id"]
+    assert tell["state"] == "succeeded"
+    assert sent(push_sender)[-1]["text"] == "ready_for_agent: The brief."
+
+
+def test_the_next_attempts_prompt_opens_with_the_skill_and_holds_every_earlier_round(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    returns(claude, {"outcome": "needs_info", "comment": "Which system?"})
+    again = answered(client, run, "Version 2.")
+
+    assert (again["state"], again["asking"]["questions"]) == ("asking", "Which system?")
+    returns(claude, {"outcome": "needs_info", "comment": "Which shell?"})
+    third = answered(client, again, "Linux.")
+
+    assert (third["state"], third["asking"]["questions"]) == ("asking", "Which shell?")
+    first, second, last = [call["stdin"] for call in stand_in_claude.calls(claude)]
+    assert last.startswith('/mattpocock-skills:triage Triage "Fix the thing".')
+    assert second.startswith(first)  # the rendered prompt, then the rounds
+    assert "What version?" not in first
+    positions = [last.index(t) for t in ("What version?", "Version 2.", "Which system?", "Linux.")]
+    assert positions == sorted(positions)
+    assert "Which shell?" not in last
+    assert [a["number"] for a in third["steps"][0]["attempts"]] == [1, 2, 3]
+
+
+def test_the_attempt_an_answer_begins_has_the_limits_of_the_file(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    text = ASKS.replace("ask:", "limits: {{ usd: 2.5 }}\n    ask:")
+    _, _, run = asking_run(client, tmp_path, workflows, claude, text)
+    returns(claude, SETTLED)
+
+    done = answered(client, run, "Version 2.")
+
+    attempts = done["steps"][0]["attempts"]
+    assert [a["limits"] for a in attempts] == [{"minutes": 30, "usd": 2.5, "turns": None}] * 2
+
+
+def test_the_answer_is_final_and_a_stale_press_does_not_answer_a_later_round(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    first_round = run["asking"]["attempt_id"]
+    returns(claude, {"outcome": "needs_info", "comment": "Which system?"})
+    assert answer(client, run, "Version 2.").status_code == 200
+
+    while_running = answer(client, run, "Version 3.")
+    again = finished(client, run["id"])
+    stale = answer(client, run, "Version 3.", first_round)
+
+    assert (while_running.status_code, while_running.json()["reason"]) == (409, "run_not_asking")
+    assert (stale.status_code, stale.json()["reason"]) == (409, "questions_superseded")
+    assert get_run(client, run["id"])["asking"] == again["asking"]
+    assert get_run(client, run["id"])["steps"][0]["attempts"][0]["answer"] == "Version 2."
+    assert len(stand_in_claude.calls(claude)) == 2
+
+
+def test_an_answer_holds_from_1_to_10000_characters(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+
+    for text in ("", "   \n ", "a" * 10_001):
+        assert answer(client, run, text).status_code == 422, repr(text[:10])
+    assert get_run(client, run["id"])["state"] == "asking"
+
+    returns(claude, SETTLED)
+    done = answered(client, run, "a" * 10_000)
+    assert done["steps"][0]["attempts"][0]["answer"] == "a" * 10_000
+
+
+def test_only_an_asking_run_can_be_answered(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", ASKS, projects="mine")
+    task = make_task(client, project["id"])
+    returns(claude, SETTLED)
+    done = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert answer(client, {"id": 999}, "x", 1).status_code == 404
+    refused = answer(client, done, "x", done["steps"][0]["attempts"][0]["id"])
+    assert (refused.status_code, refused.json()["reason"]) == (409, "run_not_asking")
+
+
+def test_an_answered_step_waits_its_turn_like_any_agent_step(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    session_host: FakeSessionHost,
+) -> None:
+    _, task, run = asking_run(client, tmp_path, workflows, claude)
+    started(client, task["id"])
+    returns(claude, SETTLED)
+
+    queued = answer(client, run, "Version 2.").json()
+
+    assert (queued["state"], queued["queued_for"]) == ("queued", "session")
+    assert queued["asking"] is None
+    assert len(queued["steps"][0]["attempts"]) == 1
+    session_host.end(task["id"])
+    done = finished(client, run["id"])
+    assert done["state"] == "completed"
+    assert "Version 2." in stand_in_claude.calls(claude)[-1]["stdin"]
+
+
+def test_nothing_is_written_to_github_because_a_step_asked(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    github.open_issue(REPO, 1, "issue 1", "the body")
+    project = make_synced_project(client, tmp_path, "mine")
+    sync(client, project["id"])
+    [task] = board(client, project["id"])["later"]
+    write_workflow(workflows, "triage", TRIAGE + ASK, projects="mine")
+    returns(claude, GOOD_OUTPUT)
+    run = dispatched(client, task["id"], "triage", approved_text("issue 1", "the body"))
+    run = finished(client, run["id"])
+    github.edit_issue(REPO, 1, body="rewritten meanwhile")
+    returns(claude, SETTLED)
+
+    done = answered(client, run, "Version 2.")
+
+    assert done["state"] == "completed"
+    assert github.writes == []
+    # The Run keeps the Issue as it was approved: answering is not a new reading of it.
+    assert "the body" in stand_in_claude.calls(claude)[-1]["stdin"]
+    assert "rewritten" not in stand_in_claude.calls(claude)[-1]["stdin"]
+
+
+def test_a_failure_wins_over_a_question(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    text = ASKS.replace("ask:", "fails_on: {{ outcome: [needs_info] }}\n    ask:")
+
+    _, _, run = asking_run(client, tmp_path, workflows, claude, text)
+
+    assert (run["state"], run["asking"]) == ("failed", None)
+    assert run["steps"][0]["failure_reason"] == "fails_on"
+    assert run["steps"][0]["attempts"][0]["questions"] is None
+
+
+def test_an_output_that_does_not_match_the_schema_fails_rather_than_asks(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", ASKS, projects="mine")
+    task = make_task(client, project["id"])
+    returns(claude, {"outcome": "needs_info"})  # no `comment`
+
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert (run["state"], run["asking"]) == ("failed", None)
+    assert run["steps"][0]["failure_reason"] == "output_not_matching_schema"
+
+
+def test_an_asking_run_is_the_tasks_unfinished_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task, run = asking_run(client, tmp_path, workflows, claude)
+
+    second = dispatch(client, task["id"], "triage")
+    archive = client.post(f"/api/projects/{project['id']}/archive")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    change = client.patch(f"/api/projects/{project['id']}", json={"working_dir": str(elsewhere)})
+
+    assert (second.status_code, second.json()["reason"]) == (409, "run_unfinished")
+    assert (archive.status_code, archive.json()["reason"]) == (409, "project_has_run")
+    assert (change.status_code, change.json()["reason"]) == (409, "project_has_run")
+    [summary] = client.get(f"/api/projects/{project['id']}/run-summaries").json()
+    assert (summary["task_id"], summary["state"]) == (task["id"], "asking")
+    [listed_run] = client.get(f"/api/projects/{project['id']}/runs").json()
+    assert (listed_run["run_id"], listed_run["state"]) == (run["id"], "asking")
+    attempt_id = run["steps"][0]["attempts"][0]["id"]
+    resumed = client.post(f"/api/runs/{run['id']}/attempts/{attempt_id}/resume", json={})
+    assert (resumed.status_code, resumed.json()["reason"]) == (409, "run_unfinished")
+
+
+def test_an_asking_run_can_be_cancelled_and_then_not_answered(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+
+    cancelled = client.post(f"/api/runs/{run['id']}/cancel").json()
+
+    assert (cancelled["state"], cancelled["asking"]) == ("cancelled", None)
+    assert [s["state"] for s in cancelled["steps"]] == ["cancelled"]
+    refused = answer(client, run, "Too late")
+    assert (refused.status_code, refused.json()["reason"]) == (409, "run_not_asking")
+
+
+def test_a_task_reaching_done_cancels_its_asking_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task, run = asking_run(client, tmp_path, workflows, claude)
+
+    moved(client, task["id"], "done")
+
+    after = get_run(client, run["id"])
+    assert (after["state"], after["cancelled_by"]) == ("cancelled", "task_done")
+
+
+def test_deleting_a_task_removes_its_asking_run_and_its_rounds(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task, run = asking_run(client, tmp_path, workflows, claude)
+    returns(claude, {"outcome": "needs_info", "comment": "Which system?"})
+    answered(client, run, "Version 2.")
+
+    assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+
+    assert client.get(f"/api/runs/{run['id']}").status_code == 404
+
+
+def test_an_asking_run_survives_a_restart_and_is_answered_through_a_fresh_runs(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    state = client.app.state
+    state.runs = Runs(
+        state.engine, state.step_adapter, state.git, lambda: None, read_paths=state.read_paths
+    )
+    state.runs.look()  # what the observer does when cdeck is back up
+    assert get_run(client, run["id"])["asking"] == run["asking"]
+    returns(claude, SETTLED)
+
+    done = answered(client, run, "Version 2.")
+
+    assert done["state"] == "completed"
+
+
+def test_a_step_that_changes_files_can_ask_and_runs_again_in_the_tasks_worktree(
+    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = switched_on(client, git, tmp_path)
+    changing = ASKS.replace("    changes_files: false\n", "")
+    write_workflow(workflows, "triage", changing, projects=project["name"])
+    task = make_task(client, project["id"], "Fix the thing")
+    returns(claude, GOOD_OUTPUT)
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert (run["state"], run["reached_file_changing_step"]) == ("asking", True)
+    returns(claude, SETTLED)
+
+    done = answered(client, run, "Version 2.")
+
+    assert done["state"] == "completed"
+    first, second = stand_in_claude.calls(claude)
+    assert second["cwd"] == first["cwd"]
+
+
+def test_an_output_that_does_not_match_ask_carries_the_run_on(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", ASKS, projects="mine")
+    task = make_task(client, project["id"])
+    returns(claude, SETTLED)
+
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert (run["state"], run["asking"]) == ("completed", None)
+    assert run["steps"][0]["attempts"][0]["questions"] is None

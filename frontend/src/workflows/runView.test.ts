@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   acceptOffer,
+  answerReply,
   answerToSend,
+  askingDock,
   canResumeAttempt,
   resumeConfirmation,
   attemptFigures,
@@ -379,6 +381,40 @@ test('an Answer is one of the Gate answers, and its note is optional and trimmed
   assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
   assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
   assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
+})
+
+const askingRun = {
+  state: 'asking',
+  asking: { step_key: 'triage', attempt_id: 4, questions: 'What version?\nWhich system?' },
+}
+
+test('an Asking Run pins its questions with their line breaks, and no other Run does', () => {
+  assert.deepEqual(askingDock(askingRun), {
+    stepKey: 'triage',
+    attemptId: 4,
+    questions: 'What version?\nWhich system?',
+  })
+  assert.equal(askingDock({ state: 'running', asking: null }), null)
+  assert.equal(askingDock({ state: 'asking', asking: null }), null)
+  assert.equal(askingDock({ state: 'completed', asking: askingRun.asking }), null)
+})
+
+test('an Answer to questions names their round, and there is none to send while empty', () => {
+  const dock = askingDock(askingRun)!
+  assert.deepEqual(answerReply(dock, '  Version 2.\nLinux. '), {
+    attempt_id: 4,
+    choice: 'answer',
+    text: 'Version 2.\nLinux.',
+  })
+  assert.equal(answerReply(dock, ''), null)
+  assert.equal(answerReply(dock, '  \n '), null)
+})
+
+test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {
+  assert.equal(isUnfinished('asking'), true)
+  assert.equal(canResumeAttempt('asking'), false)
+  assert.equal(runStateLabel('asking'), 'Asking')
+  assert.deepEqual(cardRunLine(summary('asking')), { runId: 7, tone: 'active', text: 'Asking' })
 })
 
 const refsFailedRun = () => {

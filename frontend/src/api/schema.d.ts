@@ -786,6 +786,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/asking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply To Asking
+         * @description Answer the questions the Run is Asking, which runs the Step again. The Answer is final.
+         */
+        post: operations["reply_to_asking_api_runs__run_id__asking_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/issue-change": {
         parameters: {
             query?: never;
@@ -861,7 +881,7 @@ export interface paths {
         };
         /**
          * List Project Runs
-         * @description The Project's Runs: those At a Gate, Running, then Queued (in the order they will run),
+         * @description The Project's Runs: those At a Gate, Asking, Running, then Queued (in the order they run),
          *     then the most recent finished ones, newest first.
          */
         get: operations["list_project_runs_api_projects__project_id__runs_get"];
@@ -993,6 +1013,33 @@ export interface components {
              */
             comments: components["schemas"]["ApprovedComment"][];
         };
+        /**
+         * AskingRead
+         * @description What a Run that is Asking asks: what the pinned dock shows.
+         */
+        AskingRead: {
+            /** Step Key */
+            step_key: string;
+            /** Attempt Id */
+            attempt_id: number;
+            /** Questions */
+            questions: string;
+        };
+        /**
+         * AskingReply
+         * @description What the user does about the questions of a Run that is Asking.
+         */
+        AskingReply: {
+            /** Attempt Id */
+            attempt_id: number;
+            /**
+             * Choice
+             * @constant
+             */
+            choice: "answer";
+            /** Text */
+            text: string;
+        };
         /** AttemptRead */
         AttemptRead: {
             /** Id */
@@ -1032,6 +1079,10 @@ export interface components {
             started_at: string;
             /** Finished At */
             finished_at: string | null;
+            /** Questions */
+            questions: string | null;
+            /** Answer */
+            answer: string | null;
         };
         /** BoardRead */
         BoardRead: {
@@ -1558,6 +1609,7 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;
+            asking: components["schemas"]["AskingRead"] | null;
             /** Reached File Changing Step */
             reached_file_changing_step: boolean;
             /** Outline */
@@ -3402,6 +3454,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reply_to_asking_api_runs__run_id__asking_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskingReply"];
             };
         };
         responses: {

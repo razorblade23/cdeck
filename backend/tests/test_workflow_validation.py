@@ -184,5 +184,86 @@ def test_a_step_may_name_several_grants(
     assert entry["usable"] is True
 
 
+def asking(ask: str, required: str = "[outcome, more, text, count]") -> str:
+    """A file of one Agent step with this `ask`."""
+    return (
+        HEAD
+        + "steps:\n  - id: triage\n    type: agent\n    changes_files: false\n"
+        + f"    ask: {ask}\n"
+        + "    output:\n      type: object\n"
+        + f"      required: {required}\n"
+        + "      properties:\n"
+        + "        outcome: {type: string, enum: [ready, needs_info]}\n"
+        + "        more: {type: boolean, enum: [true, false]}\n"
+        + "        text: {type: string}\n"
+        + "        count: {type: integer}\n"
+    )
+
+
+WHEN = "when: {outcome: [needs_info]}"
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        "{" + WHEN + ", questions: text}",
+        "{when: {outcome: [needs_info, ready], more: ['true']}, questions: text}",
+    ],
+)
+def test_an_ask_of_required_enums_and_a_required_text_field_is_valid(
+    client: TestClient, tmp_path: Path, workflows: Path, ask: str
+) -> None:
+    entry = only_entry(client, tmp_path, workflows, asking(ask))
+
+    assert entry["unusable_reason"] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        (asking("{questions: text}"), "'when' is a required property"),
+        (asking("{" + WHEN + "}"), "'questions' is a required property"),
+        (asking("{" + WHEN + ", questions: text, rounds: 2}"), "rounds"),
+        (asking("{when: {}, questions: text}"), "ask.when"),
+        (asking("{when: {outcome: needs_info}, questions: text}"), "ask.when.outcome"),
+        (asking("{when: {nope: [a]}, questions: text}"), "'nope', which must be a required `enum`"),
+        (asking("{when: {text: [a]}, questions: text}"), "'text', which must be a required `enum`"),
+        (
+            asking("{" + WHEN + ", questions: text}", required="[text]"),
+            "'outcome', which must be a required `enum`",
+        ),
+        (asking("{when: {outcome: [maybe]}, questions: text}"), "'maybe', which is not a value"),
+        (asking("{" + WHEN + ", questions: nope}"), "'nope', which must be a required text field"),
+        (asking("{" + WHEN + ", questions: count}"), "'count', which must be a required text"),
+        (
+            asking("{" + WHEN + ", questions: text}", required="[outcome]"),
+            "'text', which must be a required text field",
+        ),
+        (
+            HEAD + "steps:\n  - {id: a, type: agent, ask: {" + WHEN + ", questions: text}}\n",
+            "required `enum`",
+        ),
+        (HEAD + "steps:\n  - {id: n, type: notify, message: hi, ask: {}}\n", "ask"),
+    ],
+)
+def test_a_wrong_ask_makes_the_file_unusable_and_says_what_is_wrong(
+    client: TestClient, tmp_path: Path, workflows: Path, text: str, complaint: str
+) -> None:
+    entry = only_entry(client, tmp_path, workflows, text)
+
+    assert entry["usable"] is False
+    assert complaint in entry["unusable_reason"]
+
+
+def test_the_published_schema_describes_ask(client: TestClient) -> None:
+    agent = client.get("/api/workflow-schema").json()["$defs"]["agent"]
+
+    ask = agent["properties"]["ask"]
+
+    assert ask["required"] == ["when", "questions"]
+    assert set(ask["properties"]) == {"when", "questions"}
+    assert ask["description"] and all(p["description"] for p in ask["properties"].values())
+
+
 def test_the_published_schema_is_itself_a_valid_json_schema() -> None:
     Draft202012Validator.check_schema(files.schema())

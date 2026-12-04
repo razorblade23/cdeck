@@ -815,8 +815,13 @@ header:has(.phone-sessions-menu) {
   overflow-y: auto;
 }
 
-.run-dock[data-kind='gate'] {
+.run-dock:is([data-kind='gate'], [data-kind='asking']) {
   border-top-color: var(--warning);
+}
+
+/* Room for the questions as well as the box they are answered in. */
+.run-dock[data-kind='asking'] {
+  max-height: 70%;
 }
 
 .run-gate-message {

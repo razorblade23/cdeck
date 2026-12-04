@@ -16,7 +16,7 @@ router = APIRouter(tags=["runs"])
 # How many finished Runs the list keeps, the most recent.
 FINISHED_LIMIT = 20
 
-_UNFINISHED_ORDER = {state: n for n, state in enumerate(("at_gate", "running", "queued"))}
+_UNFINISHED_ORDER = {state: n for n, state in enumerate(("at_gate", "asking", "running", "queued"))}
 
 
 class ProjectRun(BaseModel):
@@ -39,7 +39,7 @@ class ProjectRun(BaseModel):
 
 @router.get("/projects/{project_id}/runs", response_model=list[ProjectRun])
 def list_project_runs(project_id: int, session: SessionDep):
-    """The Project's Runs: those At a Gate, Running, then Queued (in the order they will run),
+    """The Project's Runs: those At a Gate, Asking, Running, then Queued (in the order they run),
     then the most recent finished ones, newest first.
     """
     get_project(session, project_id)

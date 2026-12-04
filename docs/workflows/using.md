@@ -2,7 +2,7 @@
 
 A **Workflow** is a file of Steps that cdeck carries out on a Task, and a **Run** is one carrying out of it. This page is about using them in cdeck. To write one, see the [file format](spec.md#workflow-files-adr-0014) and the [example](README.md); the terms are those of the [glossary](../../GLOSSARY.md#workflows).
 
-A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running or At a Gate), and no Run begins on a Task in Done.
+A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running, At a Gate or [Asking](#asking)), and no Run begins on a Task in Done.
 
 ## Dispatch
 
@@ -25,6 +25,7 @@ A Card shows its Task's latest Run, and pressing the line opens the drawer:
 | Run | The Card shows |
 | --- | --- |
 | Queued or Running | The Step it is on, and for a Queued Run what it waits for |
+| [Asking](#asking) | A line, **Asking** |
 | At a Gate | A banner, **At a Gate** |
 | Failed | A banner, **Failed** |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
@@ -98,6 +99,16 @@ At a Gate, the bottom of the drawer shows the Gate's message, an optional **Note
 A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue, or it has been closed.
 
 A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. You can only answer in cdeck, not on GitHub.
+
+## Asking
+
+An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you. The Run is then **Asking**, and the bottom of the drawer shows the questions as plain text, a box for your reply and **Answer**, which is disabled while the box is empty. An Answer holds up to 10,000 characters. Pressing **Answer** sends it at once, without a confirmation, and **the Answer is final**.
+
+The same Step then runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result.
+
+An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. Nothing is written to GitHub because a step asked. Answering keeps the Issue text you approved.
+
+An Asking Run is not yet counted under **◆ n** or on the **Workflows** button, is not listed on the Runs tab and sends no Notification ([#303](https://github.com/razorblade23/cdeck/issues/303)): find it on its Card.
 
 ## A Run that failed
 

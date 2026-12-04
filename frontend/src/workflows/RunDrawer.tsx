@@ -9,6 +9,7 @@ import {
   useAttemptLog,
   useCancelRun,
   useIssueChange,
+  useReplyToAsking,
   useResumeAttempt,
   useRetry,
   useRun,
@@ -30,7 +31,10 @@ import {
   cancelQuestion,
   describeEvent,
   reviewNotice,
+  ANSWER_MAX_LENGTH,
+  answerReply,
   answerToSend,
+  askingDock,
   failureDock,
   gateDock,
   isUnfinished,
@@ -177,6 +181,7 @@ function RunView({ run }: { run: Run }) {
       </div>
       <FailureDock run={run} />
       <GateDock run={run} />
+      <AskingDockHost run={run} />
     </>
   )
 }
@@ -338,6 +343,57 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
       <p className="muted">Your Answer is final.</p>
       {problem && <p role="alert">{problem}</p>}
       {answer.error && <p role="alert">{answer.error.message}</p>}
+    </footer>
+  )
+}
+
+/**
+ * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer and
+ * **Answer**, which runs the Step again with it. Your Answer is final.
+ */
+function AskingDockHost({ run }: { run: Run }) {
+  const dock = askingDock(run)
+  // Keyed by the round, so that what was typed for one is never sent for the next.
+  return dock ? <AskingDockBody key={dock.attemptId} runId={run.id} dock={dock} /> : null
+}
+
+function AskingDockBody({
+  runId,
+  dock,
+}: {
+  runId: number
+  dock: NonNullable<ReturnType<typeof askingDock>>
+}) {
+  const reply = useReplyToAsking(runId)
+  const [text, setText] = useState('')
+  const sending = answerReply(dock, text)
+  return (
+    <footer className="run-dock" data-kind="asking" aria-label="Asking">
+      <p className="run-gate-message">{dock.questions}</p>
+      <form
+        className="run-stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (sending) reply.mutate(sending)
+        }}
+      >
+        <label className="run-limit">
+          Your Answer
+          <textarea
+            rows={6}
+            maxLength={ANSWER_MAX_LENGTH}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+        <div className="run-row">
+          <button type="submit" data-variant="primary" disabled={!sending || reply.isPending}>
+            Answer
+          </button>
+        </div>
+      </form>
+      <p className="muted">Your Answer is final.</p>
+      {reply.error && <p role="alert">{reply.error.message}</p>}
     </footer>
   )
 }

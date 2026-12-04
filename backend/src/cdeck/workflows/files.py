@@ -215,6 +215,9 @@ def _meaning_problem(
         for label in (*step.get("add", []), *step.get("remove", [])):
             if REFERENCE.search(label):
                 return f"Step {step['id']!r} names the label {label!r}: labels are literal."
+    for step in walk(document["steps"]):
+        if "ask" in step and (problem := _ask_problem(step)) is not None:
+            return problem
     return _reference_problem(document["steps"], {})
 
 
@@ -250,14 +253,47 @@ def _reference_problem(steps: list[dict], known: dict[str, dict[str, Any]]) -> s
             if problem:
                 return problem
         elif step["type"] == "agent":
-            properties = step.get("output", {}).get("properties", {})
-            known[step["id"]] = {
-                name: (schema if isinstance(schema, dict) else {})
-                | {"_required": name in step.get("output", {}).get("required", [])}
-                for name, schema in properties.items()
-            }
+            known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
             known[step["id"]] = {"answer": {"enum": step["answers"]}, "note": {}}
+    return None
+
+
+def _output_fields(step: dict) -> dict[str, Any]:
+    """The fields of an Agent step's output, each as its schema with whether it is `_required`."""
+    output = step.get("output", {})
+    return {
+        name: (schema if isinstance(schema, dict) else {})
+        | {"_required": name in output.get("required", [])}
+        for name, schema in output.get("properties", {}).items()
+    }
+
+
+def _ask_problem(step: dict) -> str | None:
+    """What is wrong with how an Agent step's `ask` names its output."""
+    fields = _output_fields(step)
+    for name, values in step["ask"]["when"].items():
+        schema_of_field = fields.get(name, {})
+        if not schema_of_field.get("_required") or not isinstance(
+            schema_of_field.get("enum"), list
+        ):
+            return (
+                f"Step {step['id']!r}: `ask.when` names {name!r}, which must be a required `enum` "
+                "of the step's `output`."
+            )
+        strays = [v for v in values if v not in map(_enum_text, schema_of_field["enum"])]
+        if strays:
+            return (
+                f"Step {step['id']!r}: `ask.when` gives {name!r} the value {strays[0]!r}, which "
+                "is not a value of its `enum`."
+            )
+    questions = step["ask"]["questions"]
+    schema_of_field = fields.get(questions, {})
+    if not schema_of_field.get("_required") or schema_of_field.get("type") != "string":
+        return (
+            f"Step {step['id']!r}: `ask.questions` names {questions!r}, which must be a required "
+            "text field (`type: string`) of the step's `output`."
+        )
     return None
 
 
