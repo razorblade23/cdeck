@@ -56,6 +56,7 @@ Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. 
 Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the Agent can take a while. Until it has stopped, even if cdeck restarts meanwhile, the step counts as running:
 
 - You can't open a Session on its Task, Resume included, or remove the Task's Worktree. cdeck says that the cancelled step is still stopping.
+- You can't [open a Pull request](../worktrees.md#opening-a-pull-request) for the Task, as the Agent may still be committing to its branch. One that is already open is still linked.
 - It keeps its place under the [cap](../setup.md#workflows).
 - A new Run on the Task, by Dispatch, Retry or Trigger, is Queued even if the cap has room, and starts by itself.
 - If the Task is in Done, its Worktree is removed once the step has stopped, on the terms of [removal on Done](../worktrees.md#removal-on-done).

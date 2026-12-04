@@ -56,6 +56,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - A step reached while there is a free place starts at once, ahead of older Queued Runs ([#274](https://github.com/razorblade23/cdeck/issues/274)).
 - Cancel marks the Run, its Step and its Attempt Cancelled at once, while the supervisor may still be ending the Agent. Until the supervisor has gone, also across a restart of cdeck, the step counts as running (ADR-0011, ADR-0012):
   - opening a Session on the Task, Resume included, and removing its Worktree are refused, saying that the cancelled step is still stopping;
+  - opening a Pull request for the Task is refused too (ADR-0020), while one already open is still linked;
   - the step keeps its place under the cap;
   - a new Run on the Task, by Dispatch, Retry or Trigger, is accepted but stays Queued, waiting for the step to stop even where the cap has room, and starts by itself;
   - the Worktree of a Task in Done is removed once the step has stopped, if the Task is still in Done and the usual rules allow it;

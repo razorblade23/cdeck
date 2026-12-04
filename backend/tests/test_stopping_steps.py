@@ -25,6 +25,7 @@ from run_helpers import (
 from sqlmodel import Session, select
 from test_archiving import archive
 from test_projects import make_project
+from test_pull_requests import committed, open_one, state
 from test_run_restarts import restarted
 from test_start import start
 from test_sync import REPO, make_synced_project, sync
@@ -593,3 +594,60 @@ def test_a_project_is_not_archived_nor_its_directory_changed_until_the_step_has_
 
     assert update(client, project["id"], working_dir=str(elsewhere)).status_code == 200
     assert archive(client, project["id"]).status_code == 200
+
+
+@pytest.mark.parallel_sessions(repo=True)
+def test_no_pull_request_is_opened_until_the_cancelled_step_has_stopped(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects=project["name"])
+    task, _ = committed(client, session_host, git, project)
+    stopping = cancel(client, claude, tmp_path, task["id"])
+
+    assert "still stopping" in state(client, task["id"])["disabled_reason"]
+    refused = open_one(client, task["id"])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["reason"] == "pull_request_unavailable"
+    assert "still stopping" in refused.json()["message"]
+    assert (git.pushed, github.writes) == ([], [])
+
+    stopping.stop()
+    told = published(client, monkeypatch)
+    client.app.state.runs.look()
+
+    assert told  # which is what has an open page ask again
+    assert state(client, task["id"])["disabled_reason"] is None
+    assert open_one(client, task["id"]).status_code == 200
+
+
+@pytest.mark.parallel_sessions(repo=True)
+def test_an_unfinished_run_is_named_before_the_stopping_step_and_a_pull_request_still_shows(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects=project["name"])
+    task, worktree = committed(client, session_host, git, project)
+    stopping = cancel(client, claude, tmp_path, task["id"])
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    assert dispatched(client, task["id"], "triage")["queued_for"] == "stopping"
+
+    assert "unfinished Run" in state(client, task["id"])["disabled_reason"]
+
+    url = github.open_pull_request_on(REPO, git.branch_of(worktree))
+    found = state(client, task["id"])
+    assert (found["url"], found["disabled_reason"]) == (url, None)
+    stopping.stop()
