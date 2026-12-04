@@ -3,7 +3,8 @@
 Cancel is the only early end of an Agent step: cdeck writes the `cancel` file of the Attempt, which
 the supervisor looks for, and marks the Run Cancelled at once. The Agent may go on for a while yet,
 so the supervisor is noted (StoppingAgent), and the step counts as running until it has gone (see
-`occupancy`).
+`occupancy`). What the Agent reported it used is recorded on the Attempt then, as the observer
+looks only at unfinished Runs for outcomes.
 """
 
 import shutil
@@ -109,13 +110,30 @@ def project_has_unfinished_run(db: Session, project_id: int) -> bool:
 
 
 def forget_stopped(db: Session) -> list[int | None]:
-    """Forget the cancelled steps that have stopped, and return the Task id of each, None for one
-    whose Task is gone. The caller owns the transaction.
+    """Forget the cancelled steps that have stopped, recording on each one's Attempt what its
+    outcome reports it used, and return the Task id of each, None for one whose Task is gone. The
+    caller owns the transaction.
     """
     stopped = [a for a in db.exec(select(StoppingAgent)) if not occupancy.is_stopping(a)]
     for agent in stopped:
+        _record_from_outcome(db, agent)
         db.delete(agent)
     return [agent.task_id for agent in stopped]
+
+
+def _record_from_outcome(db: Session, agent: StoppingAgent) -> None:
+    """Copy onto the cancelled Attempt the facts of its outcome, which is written by now if it
+    ever will be. Only the facts: the Attempt stays Cancelled, however the outcome says it ended.
+    """
+    if agent.task_id is None:
+        # The Attempt went with its Task, and a later one may have been given the same directory.
+        return
+    outcome = records.read_json(Path(agent.directory), "outcome.json")
+    if outcome is None:
+        return
+    attempt = db.exec(select(Attempt).where(Attempt.directory == agent.directory)).one()
+    attempt.record_facts(outcome.get("facts") or {})
+    db.add(attempt)
 
 
 def _note_stopping(db: Session, task_id: int, attempt: Attempt) -> None:

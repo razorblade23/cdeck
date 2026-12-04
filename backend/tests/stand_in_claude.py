@@ -41,6 +41,10 @@ for name, text in scenario.get("write_files", {{}}).items():
 for line in scenario.get("lines", []):
     print(line if isinstance(line, str) else json.dumps(line), flush=True)
     time.sleep(scenario.get("pause", 0))
+for name in scenario.get("leave_files_after_lines", []):
+    open(name, "w").close()
+while scenario.get("linger_until") and not os.path.exists(scenario["linger_until"]):
+    time.sleep(0.02)
 if scenario.get("stderr"):
     print(scenario["stderr"], file=sys.stderr, flush=True)
 if scenario.get("hang"):
