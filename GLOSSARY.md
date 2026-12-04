@@ -135,7 +135,7 @@ The caps of your subscription to the Agent on use within 5 hours and within a we
 _Avoid_: Quota, rate limit, usage limit
 
 **Notification**:
-A message cdeck sends to your device, even with no cdeck page open, about a Session or a Run. A Session sends one on becoming Needs input or Ready, and a Run on reaching a Gate, on failing, on being Cancelled other than by you, or by a Notify step. It cannot be answered, only followed back to cdeck.
+A message cdeck sends to your device, even with no cdeck page open, about a Session or a Run. A Session sends one on becoming Needs input or Ready, and a Run on reaching a Gate, on Asking, on failing, on being Cancelled other than by you, or by a Notify step. It cannot be answered, only followed back to cdeck.
 _Avoid_: Alert, push
 
 **Terminal**:
@@ -175,8 +175,12 @@ _Avoid_: Permission, scope
 The kind of Step where a Run asks you, never anyone else, and waits in cdeck until you answer.
 _Avoid_: Human Gate, approval, pause
 
+**Asking**:
+Said of a Run whose Agent step has questions only you can answer, and awaits your Answer. Not At a Gate, which is about a Gate. You may instead carry on without answering, which lets the step succeed as it stands.
+_Avoid_: Needs input (which is about a Session), waiting
+
 **Answer**:
-Your reply to a Gate: one of the choices its Workflow lists, with a note if you add one. It is final.
+Your reply to a Gate or to an Asking Run. At a Gate it is one of the choices its Workflow lists, with a note if you add one; to an Asking Run it is your own text. It is final.
 _Avoid_: Approval (which lets a Run begin), decision, response
 
 **Run**:
@@ -192,7 +196,7 @@ What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as a
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
-A Run that is Queued, Running or At a Gate. A Task has at most one.
+A Run that is Queued, Running, At a Gate or Asking. A Task has at most one.
 _Avoid_: Active Run
 
 **Queued**:
@@ -228,7 +232,7 @@ To carry on a Failed or Cancelled Run, by hand, from the Step where it ended.
 _Avoid_: Resume (which opens a Session), rerun
 
 **Attempt**:
-One carrying out of an Agent step. A Step has one, and another for each Retry, each with its own conversation, record, cost and limits.
+One carrying out of an Agent step. A Step has one, and another for each Retry and for each Answer to its questions, each with its own conversation, record, cost and limits.
 _Avoid_: Try, execution
 
 **Accept**:
