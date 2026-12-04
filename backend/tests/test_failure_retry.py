@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import stand_in_claude
+from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from httpx2 import Response
@@ -17,6 +18,7 @@ from run_helpers import (
     get_run,
 )
 from test_agent_step_runs import linked_task, succeeds
+from test_file_changing_steps import BUILD, BUILD_THEN_BUILD, script, wait_until_called
 from test_issue_steps import ASK, issue_run
 from test_projects import make_project
 from test_sync import REPO
@@ -24,6 +26,7 @@ from test_sync_timer import wait_until
 from test_tasks import make_task
 from test_web_push import register
 from workflow_helpers import CHANGES_FILES, write_workflow
+from worktree_helpers import switched_on, updated
 
 FAILS_ON_LINE = "    changes_files: false\n    fails_on: {{outcome: [needs_info]}}\n"
 FAILS_ON = TRIAGE_LOCAL.replace("    changes_files: false\n", FAILS_ON_LINE)
@@ -193,6 +196,108 @@ def test_a_failure_on_retry_sends_the_failed_notification_again(
     assert finished(client, run["id"])["state"] == "failed"
 
     wait_until(lambda: len(push_sender.sent) > before)
+
+
+def failed_before_an_attempt(
+    client: TestClient,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    file_limits: str,
+) -> tuple[dict, dict]:
+    """A Project and its Run, whose second step, held to `file_limits`, failed before it had an
+    Attempt: Parallel Sessions went off during the first. They are on again.
+    """
+    project = switched_on(client, git, tmp_path)
+    text = BUILD_THEN_BUILD + f"    limits: {file_limits}\n"
+    write_workflow(workflows, "two", text.replace("{projects}", project["name"]))
+    task = make_task(client, project["id"])
+    gate = script(claude, tmp_path, held=True)
+    run = dispatched(client, task["id"], "two")
+    wait_until_called(claude)
+    updated(client, project["id"], parallel_sessions=False)
+    gate.touch()
+    done = finished(client, run["id"])
+    step = done["steps"][1]
+    assert (step["failure_reason"], step["attempts"]) == ("parallel_sessions_off", [])
+    updated(client, project["id"], parallel_sessions=True)
+    return project, done
+
+
+FILE_LIMITS = "{minutes: 90, usd: 1.5, turns: 7}"
+
+
+@pytest.mark.parametrize(
+    ("file_limits", "sent", "expected"),
+    [
+        (FILE_LIMITS, {}, {"minutes": 90, "usd": 1.5, "turns": 7}),
+        (FILE_LIMITS, {"usd": 9.5}, {"minutes": 90, "usd": 9.5, "turns": 7}),
+        ("{turns: 7}", {}, {"minutes": 30, "usd": 5.0, "turns": 7}),
+    ],
+    ids=["the-files", "one-sent-over-the-files", "defaults-for-those-the-file-lacks"],
+)
+def test_retry_of_a_step_that_never_had_an_attempt_runs_under_the_files_limits(
+    client: TestClient,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    file_limits: str,
+    sent: dict,
+    expected: dict,
+) -> None:
+    _, done = failed_before_an_attempt(client, git, tmp_path, workflows, claude, file_limits)
+
+    response = retry(client, done["id"], limits=sent)
+
+    assert response.status_code == 200, response.text
+    [attempt] = response.json()["steps"][1]["attempts"]
+    assert attempt["limits"] == expected
+    finished(client, done["id"])
+
+
+def test_a_queued_retry_of_a_step_that_never_had_an_attempt_keeps_the_files_limits(
+    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, done = failed_before_an_attempt(client, git, tmp_path, workflows, claude, FILE_LIMITS)
+    write_workflow(workflows, "build", BUILD, projects=project["name"])
+    other = make_task(client, project["id"], "Holds the cap")
+    second = tmp_path / "second"  # for a gate file that is not there yet
+    second.mkdir()
+    gate = script(claude, second, held=True)
+    holding = dispatched(client, other["id"], "build")
+    wait_until_called(claude, 2)
+
+    queued = retry(client, done["id"], limits={"usd": 9.5}).json()
+
+    assert (queued["state"], queued["queued_for"]) == ("queued", "cap")
+    assert queued["steps"][1]["attempts"] == []
+    gate.touch()
+    finished(client, holding["id"])
+    [attempt] = finished(client, done["id"])["steps"][1]["attempts"]
+    assert attempt["limits"] == {"minutes": 90, "usd": 9.5, "turns": 7}
+
+
+def test_retry_of_a_step_with_an_attempt_keeps_its_limits_over_the_files(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    text = FAILS_ON.replace(
+        "    changes_files", f"    limits: {{{FILE_LIMITS}}}\n    changes_files"
+    )
+    write_workflow(workflows, "triage", text, projects="mine")
+    task = make_task(client, project["id"])
+    succeeds(claude)
+    done = finished(client, dispatched(client, task["id"], "triage")["id"])
+    raised = retry(client, done["id"], limits={"usd": 9.5})
+    assert raised.status_code == 200, raised.text
+    finished(client, done["id"])
+
+    again = retry(client, done["id"]).json()
+
+    assert again["steps"][0]["attempts"][2]["limits"] == {"minutes": 90, "usd": 9.5, "turns": 7}
+    finished(client, done["id"])
 
 
 def issue_text(client: TestClient, run_id: int) -> Response:

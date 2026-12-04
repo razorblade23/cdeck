@@ -76,7 +76,6 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 
   The cancelled Run's Card and drawer have no state or marker of their own for this, and nothing frees the Task sooner.
 - A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, as do its turns, duration, tokens and Plan limit readings, which count for the Plan limit hold like any other. Nothing else about the Attempt or the Run changes then (ADR-0017, ADR-0019).
-- A Retry of a step that failed before it had an Attempt runs it under the default limits, not the file's ([#273](https://github.com/razorblade23/cdeck/issues/273)).
 - A step has no Session state and leaves the Handoff note alone. You can Resume its conversation in a Session only after its Run has ended, after a confirmation (ADR-0011, ADR-0013).
 
 ## Screens
