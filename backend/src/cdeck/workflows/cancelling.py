@@ -1,7 +1,9 @@
 """Cancelling Runs, and what goes with them when their Task does (ADR-0015, ADR-0019).
 
 Cancel is the only early end of an Agent step: cdeck writes the `cancel` file of the Attempt, which
-the supervisor looks for, and marks the Run Cancelled at once, so that nothing waits on the step.
+the supervisor looks for, and marks the Run Cancelled at once. The Agent may go on for a while yet,
+so the supervisor is noted (StoppingAgent), and the step counts as running until it has gone (see
+`occupancy`).
 """
 
 import shutil
@@ -10,8 +12,14 @@ from pathlib import Path
 from sqlmodel import Session, col, delete, select
 
 from cdeck.board.models import Task, utcnow
-from cdeck.workflows import records
-from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
+from cdeck.workflows import occupancy, records
+from cdeck.workflows.models import (
+    UNFINISHED_RUN_STATES,
+    Attempt,
+    Run,
+    Step,
+    StoppingAgent,
+)
 
 # Who Cancelled a Run, as stored in `Run.cancelled_by`.
 USER = "user"
@@ -42,6 +50,7 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
             select(Attempt).where(Attempt.step_id == step.id, Attempt.state == "running")
         ):
             _tell_to_stop(attempt, by)
+            _note_stopping(db, run.task_id, attempt)
             attempt.state, attempt.finished_at = "cancelled", now
             db.add(attempt)
     run.state, run.finished_at, run.cancelled_by = "cancelled", now, by
@@ -61,6 +70,9 @@ def delete_runs(db: Session, task_id: int) -> None:
     """Cancel the Task's unfinished Run and forget all its Runs, with the records of their Attempts
     that no supervisor is still writing: one that was told to stop is left its directory. The
     caller owns the transaction.
+
+    A step of the Task that is still stopping goes on counting as running, though no longer of
+    this Task, whose id a later one may be given.
     """
     runs = db.exec(select(Run).where(Run.task_id == task_id)).all()
     for run in runs:
@@ -81,6 +93,9 @@ def delete_runs(db: Session, task_id: int) -> None:
         db.exec(delete(Attempt).where(col(Attempt.step_id).in_(steps)))  # type: ignore[call-overload]
         db.exec(delete(Step).where(col(Step.run_id) == run.id))  # type: ignore[call-overload]
         db.delete(run)
+    for stopping in db.exec(select(StoppingAgent).where(StoppingAgent.task_id == task_id)).all():
+        stopping.task_id = None
+        db.add(stopping)
     db.flush()
 
 
@@ -91,6 +106,31 @@ def project_has_unfinished_run(db: Session, project_id: int) -> bool:
         .where(Task.project_id == project_id, col(Run.state).in_(UNFINISHED_RUN_STATES))
     )
     return db.exec(query).first() is not None
+
+
+def forget_stopped(db: Session) -> list[int | None]:
+    """Forget the cancelled steps that have stopped, and return the Task id of each, None for one
+    whose Task is gone. The caller owns the transaction.
+    """
+    stopped = [a for a in db.exec(select(StoppingAgent)) if not occupancy.is_stopping(a)]
+    for agent in stopped:
+        db.delete(agent)
+    return [agent.task_id for agent in stopped]
+
+
+def _note_stopping(db: Session, task_id: int, attempt: Attempt) -> None:
+    if attempt.supervisor_pid is None:
+        return  # no supervisor was started, so nothing goes on
+    task = db.get(Task, task_id)
+    assert task is not None  # a Task's Runs are cancelled before it is deleted
+    db.add(
+        StoppingAgent(
+            project_id=task.project_id,
+            task_id=task_id,
+            supervisor_pid=attempt.supervisor_pid,
+            directory=attempt.directory,
+        )
+    )
 
 
 def _tell_to_stop(attempt: Attempt, by: str) -> None:

@@ -69,7 +69,7 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | --- | --- | --- | --- |
 | `CDECK_AGENT_STEP_LIMIT` | `1` | A whole number, 1 or more | How many Agent steps may run at once across all Projects. Sessions don't count. The others are [Queued](workflows/using.md#queued-runs). |
 | `CDECK_PLAN_HOLD_PERCENT` | unset (no hold) | A whole number from 1 to 100 | Holds an Agent step Queued while either [Plan limit](workflows/using.md#plan-limits) is at or above this percent. Leave it out to turn the hold off: an empty value is refused. |
-| `CDECK_RUN_OBSERVER_ENABLED` | `true` | `true` or `false` | Whether cdeck looks at unfinished Runs to carry them on. With `false`, a Run doesn't move past an Agent step that has ended, a Queued step is not started later and an Issue step is not written, so leave it on. |
+| `CDECK_RUN_OBSERVER_ENABLED` | `true` | `true` or `false` | Whether cdeck looks at unfinished Runs to carry them on. With `false`, a Run doesn't move past an Agent step that has ended, a Queued step is not started later, an Issue step is not written and a Done Task's Worktree is not removed when its cancelled step stops, so leave it on. |
 | `CDECK_RUN_OBSERVER_INTERVAL_SECONDS` | `1` | Above 0 | The pause between two of those looks. |
 
 ## Under systemd

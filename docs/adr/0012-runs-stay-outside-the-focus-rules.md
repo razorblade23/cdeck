@@ -19,4 +19,5 @@ A step waits while its Task has a Session or the cap is full, then begins by its
 - Non-git Projects, and repositories that don't work in a fresh checkout, get no unattended file changes.
 - Switching Parallel Sessions off during a Run makes its next file-changing step fail.
 - A Task's Worktree isn't removed while an Agent step is running in it, as with a live Session.
+- A cancelled Agent step counts as running until it has stopped, which is when its supervisor has gone (ADR-0011): it keeps its place under the cap and its Task's Worktree. A new Run on the Task waits for it even where the cap has room. A Task without a Worktree can still be deleted, and its Agent counts under the cap until it stops.
 - Running tests can itself change files, so a step that may not change files can find a check failing. ADR-0013 says how that limit is enforced.

@@ -21,6 +21,7 @@ type SummarySource = {
 }
 
 const QUEUED_SHORT: Record<string, string> = {
+  stopping: 'waiting for a cancelled step to stop',
   cap: 'waiting for a free place',
   session: 'waiting for its Session to end',
   worktree: 'waiting for its Worktree',
@@ -41,6 +42,8 @@ export function queuedReason(
 ): string | null {
   if (run.state !== 'queued') return null
   switch (run.queued_for) {
+    case 'stopping':
+      return 'Queued: a cancelled Agent step on this Task is still stopping. It starts once that has.'
     case 'cap':
       return 'Queued: another Agent step is running, and only so many run at once.'
     case 'session':

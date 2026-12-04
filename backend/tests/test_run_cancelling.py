@@ -112,6 +112,7 @@ def test_the_cancel_file_says_you_for_the_user_and_otherwise_what_cancelled_it(
     project, _, mine = hanging_run(client, tmp_path, workflows, claude)
     client.post(f"/api/runs/{mine['id']}/cancel")
     assert (attempt_directory(mine) / "cancel").read_text() == "you"
+    wait_for_supervisor_to_end(client)  # until then it holds the cap
 
     other = make_task(client, project["id"], "Other")
     theirs = dispatched(client, other["id"], "triage")
@@ -310,6 +311,7 @@ def test_a_project_with_an_unfinished_run_is_not_archived_until_it_ends(
     assert refused.status_code == 409
     assert refused.json()["reason"] == "project_has_run"
     client.post(f"/api/runs/{run['id']}/cancel")
+    wait_for_supervisor_to_end(client)
     assert client.post(f"/api/projects/{project['id']}/archive").status_code == 200
 
 
@@ -327,6 +329,7 @@ def test_the_working_directory_of_a_project_with_an_unfinished_run_is_not_change
     renamed = client.patch(f"/api/projects/{project['id']}", json={"name": "other"})
     assert renamed.status_code == 200  # only the working directory is held
     client.post(f"/api/runs/{run['id']}/cancel")
+    wait_for_supervisor_to_end(client)
     changed = client.patch(f"/api/projects/{project['id']}", json={"working_dir": str(elsewhere)})
     assert changed.status_code == 200, changed.text
 

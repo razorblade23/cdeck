@@ -387,6 +387,7 @@ test('the confirmation names the Task and the Attempt', () => {
 
 test('a Queued Run on the Card says what it waits for', () => {
   for (const [queued_for, text] of [
+    ['stopping', 'triage · waiting for a cancelled step to stop'],
     ['cap', 'triage · waiting for a free place'],
     ['session', 'triage · waiting for its Session to end'],
     ['worktree', 'triage · waiting for its Worktree'],
@@ -402,6 +403,10 @@ test('a Running Run says nothing of waiting, whatever the summary holds', () => 
 
 test('the drawer says why a Queued Run waits, and when a Plan limit resets', () => {
   const at = (utc: string) => `at ${utc}`
+  assert.match(
+    queuedReason({ state: 'queued', queued_for: 'stopping' }, at) ?? '',
+    /cancelled Agent step on this Task is still stopping/,
+  )
   assert.match(queuedReason({ state: 'queued', queued_for: 'cap' }, at) ?? '', /another Agent step/)
   assert.match(queuedReason({ state: 'queued', queued_for: 'session' }, at) ?? '', /Session/)
   const held = queuedReason(
