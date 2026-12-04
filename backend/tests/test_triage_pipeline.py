@@ -112,8 +112,54 @@ def test_every_other_outcome_only_notifies_and_writes_nothing(
     assert text.startswith("It crashes: triage says")
 
 
+def reply(client: TestClient, run: dict, choice: str, text: str | None = None) -> dict:
+    """What the user does about the questions of a Run that is Asking, and the Run once it has
+    ended, is At a Gate or is Asking again.
+    """
+    body = {"attempt_id": run["asking"]["attempt_id"], "choice": choice, "text": text}
+    response = client.post(f"/api/runs/{run['id']}/asking", json=body)
+    assert response.status_code == 200, response.text
+    return finished(client, run["id"])
+
+
+def test_needs_info_asks_you_having_written_nothing_to_github(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = a_triaged_issue(client, github, tmp_path, workflows)
+    returns(claude, "needs_info")
+
+    run = run_it(client, task)
+
+    assert run["state"] == "asking"
+    assert run["asking"]["step_key"] == "triage"
+    assert run["asking"]["questions"] == QUESTIONS
+    assert github.writes == []
+
+
+def prompt_of(call: dict) -> str:
+    return call["stdin"] + " ".join(call["argv"])
+
+
+def test_go_with_recommended_runs_triage_again_and_the_run_carries_on_from_its_new_output(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = a_triaged_issue(client, github, tmp_path, workflows)
+    returns(claude, "needs_info")
+    asked = run_it(client, task)
+    brief_ready(claude)
+
+    run = reply(client, asked, "recommended")
+
+    assert run["state"] == "at_gate"
+    assert github.writes == []
+    first, second = stand_in_claude.calls(claude)
+    assert "recommended answer with every question" in " ".join(prompt_of(first).split())
+    assert QUESTIONS in prompt_of(second)
+    assert "Go with recommended" in prompt_of(second)
+
+
 @pytest.mark.parametrize("category", ["bug", "enhancement"])
-def test_needs_input_comments_the_questions_relabels_notifies_and_completes_the_run(
+def test_carrying_on_after_triage_comments_the_questions_relabels_notifies_and_completes(
     category: str,
     client: TestClient,
     github: FakeGitHub,
@@ -125,8 +171,9 @@ def test_needs_input_comments_the_questions_relabels_notifies_and_completes_the_
     register(client)
     project, task = a_triaged_issue(client, github, tmp_path, workflows)
     returns(claude, "needs_info", category)
+    asked = run_it(client, task)
 
-    run = run_it(client, task)
+    run = reply(client, asked, "carry_on")
 
     assert run["state"] == "completed"
     assert took(run)[f"label-{category}-info"] == "succeeded"
@@ -135,7 +182,7 @@ def test_needs_input_comments_the_questions_relabels_notifies_and_completes_the_
     assert set(github.labels_of(REPO, 1)) == {category, "needs-info"}
     [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
     assert body.startswith(QUESTIONS)
-    assert sent(push_sender) == ["It crashes: triage has questions"]
+    assert sent(push_sender)[-1] == "It crashes: triage has questions"
     # The board learns of it through the Sync that follows, and the Task is free again.
     [card] = board(client, project["id"])["later"]
     assert set(card["issue_labels"]) == {category, "needs-info"}
@@ -161,7 +208,7 @@ def test_a_reply_to_the_questions_gets_a_new_run(
 ) -> None:
     _, task = a_triaged_issue(client, github, tmp_path, workflows)
     returns(claude, "needs_info")
-    first = run_it(client, task)
+    first = reply(client, run_it(client, task), "carry_on")
     assert first["state"] == "completed"
     github.comment(REPO, 1, "Version 2.1, and I expected no crash.", author="reporter")
     returns(claude, "wontfix")
@@ -296,3 +343,63 @@ def test_the_file_is_unusable_where_parallel_sessions_are_off(
     assert "Parallel Sessions" in entry["unusable_reason"]
     response = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": "triage"})
     assert response.status_code == 409
+
+
+OPEN_QUESTIONS = "Keep the old flag? I recommend dropping it."
+
+
+def implement_returns(claude: Path, outcome: str, summary: str) -> None:
+    structured = {"outcome": outcome, "summary": summary}
+    stand_in_claude.script(
+        claude,
+        lines=[
+            stand_in_claude.init(skills=["mattpocock-skills:implement"]),
+            stand_in_claude.result(structured),
+        ],
+    )
+
+
+def implement_asking(client: TestClient, task: dict, claude: Path) -> dict:
+    """The Run, answered "go" at the Gate, once the implement step has asked."""
+    brief_ready(claude)
+    gated = at_the_gate(client, task)
+    implement_returns(claude, "needs_info", OPEN_QUESTIONS)
+    answer(client, gated["id"], "go")
+    return finished(client, gated["id"])
+
+
+def test_implement_asks_you_its_open_questions_wanting_a_recommendation_with_each(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = a_triaged_issue(client, github, tmp_path, workflows)
+
+    run = implement_asking(client, task, claude)
+
+    assert run["state"] == "asking"
+    assert run["asking"]["step_key"] == "implement"
+    assert run["asking"]["questions"] == OPEN_QUESTIONS
+    assert "report" not in took(run)
+    [_, call] = stand_in_claude.calls(claude)
+    assert "recommended answer with every question" in " ".join(prompt_of(call).split())
+
+
+def test_carrying_on_after_implement_only_notifies(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    _, task = a_triaged_issue(client, github, tmp_path, workflows)
+    asked = implement_asking(client, task, claude)
+    written = list(github.writes)
+
+    run = reply(client, asked, "carry_on")
+
+    assert run["state"] == "completed"
+    assert took(run)["report"] == "succeeded"
+    assert github.writes == written
+    assert len(stand_in_claude.calls(claude)) == 2
+    assert sent(push_sender)[-1] == f"It crashes: implement needs_info. {OPEN_QUESTIONS}"
