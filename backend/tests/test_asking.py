@@ -404,6 +404,134 @@ def test_an_output_that_does_not_match_ask_carries_the_run_on(
     assert run["steps"][0]["attempts"][0]["questions"] is None
 
 
+def reply(
+    client: TestClient,
+    run: dict,
+    choice: str,
+    text: str | None = None,
+    attempt_id: int | None = None,
+):
+    """Make one of the choices about the questions the Run is shown as Asking."""
+    if attempt_id is None:
+        attempt_id = run["asking"]["attempt_id"]
+    body = {"attempt_id": attempt_id, "choice": choice}
+    if text is not None:
+        body["text"] = text
+    return client.post(f"/api/runs/{run['id']}/asking", json=body)
+
+
+def test_go_with_recommended_answers_in_one_press_and_runs_the_step_again(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    returns(claude, SETTLED)
+
+    response = reply(client, run, "recommended")
+
+    assert response.status_code == 200, response.text
+    done = finished(client, run["id"])
+    assert done["state"] == "completed"
+    first, second = done["steps"][0]["attempts"]
+    assert first["answer"] == "Go with recommended"
+    assert second["number"] == 2
+    assert "they answered:\nGo with recommended" in stand_in_claude.calls(claude)[-1]["stdin"]
+
+
+def test_what_you_typed_follows_go_with_recommended(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    returns(claude, SETTLED)
+
+    assert reply(client, run, "recommended", "  But not on Windows.\n").status_code == 200
+
+    done = finished(client, run["id"])
+    sent_text = "Go with recommended\n\nBut not on Windows."
+    assert done["steps"][0]["attempts"][0]["answer"] == sent_text
+    assert sent_text in stand_in_claude.calls(claude)[-1]["stdin"]
+
+
+def test_go_with_recommended_and_what_follows_it_hold_10000_characters_together(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    room = 10_000 - len("Go with recommended\n\n")
+
+    assert reply(client, run, "recommended", "a" * (room + 1)).status_code == 422
+    assert get_run(client, run["id"])["state"] == "asking"
+
+    returns(claude, SETTLED)
+    assert reply(client, run, "recommended", "a" * room).status_code == 200
+    done = finished(client, run["id"])
+    assert len(done["steps"][0]["attempts"][0]["answer"]) == 10_000
+
+
+def test_carrying_on_without_answering_lets_the_step_succeed_as_it_stands(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+
+    response = reply(client, run, "carry_on")
+
+    assert response.status_code == 200, response.text
+    done = response.json()
+    assert (done["state"], done["asking"]) == ("completed", None)
+    triage, tell = done["steps"]
+    assert (triage["state"], triage["output"]) == ("succeeded", GOOD_OUTPUT)
+    assert triage["finished_at"] is not None
+    [attempt] = triage["attempts"]  # no Attempt is added
+    assert (attempt["questions"], attempt["answer"]) == ("What version?", None)
+    assert tell["state"] == "succeeded"
+    assert sent(push_sender)[-1]["text"] == "needs_info: What version?"
+    assert len(stand_in_claude.calls(claude)) == 1
+
+
+@pytest.mark.parametrize("choice", ["recommended", "carry_on"])
+def test_a_stale_press_does_not_reach_a_later_round(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, choice: str
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    first_round = run["asking"]["attempt_id"]
+    returns(claude, {"outcome": "needs_info", "comment": "Which system?"})
+    again = answered(client, run, "Version 2.")
+
+    stale = reply(client, run, choice, attempt_id=first_round)
+
+    assert (stale.status_code, stale.json()["reason"]) == (409, "questions_superseded")
+    assert get_run(client, run["id"]) == again
+    assert len(stand_in_claude.calls(claude)) == 2
+
+
+@pytest.mark.parametrize("choice", ["recommended", "carry_on"])
+def test_the_choice_is_final_and_is_refused_unless_the_run_is_asking(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, choice: str
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+    returns(claude, SETTLED)
+    assert reply(client, run, choice).status_code == 200
+    done = finished(client, run["id"])
+
+    for second in ("recommended", "carry_on"):
+        refused = reply(client, run, second)
+        assert (refused.status_code, refused.json()["reason"]) == (409, "run_not_asking")
+    assert get_run(client, run["id"]) == done
+
+
+def test_only_an_answer_needs_text_of_its_own(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+
+    assert reply(client, run, "answer").status_code == 422
+    assert get_run(client, run["id"])["state"] == "asking"
+
+    # Carrying on sends nothing, so whatever text comes with it is not an Answer.
+    carried = reply(client, run, "carry_on", "a" * 10_001)
+    assert carried.status_code == 200, carried.text
+    assert carried.json()["steps"][0]["attempts"][0]["answer"] is None
+
+
 # The asking step, but one that may change files, so that its branches and tags are checked.
 CHANGING_ASKS = ASKS.replace("    changes_files: false\n", "")
 
@@ -454,6 +582,34 @@ def test_accepting_a_step_whose_output_also_matches_ask_leaves_the_run_asking(
     # What was accepted was the earlier Attempt's changes, not what the Step gives now.
     assert (triage["accepted"], triage["ref_changes"]) == (False, None)
     assert "Version 2." in stand_in_claude.calls(claude)[-1]["stdin"]
+
+
+def test_carrying_on_after_an_accept_leaves_the_step_accepted(
+    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = switched_on(client, git, tmp_path)
+    write_workflow(workflows, "triage", CHANGING_ASKS, projects=project["name"])
+    task = make_task(client, project["id"], "Fix the thing")
+    failed = run_with_change(
+        client,
+        "triage",
+        task,
+        claude,
+        tmp_path,
+        lambda: git.make_tag(tmp_path / "repository", "v1"),
+    )
+    run = accept(client, failed["id"]).json()
+
+    done = reply(client, run, "carry_on").json()
+
+    assert done["state"] == "completed"
+    triage = done["steps"][0]
+    assert (triage["state"], triage["accepted"], triage["output"]) == (
+        "succeeded",
+        True,
+        GOOD_OUTPUT,
+    )
+    assert triage["ref_changes"][0]["ref"] == "refs/tags/v1"
 
 
 def retried(client: TestClient, run: dict, **limits) -> dict:

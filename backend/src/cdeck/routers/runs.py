@@ -1,9 +1,9 @@
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlmodel import Session, col, select
 
 from cdeck.board import sessions
@@ -143,14 +143,34 @@ class RunAnswer(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
+# What "Go with recommended" answers, before anything the user typed (ADR-0021).
+RECOMMENDED = "Go with recommended"
+
+
 class AskingReply(BaseModel):
     """What the user does about the questions of a Run that is Asking."""
 
     # The Attempt whose questions this is about, as the Run was served, so that a stale press
     # can't answer a later round's.
     attempt_id: int
-    choice: Literal["answer"]
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000)]
+    choice: Literal["answer", "recommended", "carry_on"]
+    # Required to answer, may follow "Go with recommended", and is ignored when carrying on.
+    text: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
+
+    def answer(self) -> str | None:
+        """The Answer as it is kept and the next Attempt is given it, or None to carry on."""
+        if self.choice == "carry_on":
+            return None
+        if self.choice == "answer":
+            return self.text or ""
+        return f"{RECOMMENDED}\n\n{self.text}" if self.text else RECOMMENDED
+
+    @model_validator(mode="after")
+    def _an_answer_holds_1_to_10000_characters(self) -> Self:
+        answer = self.answer()
+        if answer is not None and not 1 <= len(answer) <= 10_000:
+            raise ValueError("An Answer holds from 1 to 10,000 characters.")
+        return self
 
 
 class IssueChangeRead(BaseModel):
@@ -334,8 +354,13 @@ def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep
 
 @router.post("/runs/{run_id}/asking", response_model=RunRead)
 def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: RunsDep):
-    """Answer the questions the Run is Asking, which runs the Step again. The Answer is final."""
-    runs.answer_questions(session, run_id, body.attempt_id, body.text)
+    """Answer the questions the Run is Asking, which runs the Step again, or carry on without
+    answering, which lets the Step succeed as it stands. Either is final.
+    """
+    if (answer := body.answer()) is None:
+        runs.carry_on(session, run_id, body.attempt_id)
+    else:
+        runs.answer_questions(session, run_id, body.attempt_id, answer)
     return read_run(session, _get_run(session, run_id))
 
 

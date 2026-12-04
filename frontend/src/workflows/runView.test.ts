@@ -5,6 +5,8 @@ import {
   answerReply,
   answerToSend,
   askingDock,
+  carryOnReply,
+  recommendedReply,
   canResumeAttempt,
   resumeConfirmation,
   attemptFigures,
@@ -429,6 +431,28 @@ test('a Step whose Answer began no Attempt has no limit fields: Retry takes the 
     { number: 1, limits: { minutes: 30, usd: 9 }, answer: 'Version 2.' } as never,
   ]
   assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
+})
+
+test('Go with recommended names the round, with whatever was typed and no need for any', () => {
+  const dock = askingDock(askingRun)!
+  assert.deepEqual(recommendedReply(dock, ''), { attempt_id: 4, choice: 'recommended' })
+  assert.deepEqual(recommendedReply(dock, '  \n '), { attempt_id: 4, choice: 'recommended' })
+  assert.deepEqual(recommendedReply(dock, ' Not on Windows. '), {
+    attempt_id: 4,
+    choice: 'recommended',
+    text: 'Not on Windows.',
+  })
+})
+
+test('Go with recommended takes less text than an Answer, as the phrase counts too', () => {
+  const dock = askingDock(askingRun)!
+  const room = 10_000 - 'Go with recommended\n\n'.length
+  assert.notEqual(recommendedReply(dock, 'a'.repeat(room)), null)
+  assert.equal(recommendedReply(dock, 'a'.repeat(room + 1)), null)
+})
+
+test('carrying on without answering names the round and sends no text', () => {
+  assert.deepEqual(carryOnReply(askingDock(askingRun)!), { attempt_id: 4, choice: 'carry_on' })
 })
 
 test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {

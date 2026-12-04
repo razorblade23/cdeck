@@ -37,6 +37,8 @@ import {
   answerReply,
   answerToSend,
   askingDock,
+  carryOnReply,
+  recommendedReply,
   failureDock,
   gateDock,
   isUnfinished,
@@ -350,9 +352,10 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
 }
 
 /**
- * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer and
- * **Answer**, which runs the Step again with it, and, if the Issue changed since you approved it, a
- * warning that does not stop you. Your Answer is final.
+ * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
+ * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
+ * answering**, which lets the Step succeed as it stands. Each acts at once and is final. If the
+ * Issue changed since you approved it, a warning says so and does not stop you.
  */
 function AskingDockHost({ run }: { run: Run }) {
   const dock = askingDock(run)
@@ -372,6 +375,7 @@ function AskingDockBody({
   const change = useIssueChange(run.id, run.issue_number !== null, dock.attemptId)
   const [text, setText] = useState('')
   const sending = answerReply(dock, text)
+  const recommended = recommendedReply(dock, text)
   return (
     <footer className="run-dock" data-kind="asking" aria-label="Asking">
       <p className="run-gate-message">{dock.questions}</p>
@@ -400,9 +404,23 @@ function AskingDockBody({
           <button type="submit" data-variant="primary" disabled={!sending || reply.isPending}>
             Answer
           </button>
+          <button
+            type="button"
+            disabled={!recommended || reply.isPending}
+            onClick={() => recommended && reply.mutate(recommended)}
+          >
+            Go with recommended
+          </button>
+          <button
+            type="button"
+            disabled={reply.isPending}
+            onClick={() => reply.mutate(carryOnReply(dock))}
+          >
+            Carry on without answering
+          </button>
         </div>
       </form>
-      <p className="muted">Your Answer is final.</p>
+      <p className="muted">Your choice is final.</p>
       {reply.error && <p role="alert">{reply.error.message}</p>}
     </footer>
   )
