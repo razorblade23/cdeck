@@ -6,6 +6,7 @@ so the supervisor is noted (StoppingAgent), and the step counts as running until
 `occupancy`).
 """
 
+import contextlib
 import shutil
 from pathlib import Path
 
@@ -81,15 +82,14 @@ def delete_runs(db: Session, task_id: int) -> None:
     for run in runs:
         steps = db.exec(select(Step.id).where(Step.run_id == run.id)).all()
         attempts = db.exec(select(Attempt).where(col(Attempt.step_id).in_(steps))).all()
-        live = False
         for attempt in attempts:
             directory = Path(attempt.directory)
-            if records.supervisor_alive(attempt.supervisor_pid, directory):
-                live = True
-            else:
+            if not records.supervisor_alive(attempt.supervisor_pid, directory):
                 shutil.rmtree(directory, ignore_errors=True)
-        if not live:
-            shutil.rmtree(records.runs_directory() / str(run.id), ignore_errors=True)
+        # Only if empty: it may hold the record of a deleted Run that had this id, whose
+        # supervisor may still be writing it.
+        with contextlib.suppress(OSError):
+            (records.runs_directory() / str(run.id)).rmdir()
         db.exec(delete(Attempt).where(col(Attempt.step_id).in_(steps)))  # type: ignore[call-overload]
         db.exec(delete(Step).where(col(Step.run_id) == run.id))  # type: ignore[call-overload]
         db.delete(run)

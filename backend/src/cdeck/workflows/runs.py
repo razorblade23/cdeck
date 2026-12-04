@@ -920,7 +920,7 @@ class Runs:
             except (GitError, OSError) as error:
                 self._fail_step(run, step, "checks_unavailable", str(error))
                 return
-        directory = records.attempt_directory(run.id, step.id, number)
+        directory = records.attempt_directory(run.id, step.id, number, request["conversation_id"])
         attempt = Attempt(
             step_id=step.id,
             number=number,
