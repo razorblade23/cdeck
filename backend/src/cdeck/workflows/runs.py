@@ -1065,10 +1065,13 @@ class Runs:
         self._notify("gate", run, "A Run is waiting for your Answer.")
 
     def _wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
-        """Leave the Run Asking, where it waits for the user's Answer however long it takes."""
+        """Leave the Run Asking, where it waits for the user's Answer however long it takes. The
+        Notification names the Task only: the questions are shown in cdeck.
+        """
         attempt.questions = questions
         step.state = "waiting"
         run.state = "asking"
+        self._notify("asking", run, "A Run has questions for you.")
 
     def _send_message(
         self, run: Run, step: Step, definition: dict[str, Any], values: dict[str, Any]

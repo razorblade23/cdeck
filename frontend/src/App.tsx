@@ -24,7 +24,7 @@ import { headerControls, type HeaderControl } from './headerControls'
 import { Settings } from './settings/Settings'
 import { NeedYouMenu } from './workflows/NeedYouMenu'
 import { useRunsNeedingYou } from './workflows/api'
-import { gateBadge } from './workflows/needYou'
+import { workflowsBadge } from './workflows/needYou'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
@@ -35,7 +35,7 @@ export default function App() {
   const [mode, setMode] = useState<Mode>('board')
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
   const narrow = useNarrowScreen()
-  const gate = gateBadge(useRunsNeedingYou().data)
+  const badge = workflowsBadge(useRunsNeedingYou().data)
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
@@ -110,10 +110,10 @@ export default function App() {
     notifications: <NotificationsMenu />,
     workflows: (
       <button
-        aria-label={gate ? `Workflows, ${gate.label}` : undefined}
+        aria-label={badge ? `Workflows, ${badge.label}` : undefined}
         onClick={() => navigate(WORKFLOWS_PATH)}
       >
-        Workflows{gate && ` ${gate.text}`}
+        Workflows{badge && ` ${badge.text}`}
       </button>
     ),
     newProject: <button onClick={() => setMode('create')}>New project</button>,

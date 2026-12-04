@@ -438,7 +438,14 @@ test('an Asking Run is unfinished, named so, and not told of as the last Run', (
   assert.equal(isUnfinished('asking'), true)
   assert.equal(canResumeAttempt('asking'), false)
   assert.equal(runStateLabel('asking'), 'Asking')
-  assert.deepEqual(cardRunLine(summary('asking')), { runId: 7, tone: 'active', text: 'Asking' })
+})
+
+test('an Asking Run is an amber banner reading Has questions', () => {
+  assert.deepEqual(cardRunLine(summary('asking')), {
+    runId: 7,
+    tone: 'gate',
+    text: 'Has questions',
+  })
 })
 
 const refsFailedRun = () => {

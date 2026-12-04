@@ -46,6 +46,19 @@ test('Runs are grouped At a Gate, Running, Queued, then finished, whatever order
   )
 })
 
+test('Asking Runs are a group of their own, apart from those At a Gate', () => {
+  const groups = groupRuns([run(1, 'running'), run(2, 'asking'), run(3, 'at_gate')])
+
+  assert.deepEqual(
+    groups.map((g) => [g.title, ids(g.rows), g.rows.map((r) => r.stateLabel)]),
+    [
+      ['At a Gate', [3], ['At a Gate']],
+      ['Has questions', [2], ['Has questions']],
+      ['Running', [1], ['Running']],
+    ],
+  )
+})
+
 test('a group with no Runs is left out', () => {
   assert.deepEqual(
     groupRuns([run(1, 'running')]).map((g) => g.key),
