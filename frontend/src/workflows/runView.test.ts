@@ -22,6 +22,7 @@ import {
   planLimitLines,
   queuedReason,
   runStateLabel,
+  totalCost,
   type OutlineSource,
 } from './runView.ts'
 
@@ -103,6 +104,55 @@ test('an Attempt that never reported its cost does not say it cost nothing', () 
 test('a turn limit, where there is one, is shown', () => {
   const figures = attemptFigures({ ...attempt, limits: { ...attempt.limits, turns: 10 } })
   assert.equal(figures.turns, '3 of 10 turns')
+})
+
+const steps = (...attempts: [number | null, string?][][]) =>
+  attempts.map((of) => ({
+    attempts: of.map(([cost_usd, state = 'succeeded']) => ({ cost_usd, state })),
+  }))
+
+test('a Run totals the cost of every Attempt of every Step, as an estimate', () => {
+  assert.equal(totalCost(steps([[1, 'failed'], [0.2]], [], [[0.03]])), 'Total cost $1.23 (estimate)')
+})
+
+test('costs are added unrounded and only the total is rounded', () => {
+  assert.equal(totalCost(steps([[0.004], [0.004]])), 'Total cost $0.01 (estimate)')
+})
+
+test('a total over Attempts of unknown cost is a minimum that says how many it leaves out', () => {
+  assert.equal(
+    totalCost(steps([[1.23], [null, 'failed']])),
+    "At least $1.23 (estimate) · 1 Attempt's cost unknown",
+  )
+  assert.equal(
+    totalCost(steps([[1.23], [null, 'failed'], [null, 'cancelled']])),
+    "At least $1.23 (estimate) · 2 Attempts' costs unknown",
+  )
+})
+
+test('a running Attempt is said to be running, not counted among the unknown costs', () => {
+  assert.equal(
+    totalCost(steps([[1.23], [null, 'running']])),
+    'At least $1.23 (estimate) · 1 Attempt still running',
+  )
+  assert.equal(
+    totalCost(steps([[1.23], [null, 'failed'], [null, 'running']])),
+    "At least $1.23 (estimate) · 1 Attempt's cost unknown · 1 Attempt still running",
+  )
+})
+
+test('a total with no known cost is unknown, whether the Attempts ended or not', () => {
+  assert.equal(totalCost(steps([[null, 'failed']])), 'Total cost unknown')
+  assert.equal(totalCost(steps([[null, 'running']])), 'Total cost unknown')
+})
+
+test('a reported cost of zero is a known cost', () => {
+  assert.equal(totalCost(steps([[0]])), 'Total cost $0.00 (estimate)')
+})
+
+test('a Run with no Attempts has no total', () => {
+  assert.equal(totalCost(steps([], [])), null)
+  assert.equal(totalCost([]), null)
 })
 
 test('log events read as one line each, saying what kind they are', () => {
