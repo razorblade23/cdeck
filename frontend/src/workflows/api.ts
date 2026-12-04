@@ -5,6 +5,7 @@ import {
   answerRun,
   getIssueChange,
   getRunIssue,
+  replyToAsking,
   resumeAttempt,
   retryRun,
 } from './runRequests'
@@ -17,6 +18,7 @@ export type ApprovedIssue = components['schemas']['ApprovedIssue']
 export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
+export type AskingReply = components['schemas']['AskingReply']
 export type RunSummary = components['schemas']['RunSummary']
 export type ProjectRun = components['schemas']['ProjectRun']
 export type RunNeedingYou = components['schemas']['RunNeedingYou']
@@ -171,12 +173,26 @@ export function useAnswer(runId: number) {
 }
 
 /**
+ * Answer the questions a Run is Asking, which runs its Step again, or carry on without
+ * answering. Either is final. The Run is read afresh even when refused, as the questions on
+ * screen may be stale.
+ */
+export function useReplyToAsking(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: AskingReply) => replyToAsking(runId, vars),
+    onSettled: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
  * Whether the Issue differs now from the copy the Run holds, for the warning a Gate shows. Read
  * once as the dock opens, and not again when the server says something changed.
  */
-export function useIssueChange(runId: number, enabled: boolean) {
+export function useIssueChange(runId: number, enabled: boolean, round?: number) {
   return useQuery({
-    queryKey: [SHEET_KEY, 'issue-change', runId],
+    // An Asking Run's rounds each read it again.
+    queryKey: [SHEET_KEY, 'issue-change', runId, round],
     queryFn: () => getIssueChange(runId),
     enabled,
     staleTime: Infinity,

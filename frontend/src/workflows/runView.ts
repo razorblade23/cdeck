@@ -4,6 +4,7 @@ const STATE_LABEL: Record<string, string> = {
   queued: 'Queued',
   running: 'Running',
   at_gate: 'At a Gate',
+  asking: 'Asking',
   completed: 'Completed',
   failed: 'Failed',
   cancelled: 'Cancelled',
@@ -11,6 +12,13 @@ const STATE_LABEL: Record<string, string> = {
 
 /** A Run's state as the glossary names it. */
 export const runStateLabel = (state: string) => STATE_LABEL[state] ?? state
+
+/**
+ * What the Card, the header's list and the Runs tab call a Run's state: an Asking Run "Has
+ * questions", which says what it needs of you, and any other as the glossary names it.
+ */
+export const runListLabel = (state: string) =>
+  state === 'asking' ? 'Has questions' : runStateLabel(state)
 
 type SummarySource = {
   run_id: number
@@ -61,7 +69,10 @@ export function queuedReason(
 
 export type CardRunLine = {
   runId: number
-  /** `active` while Queued or Running; `gate` and `failed` are banners; `quiet` is Last Run. */
+  /**
+   * `active` while Queued or Running; `gate` (At a Gate or Asking) and `failed` are banners;
+   * `quiet` is Last Run.
+   */
   tone: 'active' | 'gate' | 'failed' | 'quiet'
   text: string
 }
@@ -81,8 +92,9 @@ export function cardRunLine(run: SummarySource | undefined): CardRunLine | null 
       const why = run.state === 'queued' ? queuedShort(run.queued_for) : null
       return { runId, tone: 'active', text: why ? `${step} · ${why}` : step }
     }
+    case 'asking':
     case 'at_gate':
-      return { runId, tone: 'gate', text: runStateLabel(run.state) }
+      return { runId, tone: 'gate', text: runListLabel(run.state) }
     case 'failed':
       return { runId, tone: 'failed', text: runStateLabel(run.state) }
     default:
@@ -263,9 +275,10 @@ export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
   ])
 }
 
-/** Whether a Run is Queued, Running or At a Gate, which is what can be Cancelled. */
-export const isUnfinished = (state: string) =>
-  state === 'queued' || state === 'running' || state === 'at_gate'
+const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate', 'asking']
+
+/** Whether a Run is Queued, Running, At a Gate or Asking, which is what can be Cancelled. */
+export const isUnfinished = (state: string) => UNFINISHED_RUN_STATES.includes(state)
 
 /** What the user is asked before a Run is Cancelled. */
 export const cancelQuestion = (run: { workflow_name: string; task_title: string }) =>
@@ -307,7 +320,21 @@ type DockStep = {
   state: string
   failure_reason?: string | null
   failure_message?: string | null
-  attempts: { number: number; limits: { [key: string]: unknown }; reset?: string | null }[]
+  attempts: {
+    number: number
+    limits: { [key: string]: unknown }
+    reset?: string | null
+    answer?: string | null
+  }[]
+}
+
+/**
+ * The limits a Retry of the Step starts from: those of its last Attempt. None where it has no
+ * Attempt, or none since the last one was answered, as the file's then apply.
+ */
+export function retryBaseLimits(step: DockStep | undefined): { [key: string]: unknown } {
+  const last = step?.attempts.at(-1)
+  return last && last.answer == null ? last.limits : {}
 }
 
 /** What the pinned dock of a Failed Run shows. The fields are the limits as text to edit. */
@@ -326,13 +353,14 @@ const asField = (value: unknown) => (typeof value === 'number' ? String(value) :
 /**
  * What is pinned at the bottom of the drawer of a Run that failed: the reason, the Step to Retry
  * from and the limits its last Attempt ran under, to raise. Null for any other Run. A Step that
- * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise.
+ * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise, nor has one whose
+ * Answer began none.
  */
 export function failureDock(run: { state: string; steps: DockStep[] }): FailureDock | null {
   if (run.state !== 'failed') return null
   const step = run.steps.find((s) => s.state === 'failed')
   if (!step) return null
-  const last = step.attempts.at(-1)?.limits ?? {}
+  const last = retryBaseLimits(step)
   const stopped = step.failure_reason === 'stopped_by_plan_limit'
   const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
   const reason = stopped
@@ -405,6 +433,85 @@ export function answerToSend(
   return { answer: picked, note: note.trim() || null }
 }
 
+/** The most characters an Answer to an Asking Run holds. */
+export const ANSWER_MAX_LENGTH = 10_000
+
+/** What is pinned at the bottom of the drawer of an Asking Run. */
+export type AskingDock = { stepKey: string; attemptId: number; questions: string }
+
+/**
+ * The round an Attempt began by asking, as the drawer shows it with that Attempt: its questions,
+ * and the Answer if it was given one. Null for an Attempt that did not ask.
+ */
+export function attemptRound(attempt: { questions: string | null; answer: string | null }) {
+  const { questions, answer } = attempt
+  return questions === null ? null : { questions, answer }
+}
+
+/** The questions a Run is Asking, or null for a Run that is not Asking. */
+export function askingDock(run: {
+  state: string
+  asking: { step_key: string; attempt_id: number; questions: string } | null
+}): AskingDock | null {
+  if (run.state !== 'asking' || !run.asking) return null
+  const { step_key, attempt_id, questions } = run.asking
+  return { stepKey: step_key, attemptId: attempt_id, questions }
+}
+
+/**
+ * What **Answer** sends: the text trimmed, and the round it answers. Null while there is no text,
+ * when the button is disabled.
+ */
+export function answerReply(dock: AskingDock, text: string) {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  return { attempt_id: dock.attemptId, choice: 'answer' as const, text: trimmed }
+}
+
+/** What the server puts before whatever was typed with **Go with recommended**. */
+const RECOMMENDED_PREFIX = 'Go with recommended\n\n'
+
+/**
+ * What **Go with recommended** sends: the round it answers and whatever was typed, which may be
+ * nothing. Null where the phrase and the text together would be too long for an Answer.
+ */
+export function recommendedReply(dock: AskingDock, text: string) {
+  const round = { attempt_id: dock.attemptId, choice: 'recommended' as const }
+  const trimmed = text.trim()
+  if (!trimmed) return round
+  if (RECOMMENDED_PREFIX.length + trimmed.length > ANSWER_MAX_LENGTH) return null
+  return { ...round, text: trimmed }
+}
+
+/** Why **Go with recommended** is disabled, in words, or null where it is not. */
+export function recommendedBlocked(dock: AskingDock, text: string): string | null {
+  if (recommendedReply(dock, text)) return null
+  const room = (ANSWER_MAX_LENGTH - RECOMMENDED_PREFIX.length).toLocaleString('en-US')
+  return `To go with recommended, your text can be at most ${room} characters, as the phrase counts too.`
+}
+
+/**
+ * What to show of a reply that was refused, whatever the Run, read afresh, now asks. `drafts` is
+ * the text typed for each round, by the Attempt that asked: `kept` is that of the refused round
+ * where its box is gone from the screen, and null where it is still there or nothing was typed.
+ * Null where no reply was refused.
+ */
+export function refusedReply(
+  dock: AskingDock | null,
+  reply: { error: { message: string } | null; variables?: { attempt_id: number } },
+  drafts: Record<number, string>,
+): { message: string; kept: string | null } | null {
+  if (!reply.error || !reply.variables) return null
+  const round = reply.variables.attempt_id
+  const kept = dock?.attemptId === round ? null : drafts[round]
+  return { message: reply.error.message, kept: kept?.trim() ? kept : null }
+}
+
+/** What **Carry on without answering** sends: the round it leaves unanswered. */
+export function carryOnReply(dock: AskingDock) {
+  return { attempt_id: dock.attemptId, choice: 'carry_on' as const }
+}
+
 type RefChangeSource = { ref: string; old: string | null; new: string | null }
 
 /** One ref's change as the dock lists it: what happened to it, and its old and new value. */
@@ -448,10 +555,8 @@ export function reviewNotice(run: { reached_file_changing_step: boolean }): stri
     : null
 }
 
-const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate']
-
 /** Whether an Attempt's conversation can be Resumed in a Session: only once its Run has ended. */
-export const canResumeAttempt = (runState: string) => !UNFINISHED_RUN_STATES.includes(runState)
+export const canResumeAttempt = (runState: string) => !isUnfinished(runState)
 
 /** The question asked before an Attempt's conversation is Resumed in a Session. */
 export function resumeConfirmation(taskTitle: string, attemptNumber: number): string {

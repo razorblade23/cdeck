@@ -7,9 +7,10 @@
 version: 1
 name: triage
 description: >-
-  Triage the Issue with /triage, which only proposes what it would write. Questions are posted and
-  the Issue is relabelled needs-info. For an Issue ready for an agent you are asked at a Gate to
-  post the brief and implement it; every other outcome only notifies you.
+  Triage the Issue with /triage, which only proposes what it would write. Its questions are asked of
+  you in cdeck; carry on without answering and they are posted and the Issue is relabelled
+  needs-info. For an Issue ready for an agent you are asked at a Gate to post the brief and
+  implement it; every other outcome only notifies you.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
@@ -32,8 +33,10 @@ steps:
     changes_files: false
     grants: [python]
     prompt: |
-      Triage the Issue below. Nobody can answer you during this run.
+      Triage the Issue below. Nobody can answer you while you work.
       Change nothing on GitHub: return what you would have written.
+      If you need information, return needs_info with your questions in `comment`, and give a
+      recommended answer with every question.
 
       {{ issue }}
     output:
@@ -49,6 +52,9 @@ steps:
         comment:
           type: string
           description: Questions, an agent brief or triage notes, ready to post
+    # Questions come to you first. The needs_info case below runs only if you carry on without
+    # answering them.
+    ask: { when: { outcome: [needs_info] }, questions: comment }
 
   - id: route
     type: condition
@@ -106,6 +112,9 @@ steps:
                 prompt: |
                   Implement the Issue below, following the agent brief.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
+                  Nobody can answer you while you work. If you need a decision from the user,
+                  return needs_info with your questions in `summary`, and give a recommended
+                  answer with every question.
 
                   {{ issue }}
 
@@ -115,8 +124,10 @@ steps:
                   type: object
                   required: [outcome, summary]
                   properties:
-                    outcome: { type: string, enum: [done, blocked] }
-                    summary: { type: string }
+                    outcome: { type: string, enum: [done, needs_info, blocked] }
+                    summary: { type: string, description: "What was done, or your questions" }
+                # Carrying on without answering only reaches the Notify step below.
+                ask: { when: { outcome: [needs_info] }, questions: summary }
               - id: report
                 type: notify
                 message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }}"

@@ -13,7 +13,7 @@ type Props = {
   taskId: number
   /** Whether the Task has a Worktree branch to read the Pull request of. */
   hasBranch: boolean
-  /** Whether a Run of a Workflow on the Task is Queued, Running or At a Gate. */
+  /** Whether a Run of a Workflow on the Task is unfinished. */
   unfinishedRun: boolean
 }
 

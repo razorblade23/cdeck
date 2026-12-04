@@ -1,7 +1,7 @@
 /** What the Runs tab shows of a Project's Runs, as pure functions. */
 
 import { duration } from '../duration.ts'
-import { queuedReason, runStateLabel } from './runView.ts'
+import { queuedReason, runListLabel } from './runView.ts'
 
 /** A Run as the server lists a Project's Runs. */
 export type ProjectRunSource = {
@@ -31,13 +31,14 @@ export type RunRow = {
 }
 
 export type RunGroup = {
-  key: 'at_gate' | 'running' | 'queued' | 'finished'
+  key: 'at_gate' | 'asking' | 'running' | 'queued' | 'finished'
   title: string
   rows: RunRow[]
 }
 
 const GROUPS: { key: RunGroup['key']; title: string; states: string[] }[] = [
   { key: 'at_gate', title: 'At a Gate', states: ['at_gate'] },
+  { key: 'asking', title: 'Has questions', states: ['asking'] },
   { key: 'running', title: 'Running', states: ['running'] },
   { key: 'queued', title: 'Queued', states: ['queued'] },
   { key: 'finished', title: 'Finished', states: ['completed', 'failed', 'cancelled'] },
@@ -90,15 +91,16 @@ export function runRow(
     workflowName: run.workflow_name,
     stepKey: run.step_key,
     state: run.state,
-    stateLabel: runStateLabel(run.state),
+    stateLabel: runListLabel(run.state),
     elapsed: duration(end - Date.parse(run.created_at)),
   }
 }
 
 /**
- * The Runs in groups, in the order of the tab: At a Gate, Running, Queued, then finished. A group
- * with none is left out. The server's order holds within a group, which for the Queued is the
- * order they will run; here it is kept by position, in case the list comes in another.
+ * The Runs in groups, in the order of the tab: At a Gate, Has questions (Asking), Running,
+ * Queued, then finished. A group with none is left out. The server's order holds within a group,
+ * which for the Queued is the order they will run; here it is kept by position, in case the list
+ * comes in another.
  */
 export function groupRuns(
   runs: ProjectRunSource[] | undefined,

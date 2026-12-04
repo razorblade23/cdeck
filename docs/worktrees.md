@@ -48,7 +48,7 @@ While the Task has its Worktree, if GitHub already shows an open Pull request fo
 
 The action is hidden for a Project with no GitHub repo. It is disabled, with the reason, when:
 
-- the Task has an unfinished Run (Queued, Running or At a Gate);
+- the Task has an unfinished Run (Queued, Running, At a Gate or Asking);
 - a [cancelled Agent step on the Task is still stopping](workflows/using.md#a-cancelled-step-that-is-still-stopping), as its Agent may still be committing to the branch;
 - the branch has no commits that the default branch lacks, or cdeck can't tell;
 - the Worktree's directory is gone;

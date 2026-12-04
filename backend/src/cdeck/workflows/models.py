@@ -10,14 +10,14 @@ from sqlmodel import Field, SQLModel, col
 
 from cdeck.board.models import utcnow
 
-RunState = Literal["queued", "running", "at_gate", "completed", "failed", "cancelled"]
+RunState = Literal["queued", "running", "at_gate", "asking", "completed", "failed", "cancelled"]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
 WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
-UNFINISHED_RUN_STATES: tuple[RunState, ...] = ("queued", "running", "at_gate")
+UNFINISHED_RUN_STATES: tuple[RunState, ...] = ("queued", "running", "at_gate", "asking")
 
 
 class Run(SQLModel, table=True):
@@ -31,7 +31,7 @@ class Run(SQLModel, table=True):
             "ix_run_one_unfinished_per_task",
             "task_id",
             unique=True,
-            sqlite_where=text("state IN ('queued', 'running', 'at_gate')"),
+            sqlite_where=text("state IN ('queued', 'running', 'at_gate', 'asking')"),
         ),
     )
 
@@ -108,7 +108,7 @@ class Attempt(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     step_id: int = Field(foreign_key="step.id", index=True)
-    number: int  # from 1; a Retry is the next
+    number: int  # from 1; a Retry is the next, and so is an Answer
     state: str = "running"
     reason: str | None = None  # why it failed, as a code, or None
     reset: str | None = None  # when the Plan limit that stopped it resets, as UTC text
@@ -138,6 +138,10 @@ class Attempt(SQLModel, table=True):
     )
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+    # A round of asking (ADR-0021): what this Attempt asked, and the user's Answer to it. Both
+    # None where it did not ask; the Answer is None until there is one.
+    questions: str | None = None
+    answer: str | None = None
 
     def record_facts(self, facts: dict[str, Any]) -> None:
         """Keep what the outcome reports the Agent used. What it does not report stays None."""

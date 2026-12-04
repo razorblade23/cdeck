@@ -2,10 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   acceptOffer,
+  answerReply,
   answerToSend,
+  askingDock,
+  carryOnReply,
+  recommendedReply,
+  recommendedBlocked,
+  refusedReply,
   canResumeAttempt,
   resumeConfirmation,
   attemptFigures,
+  attemptRound,
   cardRunLine,
   describeEvent,
   cancelQuestion,
@@ -379,6 +386,124 @@ test('an Answer is one of the Gate answers, and its note is optional and trimmed
   assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
   assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
   assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
+})
+
+const askingRun = {
+  state: 'asking',
+  asking: { step_key: 'triage', attempt_id: 4, questions: 'What version?\nWhich system?' },
+}
+
+test('an Asking Run pins its questions with their line breaks, and no other Run does', () => {
+  assert.deepEqual(askingDock(askingRun), {
+    stepKey: 'triage',
+    attemptId: 4,
+    questions: 'What version?\nWhich system?',
+  })
+  assert.equal(askingDock({ state: 'running', asking: null }), null)
+  assert.equal(askingDock({ state: 'asking', asking: null }), null)
+  assert.equal(askingDock({ state: 'completed', asking: askingRun.asking }), null)
+})
+
+test('an Answer to questions names their round, and there is none to send while empty', () => {
+  const dock = askingDock(askingRun)!
+  assert.deepEqual(answerReply(dock, '  Version 2.\nLinux. '), {
+    attempt_id: 4,
+    choice: 'answer',
+    text: 'Version 2.\nLinux.',
+  })
+  assert.equal(answerReply(dock, ''), null)
+  assert.equal(answerReply(dock, '  \n '), null)
+})
+
+test('an Attempt that asked has its round, with the Answer once there is one', () => {
+  assert.deepEqual(attemptRound({ questions: 'What version?', answer: 'Version 2.' }), {
+    questions: 'What version?',
+    answer: 'Version 2.',
+  })
+  assert.deepEqual(attemptRound({ questions: 'What version?', answer: null }), {
+    questions: 'What version?',
+    answer: null,
+  })
+  assert.equal(attemptRound({ questions: null, answer: null }), null)
+})
+
+test('a Step whose Answer began no Attempt has no limit fields: Retry takes the file’s', () => {
+  const run = failedRun()
+  run.steps[1].attempts = [
+    { number: 1, limits: { minutes: 30, usd: 9 }, answer: 'Version 2.' } as never,
+  ]
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
+})
+
+test('Go with recommended names the round, with whatever was typed and no need for any', () => {
+  const dock = askingDock(askingRun)!
+  assert.deepEqual(recommendedReply(dock, ''), { attempt_id: 4, choice: 'recommended' })
+  assert.deepEqual(recommendedReply(dock, '  \n '), { attempt_id: 4, choice: 'recommended' })
+  assert.deepEqual(recommendedReply(dock, ' Not on Windows. '), {
+    attempt_id: 4,
+    choice: 'recommended',
+    text: 'Not on Windows.',
+  })
+})
+
+test('Go with recommended takes less text than an Answer, as the phrase counts too', () => {
+  const dock = askingDock(askingRun)!
+  const room = 10_000 - 'Go with recommended\n\n'.length
+  assert.notEqual(recommendedReply(dock, 'a'.repeat(room)), null)
+  assert.equal(recommendedReply(dock, 'a'.repeat(room + 1)), null)
+})
+
+test('a disabled Go with recommended says why, and only when it is the length', () => {
+  const room = 10_000 - 'Go with recommended\n\n'.length
+  assert.equal(recommendedBlocked(askingDock(askingRun)!, ''), null)
+  assert.equal(recommendedBlocked(askingDock(askingRun)!, 'a'.repeat(room)), null)
+  assert.equal(
+    recommendedBlocked(askingDock(askingRun)!, 'a'.repeat(room + 1)),
+    `To go with recommended, your text can be at most ${room.toLocaleString('en-US')} characters, as the phrase counts too.`,
+  )
+})
+
+const refusal = { message: 'These questions have been dealt with.' }
+
+test('there is no refusal to show while no reply was refused', () => {
+  assert.equal(refusedReply(askingDock(askingRun), { error: null }, {}), null)
+  assert.equal(refusedReply(null, { error: null, variables: { attempt_id: 4 } }, {}), null)
+})
+
+test('a refused reply whose round is still on screen leaves the text in its box', () => {
+  const reply = { error: refusal, variables: { attempt_id: 4 } }
+  assert.deepEqual(refusedReply(askingDock(askingRun), reply, { 4: 'Version 2.' }), {
+    message: refusal.message,
+    kept: null,
+  })
+})
+
+test('a refused reply keeps what was typed once its round is gone from the screen', () => {
+  const reply = { error: refusal, variables: { attempt_id: 3 } }
+  const kept = { message: refusal.message, kept: 'Version 2.' }
+  // The Run is no longer Asking, or is Asking new questions.
+  assert.deepEqual(refusedReply(null, reply, { 3: 'Version 2.' }), kept)
+  assert.deepEqual(refusedReply(askingDock(askingRun), reply, { 3: 'Version 2.' }), kept)
+  assert.deepEqual(refusedReply(null, reply, { 3: '  ' }), { message: refusal.message, kept: null })
+  assert.deepEqual(refusedReply(null, reply, {}), { message: refusal.message, kept: null })
+})
+
+test('carrying on without answering names the round and sends no text', () => {
+  assert.deepEqual(carryOnReply(askingDock(askingRun)!), { attempt_id: 4, choice: 'carry_on' })
+})
+
+test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {
+  assert.equal(isUnfinished('asking'), true)
+  assert.equal(canResumeAttempt('asking'), false)
+  assert.equal(runStateLabel('asking'), 'Asking')
+})
+
+test('an Asking Run is an amber banner reading Has questions', () => {
+  assert.deepEqual(cardRunLine(summary('asking')), {
+    runId: 7,
+    tone: 'gate',
+    text: 'Has questions',
+  })
 })
 
 const refsFailedRun = () => {

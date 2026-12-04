@@ -751,7 +751,7 @@ header:has(.phone-sessions-menu) {
   color: var(--danger);
 }
 
-.run-state[data-state='at_gate'] {
+.run-state:is([data-state='at_gate'], [data-state='asking']) {
   color: var(--warning);
 }
 
@@ -815,13 +815,28 @@ header:has(.phone-sessions-menu) {
   overflow-y: auto;
 }
 
-.run-dock[data-kind='gate'] {
+.run-dock:is([data-kind='gate'], [data-kind='asking']) {
   border-top-color: var(--warning);
+}
+
+/* Room for the questions as well as the box they are answered in. */
+.run-dock[data-kind='asking'] {
+  max-height: 70%;
 }
 
 .run-gate-message {
   margin: 0;
   white-space: pre-wrap;
+}
+
+.run-round dt {
+  color: var(--muted);
+}
+
+.run-round dd {
+  margin: 0 0 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .run-warning {

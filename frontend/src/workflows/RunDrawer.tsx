@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useBackToClose } from '../navigation'
 import { useNarrowScreen } from '../layout'
@@ -9,6 +9,7 @@ import {
   useAttemptLog,
   useCancelRun,
   useIssueChange,
+  useReplyToAsking,
   useResumeAttempt,
   useRetry,
   useRun,
@@ -24,13 +25,22 @@ import { ApprovedText } from './DispatchSheet'
 import {
   acceptOffer,
   attemptFigures,
+  attemptRound,
+  retryBaseLimits,
   canResumeAttempt,
   resumeConfirmation,
   cancelledNote,
   cancelQuestion,
   describeEvent,
   reviewNotice,
+  ANSWER_MAX_LENGTH,
+  answerReply,
   answerToSend,
+  askingDock,
+  carryOnReply,
+  recommendedReply,
+  recommendedBlocked,
+  refusedReply,
   failureDock,
   gateDock,
   isUnfinished,
@@ -177,6 +187,7 @@ function RunView({ run }: { run: Run }) {
       </div>
       <FailureDock run={run} />
       <GateDock run={run} />
+      <AskingDockHost run={run} />
     </>
   )
 }
@@ -198,7 +209,7 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   const linked = run.issue_number !== null
   const issue = useRunIssue(run.id, linked)
   const fields = { ...dock.fields, ...edited }
-  const last = run.steps.find((s) => s.key === dock.stepKey)?.attempts.at(-1)?.limits ?? {}
+  const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey))
   const waiting = linked && (!issue.data || issue.isError)
   const approved = issue.data ?? null
 
@@ -342,6 +353,123 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
   )
 }
 
+/**
+ * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
+ * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
+ * answering**, which lets the Step succeed as it stands. Each acts at once and is final. If the
+ * Issue changed since you approved it, a warning says so and does not stop you.
+ */
+function AskingDockHost({ run }: { run: Run }) {
+  const dock = askingDock(run)
+  // Held here, as a refused reply reads the Run afresh, which may replace or remove the dock.
+  const reply = useReplyToAsking(run.id)
+  // By round, so that what was typed for one is never sent for the next.
+  const [drafts, setDrafts] = useState<Record<number, string>>({})
+  const refused = refusedReply(dock, reply, drafts)
+  const refusal = refused && (
+    <>
+      <p role="alert">{refused.message}</p>
+      {refused.kept !== null && (
+        <label className="run-limit">
+          What you typed, which was not sent
+          <textarea rows={3} readOnly value={refused.kept} />
+        </label>
+      )}
+    </>
+  )
+  if (dock) {
+    return (
+      <AskingDockBody
+        key={dock.attemptId}
+        run={run}
+        dock={dock}
+        reply={reply}
+        text={drafts[dock.attemptId] ?? ''}
+        setText={(text) => setDrafts({ ...drafts, [dock.attemptId]: text })}
+        refusal={refusal}
+      />
+    )
+  }
+  return (
+    refusal && (
+      <footer className="run-dock" data-kind="asking" aria-label="Reply refused">
+        {refusal}
+      </footer>
+    )
+  )
+}
+
+function AskingDockBody({
+  run,
+  dock,
+  reply,
+  text,
+  setText,
+  refusal,
+}: {
+  run: Run
+  dock: NonNullable<ReturnType<typeof askingDock>>
+  reply: ReturnType<typeof useReplyToAsking>
+  text: string
+  setText: (text: string) => void
+  refusal: ReactNode
+}) {
+  // Read afresh for each round.
+  const change = useIssueChange(run.id, run.issue_number !== null, dock.attemptId)
+  const sending = answerReply(dock, text)
+  const recommended = recommendedReply(dock, text)
+  const blocked = recommendedBlocked(dock, text)
+  return (
+    <footer className="run-dock" data-kind="asking" aria-label="Asking">
+      <p className="run-gate-message">{dock.questions}</p>
+      {change.data?.changed && (
+        <p className="run-warning" role="status">
+          The Issue has changed since you approved it. You can still answer.
+        </p>
+      )}
+      <form
+        className="run-stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (sending) reply.mutate(sending)
+        }}
+      >
+        <label className="run-limit">
+          Your Answer
+          <textarea
+            rows={6}
+            maxLength={ANSWER_MAX_LENGTH}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+        <div className="run-row">
+          <button type="submit" data-variant="primary" disabled={!sending || reply.isPending}>
+            Answer
+          </button>
+          <button
+            type="button"
+            disabled={!recommended || reply.isPending}
+            onClick={() => recommended && reply.mutate(recommended)}
+          >
+            Go with recommended
+          </button>
+          <button
+            type="button"
+            disabled={reply.isPending}
+            onClick={() => reply.mutate(carryOnReply(dock))}
+          >
+            Carry on without answering
+          </button>
+        </div>
+      </form>
+      {blocked && <p className="muted">{blocked}</p>}
+      <p className="muted">Your choice is final.</p>
+      {refusal}
+    </footer>
+  )
+}
+
 function StepEntry({ run, step }: { run: Run; step: RunStep }) {
   return (
     <li data-state={step.state}>
@@ -378,6 +506,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const [open, setOpen] = useState(attempt.state === 'running')
   const log = useAttemptLog(runId, attempt.id, open)
   const figures = attemptFigures(attempt)
+  const round = attemptRound(attempt)
   const lines = (log.data?.events ?? []).flatMap((event) => describeEvent(event) ?? [])
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -411,6 +540,18 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         </p>
       )}
       {resume.error && <p role="alert">{resume.error.message}</p>}
+      {round && (
+        <dl className="run-round">
+          <dt>Questions</dt>
+          <dd>{round.questions}</dd>
+          {round.answer !== null && (
+            <>
+              <dt>Your Answer</dt>
+              <dd>{round.answer}</dd>
+            </>
+          )}
+        </dl>
+      )}
       <ol className="run-log" aria-label="Log">
         {lines.map((line, index) => (
           <li key={index} data-kind={line.kind}>

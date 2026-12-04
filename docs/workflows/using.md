@@ -2,7 +2,7 @@
 
 A **Workflow** is a file of Steps that cdeck carries out on a Task, and a **Run** is one carrying out of it. This page is about using them in cdeck. To write one, see the [file format](spec.md#workflow-files-adr-0014) and the [example](README.md); the terms are those of the [glossary](../../GLOSSARY.md#workflows).
 
-A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running or At a Gate), and no Run begins on a Task in Done.
+A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running, At a Gate or [Asking](#asking)), and no Run begins on a Task in Done.
 
 ## Dispatch
 
@@ -25,17 +25,18 @@ A Card shows its Task's latest Run, and pressing the line opens the drawer:
 | Run | The Card shows |
 | --- | --- |
 | Queued or Running | The Step it is on, and for a Queued Run what it waits for |
+| [Asking](#asking) | A banner, **Has questions** |
 | At a Gate | A banner, **At a Gate** |
 | Failed | A banner, **Failed** |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
 
 ### In the header
 
-**◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, Failed, or Cancelled by something other than you. It lists them, and each opens its drawer. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
+**◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. It lists them, with an Asking Run as **Has questions**, and each opens its drawer. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
 
 ### Notifications
 
-With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, fails, or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's drawer. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
+With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's drawer. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
 ### Queued Runs
 
@@ -84,6 +85,7 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
 - why it ended, and for one Stopped by Plan limit the reset time if known;
+- for one that [asked](#asking), its questions and your Answer, if you gave one;
 - the log, read-only: what the Agent said, the tools it used and what it was denied;
 - **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox.
 
@@ -99,6 +101,24 @@ A warning, which doesn't stop you, says if the Issue's title, body or Comments n
 
 A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. You can only answer in cdeck, not on GitHub.
 
+## Asking
+
+An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you. The Run is then **Asking**, and the bottom of the drawer shows the questions as plain text, a box for your reply and three buttons, on a wide screen and on a phone:
+
+- **Answer** sends what you typed. It is disabled while the box is empty.
+- **Go with recommended** sends `Go with recommended`, followed by anything you typed, such as an exception. It is always there, whether or not the questions recommend anything: cdeck can't tell.
+- **Carry on without answering** sends nothing, and ignores what you typed. The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as commenting them on the Issue.
+
+Each acts at once, without a confirmation, and **is final**. A press for questions that have since been dealt with, such as on a second device, is refused: the drawer says why and still shows what you typed, so that you can copy it. To drop the Run instead, **Cancel** it. An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included; where your text leaves no room for the phrase, that button is disabled and says so.
+
+As at a Gate, a warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. If they matter, Cancel and Dispatch again.
+
+After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result. Each round's questions and your Answer stay in the [drawer](#the-run-drawer), with the Attempt that asked. A [Retry](#a-run-that-failed) of a later failure keeps every round.
+
+An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. Nothing is written to GitHub because a step asked. Answering keeps the Issue text you approved.
+
+A Run that is Asking shows **Has questions** on its Card, [under **◆ n**](#in-the-header) and on the Runs tab, and is counted on the **Workflows** button. Each time it starts Asking it sends a [Notification](#notifications), which names the Task and does not hold the questions.
+
 ## A Run that failed
 
 The bottom of the drawer shows which Step failed and why.
@@ -107,7 +127,9 @@ The bottom of the drawer shows which Step failed and why.
   - An Agent step that failed before it had an Attempt has no last limit: Retry runs it under the limits in the Run's copy of the Workflow file, with the defaults where that gives none.
   - Such a step has no limit fields, so you can't see or raise its limits in the drawer.
   - Raised limits are kept by the Attempt that runs under them. If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
-- **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing.
+  - A Step that failed after an [Answer](#asking) before its new Attempt began is treated the same: Retry uses the file's limits, not those of the Attempt that asked, and shows no limit fields.
+  - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
+- **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing. If the Step's result also [asks](#asking), the Run is Asking instead.
 
 For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue as it is now, and they are refused if it changes again or is closed. Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy. If the Issue's text can't be read, the dock says why and neither button works.
 
@@ -115,11 +137,11 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 ## The Workflows page
 
-**Workflows** opens it, at `/workflows`. The button is under **More** in the header, or under **Menu** in the phone layout, and carries the number of Runs At a Gate when there are any. **← Board** goes back.
+**Workflows** opens it, at `/workflows`. The button is under **More** in the header, or under **Menu** in the phone layout, and carries the number of Runs At a Gate or Asking when there are any. **← Board** goes back.
 
 | Tab | What it lists |
 | --- | --- |
-| **Runs** | One Project's Runs, grouped: At a Gate, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
+| **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project, read-only: name, description, Projects, whether it is usable (and the error if not) and its [Trigger](#triggers). |
 

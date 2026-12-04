@@ -115,6 +115,29 @@
             "items": { "type": "string" }
           },
           "description": "Output fields and the values that fail the step, such as {outcome: [blocked]}."
+        },
+        "ask": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["when", "questions"],
+          "properties": {
+            "when": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string" }
+              },
+              "description": "Output fields and the values that mean the step is asking, such as {outcome: [needs_info]}. Each field is a required enum of `output`, and each value one of it."
+            },
+            "questions": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The required text field of `output` that holds the questions."
+            }
+          },
+          "description": "When the output means the step has questions only you can answer. The Run is then Asking, and your Answer runs the step again."
         }
       }
     },
