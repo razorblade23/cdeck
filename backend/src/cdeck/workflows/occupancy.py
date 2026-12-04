@@ -1,21 +1,48 @@
-"""Where Agent steps are running, which the rules for Sessions, Worktrees and the engine ask
-about (ADR-0011, ADR-0012). Imports only the models, so that any of them can.
+"""Where Agent steps are running, which the rules for Sessions, Worktrees, Projects and the engine
+ask about (ADR-0011, ADR-0012). Imports only the models and the record of an Attempt, so that any
+of them can.
+
+A cancelled step counts as running until it has stopped, which is when its supervisor has gone.
+That is looked into at each asking, so what it held up is free as soon as it has stopped, whether
+or not the observer has looked since.
 """
+
+from pathlib import Path
 
 from sqlmodel import Session, col, func, select
 
 from cdeck.board.errors import RuleViolation
-from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows import records
+from cdeck.workflows.models import Attempt, Run, Step, StoppingAgent
+
+
+def is_stopping(agent: StoppingAgent) -> bool:
+    """Whether the supervisor of the cancelled step is still there."""
+    return records.supervisor_alive(agent.supervisor_pid, Path(agent.directory))
+
+
+def _any_stopping(db: Session, *where) -> bool:
+    return any(is_stopping(agent) for agent in db.exec(select(StoppingAgent).where(*where)))
 
 
 def running_step_count(db: Session) -> int:
-    """How many Agent steps are running across cdeck."""
+    """How many Agent steps are running across cdeck, those still stopping among them."""
     query = select(func.count()).select_from(Attempt).where(Attempt.state == "running")
-    return db.exec(query).one()
+    stopping = sum(is_stopping(agent) for agent in db.exec(select(StoppingAgent)))
+    return db.exec(query).one() + stopping
 
 
-def has_running_step(db: Session, task_id: int) -> bool:
-    """Whether an Agent step of the Task's Run is running."""
+def has_stopping_step(db: Session, task_id: int) -> bool:
+    """Whether a cancelled Agent step of the Task is still stopping."""
+    return _any_stopping(db, StoppingAgent.task_id == task_id)
+
+
+def project_has_stopping_step(db: Session, project_id: int) -> bool:
+    """Whether a cancelled Agent step of the Project is still stopping, its Task there or not."""
+    return _any_stopping(db, StoppingAgent.project_id == project_id)
+
+
+def _has_attempt_running(db: Session, task_id: int) -> bool:
     query = (
         select(Attempt.id)
         .join(Step, col(Step.id) == Attempt.step_id)
@@ -26,10 +53,16 @@ def has_running_step(db: Session, task_id: int) -> bool:
 
 
 def refuse_while_step_runs(db: Session, task_id: int, what: str) -> None:
-    """Refuse `what` (in words, as in "open a Session") on a Task an Agent step is running on."""
-    if has_running_step(db, task_id):
-        raise RuleViolation(
-            "task_has_step_running",
-            f"An Agent step is running on this Task, so no one can {what} until it ends.",
-            task_id=task_id,
+    """Refuse `what` (in words, as in "open a Session") on a Task an Agent step is running on, or
+    a cancelled one is still stopping on.
+    """
+    if _has_attempt_running(db, task_id):
+        message = f"An Agent step is running on this Task, so no one can {what} until it ends."
+    elif has_stopping_step(db, task_id):
+        message = (
+            f"A cancelled Agent step on this Task is still stopping, so no one can {what} until "
+            "it has."
         )
+    else:
+        return
+    raise RuleViolation("task_has_step_running", message, task_id=task_id)

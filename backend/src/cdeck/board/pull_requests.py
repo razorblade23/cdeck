@@ -14,6 +14,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.github import GitHub, GitHubError
+from cdeck.workflows import occupancy
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.runs import unfinished_task_ids
 
@@ -91,6 +92,7 @@ def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
     repo, branch, worktree = project.github_repo, task.worktree_branch, task.worktree_path
     title, body = task.title, _default_body(db, task)
     has_unfinished_run = task_id in unfinished_task_ids(db)
+    has_stopping_step = occupancy.has_stopping_step(db, task_id)
     db.commit()  # no transaction stays open while GitHub or git is asked
 
     def state(url=None, reason=None, warning=None) -> _Assessment:
@@ -114,6 +116,10 @@ def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
         return state(reason="The Worktree of this Task is gone.")
     if has_unfinished_run:
         return state(reason="This Task has an unfinished Run: wait for it to end.")
+    if has_stopping_step:  # its Agent may still be committing to the branch
+        return state(
+            reason="A cancelled Agent step on this Task is still stopping: wait for it to stop."
+        )
     try:
         ahead = git.commits_ahead_of_default(worktree, branch)
     except GitError as error:

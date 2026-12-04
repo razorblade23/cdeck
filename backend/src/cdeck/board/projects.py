@@ -16,6 +16,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.session_host import SessionHost
 from cdeck.workflows.cancelling import project_has_unfinished_run
+from cdeck.workflows.occupancy import project_has_stopping_step
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -287,13 +288,22 @@ def _ensure_no_live_session(session: Session, host: SessionHost, project_id: int
 
 
 def _ensure_no_unfinished_run(session: Session, project_id: int, what: str) -> None:
+    """Refuse `what` (as in "archive") while a Run of the Project is unfinished, or the Agent
+    step of a cancelled one is still stopping.
+    """
     if project_has_unfinished_run(session, project_id):
-        raise RuleViolation(
-            "project_has_run",
-            f"A Run of a Workflow on one of the Project's Tasks is unfinished. Cancel it, or wait "
-            f"for it to end, before you {what} the Project.",
-            project_id=project_id,
+        message = (
+            "A Run of a Workflow on one of the Project's Tasks is unfinished. Cancel it, or wait "
+            f"for it to end, before you {what} the Project."
         )
+    elif project_has_stopping_step(session, project_id):
+        message = (
+            "A cancelled Agent step in this Project is still stopping. Wait until it has before "
+            f"you {what} the Project."
+        )
+    else:
+        return
+    raise RuleViolation("project_has_run", message, project_id=project_id)
 
 
 def archive_project(session: Session, host: SessionHost, project_id: int) -> Project:

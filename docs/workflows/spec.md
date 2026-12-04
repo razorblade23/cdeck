@@ -47,14 +47,23 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - In a Run, only Issue steps write to GitHub, and a Sync follows each (ADR-0010, ADR-0003). The one other write to GitHub is the draft Pull request that only you open, by hand (ADR-0020; see [Opening a Pull request](../worktrees.md#opening-a-pull-request)).
 - A Run is Queued, Running, At a Gate, Completed, Failed or Cancelled. A failed Step fails the Run, with no "continue on error". Retry carries on a Failed or Cancelled Run, though only a Failed one can be retried so far ([#272](https://github.com/razorblade23/cdeck/issues/272)). Accept is offered only where a Step failed solely because branches or tags changed. Both are by hand and count as Approval. Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).
 - cdeck notifies you when a Run reaches a Gate, fails, or is Cancelled by something other than you, and when a Notify step runs. A Task reaching Done counts as that, even when you moved it; deleting or Dismissing one does not. Following one opens that Run's drawer.
-- A Task reaching Done, or being deleted or Dismissed, Cancels its Run, whether you or Sync did it. A deleted or Dismissed Task's Runs and their logs are removed with it, except a log the supervisor is still writing. A Project with an unfinished Run can't be archived or have its working directory changed.
+- A Task reaching Done, or being deleted or Dismissed, Cancels its Run, whether you or Sync did it. A deleted or Dismissed Task's Runs and their logs are removed with it, except a log the supervisor is still writing. A Project with an unfinished Run, or a cancelled Agent step that is still stopping, can't be archived or have its working directory changed.
 
 ## Agent steps
 
 - The interface, record and supervisor are ADR-0019. Containment, the profile and what a step may reach are ADR-0013. Waiting for a Session or the cap, which Worktree a step uses and the cap itself are ADR-0012; waiting for the Plan limits is ADR-0017. Survival of restarts and storage are ADR-0015.
 - Cost, tokens and Plan limit readings per attempt, the optional hold and Stopped by Plan limit are ADR-0017.
 - A step reached while there is a free place starts at once, ahead of older Queued Runs ([#274](https://github.com/razorblade23/cdeck/issues/274)).
-- Cancel marks the Run and its Attempt Cancelled at once, while the supervisor may still be ending the Agent ([#277](https://github.com/razorblade23/cdeck/issues/277)).
+- Cancel marks the Run, its Step and its Attempt Cancelled at once, while the supervisor may still be ending the Agent. Until the supervisor has gone, also across a restart of cdeck, the step counts as running (ADR-0011, ADR-0012):
+  - opening a Session on the Task, Resume included, and removing its Worktree are refused, saying that the cancelled step is still stopping;
+  - opening a Pull request for the Task is refused too (ADR-0020), while one already open is still linked;
+  - the step keeps its place under the cap;
+  - a new Run on the Task, by Dispatch, Retry or Trigger, is accepted but stays Queued, waiting for the step to stop even where the cap has room, and starts by itself;
+  - the Worktree of a Task in Done is removed once the step has stopped, if the Task is still in Done and the usual rules allow it;
+  - a Task without a Worktree can be deleted or Dismissed at once, its Agent still counting under the cap; with a Worktree that is refused;
+  - the Project can't be archived or have its working directory changed.
+
+  The cancelled Run's Card and drawer have no state or marker of their own for this, and nothing frees the Task sooner.
 - A Retry of a step that failed before it had an Attempt runs it under the default limits, not the file's ([#273](https://github.com/razorblade23/cdeck/issues/273)).
 - A step has no Session state and leaves the Handoff note alone. You can Resume its conversation in a Session only after its Run has ended, after a confirmation (ADR-0011, ADR-0013).
 

@@ -13,7 +13,7 @@ from cdeck.board.models import utcnow
 RunState = Literal["queued", "running", "at_gate", "completed", "failed", "cancelled"]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
-WaitingFor = Literal["cap", "session", "worktree", "plan_limit"]
+WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
@@ -84,8 +84,9 @@ class Step(SQLModel, table=True):
     waiting_limits: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
-    # Of an Agent step waiting to start: what it waits for, `cap`, `session`, `worktree` or
-    # `plan_limit`, and for `plan_limit` when the limit holding it resets, as UTC text.
+    # Of an Agent step waiting to start: what it waits for, `stopping` (a cancelled step of the
+    # Task), `cap`, `session`, `worktree` or `plan_limit`, and for `plan_limit` when the limit
+    # holding it resets, as UTC text.
     waiting_for: str | None = None  # a WaitingFor; SQLModel cannot map a Literal column
     waiting_reset: str | None = None
     # Of an Agent step that failed because branches or tags changed (ADR-0013): each ref's old and
@@ -137,6 +138,20 @@ class Attempt(SQLModel, table=True):
     )
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+
+
+class StoppingAgent(SQLModel, table=True):
+    """The supervisor of a cancelled Attempt. For as long as it lives, the Agent step is stopping
+    and counts as running (ADR-0011, ADR-0012). It is kept apart from the Attempt, which is
+    removed with its Task while the Agent may go on.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(index=True)
+    # None once the Task is gone, as its id is given out again. No foreign key for that reason.
+    task_id: int | None = Field(default=None, index=True)
+    supervisor_pid: int
+    directory: str  # of the Attempt's record, by which its supervisor is told from other processes
 
 
 class OwnLabel(SQLModel, table=True):

@@ -152,8 +152,8 @@ class RunRead(BaseModel):
     trigger_detected_at: datetime | None
     created_at: datetime
     finished_at: datetime | None
-    # Of a Queued Run, what its Agent step waits for: cap, session, worktree or plan_limit, and
-    # for plan_limit when the limit resets; None otherwise.
+    # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree or
+    # plan_limit, and for plan_limit when the limit resets; None otherwise.
     queued_for: WaitingFor | None
     queued_reset: str | None
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.

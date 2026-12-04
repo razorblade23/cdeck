@@ -41,6 +41,7 @@ With [Notifications](../notifications.md#enabling) enabled, a browser is told wh
 
 An Agent step waits, and its Run is **Queued**, while:
 
+- a cancelled Agent step on its Task is [still stopping](#a-cancelled-step-that-is-still-stopping);
 - as many Agent steps are running as [`CDECK_AGENT_STEP_LIMIT`](../setup.md#workflows) allows, 1 by default, across all Projects (Sessions don't count);
 - its Task has a Session, or cdeck can't tell whether it has one;
 - the optional [Plan limit hold](#plan-limits) applies;
@@ -48,13 +49,27 @@ An Agent step waits, and its Run is **Queued**, while:
 
 It then starts by itself. A Run never stops a Session. While a Step is running, you can't open a Session on its Task or remove the Task's Worktree. When a place frees up, the oldest Queued Run that can start goes first, but a Step reached while there is already a free place starts at once, ahead of older Queued Runs.
 
-Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk). A Project with an unfinished Run can't be archived or have its working directory changed.
+Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk). A Project with an unfinished Run, or a cancelled step still stopping, can't be archived or have its working directory changed.
+
+### A cancelled step that is still stopping
+
+Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the Agent can take a while. Until it has stopped, even if cdeck restarts meanwhile, the step counts as running:
+
+- You can't open a Session on its Task, Resume included, or remove the Task's Worktree. cdeck says that the cancelled step is still stopping.
+- You can't [open a Pull request](../worktrees.md#opening-a-pull-request) for the Task, as the Agent may still be committing to its branch. One that is already open is still linked.
+- It keeps its place under the [cap](../setup.md#workflows).
+- A new Run on the Task, by Dispatch, Retry or Trigger, is Queued even if the cap has room, and starts by itself.
+- If the Task is in Done, its Worktree is removed once the step has stopped, on the terms of [removal on Done](../worktrees.md#removal-on-done).
+- A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the cap. One with a Worktree can't be until the step has stopped, and a Sync that would remove it leaves it for a later Sync.
+- The Project can't be archived or have its working directory changed.
+
+The cancelled Run's Card and drawer show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
 
 ## The Run drawer
 
 The drawer opens over the page, at the right edge in a wide window and over the whole screen in the [phone layout](../phone.md#phone-layout).
 
-Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step and leaves what it had done. Below come why a Queued or Cancelled Run is so, and, for a Task with several Runs, a picker of the earlier ones.
+Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, and, for a Task with several Runs, a picker of the earlier ones.
 
 Once the Run has an Attempt, the drawer shows its total cost: the estimated cost of all its Attempts, those before a Retry included, but not of the Task's other Runs.
 

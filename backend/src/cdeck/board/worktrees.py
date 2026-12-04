@@ -128,10 +128,10 @@ def remove_done_worktree(
     task_id: int,
 ) -> None:
     """Try once to remove the Worktree of a Done Task, keeping its branch, as when the Task has
-    entered Done or its Session has ended. Nothing is done for a Task that is not Done or has no
-    Worktree. It is kept while the Task has a live Session, while the Sessions can't be queried,
-    if git refuses, if the Task leaves Done before git is told to remove it, and if it holds
-    unfinished work, which is then marked on the Task.
+    entered Done, its Session has ended or a cancelled Agent step on it has stopped. Nothing is
+    done for a Task that is not Done or has no Worktree. It is kept while the Task has a live
+    Session, while the Sessions can't be queried, if git refuses, if the Task leaves Done before
+    git is told to remove it, and if it holds unfinished work, which is then marked on the Task.
 
     For a request, which this never makes wait for the Project's turn: if that is taken, the
     attempt is left to `remove_done_worktree_in_background`, which calls `changed` if it removes

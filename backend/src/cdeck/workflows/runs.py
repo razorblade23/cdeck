@@ -26,7 +26,13 @@ from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
 from cdeck.board.turns import TurnTaken, project_turn
 from cdeck.board.workflow_listing import project_names, unusable_reason
-from cdeck.board.worktrees import add_worktree, branch_name, needs_new_worktree, session_directory
+from cdeck.board.worktrees import (
+    add_worktree,
+    branch_name,
+    needs_new_worktree,
+    remove_done_worktree,
+    session_directory,
+)
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError
 from cdeck.github import GitHub, GitHubError
@@ -47,6 +53,7 @@ from cdeck.workflows.models import (
     Attempt,
     Run,
     Step,
+    StoppingAgent,
     TriggerFiring,
     TriggerNote,
     WaitingFor,
@@ -594,16 +601,20 @@ class Runs:
 
     def look(self) -> None:
         """Look at every unfinished Run and carry on those whose Step has ended. A Run is carried
-        on however long cdeck was down.
+        on however long cdeck was down. So is what a cancelled step held, once it has stopped.
         """
         records.reap_children()
+        changed = False
+        try:
+            changed = self._release_stopped()
+        except Exception:
+            logger.exception("Looking at the cancelled steps")
         with Session(self._engine) as db:
             run_ids = list(
                 db.exec(
                     in_start_order(select(Run.id).where(col(Run.state).in_(("queued", "running"))))
                 )
             )
-        changed = False
         for run_id in run_ids:
             try:
                 changed |= self._look_at(run_id)
@@ -611,6 +622,22 @@ class Runs:
                 logger.exception("Looking at Run %s", run_id)
         if changed:
             self._changed()
+
+    def _release_stopped(self) -> bool:
+        """Forget the cancelled steps that have stopped, and try to remove the Worktree of each of
+        their Tasks that is Done, which a step still stopping kept. Whether any had stopped.
+        """
+        with Session(self._engine) as db:
+            if db.exec(select(StoppingAgent.id)).first() is None:
+                return False  # without taking the write lock
+            db.rollback()
+            lock_out_other_changes(db)
+            task_ids = cancelling.forget_stopped(db)
+            db.commit()
+            if self._session_host is not None:
+                for task_id in {t for t in task_ids if t is not None}:
+                    remove_done_worktree(db, self._session_host, self._git, self._changed, task_id)
+        return bool(task_ids)
 
     def _look_at(self, run_id: int) -> bool:
         """Carry the Run on if it can be. Whether anything changed."""
@@ -778,15 +805,17 @@ class Runs:
                 raise
 
     def _held_up(self, db: Session, task: Task) -> bool:
-        """Whether an Agent step of the Task has to wait for the cap, for a Session to end or for
-        the Plan limits to fall below the threshold.
+        """Whether an Agent step of the Task has to wait for a cancelled one to stop, for the
+        cap, for a Session to end or for the Plan limits to fall below the threshold.
         """
         return self._held_up_by(db, task) is not None
 
     def _held_up_by(self, db: Session, task: Task) -> tuple[WaitingFor, str | None] | None:
-        """What an Agent step of the Task waits for, `cap`, `session` or `plan_limit`, and for the
-        last when the limit resets (UTC text); None if nothing holds it.
+        """What an Agent step of the Task waits for, `stopping`, `cap`, `session` or `plan_limit`,
+        and for the last when the limit resets (UTC text); None if nothing holds it.
         """
+        if occupancy.has_stopping_step(db, task.id):  # first: the cap may well have room
+            return "stopping", None
         if occupancy.running_step_count(db) >= self._agent_step_limit:
             return "cap", None
         if self._session_host is not None:
@@ -866,9 +895,9 @@ class Runs:
         if waiting is None and changes_files and needs_new_worktree(project, task):
             waiting = ("worktree", None)
         if waiting is not None:
-            # Waits for the cap, for the Task's Session to end, for the Plan limits to fall or
-            # for its Worktree to be made, which the next look at the Run finds; it then starts
-            # by itself (ADR-0012, ADR-0017).
+            # Waits for a cancelled step of the Task to stop, for the cap, for the Task's Session
+            # to end, for the Plan limits to fall or for its Worktree to be made, which the next
+            # look at the Run finds; it then starts by itself (ADR-0012, ADR-0017).
             run.state, step.waiting_limits = "queued", limits
             step.waiting_for, step.waiting_reset = waiting
             return
