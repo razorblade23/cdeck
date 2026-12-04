@@ -13,6 +13,13 @@ const STATE_LABEL: Record<string, string> = {
 /** A Run's state as the glossary names it. */
 export const runStateLabel = (state: string) => STATE_LABEL[state] ?? state
 
+/**
+ * What the Card, the header's list and the Runs tab call a Run's state: an Asking Run "Has
+ * questions", which says what it needs of you, and any other as the glossary names it.
+ */
+export const runListLabel = (state: string) =>
+  state === 'asking' ? 'Has questions' : runStateLabel(state)
+
 type SummarySource = {
   run_id: number
   state: string
@@ -62,7 +69,10 @@ export function queuedReason(
 
 export type CardRunLine = {
   runId: number
-  /** `active` while Queued or Running; `gate` and `failed` are banners; `quiet` is Last Run. */
+  /**
+   * `active` while Queued or Running; `gate` (At a Gate or Asking) and `failed` are banners;
+   * `quiet` is Last Run.
+   */
   tone: 'active' | 'gate' | 'failed' | 'quiet'
   text: string
 }
@@ -82,10 +92,9 @@ export function cardRunLine(run: SummarySource | undefined): CardRunLine | null 
       const why = run.state === 'queued' ? queuedShort(run.queued_for) : null
       return { runId, tone: 'active', text: why ? `${step} · ${why}` : step }
     }
-    case 'asking': // unfinished, so never a Last Run
-      return { runId, tone: 'active', text: runStateLabel(run.state) }
+    case 'asking':
     case 'at_gate':
-      return { runId, tone: 'gate', text: runStateLabel(run.state) }
+      return { runId, tone: 'gate', text: runListLabel(run.state) }
     case 'failed':
       return { runId, tone: 'failed', text: runStateLabel(run.state) }
     default:

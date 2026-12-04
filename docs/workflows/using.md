@@ -25,18 +25,18 @@ A Card shows its Task's latest Run, and pressing the line opens the drawer:
 | Run | The Card shows |
 | --- | --- |
 | Queued or Running | The Step it is on, and for a Queued Run what it waits for |
-| [Asking](#asking) | A line, **Asking** |
+| [Asking](#asking) | A banner, **Has questions** |
 | At a Gate | A banner, **At a Gate** |
 | Failed | A banner, **Failed** |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
 
 ### In the header
 
-**◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, Failed, or Cancelled by something other than you. It lists them, and each opens its drawer. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
+**◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. It lists them, with an Asking Run as **Has questions**, and each opens its drawer. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
 
 ### Notifications
 
-With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, fails, or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's drawer. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
+With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's drawer. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
 ### Queued Runs
 
@@ -108,7 +108,7 @@ The same Step then runs again as a new Attempt, in a new conversation that is gi
 
 An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. Nothing is written to GitHub because a step asked. Answering keeps the Issue text you approved.
 
-An Asking Run is not yet counted under **◆ n** or on the **Workflows** button, is not listed on the Runs tab and sends no Notification ([#303](https://github.com/razorblade23/cdeck/issues/303)): find it on its Card.
+A Run that is Asking shows **Has questions** on its Card, [under **◆ n**](#in-the-header) and on the Runs tab, and is counted on the **Workflows** button. Each time it starts Asking it sends a [Notification](#notifications), which names the Task and does not hold the questions.
 
 ## A Run that failed
 
@@ -126,11 +126,11 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 ## The Workflows page
 
-**Workflows** opens it, at `/workflows`. The button is under **More** in the header, or under **Menu** in the phone layout, and carries the number of Runs At a Gate when there are any. **← Board** goes back.
+**Workflows** opens it, at `/workflows`. The button is under **More** in the header, or under **Menu** in the phone layout, and carries the number of Runs At a Gate or Asking when there are any. **← Board** goes back.
 
 | Tab | What it lists |
 | --- | --- |
-| **Runs** | One Project's Runs, grouped: At a Gate, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
+| **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project, read-only: name, description, Projects, whether it is usable (and the error if not) and its [Trigger](#triggers). |
 

@@ -751,7 +751,7 @@ header:has(.phone-sessions-menu) {
   color: var(--danger);
 }
 
-.run-state[data-state='at_gate'] {
+.run-state:is([data-state='at_gate'], [data-state='asking']) {
   color: var(--warning);
 }
 

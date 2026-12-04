@@ -118,12 +118,12 @@ class RunNeedingYou(BaseModel):
 
 
 def needs_you(run: Run) -> bool:
-    """Whether a Run is At a Gate, Failed, or Cancelled by something other than you. The one place
-    that decides; the frontend only shows the list.
+    """Whether a Run is At a Gate, Asking, Failed, or Cancelled by something other than you. The
+    one place that decides; the frontend only shows the list.
     """
     if run.state == "cancelled":
         return run.cancelled_by != cancelling.USER
-    return run.state in ("at_gate", "failed")
+    return run.state in ("at_gate", "asking", "failed")
 
 
 @router.get("/runs-needing-you", response_model=list[RunNeedingYou])
