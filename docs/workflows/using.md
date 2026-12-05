@@ -202,6 +202,16 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 - Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view. So too for the rare change the editor can't make without harm to the rest of the file.
 - A file that can't be saved here can't be edited in the tree either.
 
+#### Offered values
+
+Typing `{{` in a prompt, a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name. Choosing one writes the whole reference, such as `{{ triage.comment }}`.
+
+- `issue` and `task.title` are always listed.
+- `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases). A reference needs no `enum` or required field.
+- A field whose name a reference can't hold, one with a space, `-` or `.`, say, is not listed.
+- Typing on after `{{` narrows the list. Escape closes it until you type again.
+- The YAML view offers nothing.
+
 #### An Agent step's fields
 
 - **Changes files** is on unless the file says `changes_files: false`. Ticking it removes the key.
