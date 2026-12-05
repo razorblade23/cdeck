@@ -156,7 +156,7 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 
 ## Editing a Workflow file
 
-**Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; [editing a Step in the tree](#editing-a-step) changes that text. You can still edit the files on disk: they are read afresh.
+**Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; editing [a Step](#editing-a-step) or [the settings and Grants](#editing-settings-and-grants) in the tree changes that text. You can still edit the files on disk: they are read afresh.
 
 - The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box.
 - **Save** writes the file. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
@@ -170,7 +170,7 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 
 ### The Step tree
 
-The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Notify steps, Gates and Issue steps [can be edited here](#editing-a-step); change anything else in the YAML view.
+The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Notify steps, Gates and Issue steps [can be edited here](#editing-a-step), as can [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
 
 - Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; the labels an Issue step adds and removes and its comment; a Notify step's message; a Gate's message and answers.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
@@ -198,6 +198,24 @@ Tap the card of a Notify step, Gate or Issue step to open it in a panel at the s
 - Emptying an Issue step's comment, or removing the last label of one of its lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
 - Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view. So too for the rare change the editor can't make without harm to the rest of the file.
 - A file that can't be saved here can't be edited in the tree either.
+
+#### Editing settings and Grants
+
+**Settings and Grants**, above the tree, opens them in the same panel or sheet as a Step. What you change there is written to the text as [a Step's fields](#editing-a-step) are, and saved the same way, with the same check, version check and [confirmation](spec.md#triggers-adr-0018).
+
+| Part | What you can edit |
+| --- | --- |
+| Workflow | its name, description and Projects, which are ticked among your Projects |
+| Trigger | add or remove it, its label, and whether it is enabled |
+| Grants | define, rename and remove them; each one's domains, read paths, web tools, Unix sockets and command timeout in minutes |
+
+- A Project the file names that isn't in the list, such as an archived one, is shown ticked after the others. To name it again once unticked, use the YAML view.
+- A key the file didn't have is put where the [format](spec.md#workflow-files-adr-0014) lists it, so a new name or Trigger doesn't land below the Steps.
+- Emptying the name or description removes the key, as does emptying the command timeout, removing a Grant's last domain or read path, or unticking web tools or Unix sockets. Enabling a Trigger removes `enabled: false`. Removing the last Grant removes `grants`.
+- A command timeout that isn't a number stays in its field and out of the file.
+- A Grant is renamed as you leave its name field or press Enter. A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
+- Renaming or removing a Grant leaves the Steps that name it as they are. The check then says the file is invalid until you change them, in the YAML view.
+- A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view. The same goes for what an anchor or alias has a part in.
 
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
 >

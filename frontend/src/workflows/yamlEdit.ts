@@ -434,8 +434,37 @@ function overwrite(
   return splice(written, at, at, kept.map((c) => `\n${' '.repeat(indent)}${c}`).join(''))
 }
 
-/** Add an item, `key: value` or a value of a list, to a mapping or list that is written. */
-function add(text: string, holder: CollectionNode, index: number, key: string | null, value: Value) {
+/** The keys of a Workflow file, in the order the format has them. */
+const FILE_KEYS = ['version', 'name', 'description', 'projects', 'trigger', 'grants', 'steps']
+
+/**
+ * Where among the file's own keys a new one goes: after the last that comes before it in the
+ * format, or else before the first that comes after it.
+ */
+function filePlace(holder: CollectionNode, key: string): { index: number; follow: boolean } {
+  const rank = FILE_KEYS.indexOf(key)
+  const ranks = (holder.items as PairLike[]).map((pair) => FILE_KEYS.indexOf(String(keyOf(pair))))
+  if (rank >= 0) {
+    const before = ranks.findLastIndex((other) => other >= 0 && other < rank)
+    if (before >= 0) return { index: before + 1, follow: true }
+    const later = ranks.findIndex((other) => other > rank)
+    if (later >= 0) return { index: later, follow: false }
+  }
+  return { index: holder.items.length, follow: false }
+}
+
+/**
+ * Add an item, `key: value` or a value of a list, to a mapping or list that is written. It goes
+ * before the item at `index`, or with `follow` right after the one before that.
+ */
+function add(
+  text: string,
+  holder: CollectionNode,
+  index: number,
+  key: string | null,
+  value: Value,
+  follow = false,
+) {
   const count = holder.items.length
   if (holder.flow) {
     const written =
@@ -454,7 +483,7 @@ function add(text: string, holder: CollectionNode, index: number, key: string | 
   const indent = column(text, itemStart(holder, 0))
   const written =
     ' '.repeat(indent) + (key === null ? listItem(value, indent) : entry(key, value, indent))
-  if (index < count) {
+  if (index < count && !follow) {
     let at = lineStart(text, itemStart(holder, index))
     // Comment lines above an item are about it, so the new one goes above them.
     while (at > 0 && text.slice(lineStart(text, at - 1), at).trim().startsWith('#')) {
@@ -462,7 +491,7 @@ function add(text: string, holder: CollectionNode, index: number, key: string | 
     }
     return splice(text, at, at, `${written}\n`)
   }
-  const at = lineEnd(text, itemEnd(text, holder, count - 1))
+  const at = lineEnd(text, itemEnd(text, holder, (follow ? index : count) - 1))
   return splice(text, at, at, `\n${written}`)
 }
 
@@ -594,9 +623,13 @@ function set(text: string, path: Path, value: Value): string {
     const [key, ...rest] = missing
     const added = nest(rest, value)
     const holder = node as unknown as CollectionNode
+    const place =
+      steps.length === 0
+        ? filePlace(holder, String(key))
+        : { index: holder.items.length, follow: false }
     return checked(
       text,
-      add(text, holder, holder.items.length, String(key), added),
+      add(text, holder, place.index, String(key), added, place.follow),
       (whole) => {
         at(whole, path.slice(0, steps.length))[String(key)] = added
       },

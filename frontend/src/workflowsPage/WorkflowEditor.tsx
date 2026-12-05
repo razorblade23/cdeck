@@ -6,6 +6,7 @@ import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
 import { type Path, readStepTree, stepAt } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
+import { SettingsPanel } from './SettingsPanel'
 import { StepPanel } from './StepPanel'
 import { StepTree } from './StepTree'
 
@@ -65,6 +66,7 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
   const [openPath, setOpenPath] = useState<Path | null>(null)
   const openStep =
     view === 'tree' && reading.tree && openPath ? stepAt(reading.tree, openPath) : null
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const dirty = text !== saved.text
   useLeaveGuard(dirty)
   const check = useWorkflowCheck(file.id, text, editable)
@@ -117,6 +119,7 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
                 disabled={v.key === 'tree' && !reading.tree}
                 onClick={() => {
                   setOpenPath(null)
+                  setSettingsOpen(false)
                   setChosen(v.key)
                 }}
               >
@@ -127,14 +130,39 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
           {reading.reason !== null && (
             <p className="workflow-check muted">No tree view: {reading.reason}</p>
           )}
+          {view === 'tree' && editable && (
+            <button
+              type="button"
+              className="workflow-settings"
+              aria-expanded={settingsOpen}
+              onClick={() => {
+                setOpenPath(null)
+                setSettingsOpen(true)
+              }}
+            >
+              Settings and Grants
+            </button>
+          )}
           {view === 'tree' && reading.tree && (
             <StepTree
               list={reading.tree}
               opening={
                 editable
-                  ? { open: openStep, onOpen: (step) => setOpenPath(step.path) }
+                  ? {
+                      open: openStep,
+                      onOpen: (step) => {
+                        setSettingsOpen(false)
+                        setOpenPath(step.path)
+                      },
+                    }
                   : undefined
               }
+            />
+          )}
+          {view === 'tree' && settingsOpen && (
+            <SettingsPanel
+              source={{ text, change, readOnly: save.isPending }}
+              onClose={() => setSettingsOpen(false)}
             />
           )}
           {openStep && (
