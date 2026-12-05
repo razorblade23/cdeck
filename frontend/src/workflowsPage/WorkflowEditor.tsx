@@ -4,8 +4,10 @@ import { STAY, useBackToClose } from '../navigation'
 import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
-import { type Path, readStepTree, stepAt } from '../workflows/stepTree'
+import { addStep } from '../workflows/stepOps'
+import { isLast, type Path, readStepTree, stepAt } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
+import type { Reshape } from './StepActions'
 import { StepPanel } from './StepPanel'
 import { StepTree } from './StepTree'
 
@@ -76,6 +78,15 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
     setRefusal(null)
   }
 
+  /** A change to the Steps themselves, after which another Step may be the one to have open. */
+  const reshape: Reshape = (shaped) => {
+    if (shaped.text !== null) {
+      change(shaped.text)
+      setOpenPath(shaped.open)
+    }
+    return shaped.reason
+  }
+
   const send = (consent: SaveConsent) => {
     setRefusal(null)
     save.mutate(
@@ -132,7 +143,13 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
               list={reading.tree}
               opening={
                 editable
-                  ? { open: openStep, onOpen: (step) => setOpenPath(step.path) }
+                  ? {
+                      open: openStep,
+                      onOpen: (step) => setOpenPath(step.path),
+                      onAdd: (list, kind) =>
+                        reshape(addStep(text, list.path, list.steps.length, kind)),
+                      readOnly: save.isPending,
+                    }
                   : undefined
               }
             />
@@ -141,6 +158,8 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
             <StepPanel
               step={openStep}
               source={{ text, change, readOnly: save.isPending }}
+              last={isLast(reading.tree!, openStep.path)}
+              reshape={reshape}
               onClose={() => setOpenPath(null)}
             />
           )}

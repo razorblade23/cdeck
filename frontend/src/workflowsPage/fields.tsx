@@ -2,37 +2,13 @@
  * The fields of the editor's panel. Each shows what the file's text says and writes what you type
  * back into it, so the text is the only draft there is.
  */
-import { useId, useRef, useState } from 'react'
-import { addItem, removeItem, setText, typed, type Typing } from '../workflows/fieldEdits'
-import { type Edit, editYaml, type Path, whyNotEditable } from '../workflows/yamlEdit'
+import { useId } from 'react'
+import { addItem, removeItem, setText } from '../workflows/fieldEdits'
+import { type Path, whyNotEditable } from '../workflows/yamlEdit'
+import { useFieldEdits } from './useFieldEdits'
 
 /** The file's text as you have it, and the way to change it. */
 export type Source = { text: string; change: (text: string) => void; readOnly: boolean }
-
-/** Make edits from one field, keeping why one was refused. */
-function useFieldEdits(source: Source) {
-  const held = useRef<Typing | null>(null)
-  const [reason, setReason] = useState<string | null>(null)
-  return {
-    reason,
-    /** A keystroke. */
-    type(edit: Edit) {
-      held.current = typed(held.current, source.text, edit)
-      setReason(held.current.reason)
-      if (held.current.made !== source.text) source.change(held.current.made)
-    },
-    /** A change made at once, such as by a button. */
-    make(edit: Edit) {
-      const result = editYaml(source.text, edit)
-      setReason(result.reason)
-      if (result.text !== null) source.change(result.text)
-    },
-    /** You have left the field: what you type next is a change of its own. */
-    done() {
-      held.current = null
-    },
-  }
-}
 
 type TextProps = {
   source: Source

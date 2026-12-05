@@ -66,6 +66,10 @@ export function stepAt(list: StepList, path: Path): TreeStep | null {
   return null
 }
 
+/** Whether no Step follows the one at `path` in its list. */
+export const isLast = (tree: StepList, path: Path): boolean =>
+  stepAt(tree, [...path.slice(0, -1), (path.at(-1) as number) + 1]) === null
+
 /** Why there is no tree; the message is for you. */
 class Unreadable extends Error {}
 
