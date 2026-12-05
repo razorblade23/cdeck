@@ -10,8 +10,13 @@ export const setText = (path: Path, value: string, optional: boolean): Edit =>
 /** Add an empty item, to be filled in, to the list at `path`. */
 export const addItem = (path: Path): Edit => ({ op: 'insert', path, value: '' })
 
-/** Take an item from a list of `count`. An `optional` list goes with its last item. */
-export const removeItem = (path: Path, index: number, count: number, optional: boolean): Edit => ({
+/** Take an item from a list or mapping of `count`. An `optional` one goes with its last item. */
+export const removeItem = (
+  path: Path,
+  index: number | string,
+  count: number,
+  optional: boolean,
+): Edit => ({
   op: 'remove',
   path: count === 1 && optional ? path : [...path, index],
 })
