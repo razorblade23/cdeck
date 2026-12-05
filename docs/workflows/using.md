@@ -150,7 +150,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 | --- | --- |
 | **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
-| **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. |
+| **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
 Runs and Queue have a Project picker. The cap on Agent steps counts all Projects, so a Project's Queue can wait on another's Run. Pressing a Run opens its drawer.
 
@@ -164,7 +164,7 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 - The text box is never refreshed behind your back.
 - With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, **← Board**, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
 - A save keeps the file's name and extension, writes through a symlink to its target, and keeps CRLF line endings where the file has them.
-- A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: rename it on disk. A file that isn't UTF-8 text can't be edited here.
+- A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: [rename it](#creating-renaming-duplicating-and-deleting) first. A file that isn't UTF-8 text can't be edited here.
 
 A Run keeps the copy of the file it began with, so saving changes nothing about Runs already begun.
 
@@ -175,6 +175,19 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 > - `domains` naming the machine's tailnet IP with `tailscale serve` on: probably reachable (inferred).
 > - `web_tools: true`: WebFetch may read, though not write, through the tailnet HTTPS name (inferred).
 > - A bare `*` domain: untested.
+
+## Creating, renaming, duplicating and deleting
+
+**New Workflow** on the **Workflows** tab asks for a file name, without `.yaml`, and the Projects. It writes a minimal valid file, of one Notify step, and opens it. **Rename**, **Duplicate** and **Delete** are on an open file.
+
+- **Rename** changes the file name, which is the Workflow's id. The extension stays. Use it also to fix a name that isn't allowed.
+- **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash. The `name:` in the file is copied too, so change it to tell the two apart in the list. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
+- **Delete** asks first. There is no undo.
+- A name that isn't allowed, or is taken by a `.yaml` or `.yml` file, is refused: nothing is written over.
+- A rename or deletion is refused if the file has changed on disk since you opened it; **Reload**, then try again.
+- With unsaved changes you are asked before any of the three loses them.
+- Of a file that is a symlink, the link is renamed or deleted, not the file it points to.
+- Runs already begun are not affected.
 
 ## Triggers
 

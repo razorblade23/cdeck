@@ -5,9 +5,19 @@ import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workf
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
+import { FileActions } from './FileActions'
 
 /** One Workflow file opened from the Workflows tab, to edit and save. */
-export function WorkflowEditor({ id, onClose }: { id: string; onClose: () => void }) {
+export function WorkflowEditor({
+  id,
+  onOpen,
+  onClose,
+}: {
+  id: string
+  /** Show another file instead, as after a rename. */
+  onOpen: (id: string) => void
+  onClose: () => void
+}) {
   const file = useWorkflowFile(id)
   // Each reload begins the draft afresh.
   const [reading, setReading] = useState(0)
@@ -27,6 +37,8 @@ export function WorkflowEditor({ id, onClose }: { id: string; onClose: () => voi
         <Draft
           key={reading}
           file={file.data}
+          onOpen={onOpen}
+          onClose={onClose}
           onReload={async () => {
             await file.refetch({ throwOnError: true })
             setReading((n) => n + 1)
@@ -42,7 +54,17 @@ export function WorkflowEditor({ id, onClose }: { id: string; onClose: () => voi
 }
 
 /** The text as you have it, against the file as it was last read or saved. */
-function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise<void> }) {
+function Draft({
+  file,
+  onOpen,
+  onClose,
+  onReload,
+}: {
+  file: WorkflowFile
+  onOpen: (id: string) => void
+  onClose: () => void
+  onReload: () => Promise<void>
+}) {
   const [saved, setSaved] = useState({ text: file.text ?? '', version: file.version })
   const [text, setText] = useState(saved.text)
   const [refusal, setRefusal] = useState<SaveRefusal | null>(null)
@@ -71,6 +93,15 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
 
   return (
     <>
+      <FileActions
+        file={file}
+        version={saved.version}
+        dirty={dirty}
+        disabled={save.isPending}
+        onOpen={onOpen}
+        onClose={onClose}
+        onReload={reload}
+      />
       {!editable && <p role="alert">{file.unsaveable_reason}</p>}
       {editable && (
         <p className="workflow-check" aria-live="polite">

@@ -1,15 +1,38 @@
 import { useState } from 'react'
 import { useAllWorkflows } from '../workflows/api'
 import { workflowRow } from '../workflows/workflowRows'
+import { NewWorkflowDialog } from './FileDialogs'
 import { WorkflowEditor } from './WorkflowEditor'
 
 /** Every Workflow file, whatever the Project, or the one of them opened to be edited. */
 export function WorkflowsTab() {
   const [openId, setOpenId] = useState<string | null>(null)
   if (openId !== null) {
-    return <WorkflowEditor key={openId} id={openId} onClose={() => setOpenId(null)} />
+    return (
+      <WorkflowEditor
+        key={openId}
+        id={openId}
+        onOpen={setOpenId}
+        onClose={() => setOpenId(null)}
+      />
+    )
   }
-  return <WorkflowList onOpen={setOpenId} />
+  return (
+    <div className="workflow-list">
+      <NewWorkflow onCreated={setOpenId} />
+      <WorkflowList onOpen={setOpenId} />
+    </div>
+  )
+}
+
+function NewWorkflow({ onCreated }: { onCreated: (id: string) => void }) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <>
+      <button onClick={() => setAsking(true)}>New Workflow</button>
+      {asking && <NewWorkflowDialog onCreated={onCreated} onCancel={() => setAsking(false)} />}
+    </>
+  )
 }
 
 /**
