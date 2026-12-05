@@ -71,7 +71,7 @@ A running Card, in the Now strip too, the Task panel and each entry of the **Ses
 | --- | --- |
 | **Working** | Claude Code is busy with a prompt, with subagents it launched that are still running or waiting on background work they started, or with a `/compact` of yours. |
 | **Needs input** | Claude Code can't go on without you: a permission prompt, a question, a plan awaiting your approval or an MCP server's request for input is unanswered, even if other work continues, or a turn has failed, such as on a rate limit, billing or server error. |
-| **Ready** | A turn has ended with no subagent still running and no background work of a subagent's still going, a `/compact` of yours has finished, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
+| **Ready** | A turn has ended with no subagent still running and no background work of a subagent's still going, a `/compact` of yours has finished with no work of subagents going, or a conversation has just been started, resumed or cleared, and Claude Code awaits your next prompt. |
 
 Each state has its own colour, wherever it is shown: **Working** is blue, **Ready** green, and **Needs input** a filled amber label, to stand out. Green only ever means **Ready**.
 
@@ -86,7 +86,7 @@ Subagents, background work and compaction count like this:
 - A subagent that starts or resumes puts the Session to **Working**, even after the main agent's turn has ended, though not while something needs your input.
 - The main agent's own background shells, such as a dev server, and its monitors don't count, nor do scheduled prompts: a turn that leaves only those behind reads **Ready**.
 - The agents Claude Code runs for its own ends are ignored.
-- `/compact` reads **Working** until it has finished, then **Ready**. It clears a failed turn and the main agent's prompts, though not a subagent's, which keeps the Session in **Needs input**. Automatic compaction clears nothing and leaves the state as it is.
+- `/compact` reads **Working** until it has finished, then **Ready**. It stays **Working** instead if a subagent, or a background shell or monitor a subagent started, was still going when it began, or started during it, even one that has ended since. A turn of the main agent's that ends with none left reads **Ready** as usual, and if it ends during the `/compact`, so does the `/compact`. It clears a failed turn and the main agent's prompts, though not a subagent's, which keeps the Session in **Needs input**. Automatic compaction clears nothing and leaves the state as it is.
 
 **Needs input** lasts until nothing waits for you any more, and then the Session reads Working or Ready again:
 
@@ -104,6 +104,7 @@ Claude Code doesn't report everything, so a few cases mislead:
 - A sandboxed command's request to reach the network shows only after about six seconds without your typing, as Claude Code reports it no sooner.
 - A background shell or persistent monitor a subagent started that never ends, such as a dev server, keeps the Session **Working**, even after that subagent has finished. The Session then gets no Notification and isn't counted as [waiting on you](#waiting-on-you).
 - If a subagent's background work ends and Claude Code reports nothing after it, or a resumed subagent finishes with no turn of the main agent's following, the Session stays **Working** until the main agent's next turn ends, and no Notification is sent.
+- If a subagent, or its background work, ends without Claude Code reporting it, as an interrupted subagent may, a `/compact` of yours still reads **Working** once it has finished, and stays so until a turn of the main agent's ends. Another subagent finishing doesn't change that, though what it reports may show the leftover to be over, so that a later `/compact` reads **Ready**.
 
 There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on Claude's tmux pane, so that it moves with it, and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, not follow a `/compact`, or read **Ready** while a resumed subagent works.
 
