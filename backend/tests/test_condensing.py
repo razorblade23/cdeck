@@ -222,9 +222,11 @@ def test_a_call_that_takes_too_long_fails_and_all_it_started_is_ended(tmp_path: 
             )
 
         assert not isinstance(raised.value, CondensingUnfinished)
-        assert time.monotonic() - began < timeout_seconds + 9
+        assert timeout_seconds <= time.monotonic() - began < timeout_seconds + 9
         if (tmp_path / "stand-in" / "pids").exists():
             break
+    else:
+        pytest.fail("every call timed out before the stand-in had written its pids file")
 
     all_gone(tmp_path)
 
