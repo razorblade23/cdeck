@@ -15,11 +15,12 @@ export function useFieldEdits(source: Source) {
       setReason(held.current.reason)
       if (held.current.made !== source.text) source.change(held.current.made)
     },
-    /** A change made at once, such as by a button. */
+    /** A change made at once, such as by a button; true where it was made. */
     make(...edits: Edit[]) {
       const result = editYaml(source.text, ...edits)
       setReason(result.reason)
       if (result.text !== null && result.text !== source.text) source.change(result.text)
+      return result.text !== null
     },
     /** You have left the field: what you type next is a change of its own. */
     done() {
