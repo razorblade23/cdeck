@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from helpers import live_ids, moved
 from httpx2 import Response
 from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 from test_projects import make_project
 from test_resume import resume, resumed
@@ -226,6 +227,136 @@ def test_a_task_deleted_during_the_launch_leaves_no_new_worktree(
     assert live_ids(session_host) == []
     assert git.worktrees == {}
     assert git.branches == {}
+
+
+def test_a_failed_opening_leaves_the_session_of_a_new_task_that_has_the_tasks_id(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    tmp_path: Path,
+) -> None:
+    elsewhere = make_project(client, tmp_path, "other")["id"]
+    task = make_task(client, project["id"])
+
+    def pass_the_id_on() -> None:
+        client.delete(f"/api/tasks/{task['id']}", params={"stop_session": True}).raise_for_status()
+        assert make_task(client, elsewhere, "new")["id"] == task["id"]
+        started(client, task["id"])
+
+    session_host.after_launch = pass_the_id_on
+
+    response = start(client, task["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (404, "task_not_found")
+    assert live_ids(session_host) == [task["id"]]  # the new Task's
+    assert git.worktrees == {}
+
+
+def test_a_failed_opening_of_a_deleted_task_whose_id_is_unused_stops_its_session(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = make_task(client, project["id"])
+
+    def delete_and_stay_live() -> None:
+        client.delete(f"/api/tasks/{task['id']}", params={"stop_session": True}).raise_for_status()
+        session_host.open(task["id"])  # as one the deletion did not end
+
+    session_host.after_launch = delete_and_stay_live
+
+    assert start(client, task["id"]).status_code == 404
+
+    assert live_ids(session_host) == []
+    assert git.worktrees == {}
+
+
+def test_a_failed_opening_of_a_task_that_still_exists_stops_its_session(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = make_task(client, project["id"])
+
+    def archive_and_stay_live() -> None:
+        session_host.end(task["id"])  # archiving is refused while it is live
+        client.post(f"/api/projects/{project['id']}/archive").raise_for_status()
+        session_host.open(task["id"])
+
+    session_host.after_launch = archive_and_stay_live
+
+    response = start(client, task["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "project_archived")
+    assert live_ids(session_host) == []
+    assert git.worktrees == {}
+
+
+def stop_taking_the_write_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the board's Session rules get the database's write lock no more."""
+
+    def locked(_: Session) -> None:
+        raise OperationalError("UPDATE project", {}, Exception("database is locked"))
+
+    monkeypatch.setattr("cdeck.board.sessions.lock_out_other_changes", locked)
+
+
+@pytest.mark.parametrize("id_passed_on", [False, True], ids=["same Task", "id passed on"])
+def test_a_failed_opening_that_cannot_lock_the_database_stops_only_its_own_session(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    id_passed_on: bool,
+) -> None:
+    elsewhere = make_project(client, tmp_path, "other")["id"]
+    task = make_task(client, project["id"])
+
+    def after_launch() -> None:
+        if id_passed_on:
+            client.delete(
+                f"/api/tasks/{task['id']}", params={"stop_session": True}
+            ).raise_for_status()
+            assert make_task(client, elsewhere, "new")["id"] == task["id"]
+            started(client, task["id"])
+        stop_taking_the_write_lock(monkeypatch)
+
+    session_host.after_launch = after_launch
+
+    with pytest.raises(OperationalError):
+        start(client, task["id"])
+
+    assert live_ids(session_host) == ([task["id"]] if id_passed_on else [])
+    assert git.worktrees == {}
+    assert git.branches == {}
+
+
+def test_a_failed_opening_that_cannot_read_the_task_leaves_the_session_and_worktree(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = make_task(client, project["id"])
+
+    def unreadable(_: object) -> None:
+        raise OperationalError("SELECT", {}, Exception("database is locked"))
+
+    def after_launch() -> None:
+        stop_taking_the_write_lock(monkeypatch)
+        event.listen(Session, "do_orm_execute", unreadable)
+
+    session_host.after_launch = after_launch
+
+    try:
+        with pytest.raises(OperationalError):
+            start(client, task["id"])
+    finally:
+        event.remove(Session, "do_orm_execute", unreadable)
+
+    [made] = git.added
+    assert live_ids(session_host) == [task["id"]]
+    assert Path(made.path).is_dir()
 
 
 class Interrupted(BaseException):

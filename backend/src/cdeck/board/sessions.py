@@ -583,7 +583,8 @@ def _open_session(
     the WIP limit can't refuse the request afterwards. A board change made meanwhile wins: a Task
     that has left its Column stays where it was moved, with its Session, and the request moves and
     swaps nothing. A Task that was deleted, or whose Project was archived, has its new Session
-    stopped and the request refused.
+    stopped and the request refused. A request that fails never stops the Session of a later Task
+    given the id of a deleted one.
 
     Once the turn is over, whether or not the request succeeds, the Worktree of each Done Task
     whose Session it stopped, or that its Swap sent to Done, is removed if it can be (see
@@ -661,7 +662,7 @@ def _open_session(
                     raise _launch_failed(str(error), error.output) from error
                 except BaseException:  # anything else may leave one
                     give_up_lock()  # if the Session never opened, to take the lock anew
-                    if not _stop_after_broken_launch(db, host, task_id, identity):
+                    if not _stop_after_failed_opening(db, host, task_id, identity):
                         worktree.leave()
                     raise
             finally:
@@ -692,10 +693,8 @@ def _open_session(
                 if adopted is not None:
                     worktree.keep()  # the Task's now
             except BaseException:  # an interrupt too must not leave the Session running
-                # Under the write lock still, so no other request can be opening a Session.
-                if not _stop_unwanted(host, task_id):
+                if not _stop_after_failed_opening(db, host, task_id, identity):
                     worktree.leave()
-                db.rollback()
                 raise
         finally:
             if hold is not None:
@@ -769,27 +768,35 @@ def _roll_back_and_store(db: Session, unstored: dict[int, str]) -> None:
         logger.exception("Could not store the conversations of the stopped Sessions")
 
 
-def _stop_after_broken_launch(
+def _stop_after_failed_opening(
     db: Session, host: SessionHost, task_id: int, identity: TaskIdentity
 ) -> bool:
-    """Stop whatever Session a launch left that ended in a way the Session host doesn't answer
-    for. Returns False if it may still be running. Never raises an `Exception`, as what ended the
-    launch is to be reported.
+    """Stop whatever Session an opening left that failed once it may have launched one, in a way
+    the Session host doesn't answer for. Returns False if it may still be running. Never raises an
+    `Exception`, as what made the opening fail is to be reported.
 
     The caller has the Project's turn, so no other request can have opened a Session for the Task.
     If its id has passed to a new Task, the Task was deleted, which ended this Session, and one
-    there is now is the new Task's, and is left.
+    there is now is the new Task's, and is left. That is read under the write lock, or without it
+    if it can't be taken, as the Session is not to be left running for want of it.
     """
     try:
-        lock_out_other_changes(db)  # no Task can get the id, and so a Session, meanwhile
+        db.rollback()  # what failed may have left a transaction that can't be gone on with
+        try:
+            lock_out_other_changes(db)  # no Task can get the id, and so a Session, meanwhile
+        except Exception:
+            logger.warning(
+                "Could not lock the database before stopping the Session of Task %s",
+                task_id,
+                exc_info=True,
+            )
+            db.rollback()
         task = db.get(Task, task_id)
         if task is not None and not is_same_task(task, identity):
             return True
         return _stop_unwanted(host, task_id)
     except Exception:
-        logger.exception(
-            "Could not stop the Session of Task %s after its launch broke off", task_id
-        )
+        logger.exception("Could not stop the Session of Task %s after its request failed", task_id)
         return False
     finally:
         db.rollback()
