@@ -924,3 +924,45 @@ header:has(.phone-sessions-menu) {
 .workflow-trigger[data-state='disabled'] {
   color: var(--muted);
 }
+
+.workflow-card > button {
+  justify-self: start;
+  margin-top: 0.4rem;
+}
+
+/* One Workflow file being edited: nothing in it is wider than the page. */
+.workflow-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.workflow-check {
+  margin: 0;
+}
+
+/* The YAML as plain text, whose long lines wrap. */
+.workflow-source {
+  width: 100%;
+  height: 60dvh;
+  resize: vertical;
+  padding: 0.5rem;
+  background: var(--field-bg);
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  tab-size: 2;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  /* Smaller text in a field makes a phone zoom in on it. */
+  .workflow-source {
+    font-size: 1rem;
+  }
+
+  .workflow-card > button,
+  .workflow-editor button {
+    min-height: 2.75rem;
+  }
+}

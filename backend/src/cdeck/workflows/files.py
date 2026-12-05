@@ -80,16 +80,23 @@ def schema() -> dict[str, Any]:
 
 def read_all(project_names: Collection[str], read_paths: ReadPathPolicy) -> list[WorkflowFile]:
     """Every Workflow file, in order of file name, read now."""
+    ordered = sorted(listed_paths().values(), key=lambda p: p.name)
+    return [read_path(p, project_names, read_paths) for p in ordered]
+
+
+def listed_paths() -> dict[str, Path]:
+    """The path of every Workflow file there is to list, by the id it is listed under, which for a
+    badly named file is one `read` refuses.
+    """
     directory = workflows_directory()
     if not directory.is_dir():
-        return []
+        return {}
     paths: dict[str, Path] = {}
     for extension in EXTENSIONS:  # `.yaml` first, so that it wins over a `.yml` of the same id
         for p in directory.glob(f"*{extension}"):
             if p.is_file() and not p.name.startswith("."):
                 paths.setdefault(p.name.removesuffix(extension), p)
-    ordered = sorted(paths.values(), key=lambda p: p.name)
-    return [read_path(p, project_names, read_paths) for p in ordered]
+    return paths
 
 
 def read(
@@ -109,13 +116,29 @@ def read_path(
     path: Path, project_names: Collection[str], read_paths: ReadPathPolicy
 ) -> WorkflowFile:
     file_id = path.stem
-    # Told before anything wrong with the content, as a renaming is needed whatever it holds.
-    name_problem = _name_problem(file_id)
     try:
-        document = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
-        problem = f"The file can't be read as YAML: {_first_line(error)}"
-        return _invalid(file_id, None, name_problem or problem)
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return _invalid(file_id, None, name_problem_of(file_id) or _unreadable(_first_line(error)))
+    return check(file_id, text, project_names, read_paths)
+
+
+def check(
+    file_id: str, text: str, project_names: Collection[str], read_paths: ReadPathPolicy
+) -> WorkflowFile:
+    """What the file with this id would be if it held this text, whose newlines are `\\n`."""
+    # Told before anything wrong with the content, as a renaming is needed whatever it holds.
+    name_problem = name_problem_of(file_id)
+    try:
+        document = yaml.load(text, Loader=_Loader)
+        if _contains_itself(document, set(), set()):
+            raise ValueError("a value contains itself, through an anchor.")
+    except RecursionError:
+        return _invalid(file_id, None, name_problem or _unreadable("it is nested too deeply."))
+    # Beyond `YAMLError`, the loader lets through whatever making a value raises, such as the
+    # `ValueError` of an impossible date.
+    except Exception as error:
+        return _invalid(file_id, None, name_problem or _unreadable(_first_line(error)))
     if not isinstance(document, dict):
         problem = "The file must be a mapping with `version`, `projects` and `steps`."
         return _invalid(file_id, None, name_problem or problem)
@@ -153,7 +176,7 @@ def _invalid(file_id: str, document: dict | None, error: str) -> WorkflowFile:
     return WorkflowFile(file_id, name, description, projects, error)
 
 
-def _name_problem(file_id: str) -> str | None:
+def name_problem_of(file_id: str) -> str | None:
     """What is wrong with the file name, which `read` must accept for the file to be usable."""
     if _ID.fullmatch(file_id):
         return None
@@ -165,6 +188,26 @@ def _name_problem(file_id: str) -> str | None:
 
 def _first_line(error: Exception) -> str:
     return " ".join(str(error).split())
+
+
+def _unreadable(why: str) -> str:
+    return f"The file can't be read as YAML: {why}"
+
+
+def _contains_itself(value: Any, holders: set[int], seen: set[int]) -> bool:
+    """Whether a mapping or list is somewhere inside itself, as an alias can make it. `holders`
+    are those around `value`; `seen` those already looked through, which aliases share.
+    """
+    if not isinstance(value, dict | list) or id(value) in seen:
+        return False
+    if id(value) in holders:
+        return True
+    holders.add(id(value))
+    items = value.values() if isinstance(value, dict) else value
+    found = any(_contains_itself(item, holders, seen) for item in items)
+    holders.remove(id(value))
+    seen.add(id(value))
+    return found
 
 
 def _schema_problem(document: dict) -> str | None:
@@ -215,6 +258,13 @@ def _meaning_problem(
         for label in (*step.get("add", []), *step.get("remove", [])):
             if REFERENCE.search(label):
                 return f"Step {step['id']!r} names the label {label!r}: labels are literal."
+    # The schema says nothing of these two, which what follows reads.
+    for step in walk(document["steps"]):
+        output = step.get("output", {})
+        if not isinstance(output.get("properties", {}), dict):
+            return f"Step {step['id']!r}: `output.properties` must be a mapping."
+        if not isinstance(output.get("required", []), list):
+            return f"Step {step['id']!r}: `output.required` must be a list."
     for step in walk(document["steps"]):
         if "ask" in step and (problem := _ask_problem(step)) is not None:
             return problem

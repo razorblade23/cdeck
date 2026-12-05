@@ -1,0 +1,129 @@
+import { useState } from 'react'
+import { mayLeave } from '../leaveGuard'
+import { STAY, useBackToClose } from '../navigation'
+import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
+import type { WorkflowFile } from '../workflows/fileRequests'
+import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
+import { useLeaveGuard } from '../workflows/useLeaveGuard'
+
+/** One Workflow file opened from the Workflows tab, to edit and save. */
+export function WorkflowEditor({ id, onClose }: { id: string; onClose: () => void }) {
+  const file = useWorkflowFile(id)
+  // Each reload begins the draft afresh.
+  const [reading, setReading] = useState(0)
+  const leave = () => {
+    if (!mayLeave()) return STAY
+    onClose()
+  }
+  useBackToClose(leave)
+
+  return (
+    <section className="workflow-editor" aria-label="Workflow editor">
+      <div className="run-row">
+        <button onClick={leave}>← All Workflows</button>
+        <strong>{file.data?.file_name ?? id}</strong>
+      </div>
+      {file.data ? (
+        <Draft
+          key={reading}
+          file={file.data}
+          onReload={async () => {
+            await file.refetch({ throwOnError: true })
+            setReading((n) => n + 1)
+          }}
+        />
+      ) : file.error ? (
+        <p role="alert">{file.error.message}</p>
+      ) : (
+        <p>Reading…</p>
+      )}
+    </section>
+  )
+}
+
+/** The text as you have it, against the file as it was last read or saved. */
+function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise<void> }) {
+  const [saved, setSaved] = useState({ text: file.text ?? '', version: file.version })
+  const [text, setText] = useState(saved.text)
+  const [refusal, setRefusal] = useState<SaveRefusal | null>(null)
+  const editable = file.unsaveable_reason === null
+  const dirty = text !== saved.text
+  useLeaveGuard(dirty)
+  const check = useWorkflowCheck(file.id, text, editable)
+  const save = useSaveWorkflowFile(file.id)
+  const error = check.data ? check.data.error : file.error
+
+  const send = (consent: SaveConsent) => {
+    setRefusal(null)
+    save.mutate(
+      { text, version: saved.version, ...consent },
+      {
+        onSuccess: (written) => setSaved({ text, version: written.version }),
+        onError: (failure) => setRefusal(saveRefusal(failure, consent)),
+      },
+    )
+  }
+
+  const reload = () => {
+    if (dirty && !window.confirm('Reload the file and lose your changes?')) return
+    onReload().catch((failure) => setRefusal(saveRefusal(failure, {})))
+  }
+
+  return (
+    <>
+      {!editable && <p role="alert">{file.unsaveable_reason}</p>}
+      {editable && (
+        <p className="workflow-check" aria-live="polite">
+          {check.error ? (
+            <span className="warning">Couldn't check: {check.error.message}</span>
+          ) : error ? (
+            <span className="workflow-problem">{error}</span>
+          ) : (
+            <span className="muted">{check.checking ? 'Checking…' : 'Valid'}</span>
+          )}
+        </p>
+      )}
+      {file.text !== null && (
+        <textarea
+          className="workflow-source"
+          aria-label={`YAML of ${file.file_name}`}
+          value={text}
+          readOnly={!editable || save.isPending}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          onChange={(e) => {
+            setText(e.target.value)
+            setRefusal(null)
+          }}
+        />
+      )}
+      {refusal && (
+        <div className="run-stack" role="alert">
+          <span className="workflow-problem">
+            {refusal.kind === 'invalid' ? `Not saved: ${refusal.message}` : refusal.message}
+          </span>
+          <div className="run-row">
+            {refusal.kind === 'changed' && <button onClick={reload}>Reload</button>}
+            {refusal.retry && (
+              <button data-variant="danger" onClick={() => send(refusal.retry!)}>
+                {refusal.kind === 'changed' ? 'Overwrite' : 'Save anyway'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {editable && (
+        <div className="run-row">
+          <button data-variant="primary" disabled={!dirty || save.isPending} onClick={() => send({})}>
+            {save.isPending ? 'Saving…' : 'Save'}
+          </button>
+          <span className="muted">
+            {dirty ? 'Unsaved changes' : save.isSuccess ? 'Saved' : ''}
+          </span>
+        </div>
+      )}
+    </>
+  )
+}

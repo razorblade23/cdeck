@@ -16,7 +16,7 @@ It is for staying focused across several projects: the board makes the next task
 - **Know when you are needed.** Each session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md).
 - **Pick up where you left off** with automatic [handoff notes](docs/handoff-notes.md) and a [Focus view](docs/focus-view.md) of the current task.
 - **Several tasks at once** in one project, each in its own [git worktree](docs/worktrees.md), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request).
-- **Workflows.** Run a pipeline of [agent steps on a task](docs/workflows/README.md), such as triage and then implement.
+- **Workflows.** Run a pipeline of [agent steps on a task](docs/workflows/README.md), such as triage and then implement, and [edit it in the browser](docs/workflows/using.md#editing-a-workflow-file).
 - **Phone friendly.** A [phone layout](docs/phone.md), installable to your home screen.
 
 ## What it is not

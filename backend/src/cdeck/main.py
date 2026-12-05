@@ -45,6 +45,7 @@ from cdeck.routers import (
     terminal,
     trigger_notes,
     web_push,
+    workflow_files,
     workflows,
 )
 from cdeck.session_host import SessionHost, TmuxSessionHost
@@ -71,6 +72,7 @@ api.include_router(skills.router)
 api.include_router(terminal.uploads)
 api.include_router(web_push.router)
 api.include_router(workflows.router)
+api.include_router(workflow_files.router)
 api.include_router(runs.router)
 api.include_router(pull_requests.router)
 api.include_router(project_runs.router)
