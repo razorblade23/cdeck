@@ -35,7 +35,8 @@ type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: numb
  * Sessions and continue.
  *
  * `dialogs` is to be rendered, and asks those questions; `askForSwap` has it ask for a Swap on
- * behalf of another request too, which gives up a Start still to be asked about its skill.
+ * behalf of another request too, which gives up a Start still to be asked about its skill, and
+ * what was waiting to hear whether to stop Sessions and continue.
  * `refusal` is why the last Start or Resume was otherwise refused,
  * with `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
  * Session is open, unless the caller has been unmounted meanwhile.
@@ -117,7 +118,9 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   }
 
   function askForSwap(swap: PendingSwap) {
-    abandonStart() // so that one question is asked at a time
+    // So that one question is asked at a time.
+    abandonStart()
+    setPendingStop(null)
     setPendingSwap(swap)
   }
 
