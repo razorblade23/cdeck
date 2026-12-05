@@ -164,13 +164,26 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
       {refusal && (
         <div className="run-stack" role="alert">
           <span className="workflow-problem">
-            {refusal.kind === 'invalid' ? `Not saved: ${refusal.message}` : refusal.message}
+            {refusal.kind === 'invalid' || refusal.kind === 'widening'
+              ? `Not saved: ${refusal.message}`
+              : refusal.message}
           </span>
+          {refusal.changes && (
+            <ul className="workflow-widening">
+              {refusal.changes.map((change, i) => (
+                <li key={i}>{change}</li>
+              ))}
+            </ul>
+          )}
           <div className="run-row">
             {refusal.kind === 'changed' && <button onClick={reload}>Reload</button>}
             {refusal.retry && (
               <button data-variant="danger" onClick={() => send(refusal.retry!)}>
-                {refusal.kind === 'changed' ? 'Overwrite' : 'Save anyway'}
+                {refusal.kind === 'changed'
+                  ? 'Overwrite'
+                  : refusal.kind === 'widening'
+                    ? 'Confirm and save'
+                    : 'Save anyway'}
               </button>
             )}
           </div>
