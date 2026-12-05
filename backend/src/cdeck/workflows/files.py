@@ -127,14 +127,6 @@ def read_path(
     return check(file_id, text, project_names, read_paths)
 
 
-def load(text: str) -> Any:
-    """The data of a file's text as the checks read it. Raises where none can be made of it."""
-    document = yaml.load(text, Loader=_Loader)
-    if _contains_itself(document, set(), set()):
-        raise ValueError("a value contains itself, through an anchor.")
-    return document
-
-
 def compose(text: str) -> yaml.Node | None:
     """The tree of a file's text, saying where in the text each part stands."""
     return yaml.compose(text, Loader=_Loader)
@@ -146,14 +138,9 @@ def check(
     """What the file with this id would be if it held this text, whose newlines are `\\n`."""
     # Told before anything wrong with the content, as a renaming is needed whatever it holds.
     name_problem = name_problem_of(file_id)
-    try:
-        document = load(text)
-    except RecursionError:
-        return _invalid(file_id, None, name_problem or _unreadable("it is nested too deeply."))
-    # Beyond `YAMLError`, the loader lets through whatever making a value raises, such as the
-    # `ValueError` of an impossible date.
-    except Exception as error:
-        return _invalid(file_id, None, name_problem or _unreadable(_first_line(error)))
+    document, problem = load(text)
+    if problem is not None:
+        return _invalid(file_id, None, name_problem or problem)
     if not isinstance(document, dict):
         problem = "The file must be a mapping with `version`, `projects` and `steps`."
         return _invalid(file_id, None, name_problem or problem)
@@ -176,6 +163,23 @@ def check(
         trigger_enabled=document.get("trigger", {}).get("enabled", True),
         document=document,
     )
+
+
+def load(text: str) -> tuple[Any, str | None]:
+    """What the text holds as cdeck reads YAML, whether or not it makes a Workflow, and why it
+    can't be read where it can't.
+    """
+    try:
+        document = yaml.load(text, Loader=_Loader)
+        if _contains_itself(document, set(), set()):
+            raise ValueError("a value contains itself, through an anchor.")
+    except RecursionError:
+        return None, _unreadable("it is nested too deeply.")
+    # Beyond `YAMLError`, the loader lets through whatever making a value raises, such as the
+    # `ValueError` of an impossible date.
+    except Exception as error:
+        return None, _unreadable(_first_line(error))
+    return document, None
 
 
 def _invalid(file_id: str, document: dict | None, error: str) -> WorkflowFile:

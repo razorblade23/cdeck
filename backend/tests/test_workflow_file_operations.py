@@ -443,6 +443,17 @@ def test_a_trigger_that_cannot_be_switched_off_in_place_stops_the_copy(
     assert files_in(workflows) == ["flow.yaml"]
 
 
+def test_neither_creating_nor_duplicating_asks_to_confirm_a_widening(
+    client: TestClient, workflows: Path
+):
+    text = text_of() + "grants: {net: {domains: [example.com]}}\ntrigger: {label: x}\n"
+    write_workflow(workflows, "triage", text)
+
+    assert create(client, "fresh", ["web"]).status_code == 201
+    assert duplicate(client, "triage", "other").status_code == 201
+    assert read(client, "other")["error"] is None
+
+
 def test_a_badly_named_file_can_be_duplicated_under_a_good_name(
     client: TestClient, workflows: Path
 ):

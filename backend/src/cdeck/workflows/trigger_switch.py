@@ -14,10 +14,7 @@ def switched_off(text: str) -> str | None:
     YAML, which can't run. None where the Trigger can't be switched off without rewriting more,
     as with one made by an alias.
     """
-    try:
-        document = files.load(text)
-    except Exception:  # whatever the loader raises, as for `files.check`
-        return text
+    document, _ = files.load(text)
     if not isinstance(document, dict):
         return text
     trigger = document.get("trigger")
@@ -28,10 +25,7 @@ def switched_off(text: str) -> str | None:
     if changed is None:
         return None
     # Whatever the splice assumed, only a result that means exactly this is given.
-    try:
-        result = files.load(changed)
-    except Exception:
-        return None
+    result, _ = files.load(changed)
     return changed if result == {**document, "trigger": {**trigger, "enabled": False}} else None
 
 

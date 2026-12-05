@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { useDialogProps } from '../dialogProps'
+import { LAYERS } from '../layers'
 import { useBackToClose } from '../navigation'
 import { useProjects } from '../projects/api'
 import { createWorkflowFile, type WorkflowFile } from '../workflows/fileRequests'
@@ -28,7 +29,12 @@ function FileDialog({
   useBackToClose(onCancel)
 
   return (
-    <dialog open aria-label={title} className={`file-dialog ${className}`} style={style}>
+    <dialog
+      open
+      aria-label={title}
+      className={`file-dialog ${className}`}
+      style={{ ...style, zIndex: LAYERS.fileDialog }}
+    >
       <form
         className="run-stack"
         onSubmit={(e) => {

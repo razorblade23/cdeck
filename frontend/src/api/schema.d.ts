@@ -661,7 +661,9 @@ export interface paths {
          * Save Workflow File
          * @description Write a Workflow file that is there. Refused with `file_changed` where it has changed on
          *     disk since the version given, and with `invalid_workflow`, giving the `error`, where the text
-         *     is not valid; the same request may say to `overwrite` or to `save_anyway`.
+         *     is not valid; the same request may say to `overwrite` or to `save_anyway`. Refused with
+         *     `unconfirmed_widening`, listing the `changes`, where it widens a Grant or a Trigger of the
+         *     file on disk, unless it says to `confirm_widening`.
          */
         put: operations["save_workflow_file_api_workflow_files__file_id__put"];
         post?: never;
@@ -2128,6 +2130,11 @@ export interface components {
              * @default false
              */
             save_anyway: boolean;
+            /**
+             * Confirm Widening
+             * @default false
+             */
+            confirm_widening: boolean;
         };
         /** WorkflowText */
         WorkflowText: {

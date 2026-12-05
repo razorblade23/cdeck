@@ -156,10 +156,11 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 
 ## Editing a Workflow file
 
-**Edit** on the **Workflows** tab opens any file, valid or not, as its YAML in a plain text box, on the desktop and on a phone. What you save is the text you see, comments and formatting included. You can still edit the files on disk: they are read afresh.
+**Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; [editing a Step in the tree](#editing-a-step) changes that text. You can still edit the files on disk: they are read afresh.
 
 - The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box.
 - **Save** writes the file. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
+- A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
 - If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
 - The text box is never refreshed behind your back.
 - With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, **← Board**, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
@@ -168,6 +169,37 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 
 A Run keeps the copy of the file it began with, so saving changes nothing about Runs already begun.
 
+### The Step tree
+
+The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Notify steps, Gates and Issue steps [can be edited here](#editing-a-step); change anything else in the YAML view.
+
+- Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; the labels an Issue step adds and removes and its comment; a Notify step's message; a Gate's message and answers.
+- A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
+- Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
+- A file the tree can show opens in it, valid or not. A Step still missing fields is shown with what it has.
+
+Some files open in the YAML view instead, which says why, and **Tree** stays unavailable until that is put right:
+
+- the text can't be read as YAML;
+- it is not the shape of a Workflow: `steps` is not a list, a Step has no id or kind, or a field the tree shows holds the wrong sort of value;
+- a key is written twice in one mapping, or a `<<` merge key is used. cdeck accepts both, but only the YAML view can edit them.
+
+#### Editing a Step
+
+Tap the card of a Notify step, Gate or Issue step to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
+
+| Step | What you can edit |
+| --- | --- |
+| Notify step | its message |
+| Gate | its message and answers |
+| Issue step | the labels to add, the labels to remove and the comment |
+
+- What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
+- Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
+- Emptying an Issue step's comment, or removing the last label of one of its lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
+- Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view. So too for the rare change the editor can't make without harm to the rest of the file.
+- A file that can't be saved here can't be edited in the tree either.
+
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
 >
 > - With no domain Grant and no web tools: not reachable (documented, and observed by the containment prototype).
@@ -175,6 +207,20 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 > - `domains` naming the machine's tailnet IP with `tailscale serve` on: probably reachable (inferred).
 > - `web_tools: true`: WebFetch may read, though not write, through the tailnet HTTPS name (inferred).
 > - A bare `*` domain: untested.
+
+### Confirming a save that widens
+
+cdeck compares the file on disk with what you save, and asks you to confirm a save that:
+
+- adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets or a longer command timeout (giving a command timeout where there was none counts);
+- makes an Agent step name a Grant it did not before, a Step with a new id included;
+- adds a Trigger, switched on or off, switches one on or gives it another label. A change of case only is not another label.
+
+Narrowing or removing is not asked about, and neither are changes to a Step's limits or to `changes_files`, or to anything else in the file.
+
+Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question. With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual. A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
+
+The confirmation is there so that you don't widen anything unawares. It is no defence against a request to the API, which can confirm itself.
 
 ## Creating, renaming, duplicating and deleting
 

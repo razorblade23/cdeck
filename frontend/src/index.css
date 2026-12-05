@@ -976,6 +976,12 @@ header:has(.phone-sessions-menu) {
   margin: 0;
 }
 
+/* What a save widens, to be confirmed. */
+.workflow-widening {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
 /* The YAML as plain text, whose long lines wrap. */
 .workflow-source {
   width: 100%;
@@ -989,7 +995,124 @@ header:has(.phone-sessions-menu) {
   overflow-wrap: anywhere;
 }
 
+/* The switch between the Step tree and the YAML. */
+.workflow-views {
+  margin: 0;
+}
+
+/* The Step tree: one column from top to bottom at every width, each branch indented by a little,
+   so that a deeply nested Step still fits a phone. */
+.step-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.step-card {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+.step-fact {
+  white-space: pre-wrap;
+}
+
+/* A card that opens its Step: the base button's looks, laid out as the card it is. */
+button.step-card {
+  font: inherit;
+  width: 100%;
+  text-align: left;
+}
+
+button.step-card[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+
+/* The editor's panel, down the right side; in the phone layout a sheet up from the bottom, which
+   the on-screen keyboard pushes up as it shrinks the page. */
+.side-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(26rem, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--popover-shadow);
+  overflow-wrap: anywhere;
+}
+
+.side-panel-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+.side-panel :is(input[type='text'], textarea) {
+  width: 100%;
+  min-width: 0;
+}
+
+.side-panel textarea {
+  resize: vertical;
+}
+
+.side-panel-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.side-panel-list > legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+}
+
+.side-panel-list > button {
+  justify-self: start;
+}
+
+.side-panel-item {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.step-branch {
+  margin-top: 0.4rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--line);
+}
+
+.step-branch > summary {
+  cursor: pointer;
+  padding: 0.25rem 0;
+  margin-bottom: 0.25rem;
+}
+
+.step-none {
+  margin: 0;
+}
+
 @media (max-width: 600px) {
+  .step-branch > summary {
+    padding: 0.75rem 0;
+  }
+
   /* Smaller text in a field makes a phone zoom in on it. */
   .workflow-source {
     font-size: 1rem;
@@ -1001,6 +1124,25 @@ header:has(.phone-sessions-menu) {
   .file-dialog button,
   .file-choice {
     min-height: 2.75rem;
+  }
+
+  .side-panel {
+    top: auto;
+    left: 0;
+    width: 100%;
+    max-height: 80%;
+    border-left: none;
+    border-top: 1px solid var(--line);
+    border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  }
+
+  .side-panel :is(input, textarea) {
+    font-size: 1rem;
+    min-height: 2.75rem;
+  }
+
+  .side-panel-item > button {
+    min-width: 2.75rem;
   }
 
   .file-dialog input:not([type='checkbox']) {
