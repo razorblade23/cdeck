@@ -5,6 +5,7 @@ run as cdeck runs it, as a program of its own, with an adapter that does only wh
 import ast
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -89,6 +90,64 @@ def test_the_supervisor_is_a_process_of_its_own_session_that_cdeck_may_leave_beh
     while records.supervisor_alive(pid, directory):
         records.reap_children()
         time.sleep(0.02)
+
+
+def start_sleeping_supervisor(directory: Path) -> int:
+    records.write_request(
+        directory, {"limits": {"minutes": 1}, "argv": python("import time; time.sleep(30)")}
+    )
+    return records.start_supervisor(directory, str(ADAPTER))
+
+
+def unreadable_arguments(monkeypatch: pytest.MonkeyPatch, pid: int) -> None:
+    """Have the process's command line read empty, as it may just after the process starts."""
+    read_bytes = Path.read_bytes
+    command_line = Path(f"/proc/{pid}/cmdline")
+    monkeypatch.setattr(
+        Path, "read_bytes", lambda path: b"" if path == command_line else read_bytes(path)
+    )
+
+
+def test_a_supervisor_just_started_is_alive_before_its_arguments_can_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "attempt"
+    pid = start_sleeping_supervisor(directory)
+    unreadable_arguments(monkeypatch, pid)
+
+    records.reap_children()
+
+    assert records.supervisor_alive(pid, directory)
+    # Its process id is not another Attempt's supervisor, though cdeck started that one too.
+    other = tmp_path / "another-attempt"
+    start_sleeping_supervisor(other)
+    assert not records.supervisor_alive(pid, other)
+
+
+@pytest.mark.parametrize("reaped_first", [False, True])
+def test_a_supervisor_that_has_ended_is_dead(tmp_path: Path, reaped_first: bool) -> None:
+    directory = tmp_path / "attempt"
+    pid = start_sleeping_supervisor(directory)
+    os.kill(pid, signal.SIGKILL)
+    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)  # it has ended, and is yet to be reaped
+    if reaped_first:
+        records.reap_children()
+
+    assert not records.supervisor_alive(pid, directory)
+
+
+def test_a_supervisor_an_earlier_cdeck_started_is_known_by_its_command_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "attempt"
+    pid = start_sleeping_supervisor(directory)
+    monkeypatch.setattr(records, "_children", [])  # as in a cdeck that came up since
+
+    deadline = time.monotonic() + 10
+    while not records.supervisor_alive(pid, directory):
+        assert time.monotonic() < deadline, "not known by its command line"
+        time.sleep(0.02)
+    assert not records.supervisor_alive(pid, tmp_path / "another-attempt")
 
 
 def test_a_step_over_its_time_limit_is_ended_with_everything_it_started(tmp_path: Path) -> None:

@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,9 @@ USER_CANCEL = "you"
 
 # Children cdeck started and has not yet seen end, which it reaps so that none stays a zombie.
 _children: list[subprocess.Popen] = []
+# Held to change the list or poll a child, from whichever thread. A child's id can't be given to
+# another process until it is reaped, so one that polls as running still has its own.
+_children_lock = threading.Lock()
 
 
 def runs_directory() -> Path:
@@ -56,12 +60,25 @@ def start_supervisor(directory: Path, adapter_path: str) -> int:
         # A session of its own: it must outlive cdeck, and a signal meant for cdeck is not its.
         start_new_session=True,
     )
-    _children.append(process)
+    with _children_lock:
+        _children.append(process)
     return process.pid
 
 
 def reap_children() -> None:
-    _children[:] = [process for process in _children if process.poll() is None]
+    with _children_lock:
+        _children[:] = [process for process in _children if process.poll() is None]
+
+
+def _running_child(pid: int, directory: Path) -> bool:
+    """Whether the process is a supervisor of this Attempt that cdeck started and that has not
+    ended.
+    """
+    with _children_lock:
+        return any(
+            process.pid == pid and process.args[-2] == str(directory) and process.poll() is None
+            for process in _children
+        )
 
 
 def supervisor_alive(pid: int | None, directory: Path) -> bool:
@@ -70,6 +87,10 @@ def supervisor_alive(pid: int | None, directory: Path) -> bool:
     """
     if pid is None:
         return False
+    # Just after it starts, a process's command line may not yet read with its arguments.
+    if _running_child(pid, directory):
+        return True
+    # One that an earlier cdeck started (ADR-0015) is known by its command line.
     try:
         command = Path(f"/proc/{pid}/cmdline").read_bytes()
     except FileNotFoundError:
