@@ -9,6 +9,7 @@ export const LAYERS = {
   headerMenu: 25,
   taskPanel: 26, // full screen, in the phone layout
   runDrawer: 26, // over the board, full screen in the phone layout; after the Task panel in the page
+  editorPanel: 26, // the Workflow editor's side panel, a bottom sheet in the phone layout
   selectText: 27, // fills the window, over the Terminal and its page's bar
   phoneDialog: 28, // above the Task panel, from which dialogs are opened
   quickCapture: 30,
