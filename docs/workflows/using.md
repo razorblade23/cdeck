@@ -160,6 +160,7 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 
 - The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box.
 - **Save** writes the file. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
+- A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
 - If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
 - The text box is never refreshed behind your back.
 - With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, **← Board**, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
@@ -175,6 +176,20 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 > - `domains` naming the machine's tailnet IP with `tailscale serve` on: probably reachable (inferred).
 > - `web_tools: true`: WebFetch may read, though not write, through the tailnet HTTPS name (inferred).
 > - A bare `*` domain: untested.
+
+### Confirming a save that widens
+
+cdeck compares the file on disk with what you save, and asks you to confirm a save that:
+
+- adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets or a longer command timeout (giving a command timeout where there was none counts);
+- makes an Agent step name a Grant it did not before, a Step with a new id included;
+- adds a Trigger, switched on or off, switches one on or gives it another label. A change of case only is not another label.
+
+Narrowing or removing is not asked about, and neither are changes to a Step's limits or to `changes_files`, or to anything else in the file.
+
+Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question. With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual. A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
+
+The confirmation is there so that you don't widen anything unawares. It is no defence against a request to the API, which can confirm itself.
 
 ## Triggers
 
