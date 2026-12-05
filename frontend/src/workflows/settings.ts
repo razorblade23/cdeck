@@ -4,6 +4,7 @@
  */
 import { parseDocument } from 'yaml'
 // The `.ts` extension lets node's test runner load this file.
+import { typedNumber } from './agentStep.ts'
 import { removeItem } from './fieldEdits.ts'
 import type { Edit, Path } from './yamlEdit.ts'
 
@@ -178,9 +179,7 @@ export const removeGrant = (name: string, count: number): Edit =>
 
 /** Write a timeout as typed, or give null where that is no number yet. */
 export function minutesEdit(path: Path, written: string): Edit | null {
-  if (written === '') return { op: 'remove', path }
-  const value = Number(written)
-  // A number that JavaScript writes with an exponent would be read as text.
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(written) || String(value).includes('e')) return null
-  return { op: 'set', path, value }
+  const value = typedNumber(written)
+  if (value === undefined) return null
+  return value === null ? { op: 'remove', path } : { op: 'set', path, value }
 }

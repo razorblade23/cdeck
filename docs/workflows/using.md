@@ -150,7 +150,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 | --- | --- |
 | **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
-| **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. |
+| **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
 Runs and Queue have a Project picker. The cap on Agent steps counts all Projects, so a Project's Queue can wait on another's Run. Pressing a Run opens its drawer.
 
@@ -165,13 +165,13 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 - The text box is never refreshed behind your back.
 - With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, **← Board**, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
 - A save keeps the file's name and extension, writes through a symlink to its target, and keeps CRLF line endings where the file has them.
-- A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: rename it on disk. A file that isn't UTF-8 text can't be edited here.
+- A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: [rename it](#creating-renaming-duplicating-and-deleting) first. A file that isn't UTF-8 text can't be edited here.
 
 A Run keeps the copy of the file it began with, so saving changes nothing about Runs already begun.
 
 ### The Step tree
 
-The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Notify steps, Gates and Issue steps [can be edited here](#editing-a-step), as can [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
+The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Agent steps, Notify steps, Gates and Issue steps [can be edited here](#editing-a-step), as can [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
 
 - Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; the labels an Issue step adds and removes and its comment; a Notify step's message; a Gate's message and answers.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
@@ -186,23 +186,37 @@ Some files open in the YAML view instead, which says why, and **Tree** stays una
 
 #### Editing a Step
 
-Tap the card of a Notify step, Gate or Issue step to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
+Tap the card of an Agent step, Notify step, Gate or Issue step to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
 
 | Step | What you can edit |
 | --- | --- |
+| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on` and `ask` |
 | Notify step | its message |
 | Gate | its message and answers |
 | Issue step | the labels to add, the labels to remove and the comment |
 
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
-- Emptying an Issue step's comment, or removing the last label of one of its lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
+- Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of an Issue step's lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
 - Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view. So too for the rare change the editor can't make without harm to the rest of the file.
 - A file that can't be saved here can't be edited in the tree either.
 
+#### An Agent step's fields
+
+- **Changes files** is on unless the file says `changes_files: false`. Ticking it removes the key.
+- **Grants** are ticked from those the file's `grants` defines. A Grant the Step names but the file doesn't define is marked, and can be unticked. Grants are defined in [Settings and Grants](#editing-settings-and-grants).
+- **Output fields** write the Step's `output`, a JSON Schema, for you. Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values. **Add field** adds a required text field to be renamed.
+  - Anything else in the schema, such as a `description` or what a list holds, is kept as written. Changing a choice to another type removes its values (`enum`). A schema of a type not listed shows as **Other**.
+  - A new name is written when you leave the name box or press Enter. The Step's `fails_on` and `ask` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit.
+  - Removing a field leaves `fails_on` and `ask` as they are, so untick what named it.
+- **Limits** are minutes, cost in USD and turns. Text that is not a number is not written.
+- **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step. For a field of another type you write the values.
+- **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
+- A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
+
 #### Editing settings and Grants
 
-**Settings and Grants**, above the tree, opens them in the same panel or sheet as a Step. What you change there is written to the text as [a Step's fields](#editing-a-step) are, and saved the same way, with the same check, version check and [confirmation](spec.md#triggers-adr-0018).
+**Settings and Grants**, above the tree, opens them in the same panel or sheet as a Step. What you change there is written to the text as [a Step's fields](#editing-a-step) are, and saved the same way, with the same check, version check and [confirmation](#confirming-a-save-that-widens).
 
 | Part | What you can edit |
 | --- | --- |
@@ -215,7 +229,7 @@ Tap the card of a Notify step, Gate or Issue step to open it in a panel at the s
 - Emptying the name or description removes the key, as does emptying the command timeout, removing a Grant's last domain or read path, or unticking web tools or Unix sockets. Enabling a Trigger removes `enabled: false`. Removing the last Grant removes `grants`.
 - A command timeout that isn't a number stays in its field and out of the file.
 - A Grant is renamed as you leave its name field or press Enter. A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
-- Renaming or removing a Grant leaves the Steps that name it as they are. The check then says the file is invalid until you change them, in the YAML view.
+- Renaming or removing a Grant leaves the Steps that name it as they are. The check then says the file is invalid until you change them: an Agent step's Grants are [ticked in the tree](#an-agent-steps-fields).
 - A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view. The same goes for what an anchor or alias has a part in.
 
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
@@ -239,6 +253,19 @@ Narrowing or removing is not asked about, and neither are changes to a Step's li
 Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question. With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual. A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
 
 The confirmation is there so that you don't widen anything unawares. It is no defence against a request to the API, which can confirm itself.
+
+## Creating, renaming, duplicating and deleting
+
+**New Workflow** on the **Workflows** tab asks for a file name, without `.yaml`, and the Projects. It writes a minimal valid file, of one Notify step, and opens it. **Rename**, **Duplicate** and **Delete** are on an open file.
+
+- **Rename** changes the file name, which is the Workflow's id. The extension stays. Use it also to fix a name that isn't allowed.
+- **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash. The `name:` in the file is copied too, so change it to tell the two apart in the list. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
+- **Delete** asks first. There is no undo.
+- A name that isn't allowed, or is taken by a `.yaml` or `.yml` file, is refused: nothing is written over.
+- A rename or deletion is refused if the file has changed on disk since you opened it; **Reload**, then try again.
+- With unsaved changes you are asked before any of the three loses them.
+- Of a file that is a symlink, the link is renamed or deleted, not the file it points to.
+- Runs already begun are not affected.
 
 ## Triggers
 

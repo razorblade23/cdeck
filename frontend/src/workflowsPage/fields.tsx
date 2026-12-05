@@ -4,7 +4,7 @@
  */
 import { useId } from 'react'
 import { addItem, removeItem, setText } from '../workflows/fieldEdits'
-import { type Path, whyNotEditable } from '../workflows/yamlEdit'
+import { type Edit, type Path, whyNotEditable } from '../workflows/yamlEdit'
 import { useFieldEdits } from './useFieldEdits'
 
 /** The file's text as you have it, and the way to change it. */
@@ -36,7 +36,11 @@ export function TextField({ source, path, label, value, optional, multiline }: T
   return (
     <div className="run-stack">
       <label htmlFor={id}>{label}</label>
-      {multiline ? <textarea rows={4} {...props} /> : <input type="text" {...props} />}
+      {multiline ? (
+        <textarea rows={4} {...props} />
+      ) : (
+        <input type="text" autoCapitalize="off" {...props} />
+      )}
       <FieldProblem reason={blocked ?? edits.reason} />
     </div>
   )
@@ -51,10 +55,13 @@ type ListProps = {
   values: string[]
   /** Whether the list is left out of the file when it has no items. */
   optional?: boolean
+  /** The edits that take an item out, where those of `optional` don't do. */
+  remove?: (index: number) => Edit[]
 }
 
 /** A list of texts of the file, each in a field of its own. */
-export function ListField({ source, path, label, item, values, optional }: ListProps) {
+export function ListField(props: ListProps) {
+  const { source, path, label, item, values, optional, remove } = props
   const edits = useFieldEdits(source)
   const blocked = whyNotEditable(source.text, path)
   const readOnly = source.readOnly || blocked !== null
@@ -77,7 +84,11 @@ export function ListField({ source, path, label, item, values, optional }: ListP
             aria-label={`Remove ${item.toLowerCase()} ${index + 1}`}
             disabled={readOnly}
             onClick={() =>
-              edits.make(removeItem(path, index, values.length, Boolean(optional)))
+              edits.make(
+                ...(remove?.(index) ?? [
+                  removeItem(path, index, values.length, Boolean(optional)),
+                ]),
+              )
             }
           >
             ✕

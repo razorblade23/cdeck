@@ -19,7 +19,7 @@ export function FlagField({ source, path, label, checked, standard }: FlagProps)
   const blocked = whyNotEditable(source.text, path)
   return (
     <div className="run-stack">
-      <label className="side-panel-choice">
+      <label className="side-panel-check">
         <input
           type="checkbox"
           checked={checked}
@@ -53,7 +53,7 @@ export function ChoicesField({ source, path, label, options, chosen, optional }:
     <fieldset className="side-panel-list">
       <legend>{label}</legend>
       {[...new Set([...options, ...chosen])].map((option) => (
-        <label key={option} className="side-panel-choice">
+        <label key={option} className="side-panel-check">
           <input
             type="checkbox"
             checked={chosen.includes(option)}
