@@ -7,14 +7,16 @@ that was not checked.
 import contextlib
 import hashlib
 import os
-import tempfile
+import secrets
 import threading
-from collections.abc import Collection
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.workflows import files, widening
+from cdeck.workflows import files, trigger_switch, widening
 from cdeck.workflows.read_paths import ReadPathPolicy
 
 NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
@@ -82,7 +84,7 @@ def save(
             raise InvalidInput("unusable_name", problem)
         current = _bytes(path)
         if _version(current) != version and not overwrite:
-            raise RuleViolation("file_changed", "The file has changed on disk since it was read.")
+            raise _file_changed()
         if _text_of(current) is None and not overwrite:
             raise InvalidInput("not_text", NOT_TEXT)
         error = validate(file_id, text, project_names, read_paths).error
@@ -108,28 +110,179 @@ def save(
         return read(file_id, project_names, read_paths)
 
 
+def create(
+    file_id: str,
+    projects: Sequence[str],
+    project_names: Collection[str],
+    read_paths: ReadPathPolicy,
+) -> FileContent:
+    """Make a new file with a minimal valid Workflow for these Projects."""
+    with _writing:
+        path = _new_path(file_id, files.EXTENSIONS[0])
+        text = _minimal(projects)
+        if (error := validate(file_id, text, project_names, read_paths).error) is not None:
+            raise InvalidInput("invalid_workflow", error, error=error)
+        _make(path, text.encode("utf-8"))
+        return read(file_id, project_names, read_paths)
+
+
+def rename(
+    file_id: str,
+    new_id: str,
+    version: str,
+    project_names: Collection[str],
+    read_paths: ReadPathPolicy,
+) -> FileContent:
+    """Give the file, which was read at `version`, a new name with the same extension, and so
+    the Workflow a new id. A symlink is renamed itself, its target left where it is.
+    """
+    with _writing:
+        path = _listed(file_id)
+        _check_unchanged(path, version)
+        new_path = _new_path(new_id, path.suffix)
+        with _reporting_failure():
+            # Not `rename`, which would write over a file made meanwhile outside cdeck.
+            _link(path, new_path)
+            path.unlink()
+        return read(new_id, project_names, read_paths)
+
+
+def duplicate(
+    file_id: str,
+    new_id: str,
+    project_names: Collection[str],
+    read_paths: ReadPathPolicy,
+) -> FileContent:
+    """Copy the file as a new one with the same extension, its Trigger switched off so that the
+    two don't clash. All else is as written.
+    """
+    with _writing:
+        path = _listed(file_id)
+        new_path = _new_path(new_id, path.suffix)
+        # Decoded with its newlines as they are, which the copy keeps.
+        try:
+            text = _bytes(path).decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise InvalidInput(
+                "not_text", "The file isn't UTF-8 text, so it can't be duplicated."
+            ) from error
+        if (copy := trigger_switch.switched_off(text)) is None:
+            raise InvalidInput(
+                "trigger_not_switched_off",
+                "The copy's Trigger can't be switched off without rewriting the file. Give the "
+                "Trigger `enabled: false` in the file first.",
+            )
+        with _reporting_failure():
+            mode = path.stat().st_mode & 0o7777
+        _make(new_path, copy.encode("utf-8"), mode)
+        return read(new_id, project_names, read_paths)
+
+
+def delete(file_id: str, version: str) -> None:
+    """Remove the file, which was read at `version`. Of a symlink, only the link is removed."""
+    with _writing:
+        path = _listed(file_id)
+        _check_unchanged(path, version)
+        with _reporting_failure():
+            path.unlink()
+
+
+def _check_unchanged(path: Path, version: str) -> None:
+    if _version(_bytes(path)) != version:
+        raise _file_changed()
+
+
+def _file_changed() -> RuleViolation:
+    return RuleViolation("file_changed", "The file has changed on disk since it was read.")
+
+
 def _write(path: Path, data: bytes) -> None:
     """Put the data in the file all at once, keeping its permissions. A symlink stays one, and
     its target is written.
     """
-    try:
+    with _reporting_failure():
         target = path.resolve(strict=True)
-        # Beside the target, as only a file of the same file system can replace it at once, and
-        # named so that it is never listed.
-        descriptor, name = tempfile.mkstemp(dir=target.parent, prefix=".", suffix=".tmp")
-        temporary = Path(name)
-        try:
-            with os.fdopen(descriptor, "wb") as file:
-                file.write(data)
-                file.flush()
-                os.fsync(file.fileno())
-            temporary.chmod(target.stat().st_mode & 0o7777)
+        # Beside the target, as only a file of the same file system can replace it at once.
+        with _temporary(target.parent, data, target.stat().st_mode & 0o7777) as temporary:
             os.replace(temporary, target)
-        finally:
-            with contextlib.suppress(OSError):
-                temporary.unlink(missing_ok=True)
+
+
+def _make(path: Path, data: bytes, mode: int | None = None) -> None:
+    """Put a new file with the data at `path` all at once, never over what is there. Without a
+    `mode` it gets the permissions any new file would.
+    """
+    with _reporting_failure():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _temporary(path.parent, data, mode) as temporary:
+            _link(temporary, path)
+
+
+def _link(source: Path, path: Path) -> None:
+    """Give the file at `source` (a symlink itself, not its target) the further name `path`,
+    which, unlike a renaming, fails where something has that name.
+    """
+    try:
+        os.link(source, path, follow_symlinks=False)
+    except FileExistsError as error:
+        raise _taken(path) from error
+
+
+@contextlib.contextmanager
+def _temporary(directory: Path, data: bytes, mode: int | None) -> Iterator[Path]:
+    """A file in `directory` holding the data, named so that it is never listed, and gone
+    afterwards unless it was moved.
+    """
+    temporary = directory / f".{secrets.token_hex(8)}.tmp"
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        if mode is not None:
+            temporary.chmod(mode)
+        yield temporary
+    finally:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def _reporting_failure() -> Iterator[None]:
+    try:
+        yield
     except OSError as error:
         raise RuleViolation("write_failed", f"The file can't be written: {error}") from error
+
+
+def _new_path(file_id: str, extension: str) -> Path:
+    """Where a file with this id would be made, refusing a name that isn't allowed or is taken by
+    either extension, so that nothing is overwritten or shadowed.
+    """
+    if files.name_problem_of(file_id) is not None:
+        raise InvalidInput("unusable_name", f"That name isn't allowed: {files.NAME_RULE}")
+    directory = files.workflows_directory()
+    for taken in files.EXTENSIONS:
+        # `lexists`, as a symlink to nothing holds its name too.
+        if os.path.lexists(directory / f"{file_id}{taken}"):
+            raise _taken(directory / f"{file_id}{taken}")
+    return directory / f"{file_id}{extension}"
+
+
+def _taken(path: Path) -> RuleViolation:
+    return RuleViolation("name_taken", f"There is already a file {path.name}.")
+
+
+def _minimal(projects: Sequence[str]) -> str:
+    """The text of the smallest Workflow that does no harm, for these Projects."""
+    # Written by PyYAML, which quotes whatever would not be read back as the same text.
+    names = yaml.safe_dump(
+        list(projects), default_flow_style=True, allow_unicode=True, width=float("inf")
+    )
+    return (
+        f"version: 1\nprojects: {names}"
+        "steps:\n  - id: notify\n    type: notify\n    message: Done.\n"
+    )
 
 
 def _text_of(data: bytes) -> str | None:

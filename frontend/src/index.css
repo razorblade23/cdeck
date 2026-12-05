@@ -930,6 +930,40 @@ header:has(.phone-sessions-menu) {
   margin-top: 0.4rem;
 }
 
+/* The Workflows list: its New Workflow button above the cards. */
+.workflow-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.workflow-list > button {
+  justify-self: start;
+}
+
+/* Making, renaming or copying a Workflow file. */
+.file-dialog {
+  box-sizing: border-box;
+  max-width: min(28rem, calc(100% - 1rem));
+  overflow-wrap: anywhere;
+}
+
+.file-dialog :is(p, fieldset) {
+  margin: 0;
+  min-width: 0;
+}
+
+.file-dialog label:not(.file-choice) {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.file-choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 /* One Workflow file being edited: nothing in it is wider than the page. */
 .workflow-editor {
   display: grid;
@@ -1029,7 +1063,7 @@ button.step-card[aria-expanded='true'] {
   padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
 }
 
-.side-panel :is(input[type='text'], textarea) {
+.side-panel :is(input[type='text'], textarea, select) {
   width: 100%;
   min-width: 0;
 }
@@ -1060,6 +1094,29 @@ button.step-card[aria-expanded='true'] {
 .side-panel-item {
   display: flex;
   gap: 0.5rem;
+}
+
+.side-panel-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A list within a list, such as the values of one output field. */
+.side-panel-list .side-panel-list {
+  padding-left: 0.6rem;
+}
+
+/* One output field of an Agent step. */
+.side-panel-group {
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--line);
+}
+
+.side-panel-group > button {
+  justify-self: start;
 }
 
 .step-branch {
@@ -1098,7 +1155,10 @@ button.step-card[aria-expanded='true'] {
   }
 
   .workflow-card > button,
-  .workflow-editor button {
+  .workflow-list > button,
+  .workflow-editor button,
+  .file-dialog button,
+  .file-choice {
     min-height: 2.75rem;
   }
 
@@ -1112,12 +1172,20 @@ button.step-card[aria-expanded='true'] {
     border-radius: var(--panel-radius) var(--panel-radius) 0 0;
   }
 
-  .side-panel :is(input, textarea) {
+  .side-panel :is(input:not([type='checkbox']), textarea, select) {
     font-size: 1rem;
+    min-height: 2.75rem;
+  }
+
+  .side-panel-check {
     min-height: 2.75rem;
   }
 
   .side-panel-item > button {
     min-width: 2.75rem;
+  }
+
+  .file-dialog input:not([type='checkbox']) {
+    font-size: 1rem;
   }
 }

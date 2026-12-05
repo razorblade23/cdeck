@@ -3,6 +3,8 @@
  * says what the error is about as it finds it; its message is never read for that.
  */
 import type { components } from '../api/schema'
+// The `.ts` extension lets node's test runner load this file.
+import { LIMITS } from './agentStep.ts'
 import type { Branch, Path, StepKind, StepList, TreeStep } from './stepTree'
 
 export type ErrorLocation = components['schemas']['ErrorLocationRead']
@@ -52,25 +54,58 @@ export function branchHolds(branch: Branch, step: TreeStep): boolean {
   )
 }
 
-/** The fields of each kind of Step that the editor's panel has: a new field is added here. */
+/** The fields of each kind of Step that the editor's panel has: a new one is added here. */
 const PANEL_FIELDS: Partial<Record<StepKind, string[]>> = {
+  agent: [
+    'skill',
+    'prompt',
+    'changes_files',
+    'grants',
+    'output',
+    'limits',
+    'model',
+    'fails_on',
+    'ask',
+  ],
   notify: ['message'],
   gate: ['message', 'answers'],
   issue: ['add', 'remove', 'comment'],
 }
 
-/** Whether a field of the Step's panel shows the error; where none does, the panel's top does. */
-export function atAField({ step, field }: PlacedError): boolean {
-  return step !== null && (PANEL_FIELDS[step.kind]?.includes(String(field[0])) ?? false)
+/** How much of an error's field names a field of the panel, where some are inside others. */
+function slotLength([key, second, third]: (string | number)[]): number {
+  switch (key) {
+    case 'limits':
+      return LIMITS.some((limit) => limit === second) ? 2 : 1
+    case 'fails_on':
+      return second === undefined ? 1 : 2
+    case 'output':
+      return second === 'properties' && third !== undefined ? 3 : 1
+    case 'ask':
+      if (second === 'questions') return 2
+      return second === 'when' && third !== undefined ? 3 : 1
+    default:
+      return 1
+  }
 }
 
-/**
- * What the error says of the field at `path` in the file: what is left of it inside that field,
- * such as the place of an item in a list, or null where it is not about the field.
- */
-export function errorWithin(placed: PlacedError | null, path: Path): (string | number)[] | null {
-  if (!placed?.step) return null
-  const at: Path = [...placed.step.path, ...placed.field]
-  if (!path.every((part, i) => part === at[i])) return null
-  return at.slice(path.length) as (string | number)[]
+/** The one field of a panel that shows an error, and what of the field it is about. */
+export type PanelSlot = {
+  path: Path
+  /** The place or key inside the field, such as of an item in a list, or null for all of it. */
+  item: string | number | null
+}
+
+/** Where in the Step's panel the error is shown, or null where it is at the panel's top. */
+export function panelSlot({ step, field }: PlacedError): PanelSlot | null {
+  if (!step || !PANEL_FIELDS[step.kind]?.includes(String(field[0]))) return null
+  const length = slotLength(field)
+  return { path: [...step.path, ...field.slice(0, length)], item: field[length] ?? null }
+}
+
+/** What the error says of the field at `path` in the file, or null where it is shown elsewhere. */
+export function errorAt(placed: PlacedError | null, path: Path): Pick<PanelSlot, 'item'> | null {
+  const slot = placed && panelSlot(placed)
+  if (!slot || slot.path.length !== path.length) return null
+  return slot.path.every((part, i) => part === path[i]) ? { item: slot.item } : null
 }

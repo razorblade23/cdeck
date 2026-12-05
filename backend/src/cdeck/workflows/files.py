@@ -23,6 +23,10 @@ EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.ya
 
 # What a file name without its extension must be to identify a Workflow.
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+NAME_RULE = (  # the same in words
+    "before its extension, a file name may use only ASCII letters, digits, `.`, `_` and `-`, and "
+    "must start with a letter or digit."
+)
 
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
@@ -147,6 +151,11 @@ def read_path(
     return check(file_id, text, project_names, read_paths)
 
 
+def compose(text: str) -> yaml.Node | None:
+    """The tree of a file's text, saying where in the text each part stands."""
+    return yaml.compose(text, Loader=_Loader)
+
+
 def check(
     file_id: str, text: str, project_names: Collection[str], read_paths: ReadPathPolicy
 ) -> WorkflowFile:
@@ -246,10 +255,7 @@ def name_problem_of(file_id: str) -> str | None:
     """What is wrong with the file name, which `read` must accept for the file to be usable."""
     if _ID.fullmatch(file_id):
         return None
-    return (
-        "Rename the file: before its extension, a file name may use only ASCII letters, digits, "
-        "`.`, `_` and `-`, and must start with a letter or digit."
-    )
+    return f"Rename the file: {NAME_RULE}"
 
 
 def _first_line(error: Exception) -> str:

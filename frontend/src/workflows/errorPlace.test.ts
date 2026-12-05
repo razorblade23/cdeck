@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { atAField, branchHolds, errorWithin, placeError, type ErrorLocation } from './errorPlace.ts'
+import { branchHolds, errorAt, type ErrorLocation, panelSlot, placeError } from './errorPlace.ts'
 import { readStepTree } from './stepTree.ts'
 
 const tree = readStepTree(`
@@ -66,30 +66,44 @@ test('an error that is about no Step of the tree stays at the top', () => {
 
 const tell = ['steps', 1, 'cases', 2, 0]
 
-test('a field of the Step is given what the error says of it, down to the item', () => {
-  const placed = place([1, 1, 0], 'add', 1)
-  assert.deepEqual(errorWithin(placed, [...tell, 'add']), [1])
-  assert.deepEqual(errorWithin(placed, [...tell, 'add', 1]), [])
-  assert.equal(errorWithin(placed, [...tell, 'add', 0]), null)
-  assert.equal(errorWithin(placed, [...tell, 'remove']), null)
-})
-
-test('no field of another Step, or of none, is given the error', () => {
+test('one field of the panel is given the error, with what is left of it inside', () => {
   const placed = place([1, 1, 0], 'message')
-  assert.equal(errorWithin(placed, ['steps', 0, 'message']), null)
+  assert.deepEqual(errorAt(placed, [...tell, 'message']), { item: null })
+  assert.equal(errorAt(placed, [...tell, 'add']), null)
+  assert.equal(errorAt(placed, ['steps', 0, 'message']), null)
   // The Condition that holds the Step has no part in it.
-  assert.equal(errorWithin(placed, ['steps', 1, 'message']), null)
-  assert.equal(errorWithin(place(null, 'message'), [...tell, 'message']), null)
-  assert.equal(errorWithin(null, [...tell, 'message']), null)
+  assert.equal(errorAt(placed, ['steps', 1, 'message']), null)
+  assert.equal(errorAt(place(null, 'message'), [...tell, 'message']), null)
+  assert.equal(errorAt(null, [...tell, 'message']), null)
 })
 
-test('an error about a field the panel has is shown at it, any other at its top', () => {
-  assert.equal(atAField(place([1, 1, 0], 'message')), true)
-  // A Notify step has no field for these.
-  assert.equal(atAField(place([1, 1, 0])), false)
-  assert.equal(atAField(place([1, 1, 0], 'id')), false)
-  assert.equal(atAField(place([1, 1, 0], 'add', 0)), false)
-  assert.equal(atAField(place([2], 'message')), false)
+/** The panel's field for an error of the Agent step, from the Step, and the item in it. */
+const shown = (...field: (string | number)[]) => {
+  const slot = panelSlot(place([0], ...field))
+  return slot && [slot.path.slice(2), slot.item]
+}
+
+test('an error is shown at the deepest field the panel has for it, and only there', () => {
+  assert.deepEqual(shown('prompt'), [['prompt'], null])
+  assert.deepEqual(shown('grants', 1), [['grants'], 1])
+  assert.deepEqual(shown('limits'), [['limits'], null])
+  assert.deepEqual(shown('limits', 'turns'), [['limits', 'turns'], null])
+  assert.deepEqual(shown('output', 'type'), [['output'], 'type'])
+  assert.deepEqual(shown('output', 'properties'), [['output'], 'properties'])
+  assert.deepEqual(shown('output', 'properties', 'a.b'), [['output', 'properties', 'a.b'], null])
+  assert.deepEqual(shown('fails_on'), [['fails_on'], null])
+  assert.deepEqual(shown('fails_on', 'outcome', 0), [['fails_on', 'outcome'], 0])
+  assert.deepEqual(shown('ask', 'when'), [['ask'], 'when'])
+  assert.deepEqual(shown('ask', 'when', 'outcome'), [['ask', 'when', 'outcome'], null])
+  assert.deepEqual(shown('ask', 'questions'), [['ask', 'questions'], null])
+})
+
+test('an error about no field of the panel is for the panel as a whole', () => {
+  assert.equal(shown(), null)
+  assert.equal(shown('id'), null)
+  assert.equal(shown('message'), null)
+  assert.equal(panelSlot(place([1, 1, 0], 'add', 0)), null)
+  assert.equal(panelSlot(place([2], 'message')), null)
 })
 
 test('the branches on the way to the Step are known to hold it', () => {
