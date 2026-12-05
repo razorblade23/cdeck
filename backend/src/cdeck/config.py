@@ -19,19 +19,19 @@ class Settings(BaseSettings):
     frontend_dist: Path = Path(__file__).resolve().parents[3] / "frontend" / "dist"
     # The timer that syncs every Project with a repo at startup and then on this interval.
     sync_timer_enabled: bool = True
-    sync_interval_seconds: float = Field(default=300, gt=0)
+    sync_interval_seconds: float = Field(default=300, gt=0, le=86400, allow_inf_nan=False)
     # The watch that notices changes in the Session host, such as a Session ending, stores the
     # conversations Sessions report, removes the Worktrees of Done Tasks whose Sessions ended and
     # has open pages told of changes. It waits this long between two looks.
     session_watch_enabled: bool = True
-    session_watch_interval_seconds: float = Field(default=1, gt=0)
+    session_watch_interval_seconds: float = Field(default=1, gt=0, le=3600, allow_inf_nan=False)
     # How long a Session must have been Needs input or Ready before a Notification says so. The
     # watch sends them, so there are none with it turned off.
     notification_delay_seconds: float = Field(default=10, gt=0, le=3600, allow_inf_nan=False)
     # The look at the Runs, which carries each on once its Agent step has ended, or finds it was
     # interrupted. It waits this long between two looks.
     run_observer_enabled: bool = True
-    run_observer_interval_seconds: float = Field(default=1, gt=0)
+    run_observer_interval_seconds: float = Field(default=1, gt=0, le=3600, allow_inf_nan=False)
     # How many Agent steps may run at once across cdeck (Sessions don't count, ADR-0012). The
     # others wait Queued.
     agent_step_limit: int = Field(default=1, ge=1)
