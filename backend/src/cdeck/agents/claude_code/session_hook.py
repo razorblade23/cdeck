@@ -89,6 +89,9 @@ class Record(TypedDict):
     conversation: str | None  # the id of Claude Code's current one; None until it says which
     prompted: bool  # whether a prompt has been sent in that conversation
     subagent_tasks: list[str]  # ids of the background shells and monitors subagents have started
+    subagent_work: list[str]  # ids of the subagents, and of those tasks, that are still going
+    # Whether any of that has been going since the last manual compaction began.
+    subagent_work_in_compaction: bool
 
 
 def record_after(before: Record | None, event: dict) -> Record | None:
@@ -100,9 +103,9 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         # Compaction begins the conversation anew in the middle of whatever Claude is doing.
         if event.get("source") != "compact":
             # A subagent's background work goes on, even through `/clear`.
-            subagent_tasks = after["subagent_tasks"]
+            subagent_tasks, subagent_work = after["subagent_tasks"], after["subagent_work"]
             after = _empty_record()
-            after["subagent_tasks"] = subagent_tasks
+            after["subagent_tasks"], after["subagent_work"] = subagent_tasks, subagent_work
             after["activity"] = "ready"
             after["conversation"] = event.get("session_id")
     elif name == PROMPT_SUBMITTED:
@@ -115,11 +118,12 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         running = [t for t in event.get("background_tasks", []) if t.get("status") == "running"]
         # Subagents still running are still the Session's work, and so are the shells and monitors
         # they started: one waiting on those is not listed itself. The main agent's are not.
-        at_work = any(
-            task.get("type") == "subagent" or task.get("id") in after["subagent_tasks"]
+        after["subagent_work"] = [
+            task.get("id")
             for task in running
-        )
-        after["activity"] = "working" if at_work else "ready"
+            if task.get("type") == "subagent" or task.get("id") in after["subagent_tasks"]
+        ]
+        after["activity"] = "working" if after["subagent_work"] else "ready"
         # The main agent's prompts go, and those of agents no longer running: nothing else may
         # ever tell of one that was denied or interrupted.
         listed = {task.get("id") for task in running}
@@ -131,16 +135,23 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         # One without a type is an agent Claude Code runs for its own ends, as after every turn.
         if event.get("agent_type"):
             after["activity"] = "working"  # even if the main agent's turn has ended
+            _note_subagent_work(after, agent)
     elif name == SUBAGENT_ENDED:
         if event.get("agent_type"):  # not one of Claude Code's own
             _clear_prompts(after, agent)
+            # What it has left running in the background stays.
+            after["subagent_work"] = [id for id in after["subagent_work"] if id != agent]
     elif name in (COMPACTION_BEGAN, COMPACTION_ENDED):
         # Automatic compaction happens in the middle of whatever Claude is doing.
         if event.get("trigger") == "manual":
-            after["activity"] = "working" if name == COMPACTION_BEGAN else "ready"
             if name == COMPACTION_BEGAN:  # the user is back, as with a prompt
+                after["activity"] = "working"
                 after["failed"] = False
                 _clear_prompts(after, None)
+                after["subagent_work_in_compaction"] = bool(after["subagent_work"])
+            else:
+                # What ended meanwhile counts too: a turn's end is what says nothing is left.
+                after["activity"] = "working" if after["subagent_work_in_compaction"] else "ready"
     elif name == PERMISSION_ASKED:
         _ask(after, _tool_prompt(agent, event))
     elif name == INPUT_ASKED:
@@ -185,7 +196,10 @@ def _encode_record(record: Record) -> str:
 
 def _decode_record(value: str) -> Record:
     record = json.loads(base64.b64decode(value))
-    record.setdefault("subagent_tasks", [])  # an earlier version of cdeck wrote none
+    # An earlier version of cdeck may have written none of these.
+    record.setdefault("subagent_tasks", [])
+    record.setdefault("subagent_work", [])
+    record.setdefault("subagent_work_in_compaction", False)
     for prompt in record["prompts"]:
         if prompt["request"] is not None:  # an array in JSON
             prompt["request"] = InputRequest(*prompt["request"])
@@ -200,6 +214,8 @@ def _empty_record() -> Record:
         conversation=None,
         prompted=False,
         subagent_tasks=[],
+        subagent_work=[],
+        subagent_work_in_compaction=False,
     )
 
 
@@ -239,8 +255,18 @@ def _note_subagent_task(record: Record, event: dict) -> None:
     if key is None or not isinstance(response, dict):
         return
     task = response.get(key)  # absent for a command run in the foreground
-    if task is not None and task not in record["subagent_tasks"]:
+    if task is None:
+        return
+    if task not in record["subagent_tasks"]:
         record["subagent_tasks"].append(task)
+    _note_subagent_work(record, task)
+
+
+def _note_subagent_work(record: Record, id: str) -> None:
+    """Note that the subagent, or the background task of one, is going."""
+    if id not in record["subagent_work"]:
+        record["subagent_work"].append(id)
+    record["subagent_work_in_compaction"] = True
 
 
 def _clear_prompts(record: Record, agent: str | None) -> None:

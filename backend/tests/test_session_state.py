@@ -158,6 +158,152 @@ def test_automatic_compaction_leaves_the_state_alone(
         assert session.listed().reported == reported
 
 
+def compact(session: Session) -> None:
+    """Have a manual `/compact` run from beginning to end."""
+    session.report(pre_compact(), session_start("compact"), post_compact())
+
+
+@pytest.mark.parametrize(
+    "going",
+    [
+        [subagent_started(SUBAGENT)],
+        [subagent_started(SUBAGENT), turn_ended(subagent_task(SUBAGENT))],
+        # Known from the turn's end alone, as by a record an earlier version of cdeck began.
+        [turn_ended(subagent_task(SUBAGENT))],
+        [subagent_started(SUBAGENT), subagent_started(OTHER_SUBAGENT), subagent_ended(SUBAGENT)],
+    ],
+    ids=["started", "left-running", "listed", "one-of-two-ended"],
+)
+def test_a_manual_compaction_with_a_subagent_running_ends_working(
+    session: Session, going: list[dict[str, Any]]
+) -> None:
+    session.report(prompt_submitted(), *going)
+
+    compact(session)
+    assert session.state() == "working"
+
+    session.report(prompt_submitted("the subagents have finished"), turn_ended())
+    compact(session)
+    assert session.state() == "ready"
+
+
+@pytest.mark.parametrize(
+    ("kind", "started"),
+    [("shell", shell_started), ("shell", powershell_started), ("monitor", monitor_started)],
+    ids=["shell", "powershell", "monitor"],
+)
+@pytest.mark.parametrize("turn_since", [False, True], ids=["no-turns-end", "after-a-turns-end"])
+def test_a_manual_compaction_with_a_subagents_background_work_running_ends_working(
+    session: Session, kind: str, started: Callable[..., dict[str, Any]], turn_since: bool
+) -> None:
+    task = background_task(kind, "b7x2")
+    session.report(
+        prompt_submitted(),
+        subagent_started(SUBAGENT),
+        started("b7x2", **SUBAGENT),
+        subagent_ended(SUBAGENT, task),
+    )
+    if turn_since:
+        session.report(turn_ended(task))
+
+    compact(session)
+    assert session.state() == "working"
+
+    session.report(turn_ended())
+    assert session.state() == "ready"
+    compact(session)
+    assert session.state() == "ready"
+
+
+@pytest.mark.parametrize(
+    "meanwhile",
+    [
+        [subagent_started(SUBAGENT)],
+        [subagent_started(SUBAGENT), subagent_ended(SUBAGENT)],
+        [shell_started("b7x2", **SUBAGENT)],
+    ],
+    ids=["subagent", "subagent-that-ended-too", "background-work"],
+)
+def test_a_manual_compaction_during_which_subagent_work_begins_ends_working(
+    session: Session, meanwhile: list[dict[str, Any]]
+) -> None:
+    session.report(session_start(), pre_compact())
+
+    session.report(*meanwhile, session_start("compact"), post_compact())
+
+    assert session.state() == "working"
+
+
+def test_a_subagent_that_ends_during_a_manual_compaction_leaves_it_working_until_a_turn_ends(
+    session: Session,
+) -> None:
+    session.report(prompt_submitted(), subagent_started(SUBAGENT), pre_compact())
+
+    session.report(subagent_ended(SUBAGENT), session_start("compact"), post_compact())
+    assert session.state() == "working"
+
+    session.report(turn_ended())
+    assert session.state() == "ready"
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        [turn_ended()],
+        # Interrupted turns, which Claude Code reports nothing of.
+        [],
+        [subagent_started(SUBAGENT), subagent_ended(SUBAGENT)],
+        [shell_started("m4in"), monitor_started("m1")],
+        [turn_ended(background_task("shell", "m4in"), background_task("monitor", "m1"))],
+        [subagent_started(HELPER)],
+    ],
+    ids=[
+        "turn-ended",
+        "interrupted",
+        "interrupted-after-a-subagent",
+        "main-agents-work-started",
+        "main-agents-work-listed",
+        "claude-codes-own-agent",
+    ],
+)
+def test_a_manual_compaction_with_no_subagent_work_going_ends_ready(
+    session: Session, before: list[dict[str, Any]]
+) -> None:
+    session.report(prompt_submitted(), *before)
+
+    compact(session)
+
+    assert session.state() == "ready"
+
+
+@pytest.mark.parametrize("source", ["startup", "resume", "clear", "fork", "something-new"])
+def test_a_manual_compaction_knows_of_subagent_work_from_an_earlier_conversation(
+    session: Session, source: str
+) -> None:
+    session.report(prompt_submitted(), shell_started("b7x2", **SUBAGENT), session_start(source))
+
+    compact(session)
+
+    assert session.state() == "working"
+
+
+def test_a_record_written_by_an_earlier_version_still_loads(tmux: Tmux, session: Session) -> None:
+    earlier = {
+        "activity": "working",
+        "prompts": [],
+        "failed": False,
+        "conversation": CONVERSATION_ID,
+        "prompted": True,
+        "subagent_tasks": ["b7x2"],
+    }
+    encoded = base64.b64encode(json.dumps(earlier).encode()).decode()
+    assert tmux.run("set-option", "-p", "-t", "=task-1:", RECORD, encoded).returncode == 0
+
+    session.report(post_compact())
+
+    assert session.state() == "ready"
+
+
 def test_a_turn_that_ends_for_another_agent_leaves_the_session_working(session: Session) -> None:
     session.report(prompt_submitted())
 
@@ -435,6 +581,8 @@ def test_a_record_too_long_for_a_tmux_command_argument_is_still_brought_up_to_da
         "conversation": CONVERSATION_ID,
         "prompted": False,
         "subagent_tasks": tasks,
+        "subagent_work": [],
+        "subagent_work_in_compaction": False,
     }
     encoded = base64.b64encode(json.dumps(long).encode()).decode()
     # Given on standard input, as it is too long to be an argument.
