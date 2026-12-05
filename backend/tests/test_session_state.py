@@ -170,7 +170,11 @@ def compact(session: Session) -> None:
         [subagent_started(SUBAGENT), turn_ended(subagent_task(SUBAGENT))],
         # Known from the turn's end alone, as by a record an earlier version of cdeck began.
         [turn_ended(subagent_task(SUBAGENT))],
-        [subagent_started(SUBAGENT), subagent_started(OTHER_SUBAGENT), subagent_ended(SUBAGENT)],
+        [
+            subagent_started(SUBAGENT),
+            subagent_started(OTHER_SUBAGENT),
+            subagent_ended(SUBAGENT, subagent_task(SUBAGENT), subagent_task(OTHER_SUBAGENT)),
+        ],
     ],
     ids=["started", "left-running", "listed", "one-of-two-ended"],
 )
@@ -243,6 +247,88 @@ def test_a_subagent_that_ends_during_a_manual_compaction_leaves_it_working_until
     assert session.state() == "working"
 
     session.report(turn_ended())
+    assert session.state() == "ready"
+
+
+def subagent_ended_listing_nothing(agent: dict[str, str]) -> dict[str, Any]:
+    """A `SubagentStop` event without a list of background tasks."""
+    ended = subagent_ended(agent)
+    del ended["background_tasks"]
+    return ended
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        [shell_started("b7x2", **SUBAGENT)],
+        [shell_started("b7x2", **SUBAGENT), subagent_ended_listing_nothing(SUBAGENT)],
+        [subagent_started(SUBAGENT)],  # killed, with no end of its own reported
+    ],
+    ids=["shell", "shell-after-its-subagent", "subagent"],
+)
+@pytest.mark.parametrize(
+    "listed",
+    [[], [background_task("shell", "b7x2", "completed"), subagent_task(SUBAGENT, "killed")]],
+    ids=["not-listed", "listed-not-running"],
+)
+def test_a_subagents_end_drops_the_work_it_does_not_list_as_running(
+    session: Session, over: list[dict[str, Any]], listed: list[dict[str, str]]
+) -> None:
+    session.report(prompt_submitted(), *over, subagent_started(OTHER_SUBAGENT))
+
+    session.report(subagent_ended(OTHER_SUBAGENT, subagent_task(OTHER_SUBAGENT), *listed))
+    compact(session)
+
+    assert session.state() == "ready"
+
+
+@pytest.mark.parametrize(
+    ("going", "listed"),
+    [
+        (shell_started("b7x2", **SUBAGENT), background_task("shell", "b7x2")),
+        (subagent_started(SUBAGENT), subagent_task(SUBAGENT)),
+    ],
+    ids=["shell", "subagent"],
+)
+def test_a_subagents_end_keeps_the_work_it_lists_as_running(
+    session: Session, going: dict[str, Any], listed: dict[str, str]
+) -> None:
+    session.report(prompt_submitted(), going, subagent_started(OTHER_SUBAGENT))
+
+    session.report(subagent_ended(OTHER_SUBAGENT, listed))
+    compact(session)
+
+    assert session.state() == "working"
+
+
+def test_a_subagents_end_that_lists_nothing_drops_only_that_subagent(session: Session) -> None:
+    session.report(prompt_submitted(), subagent_started(SUBAGENT), subagent_started(OTHER_SUBAGENT))
+
+    session.report(subagent_ended_listing_nothing(SUBAGENT))
+    compact(session)
+    assert session.state() == "working"
+
+    session.report(subagent_ended_listing_nothing(OTHER_SUBAGENT))
+    compact(session)
+    assert session.state() == "ready"
+
+
+def test_a_subagents_end_adds_no_work(session: Session) -> None:
+    session.report(prompt_submitted())
+
+    session.report(subagent_ended(SUBAGENT, subagent_task(OTHER_SUBAGENT)))
+    compact(session)
+
+    assert session.state() == "ready"
+
+
+def test_a_turn_that_ends_during_a_manual_compaction_with_nothing_left_ends_it_ready(
+    session: Session,
+) -> None:
+    session.report(prompt_submitted(), subagent_started(SUBAGENT), pre_compact())
+
+    session.report(turn_ended(), session_start("compact"), post_compact())
+
     assert session.state() == "ready"
 
 

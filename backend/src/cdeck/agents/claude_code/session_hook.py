@@ -124,6 +124,8 @@ def record_after(before: Record | None, event: dict) -> Record | None:
             if task.get("type") == "subagent" or task.get("id") in after["subagent_tasks"]
         ]
         after["activity"] = "working" if after["subagent_work"] else "ready"
+        # Should it end during a compaction, what it finds is what counts.
+        after["subagent_work_in_compaction"] = bool(after["subagent_work"])
         # The main agent's prompts go, and those of agents no longer running: nothing else may
         # ever tell of one that was denied or interrupted.
         listed = {task.get("id") for task in running}
@@ -139,8 +141,7 @@ def record_after(before: Record | None, event: dict) -> Record | None:
     elif name == SUBAGENT_ENDED:
         if event.get("agent_type"):  # not one of Claude Code's own
             _clear_prompts(after, agent)
-            # What it has left running in the background stays.
-            after["subagent_work"] = [id for id in after["subagent_work"] if id != agent]
+            _drop_ended_subagent_work(after, agent, event)
     elif name in (COMPACTION_BEGAN, COMPACTION_ENDED):
         # Automatic compaction happens in the middle of whatever Claude is doing.
         if event.get("trigger") == "manual":
@@ -267,6 +268,17 @@ def _note_subagent_work(record: Record, id: str) -> None:
     if id not in record["subagent_work"]:
         record["subagent_work"].append(id)
     record["subagent_work_in_compaction"] = True
+
+
+def _drop_ended_subagent_work(record: Record, agent: str | None, event: dict) -> None:
+    """Drop the subagent that has ended, and whatever else its event shows to be over: it lists
+    every background task of the Session, if it lists any. What it has left running stays.
+    """
+    work = [id for id in record["subagent_work"] if id != agent]  # listed as running even so
+    if "background_tasks" in event:
+        running = {t.get("id") for t in event["background_tasks"] if t.get("status") == "running"}
+        work = [id for id in work if id in running]
+    record["subagent_work"] = work
 
 
 def _clear_prompts(record: Record, agent: str | None) -> None:
