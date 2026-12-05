@@ -955,7 +955,56 @@ header:has(.phone-sessions-menu) {
   overflow-wrap: anywhere;
 }
 
+/* The switch between the Step tree and the YAML. */
+.workflow-views {
+  margin: 0;
+}
+
+/* The Step tree: one column from top to bottom at every width, each branch indented by a little,
+   so that a deeply nested Step still fits a phone. */
+.step-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.step-card {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+.step-fact {
+  white-space: pre-wrap;
+}
+
+.step-branch {
+  margin-top: 0.4rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--line);
+}
+
+.step-branch > summary {
+  cursor: pointer;
+  padding: 0.25rem 0;
+  margin-bottom: 0.25rem;
+}
+
+.step-none {
+  margin: 0;
+}
+
 @media (max-width: 600px) {
+  .step-branch > summary {
+    padding: 0.75rem 0;
+  }
+
   /* Smaller text in a field makes a phone zoom in on it. */
   .workflow-source {
     font-size: 1rem;

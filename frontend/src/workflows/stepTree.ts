@@ -1,0 +1,212 @@
+/**
+ * A Workflow file's text read as its tree of Steps. The text stays the source of truth: the tree
+ * only says what is there and where, so that each Step can be found in it again.
+ *
+ * What a tree can't show is left to the YAML view, with the reason. A Step that is merely not
+ * filled in yet is shown with what it has; whether the file is valid is the server's to say.
+ */
+import {
+  type Document,
+  isAlias,
+  isMap,
+  isScalar,
+  isSeq,
+  LineCounter,
+  type Node,
+  parseDocument,
+  Scalar,
+  visit,
+  type YAMLMap,
+  type YAMLSeq,
+} from 'yaml'
+
+/** A mapping's key as the document holds it, or a place in a list. */
+export type PathKey = string | number | boolean | null
+
+/**
+ * Where something stands, as `Document.getIn` takes it. Where an alias is on the way, the path
+ * goes through what it repeats, which `getIn` does not follow.
+ */
+export type Path = PathKey[]
+
+/** Offsets into the text read: `[start, end]`. */
+export type SourceRange = [number, number]
+
+export type StepList = { path: Path; steps: TreeStep[] }
+
+/** One case of a Condition, or its `otherwise`. */
+export type Branch = StepList & { name: string; otherwise: boolean }
+
+export type StepContent =
+  | { kind: 'agent'; skill: string | null; changesFiles: boolean; grants: string[] }
+  | { kind: 'condition'; value: string | null; branches: Branch[] }
+  | { kind: 'issue'; add: string[]; remove: string[]; comment: string | null }
+  | { kind: 'notify'; message: string | null }
+  | { kind: 'gate'; message: string | null; answers: string[] }
+
+export type TreeStep = StepContent & { id: string; path: Path; range: SourceRange }
+
+export type StepKind = StepContent['kind']
+
+const KINDS: StepKind[] = ['agent', 'condition', 'issue', 'notify', 'gate']
+
+export type TreeReading = { tree: StepList; reason: null } | { tree: null; reason: string }
+
+/** Why there is no tree; the message is for you. */
+class Unreadable extends Error {}
+
+export function readStepTree(text: string): TreeReading {
+  try {
+    return { tree: readSteps(parse(text)), reason: null }
+  } catch (error) {
+    if (error instanceof Unreadable) return { tree: null, reason: error.message }
+    // The parser, and the reading of what it parsed, recurse as deep as the file nests.
+    if (error instanceof RangeError) {
+      return { tree: null, reason: 'The file is nested too deeply to read.' }
+    }
+    throw error
+  }
+}
+
+function parse(text: string): Document {
+  const lines = new LineCounter()
+  const lineAt = (offset: number) => lines.linePos(offset).line
+  // The `core` schema even under a `%YAML 1.1` directive: only `true` and `false` are booleans.
+  const document = parseDocument(text, { schema: 'core', lineCounter: lines, prettyErrors: false })
+  // cdeck accepts a key written twice, so say that only where nothing else is wrong.
+  const broken = document.errors.find((error) => error.code !== 'DUPLICATE_KEY')
+  if (broken) {
+    throw new Unreadable(
+      `The file can't be read as YAML (line ${lineAt(broken.pos[0])}): ${broken.message}`,
+    )
+  }
+  if (document.errors.length > 0) {
+    throw new Unreadable(
+      `A key is written twice in one mapping (line ${lineAt(document.errors[0].pos[0])}), ` +
+        'which only the YAML view can edit.',
+    )
+  }
+  visit(document, {
+    Alias(_, alias) {
+      if (!alias.resolve(document)) {
+        throw new Unreadable(`The file can't be read as YAML: there is no anchor ${alias.source}.`)
+      }
+    },
+    Pair(_, pair) {
+      const key = pair.key
+      if (isScalar(key) && key.value === '<<' && key.type === Scalar.PLAIN) {
+        throw new Unreadable(
+          `The file uses a \`<<\` merge key (line ${lineAt(key.range![0])}), ` +
+            'which only the YAML view can edit.',
+        )
+      }
+    },
+  })
+  return document
+}
+
+function readSteps(document: Document): StepList {
+  /** The node meant, following an alias; null where nothing, or an empty value, is written. */
+  const meant = (node: unknown): Node | null => {
+    const found = isAlias(node) ? node.resolve(document) : (node as Node | null | undefined)
+    return !found || (isScalar(found) && found.value === null) ? null : found
+  }
+
+  /** A single value as text: a string as it is, anything else as it is written. */
+  const textOf = (node: Scalar): string =>
+    typeof node.value === 'string' ? node.value : (node.source ?? String(node.value))
+
+  const text = (node: unknown, where: string): string | null => {
+    const found = meant(node)
+    if (!found) return null
+    if (!isScalar(found)) throw new Unreadable(`\`${where}\` is not a single value.`)
+    return textOf(found)
+  }
+
+  const items = (node: unknown, where: string): unknown[] => {
+    const found = meant(node)
+    if (!found) return []
+    if (!isSeq(found)) throw new Unreadable(`\`${where}\` is not a list.`)
+    return (found as YAMLSeq).items
+  }
+
+  const texts = (node: unknown, where: string): string[] =>
+    items(node, where).map((item, index) => text(item, `${where}[${index}]`) ?? '')
+
+  /** The lists of Steps being read, to refuse one that an alias puts inside itself. */
+  const within = new Set<Node>()
+
+  const stepList = (node: unknown, path: Path, where: string): StepList => {
+    const list = meant(node)
+    if (list && within.has(list)) throw new Unreadable(`\`${where}\` contains itself.`)
+    const written = items(node, where)
+    if (list) within.add(list)
+    const steps = written.map((item, index) => step(item, [...path, index], `${where}[${index}]`))
+    if (list) within.delete(list)
+    return { path, steps }
+  }
+
+  const step = (node: unknown, path: Path, where: string): TreeStep => {
+    const map = meant(node)
+    if (!isMap(map)) throw new Unreadable(`\`${where}\` is not a mapping.`)
+    const id = text(map.get('id', true), `${where}.id`)
+    if (id === null) throw new Unreadable(`\`${where}.id\` is missing.`)
+    const type = text(map.get('type', true), `${where}.type`)
+    const kind = KINDS.find((known) => known === type)
+    if (!kind) throw new Unreadable(`\`${where}.type\` is not a kind of Step.`)
+    const [start, end] = (node as Node).range!
+    return { id, path, range: [start, end], ...content(kind, map, path, where) }
+  }
+
+  const content = (kind: StepKind, map: YAMLMap, path: Path, where: string): StepContent => {
+    const field = (key: string) => map.get(key, true)
+    const one = (key: string) => text(field(key), `${where}.${key}`)
+    const many = (key: string) => texts(field(key), `${where}.${key}`)
+    switch (kind) {
+      case 'agent': {
+        const written = meant(field('changes_files'))
+        const changes = written === null ? true : isScalar(written) ? written.value : written
+        if (typeof changes !== 'boolean') {
+          throw new Unreadable(`\`${where}.changes_files\` is not true or false.`)
+        }
+        return { kind, skill: one('skill'), changesFiles: changes, grants: many('grants') }
+      }
+      case 'condition':
+        return { kind, value: one('value'), branches: branches(map, path, where) }
+      case 'issue':
+        return { kind, add: many('add'), remove: many('remove'), comment: one('comment') }
+      case 'notify':
+        return { kind, message: one('message') }
+      case 'gate':
+        return { kind, message: one('message'), answers: many('answers') }
+    }
+  }
+
+  const branches = (map: YAMLMap, path: Path, where: string): Branch[] => {
+    const cases = meant(map.get('cases', true))
+    if (cases && !isMap(cases)) throw new Unreadable(`\`${where}.cases\` is not a mapping.`)
+    const found = ((cases as YAMLMap | null)?.items ?? []).map(({ key, value }): Branch => {
+      if (!isScalar(key)) throw new Unreadable(`A key of \`${where}.cases\` is not a single value.`)
+      const name = textOf(key)
+      return {
+        name,
+        otherwise: false,
+        ...stepList(value, [...path, 'cases', key.value as PathKey], `${where}.cases.${name}`),
+      }
+    })
+    if (map.has('otherwise')) {
+      found.push({
+        name: 'otherwise',
+        otherwise: true,
+        ...stepList(map.get('otherwise', true), [...path, 'otherwise'], `${where}.otherwise`),
+      })
+    }
+    return found
+  }
+
+  const root = meant(document.contents)
+  if (!isMap(root)) throw new Unreadable('The file is not a mapping.')
+  const steps = root.get('steps', true)
+  if (!isSeq(meant(steps))) throw new Unreadable('`steps` is not a list.')
+  return stepList(steps, ['steps'], 'steps')
+}
