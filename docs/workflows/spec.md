@@ -130,4 +130,4 @@ The file is [`triage.yaml`](triage.yaml), described in [Example Workflows](READM
 
 ## Not in this spec
 
-A node-and-wire canvas, a block plugin registry, library features such as import and export, versioning of files, arbitrary DAGs, webhook triggers, and sharing or untrusted files. The editor so far shows the Step tree, edits Notify steps, Gates and Issue steps in it, and edits a file's YAML; the rest of it is [#318](https://github.com/razorblade23/cdeck/issues/318).
+A node-and-wire canvas, a block plugin registry, library features such as import and export, versioning of files, arbitrary DAGs, webhook triggers, and sharing or untrusted files. The editor so far shows the Step tree, edits Agent steps, Notify steps, Gates and Issue steps in it, and edits a file's YAML; the rest of it is [#318](https://github.com/razorblade23/cdeck/issues/318).

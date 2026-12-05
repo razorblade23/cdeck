@@ -1059,7 +1059,7 @@ button.step-card[aria-expanded='true'] {
   padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
 }
 
-.side-panel :is(input[type='text'], textarea) {
+.side-panel :is(input[type='text'], textarea, select) {
   width: 100%;
   min-width: 0;
 }
@@ -1090,6 +1090,29 @@ button.step-card[aria-expanded='true'] {
 .side-panel-item {
   display: flex;
   gap: 0.5rem;
+}
+
+.side-panel-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A list within a list, such as the values of one output field. */
+.side-panel-list .side-panel-list {
+  padding-left: 0.6rem;
+}
+
+/* One output field of an Agent step. */
+.side-panel-group {
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--line);
+}
+
+.side-panel-group > button {
+  justify-self: start;
 }
 
 .step-branch {
@@ -1136,8 +1159,12 @@ button.step-card[aria-expanded='true'] {
     border-radius: var(--panel-radius) var(--panel-radius) 0 0;
   }
 
-  .side-panel :is(input, textarea) {
+  .side-panel :is(input:not([type='checkbox']), textarea, select) {
     font-size: 1rem;
+    min-height: 2.75rem;
+  }
+
+  .side-panel-check {
     min-height: 2.75rem;
   }
 

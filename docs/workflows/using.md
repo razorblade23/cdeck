@@ -171,7 +171,7 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 
 ### The Step tree
 
-The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Notify steps, Gates and Issue steps [can be edited here](#editing-a-step); change anything else in the YAML view.
+The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Agent steps, Notify steps, Gates and Issue steps [can be edited here](#editing-a-step); change anything else in the YAML view.
 
 - Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; the labels an Issue step adds and removes and its comment; a Notify step's message; a Gate's message and answers.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
@@ -186,19 +186,33 @@ Some files open in the YAML view instead, which says why, and **Tree** stays una
 
 #### Editing a Step
 
-Tap the card of a Notify step, Gate or Issue step to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
+Tap the card of an Agent step, Notify step, Gate or Issue step to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
 
 | Step | What you can edit |
 | --- | --- |
+| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on` and `ask` |
 | Notify step | its message |
 | Gate | its message and answers |
 | Issue step | the labels to add, the labels to remove and the comment |
 
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
-- Emptying an Issue step's comment, or removing the last label of one of its lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
+- Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of an Issue step's lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
 - Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view. So too for the rare change the editor can't make without harm to the rest of the file.
 - A file that can't be saved here can't be edited in the tree either.
+
+#### An Agent step's fields
+
+- **Changes files** is on unless the file says `changes_files: false`. Ticking it removes the key.
+- **Grants** are ticked from those the file's `grants` defines. A Grant the Step names but the file doesn't define is marked, and can be unticked. Grants are defined in the YAML view.
+- **Output fields** write the Step's `output`, a JSON Schema, for you. Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values. **Add field** adds a required text field to be renamed.
+  - Anything else in the schema, such as a `description` or what a list holds, is kept as written. Changing a choice to another type removes its values (`enum`). A schema of a type not listed shows as **Other**.
+  - A new name is written when you leave the name box or press Enter. The Step's `fails_on` and `ask` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit.
+  - Removing a field leaves `fails_on` and `ask` as they are, so untick what named it.
+- **Limits** are minutes, cost in USD and turns. Text that is not a number is not written.
+- **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step. For a field of another type you write the values.
+- **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
+- A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
 
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
 >
