@@ -156,7 +156,7 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 
 ## Editing a Workflow file
 
-**Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; [editing a Step in the tree](#editing-a-step) changes that text. You can still edit the files on disk: they are read afresh.
+**Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; [editing a Step in the tree](#editing-a-step) or [changing the Steps](#adding-moving-and-deleting-steps) there changes that text. You can still edit the files on disk: they are read afresh.
 
 - The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box.
 - **Save** writes the file. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
@@ -171,7 +171,7 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 
 ### The Step tree
 
-The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Agent steps, Notify steps, Gates and Issue steps [can be edited here](#editing-a-step); change anything else in the YAML view.
+The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and [edit](#editing-a-step) each kind of Step; change anything else in the YAML view.
 
 - Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; the labels an Issue step adds and removes and its comment; a Notify step's message; a Gate's message and answers.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
@@ -186,11 +186,12 @@ Some files open in the YAML view instead, which says why, and **Tree** stays una
 
 #### Editing a Step
 
-Tap the card of an Agent step, Notify step, Gate or Issue step to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
+Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
 
 | Step | What you can edit |
 | --- | --- |
 | Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on` and `ask` |
+| Condition step | the value it reads and its cases, [as below](#a-conditions-value-and-cases) |
 | Notify step | its message |
 | Gate | its message and answers |
 | Issue step | the labels to add, the labels to remove and the comment |
@@ -213,6 +214,22 @@ Tap the card of an Agent step, Notify step, Gate or Issue step to open it in a p
 - **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step. For a field of another type you write the values.
 - **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
 - A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
+
+#### A Condition's value and cases
+
+- **Reads** offers the values a Condition here may read: each required choice (`enum`) in the output of an Agent step, and the `answer` of a Gate, of the Steps certain to have run. Those are the Steps before it in its list and before each Condition around it; what is made inside a branch isn't read after the Condition.
+- Cases are chosen from the values of the field read, so none is misspelled. **Add case** adds an empty one for a value that has none, each case can be given another value, keeping its Steps, and ✕ removes it, telling you first if it has Steps.
+- A case that isn't one of the values, for instance after you change what the Condition reads, is marked so. cdeck's check says what is wrong with it until you change or remove it.
+- A new Condition has an empty `otherwise`. One written without it gets it in the YAML view.
+
+#### Adding, moving and deleting Steps
+
+- **Add Step**, at the end of every list, branches and empty ones included, asks for the kind. **Add Step above**, in an open Step's panel, puts the new one before it. The new Step opens.
+- A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in. Ids are changed in the YAML view.
+- **Move up** and **Move down** in the panel change places with the next Step of the same list. To put a Step in another branch, use the YAML view. There is no dragging.
+- A Step's comments move with it: those within it, those directly above it and those indented under it. A comment above it that a blank line sets apart stays where it is.
+- **Delete Step** takes the Step out. For a Condition with branches it tells you first that they, and the Steps in them, go too. Comments of what is deleted stay in the file.
+- As with fields, where an anchor or alias has a part in the Steps concerned, the change isn't made and the panel says to make it in the YAML view. So too for moving a Step in a `[]` list that has comments in it.
 
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
 >

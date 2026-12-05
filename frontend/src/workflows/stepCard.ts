@@ -2,7 +2,7 @@ import type { StepKind, TreeStep } from './stepTree'
 
 export type StepCardView = { kind: string; facts: { label: string; value: string }[] }
 
-const KIND_LABELS: Record<StepKind, string> = {
+export const KIND_LABELS:Record<StepKind, string> = {
   agent: 'Agent step',
   condition: 'Condition step',
   issue: 'Issue step',
