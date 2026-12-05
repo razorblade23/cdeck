@@ -35,7 +35,8 @@ type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: numb
  * Sessions and continue.
  *
  * `dialogs` is to be rendered, and asks those questions; `askForSwap` has it ask for a Swap on
- * behalf of another request too, which gives up a Start still to be asked about its skill.
+ * behalf of another request too, which gives up a Start still to be asked about its skill, and
+ * what was waiting to hear whether to stop Sessions and continue.
  * `refusal` is why the last Start or Resume was otherwise refused,
  * with `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
  * Session is open, unless the caller has been unmounted meanwhile.
@@ -53,7 +54,8 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   const [reading, setReading] = useState<OpenSessionRequest | null>(null)
   // Why that read failed, and for which Task.
   const [unread, setUnread] = useState<{ taskId: number; error: Error | null } | null>(null)
-  // Counts what has been asked for here, so that a Start that waited can tell whether it still is.
+  // Counts what has been asked for here, so that a Start that waited, for a read or a refusal, can
+  // tell whether it still is.
   const asked = useRef(0)
   // Nothing is, once the caller has been unmounted.
   useEffect(() => () => void asked.current++, [])
@@ -62,6 +64,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
 
   /** Each retry after a refusal keeps what the user chose for the ones before it. */
   function openSession(request: OpenSessionRequest) {
+    const turn = asked.current
     session.mutate(request, {
       onSuccess: () => onOpened?.(request.taskId),
       onError: (error) => {
@@ -70,7 +73,8 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
           setPendingSwap({ nowTasks, retry: (swap) => openSession({ ...request, ...swap }) })
         }
         const holdingTasks = busyRefusal(error)
-        if (holdingTasks) {
+        // Not if something has been asked for since, such as a Swap by `askForSwap`.
+        if (holdingTasks && turn === asked.current) {
           setPendingStop({
             holdingTasks,
             confirm: () =>
@@ -117,7 +121,9 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   }
 
   function askForSwap(swap: PendingSwap) {
-    abandonStart() // so that one question is asked at a time
+    // So that one question is asked at a time.
+    abandonStart()
+    setPendingStop(null)
     setPendingSwap(swap)
   }
 
