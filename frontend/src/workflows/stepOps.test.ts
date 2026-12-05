@@ -68,6 +68,19 @@ test('an empty branch becomes a block of Steps when one is added', () => {
   )
 })
 
+test('a branch emptied of its last Step takes one again', () => {
+  const emptied = done(deleteStep(triage, [...ROUTE, 'cases', 'wontfix', 0])).text
+  const filled = done(addStep(emptied, [...ROUTE, 'cases', 'wontfix'], 0, 'notify')).text
+  assert.equal(
+    filled,
+    triageWith(
+      '        - id: tell-wontfix\n          type: notify\n' +
+        '          message: "{{ task.title }}: triage says wontfix, your call"\n',
+      '        - id: notify-1\n          type: notify\n          message: ""\n',
+    ),
+  )
+})
+
 test('a new id is one no Step has, wherever it is', () => {
   const once = done(addStep(triage, NO, 0, 'notify')).text
   assert.ok(done(addStep(once, ['steps'], 0, 'notify')).text.includes('- id: notify-2\n'))

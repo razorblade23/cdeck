@@ -21,7 +21,9 @@ export function StepTree({ list, opening }: { list: StepList; opening?: Opening 
       ) : (
         <ol className="step-list">
           {list.steps.map((step, index) => (
-            <li key={index}>
+            // By id, so that what you folded away moves with its Step. Where an id is written
+            // twice, the later ones go by their place.
+            <li key={list.steps.findIndex((s) => s.id === step.id) === index ? step.id : index}>
               <StepCard
                 step={step}
                 open={opening?.open === step}
