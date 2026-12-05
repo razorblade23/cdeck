@@ -20,6 +20,24 @@ class WorkflowFileRead(BaseModel):
     unsaveable_reason: str | None  # why the web can't save the file, if it can't
 
 
+class WorkflowCreate(BaseModel):
+    id: str  # the file name without `.yaml`
+    projects: list[str]  # by name
+
+
+class WorkflowRename(BaseModel):
+    new_id: str  # the new file name without its extension, which the file keeps
+    version: str  # the version of the file that was read
+
+
+class WorkflowDuplicate(BaseModel):
+    new_id: str  # the copy's file name without its extension, which is the original's
+
+
+class WorkflowDelete(BaseModel):
+    version: str  # the version of the file that was read
+
+
 class WorkflowText(BaseModel):
     text: str
 
@@ -34,6 +52,15 @@ class WorkflowSave(BaseModel):
 
 class WorkflowCheckRead(BaseModel):
     error: str | None  # what the listing would say of a file holding the text
+
+
+@router.post("", response_model=WorkflowFileRead, status_code=201)
+def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: ReadPathsDep):
+    """Make a `.yaml` file with a minimal valid Workflow. Refused with `unusable_name`,
+    `name_taken` (by either extension) or, where the Projects won't do, `invalid_workflow`.
+    """
+    names = workflow_listing.project_names(session)
+    return editing.create(body.id, body.projects, names, read_paths)
 
 
 @router.get("/{file_id}", response_model=WorkflowFileRead)
@@ -62,6 +89,34 @@ def save_workflow_file(
         project_names=workflow_listing.project_names(session),
         read_paths=read_paths,
     )
+
+
+@router.post("/{file_id}/rename", response_model=WorkflowFileRead)
+def rename_workflow_file(
+    file_id: str, body: WorkflowRename, session: SessionDep, read_paths: ReadPathsDep
+):
+    """Rename a Workflow file, which changes the Workflow's id. Refused with `file_changed`,
+    `unusable_name` or `name_taken`.
+    """
+    names = workflow_listing.project_names(session)
+    return editing.rename(file_id, body.new_id, body.version, names, read_paths)
+
+
+@router.post("/{file_id}/duplicate", response_model=WorkflowFileRead, status_code=201)
+def duplicate_workflow_file(
+    file_id: str, body: WorkflowDuplicate, session: SessionDep, read_paths: ReadPathsDep
+):
+    """Copy a Workflow file, its Trigger `enabled: false`. Refused with `unusable_name`,
+    `name_taken`, `not_text` or `trigger_not_switched_off`.
+    """
+    names = workflow_listing.project_names(session)
+    return editing.duplicate(file_id, body.new_id, names, read_paths)
+
+
+@router.delete("/{file_id}", status_code=204)
+def delete_workflow_file(file_id: str, body: WorkflowDelete):
+    """Delete a Workflow file. Refused with `file_changed`."""
+    editing.delete(file_id, body.version)
 
 
 # Publishing nothing: it changes nothing, and is asked again and again as one types.

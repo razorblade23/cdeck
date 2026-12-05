@@ -1,15 +1,27 @@
 // The `.ts` extension lets node's test runner load this file.
-import { apiGet, apiPost, apiPut } from '../api/client.ts'
+import { apiDelete, apiGet, apiPost, apiPut } from '../api/client.ts'
 import type { components } from '../api/schema'
 import type { SaveConsent } from './saveRefusal'
 
 export type WorkflowFile = components['schemas']['WorkflowFileRead']
 export type WorkflowCheck = components['schemas']['WorkflowCheckRead']
 
-// The requests that read and change one Workflow file. Paths are relative to /api, which the
+// The requests that read and change Workflow files. Paths are relative to /api, which the
 // client adds.
 
 const filePath = (id: string) => `/workflow-files/${encodeURIComponent(id)}`
+
+export const createWorkflowFile = (vars: components['schemas']['WorkflowCreate']) =>
+  apiPost<WorkflowFile>('/workflow-files', vars)
+
+export const renameWorkflowFile = (id: string, vars: components['schemas']['WorkflowRename']) =>
+  apiPost<WorkflowFile>(`${filePath(id)}/rename`, vars)
+
+export const duplicateWorkflowFile = (id: string, newId: string) =>
+  apiPost<WorkflowFile>(`${filePath(id)}/duplicate`, { new_id: newId })
+
+export const deleteWorkflowFile = (id: string, version: string) =>
+  apiDelete(filePath(id), { version })
 
 export const getWorkflowFile = (id: string) => apiGet<WorkflowFile>(filePath(id))
 
