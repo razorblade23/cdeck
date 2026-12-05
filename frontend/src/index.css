@@ -942,6 +942,12 @@ header:has(.phone-sessions-menu) {
   margin: 0;
 }
 
+/* What a save widens, to be confirmed. */
+.workflow-widening {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
 /* The YAML as plain text, whose long lines wrap. */
 .workflow-source {
   width: 100%;
