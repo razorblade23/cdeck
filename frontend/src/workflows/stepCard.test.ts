@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { stepCard } from './stepCard.ts'
+import { readStepTree } from './stepTree.ts'
+
+const cards = (steps: string) =>
+  readStepTree(`steps:\n${steps}`).tree!.steps.map((step) => stepCard(step))
+
+const facts = (steps: string) =>
+  cards(steps).map((card) => [
+    card.kind,
+    ...card.facts.map((fact) => `${fact.label}: ${fact.value}`),
+  ])
+
+test('a card says its kind and the essentials of it', () => {
+  assert.deepEqual(
+    facts(`
+  - { id: a, type: agent, skill: implement, grants: [node, tests] }
+  - { id: c, type: condition, value: a.outcome }
+  - { id: i, type: issue, add: [bug, ready], remove: [triage], comment: Done }
+  - { id: n, type: notify, message: Look }
+  - { id: g, type: gate, message: Go?, answers: [go, no] }
+`),
+    [
+      ['Agent step', 'Skill: implement', 'Changes files: Yes', 'Grants: node, tests'],
+      ['Condition step', 'Reads: a.outcome'],
+      ['Issue step', 'Adds labels: bug, ready', 'Removes labels: triage', 'Comments: Done'],
+      ['Notify step', 'Message: Look'],
+      ['Gate', 'Message: Go?', 'Answers: go, no'],
+    ],
+  )
+})
+
+test('a card says what is not set yet, and leaves out what an Issue step does not do', () => {
+  assert.deepEqual(
+    facts(`
+  - { id: a, type: agent, changes_files: false }
+  - { id: c, type: condition }
+  - { id: i, type: issue, add: [bug] }
+  - { id: g, type: gate }
+`),
+    [
+      ['Agent step', 'Skill: None', 'Changes files: No', 'Grants: None'],
+      ['Condition step', 'Reads: Not set'],
+      ['Issue step', 'Adds labels: bug'],
+      ['Gate', 'Message: Not set', 'Answers: Not set'],
+    ],
+  )
+})
