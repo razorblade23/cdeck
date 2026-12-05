@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { mayLeave } from '../leaveGuard'
 import { STAY, useBackToClose } from '../navigation'
 import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
+import { readStepTree } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
+import { StepTree } from './StepTree'
 
 /** One Workflow file opened from the Workflows tab, to edit and save. */
 export function WorkflowEditor({ id, onClose }: { id: string; onClose: () => void }) {
@@ -41,12 +43,23 @@ export function WorkflowEditor({ id, onClose }: { id: string; onClose: () => voi
   )
 }
 
+type View = 'tree' | 'yaml'
+
+const VIEWS: { key: View; label: string }[] = [
+  { key: 'tree', label: 'Tree' },
+  { key: 'yaml', label: 'YAML' },
+]
+
 /** The text as you have it, against the file as it was last read or saved. */
 function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise<void> }) {
   const [saved, setSaved] = useState({ text: file.text ?? '', version: file.version })
   const [text, setText] = useState(saved.text)
   const [refusal, setRefusal] = useState<SaveRefusal | null>(null)
   const editable = file.unsaveable_reason === null
+  const reading = useMemo(() => readStepTree(text), [text])
+  // A file the tree can't show opens as YAML, and stays there until you ask for the tree.
+  const [chosen, setChosen] = useState<View>(() => (reading.tree ? 'tree' : 'yaml'))
+  const view: View = reading.tree ? chosen : 'yaml'
   const dirty = text !== saved.text
   useLeaveGuard(dirty)
   const check = useWorkflowCheck(file.id, text, editable)
@@ -84,7 +97,30 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
         </p>
       )}
       {file.text !== null && (
+        <>
+          <div role="tablist" aria-label="View" className="tab-bar segmented workflow-views">
+            {VIEWS.map((v) => (
+              <button
+                key={v.key}
+                role="tab"
+                aria-selected={view === v.key}
+                disabled={v.key === 'tree' && !reading.tree}
+                onClick={() => setChosen(v.key)}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          {reading.reason !== null && (
+            <p className="workflow-check muted">No tree view: {reading.reason}</p>
+          )}
+          {view === 'tree' && reading.tree && <StepTree list={reading.tree} />}
+        </>
+      )}
+      {file.text !== null && (
+        // Hidden rather than removed, which keeps its undo history and where you had scrolled to.
         <textarea
+          hidden={view !== 'yaml'}
           className="workflow-source"
           aria-label={`YAML of ${file.file_name}`}
           value={text}
