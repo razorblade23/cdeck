@@ -48,7 +48,14 @@ An Agent step waits, and its Run is **Queued**, while:
 - the optional [Plan limit hold](#plan-limits) applies;
 - the Task's Worktree is still to be made, for a Step that changes files.
 
-It then starts by itself. A Run never stops a Session. While a Step is running, you can't open a Session on its Task or remove the Task's Worktree. When a place frees up, the oldest Queued Run that can start goes first, but a Step reached while there is already a free place starts at once, ahead of older Queued Runs.
+It then starts by itself. A Run never stops a Session. While a Step is running, you can't open a Session on its Task or remove the Task's Worktree.
+
+Queued Runs start oldest first, across all Projects: the oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
+
+- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that an older Queued Run could use. It is Queued, waiting for a free place, even while one is free for a moment. This is so with an [Agent step limit](../setup.md#workflows) above 1 too: one such older Run holds the newer one back even when there is a free place for each, and both start on a later look.
+- With no such older Run and nothing else to wait for, the Step starts at once. Where it still needs the Task's Worktree made, it does so only after a Dispatch, a Trigger or an Answer to an Asking Run. After an Answer at a Gate, carrying on without an Answer, a Retry or an Accept, the Run shows Queued until cdeck next looks at it, which makes the Worktree and starts the Step.
+- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of older Queued Runs. An Answer, carrying on without one, a Retry or an Accept is not going straight on, and neither is passing an Issue step, which is written a moment later, by when an older Queued Run may have the place. If the next Step has to wait, for a Worktree among other things, the Run is Queued and takes its turn by age.
+- An older Queued Run that can't start for a reason of its own (a cancelled step still stopping, its Task's Session, or a Worktree that can't be made while its Project is busy, such as while a Session is being opened) holds up no other.
 
 Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk). A Project with an unfinished Run, or a cancelled step still stopping, can't be archived or have its working directory changed.
 

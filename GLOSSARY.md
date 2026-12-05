@@ -204,7 +204,7 @@ Said of a Run, or its Agent step, that is waiting for its turn to run, or for th
 _Avoid_: Pending, waiting
 
 **Queue**:
-A Project's Queued Runs, in the order they will run. It is not the Next Column.
+A Project's Queued Runs, in the order they will run, oldest first. One that cannot start for a reason of its own holds up no other, and a Run going straight on to its next Agent step may go ahead of them all. It is not the Next Column.
 _Avoid_: Backlog, task queue
 
 **At a Gate**:

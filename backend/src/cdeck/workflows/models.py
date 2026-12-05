@@ -216,6 +216,8 @@ class TriggerNote(SQLModel, table=True):
 
 def in_start_order(statement: Any) -> Any:
     """Order a query of Runs the way they start: the oldest Run first for a free place. The
-    scheduler and the Queue a Project lists share it, so the order shown is the order run.
+    scheduler and the Queue a Project lists share it, so the order shown is the order run. Only a
+    Run going straight on to its next Agent step may take a free place ahead of older Queued
+    Runs, and a Queued Run that can't start for a reason of its own holds up no other.
     """
     return statement.order_by(col(Run.id))

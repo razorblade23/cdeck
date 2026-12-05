@@ -7,7 +7,8 @@ Card, counts toward the WIP limit or stops a Session, so nothing here touches th
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,7 @@ from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
-from cdeck.board.turns import TurnTaken, project_turn
+from cdeck.board.turns import TurnTaken, project_turn, turn_to_open
 from cdeck.board.workflow_listing import project_names, unusable_reason
 from cdeck.board.worktrees import (
     add_worktree,
@@ -272,6 +273,8 @@ class Runs:
         self._read_paths = read_paths
         # The Notifications a thread's transaction has called for, sent once it has committed.
         self._outgoing = threading.local()
+        # The Projects whose turn is held to make a Queued step's Worktree.
+        self._making_worktrees: set[int] = set()
         # Runs that other parts of cdeck Cancel (a Task reaching Done) are announced once the
         # transaction that cancelled them has committed.
         event.listen(SASession, "after_commit", self._announce_cancels)
@@ -831,8 +834,9 @@ class Runs:
 
     def _start_waiting(self, db: Session, run: Run, step: Step) -> bool:
         """Start the Attempt the Agent step waits to start, as soon as nothing holds it up: its
-        Task has no Session, there is room under the cap and a step that changes files has its
-        Task's Worktree, which is made now if it has none. Whether anything changed.
+        Task has no Session, there is room under the cap that no older Queued Run could use and a
+        step that changes files has its Task's Worktree, which is made now if it has none.
+        Whether anything changed.
         """
         assert run.id is not None and step.id is not None
         run_id, step_id, task_id = run.id, step.id, run.task_id
@@ -844,7 +848,7 @@ class Runs:
             definition.get("changes_files", True)
             and project.parallel_sessions
             and needs_new_worktree(project, task)
-            and not self._held_up(db, task)
+            and self._waits_for(db, run, task) is None
         ):
             try:
                 self._make_worktree(db, task)
@@ -902,7 +906,7 @@ class Runs:
         task_id, project_id = task.id, task.project_id
         assert task_id is not None
         db.rollback()
-        with project_turn(project_id, wait=False):
+        with project_turn(project_id, wait=False), self._making_worktree(project_id):
             lock_out_other_changes(db)
             task = get_task(db, task_id)
             project = get_project(db, project_id)
@@ -931,11 +935,52 @@ class Runs:
                 self._git.discard_worktree(made)
                 raise
 
-    def _held_up(self, db: Session, task: Task) -> bool:
-        """Whether an Agent step of the Task has to wait for a cancelled one to stop, for the
-        cap, for a Session to end or for the Plan limits to fall below the threshold.
+    @contextmanager
+    def _making_worktree(self, project_id: int) -> Iterator[None]:
+        self._making_worktrees.add(project_id)
+        try:
+            yield
+        finally:
+            self._making_worktrees.discard(project_id)
+
+    def _waits_for(
+        self, db: Session, run: Run, task: Task, *, continuing: bool = False
+    ) -> tuple[WaitingFor, str | None] | None:
+        """What the Run's Agent step waits for before it takes a place under the cap, as
+        `_held_up_by` gives it; None if it may take one now. A free place that an older Queued Run
+        could use is that Run's, so this one waits for the cap too, unless it is `continuing`
+        straight on from its last Agent step.
         """
-        return self._held_up_by(db, task) is not None
+        waiting = self._held_up_by(db, task)
+        if waiting is None and not continuing and self._older_run_could_start(db, run):
+            return "cap", None
+        return waiting
+
+    def _older_run_could_start(self, db: Session, run: Run) -> bool:
+        """Whether a Queued Run ahead of this one, in any Project, could use a free place."""
+        query = select(Run).where(Run.state == "queued", col(Run.id) < run.id)
+        return any(self._could_start(db, older) for older in db.exec(in_start_order(query)))
+
+    def _could_start(self, db: Session, run: Run) -> bool:
+        """Whether nothing of its own keeps the Queued Run's step from starting."""
+        step = self._waiting_step(db, run)
+        if step is None:
+            return False
+        task = get_task(db, run.task_id)
+        if self._held_up_by(db, task) is not None:
+            return False
+        if not _definition(run, step.key).get("changes_files", True):
+            return True
+        project = get_project(db, task.project_id)
+        if not project.parallel_sessions:
+            return False  # it is going to fail, without taking a place
+        # Its Worktree can't be made while something else holds the Project's turn. Where that is
+        # cdeck making a Worktree for a Queued step, the Run is not passed meanwhile.
+        return not (
+            needs_new_worktree(project, task)
+            and turn_to_open(task.project_id).locked()
+            and task.project_id not in self._making_worktrees
+        )
 
     def _held_up_by(self, db: Session, task: Task) -> tuple[WaitingFor, str | None] | None:
         """What an Agent step of the Task waits for, `stopping`, `cap`, `session` or `plan_limit`,
@@ -963,8 +1008,11 @@ class Runs:
         )
         return db.exec(query).first()
 
-    def _begin_next(self, db: Session, run: Run, task: Task) -> None:
-        """Reach the Run's next Step, or complete it if there is none."""
+    def _begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
+        """Reach the Run's next Step, or complete it if there is none. `continuing` says that an
+        Agent step has just succeeded and the Run goes straight on by itself, so the next one it
+        reaches may take the free place ahead of older Queued Runs.
+        """
         assert run.id is not None
         steps = list(
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
@@ -995,7 +1043,7 @@ class Runs:
         db.flush()
         if definition["type"] == "issue":
             return  # written to GitHub when the Run is next looked at, with no transaction open
-        self._launch(db, run, task, step, definition, steps, 1, {})
+        self._launch(db, run, task, step, definition, steps, 1, {}, continuing=continuing)
 
     def _launch(
         self,
@@ -1007,6 +1055,8 @@ class Runs:
         steps: list[Step],
         number: int,
         limits: dict[str, Any],
+        *,
+        continuing: bool = False,
     ) -> None:
         """Begin Attempt `number` of an Agent step, in a conversation of its own, under its
         limits as the Workflow gives them with `limits` raised or set over them.
@@ -1018,13 +1068,13 @@ class Runs:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
             return
-        waiting = self._held_up_by(db, task)
+        waiting = self._waits_for(db, run, task, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):
             waiting = ("worktree", None)
         if waiting is not None:
-            # Waits for a cancelled step of the Task to stop, for the cap, for the Task's Session
-            # to end, for the Plan limits to fall or for its Worktree to be made, which the next
-            # look at the Run finds; it then starts by itself (ADR-0012, ADR-0017).
+            # Waits for a cancelled step of the Task to stop, for a place under the cap, for the
+            # Task's Session to end, for the Plan limits to fall or for its Worktree to be made,
+            # which the next look at the Run finds; it then starts by itself (ADR-0012, ADR-0017).
             run.state, step.waiting_limits = "queued", limits
             step.waiting_for, step.waiting_reset = waiting
             return
@@ -1219,7 +1269,7 @@ class Runs:
                 self._wait_while_asking(run, step, attempt, questions)
                 return
             step.state, step.finished_at = "succeeded", utcnow()
-            self._begin_next(db, run, get_task(db, run.task_id))
+            self._begin_next(db, run, get_task(db, run.task_id), continuing=True)
         elif result == "cancelled":
             attempt.state = "cancelled"
             step.state, step.finished_at = "cancelled", utcnow()
