@@ -158,7 +158,7 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 
 **Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included. You can still edit the files on disk: they are read afresh.
 
-- The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box.
+- The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box; the tree [shows it at its Step](#errors-in-the-tree) where it can.
 - **Save** writes the file. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
 - If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
 - The text box is never refreshed behind your back.
@@ -182,6 +182,12 @@ Some files open in the YAML view instead, which says why, and **Tree** stays una
 - the text can't be read as YAML;
 - it is not the shape of a Workflow: `steps` is not a list, a Step has no id or kind, or a field the tree shows holds the wrong sort of value;
 - a key is written twice in one mapping, or a `<<` merge key is used. cdeck accepts both, but only the YAML view can edit them.
+
+#### Errors in the tree
+
+An error about one Step is shown on that Step's card, in the same words as in the list, and the line above the tree names the Step. A folded branch that hides the card says that it has the error.
+
+Any other error stands at the top: one about the file's name or YAML, about its name, Projects, Trigger or a Grant's definition (such as a refused read path), or about the list of Steps itself. The YAML view always shows it at the top. Only the first error is reported, so another may appear once it is put right.
 
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
 >

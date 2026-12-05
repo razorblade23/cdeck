@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { mayLeave } from '../leaveGuard'
 import { STAY, useBackToClose } from '../navigation'
+import { placeError } from '../workflows/errorPlace'
 import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
@@ -65,6 +66,11 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
   const check = useWorkflowCheck(file.id, text, editable)
   const save = useSaveWorkflowFile(file.id)
   const error = check.data ? check.data.error : file.error
+  // In the tree, an error about a Step is shown on its card; any other stays at the top.
+  const placed =
+    view === 'tree' && reading.tree && check.data?.error
+      ? placeError(reading.tree, check.data.error, check.data.location)
+      : null
 
   const send = (consent: SaveConsent) => {
     setRefusal(null)
@@ -89,6 +95,10 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
         <p className="workflow-check" aria-live="polite">
           {check.error ? (
             <span className="warning">Couldn't check: {check.error.message}</span>
+          ) : placed?.step ? (
+            <span className="workflow-problem">
+              Not valid: see the Step <code>{placed.step.id}</code> below.
+            </span>
           ) : error ? (
             <span className="workflow-problem">{error}</span>
           ) : (
@@ -114,7 +124,7 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
           {reading.reason !== null && (
             <p className="workflow-check muted">No tree view: {reading.reason}</p>
           )}
-          {view === 'tree' && reading.tree && <StepTree list={reading.tree} />}
+          {view === 'tree' && reading.tree && <StepTree list={reading.tree} placed={placed} />}
         </>
       )}
       {file.text !== null && (

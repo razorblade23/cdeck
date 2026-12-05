@@ -1168,6 +1168,16 @@ export interface components {
             hidden_count: number;
         };
         /**
+         * ErrorLocationRead
+         * @description What of the file an error is about.
+         */
+        ErrorLocationRead: {
+            /** Step */
+            step: (number | "otherwise")[] | null;
+            /** Field */
+            field: (number | string)[];
+        };
+        /**
          * EventsRead
          * @description What an Attempt has done so far, in cdeck's own vocabulary, oldest first.
          */
@@ -1969,6 +1979,7 @@ export interface components {
         WorkflowCheckRead: {
             /** Error */
             error: string | null;
+            location: components["schemas"]["ErrorLocationRead"] | null;
         };
         /** WorkflowFileRead */
         WorkflowFileRead: {

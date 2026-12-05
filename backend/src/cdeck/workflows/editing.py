@@ -53,9 +53,9 @@ def read(file_id: str, project_names: Collection[str], read_paths: ReadPathPolic
 
 def validate(
     file_id: str, text: str, project_names: Collection[str], read_paths: ReadPathPolicy
-) -> str | None:
-    """The error the listing would give were the file saved with this text."""
-    return files.check(file_id, _with_plain_newlines(text), project_names, read_paths).error
+) -> files.WorkflowFile:
+    """What the listing would make of the file were it saved with this text."""
+    return files.check(file_id, _with_plain_newlines(text), project_names, read_paths)
 
 
 def save(
@@ -82,7 +82,7 @@ def save(
             raise RuleViolation("file_changed", "The file has changed on disk since it was read.")
         if _text_of(current) is None and not overwrite:
             raise InvalidInput("not_text", NOT_TEXT)
-        error = validate(file_id, text, project_names, read_paths)
+        error = validate(file_id, text, project_names, read_paths).error
         if error is not None and not save_anyway:
             raise InvalidInput("invalid_workflow", "The Workflow is not valid.", error=error)
         if b"\r\n" in current:
