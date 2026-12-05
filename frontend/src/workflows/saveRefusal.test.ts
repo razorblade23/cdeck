@@ -33,6 +33,27 @@ test('saving anyway keeps what was agreed to before', () => {
   })
 })
 
+test('a widening save lists what changed and offers to confirm it', () => {
+  const error = new ApiError(409, 'The save widens a Grant.', 'unconfirmed_widening', {
+    changes: ["Grant 'net' is added.", 'The Trigger is switched on.'],
+  })
+  assert.deepEqual(saveRefusal(error, { save_anyway: true }), {
+    kind: 'widening',
+    message: 'The save widens a Grant.',
+    changes: ["Grant 'net' is added.", 'The Trigger is switched on.'],
+    retry: { save_anyway: true, confirm_widening: true },
+  })
+})
+
+// What was listed was against the file as it was then.
+test('a file changed on disk since confirming has to be confirmed again', () => {
+  const error = new ApiError(409, 'Changed.', 'file_changed')
+  assert.deepEqual(saveRefusal(error, { save_anyway: true, confirm_widening: true }).retry, {
+    save_anyway: true,
+    overwrite: true,
+  })
+})
+
 test('any other failure only says why', () => {
   assert.deepEqual(saveRefusal(new ApiError(409, 'No space left.', 'write_failed'), {}), {
     kind: 'failed',
