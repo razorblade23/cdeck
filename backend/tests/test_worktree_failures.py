@@ -228,6 +228,66 @@ def test_a_task_deleted_during_the_launch_leaves_no_new_worktree(
     assert git.branches == {}
 
 
+def test_a_failed_opening_leaves_the_session_of_a_new_task_that_has_the_tasks_id(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    tmp_path: Path,
+) -> None:
+    elsewhere = make_project(client, tmp_path, "other")["id"]
+    task = make_task(client, project["id"])
+
+    def pass_the_id_on() -> None:
+        client.delete(f"/api/tasks/{task['id']}", params={"stop_session": True}).raise_for_status()
+        assert make_task(client, elsewhere, "new")["id"] == task["id"]
+        started(client, task["id"])
+
+    session_host.after_launch = pass_the_id_on
+
+    response = start(client, task["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (404, "task_not_found")
+    assert live_ids(session_host) == [task["id"]]  # the new Task's
+    assert git.worktrees == {}
+
+
+def test_a_failed_opening_of_a_deleted_task_whose_id_is_unused_stops_its_session(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = make_task(client, project["id"])
+
+    def delete_and_stay_live() -> None:
+        client.delete(f"/api/tasks/{task['id']}", params={"stop_session": True}).raise_for_status()
+        session_host.open(task["id"])  # as one the deletion did not end
+
+    session_host.after_launch = delete_and_stay_live
+
+    assert start(client, task["id"]).status_code == 404
+
+    assert live_ids(session_host) == []
+    assert git.worktrees == {}
+
+
+def test_a_failed_opening_of_a_task_that_still_exists_stops_its_session(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = make_task(client, project["id"])
+
+    def archive_and_stay_live() -> None:
+        session_host.end(task["id"])  # archiving is refused while it is live
+        client.post(f"/api/projects/{project['id']}/archive").raise_for_status()
+        session_host.open(task["id"])
+
+    session_host.after_launch = archive_and_stay_live
+
+    response = start(client, task["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "project_archived")
+    assert live_ids(session_host) == []
+    assert git.worktrees == {}
+
+
 class Interrupted(BaseException):
     """What is no `Exception`, as an interrupt is not."""
 
