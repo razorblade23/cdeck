@@ -1173,6 +1173,113 @@ def test_commits_only_a_remote_tracking_branch_or_tag_contains_are_unfinished_wo
     assert why is not None and "no branch contains" in why
 
 
+def assert_holds_commits(world: World, worktree: Path, holder: str) -> None:
+    """The Worktree, its tree clean, is unfinished for what holds commits there, and a discard
+    removes it all the same.
+    """
+    assert git(worktree, "status", "--porcelain") == ""
+
+    why = world.adapter.unfinished_work(str(worktree))
+
+    assert why == f"it has commits that no branch contains, held by {holder}."
+    world.adapter.remove_worktree(str(world.repository), str(worktree), discard=True)
+    assert world.worktrees() == []
+
+
+def stop_to_edit_the_last_commit(worktree: Path, *options: str) -> None:
+    editor = "sequence.editor=sed -i 1s/^pick/edit/"
+    git(worktree, "-c", editor, "rebase", "--interactive", *options, "HEAD~1")
+
+
+def test_a_clean_worktree_mid_rebase_with_an_autostash_holds_unfinished_work(real: World) -> None:
+    worktree = made(real)
+    commit_files(worktree, "committed", {"dirty.txt": "clean"})
+    (worktree / "dirty.txt").write_text("uncommitted")
+    stop_to_edit_the_last_commit(worktree, "--autostash")
+
+    assert_holds_commits(real, worktree, "the autostash of a rebase or merge")
+
+
+@pytest.mark.parametrize("operation", ["rebase", "bisect"])
+def test_where_an_operation_began_on_no_branch_is_unfinished_work(
+    real: World, operation: str
+) -> None:
+    worktree = made(real)
+    for _ in range(3):
+        real.repositories.commit(worktree)
+    git(worktree, "switch", "--quiet", "--detach")
+    commit_files(worktree, "detached", {"detached.txt": "detached"})
+    if operation == "rebase":
+        stop_to_edit_the_last_commit(worktree, "--force-rebase")
+        git(worktree, "reset", "--quiet", "--hard", "cdeck/1")
+    else:
+        git(worktree, "bisect", "start")
+        git(worktree, "switch", "--quiet", "--detach", "cdeck/1")
+
+    assert_holds_commits(real, worktree, "the start of a rebase or bisect in progress")
+
+
+def unbranched_commit(checkout: Path) -> str:
+    return git(checkout, "commit-tree", "-m", "on no branch", "-p", "HEAD", "HEAD^{tree}")
+
+
+@pytest.mark.parametrize("ref", ["refs/worktree/kept", "refs/rewritten/a/label", "refs/bisect/bad"])
+@pytest.mark.parametrize("annotated", [False, True], ids=["commit", "tag"])
+def test_a_commit_only_a_ref_of_the_worktree_holds_is_unfinished_work(
+    real: World, ref: str, annotated: bool
+) -> None:
+    worktree = made(real)
+    held = unbranched_commit(worktree)
+    if annotated:
+        git(worktree, "tag", "--annotate", "-m", "a tag", "annotated", held)
+        held = git(worktree, "rev-parse", "annotated")
+        git(worktree, "tag", "--delete", "annotated")
+    git(worktree, "update-ref", ref, held)
+
+    assert_holds_commits(real, worktree, "a ref of the Worktree's own")
+
+
+def test_commits_that_are_on_branches_or_only_in_orig_head_are_not_unfinished_work(
+    real: World,
+) -> None:
+    worktree = made(real)
+    commit_files(worktree, "committed", {"dirty.txt": "clean"})
+    (worktree / "dirty.txt").write_text("uncommitted")
+    stop_to_edit_the_last_commit(worktree, "--autostash")
+    own = Path(git(worktree, "rev-parse", "--absolute-git-dir"))
+    stash = (own / "rebase-merge" / "autostash").read_text().strip()
+    real.repositories.make_branch(real.repository, "saved")
+    git(real.repository, "branch", "--force", "saved", stash)
+    for ref in ("refs/worktree/kept", "refs/rewritten/label", "refs/bisect/bad"):
+        git(worktree, "update-ref", ref, "cdeck/1")
+    git(worktree, "update-ref", "refs/worktree/tree", "HEAD^{tree}")
+    git(worktree, "update-ref", "ORIG_HEAD", unbranched_commit(worktree))
+    # Those of another checkout are not the Worktree's to lose.
+    elsewhere = unbranched_commit(real.repository)
+    git(real.repository, "update-ref", "refs/worktree/kept", elsewhere)
+    git(real.repository, "update-ref", "refs/bisect/bad", elsewhere)
+
+    assert real.adapter.unfinished_work(str(worktree)) is None
+    real.adapter.remove_worktree(str(real.repository), str(worktree), discard=False)
+    assert real.worktrees() == []
+
+
+@pytest.mark.parametrize(
+    "file", ["rebase-merge/autostash", "rebase-merge/orig-head", "refs/worktree/kept"]
+)
+def test_a_worktree_whose_held_commits_cannot_be_read_holds_unfinished_work(
+    real: World, file: str
+) -> None:
+    worktree = made(real)
+    own = Path(git(worktree, "rev-parse", "--absolute-git-dir"))
+    (own / file).parent.mkdir(parents=True)
+    (own / file).write_text("garbage\n")
+
+    why = real.adapter.unfinished_work(str(worktree))
+
+    assert why is not None and "can't be checked" in why
+
+
 def test_a_clean_worktree_is_removed_and_its_branch_kept(world: World) -> None:
     worktree = made(world)
     branches = world.branches()

@@ -136,9 +136,12 @@ class Git(Protocol):
 
     def unfinished_work(self, worktree: str) -> str | None:
         """Why the Worktree, given its top directory, holds unfinished work, or None if it holds
-        none: it has uncommitted changes or untracked files, files git ignores aside, or a
-        detached HEAD with commits no local branch contains, or its state can't be checked. One
-        deleted by hand holds none.
+        none: it has uncommitted changes or untracked files, files git ignores aside, or commits
+        no local branch contains, or its state can't be checked. Such commits are looked for at a
+        detached HEAD, in the autostash of a rebase or merge, where a rebase or bisect in progress
+        began, and in the Worktree's own refs (`refs/worktree/`, `refs/rewritten/`,
+        `refs/bisect/`), but not in `ORIG_HEAD` or other pseudo-refs. One deleted by hand holds
+        none.
         """
         ...
 
@@ -325,6 +328,9 @@ class GitCli:
                 return "it has uncommitted changes or untracked files."
             if _query(worktree, "rev-list", "--max-count=1", "HEAD", "--not", "--branches"):
                 return "it has commits that no branch contains."
+            holder = _holder_of_unbranched_commits(worktree)
+            if holder is not None:
+                return f"it has commits that no branch contains, held by {holder}."
         except GitError as error:
             return f"its state can't be checked: {error}"
         return None
@@ -711,12 +717,7 @@ def _keep_commits(
         for commit, kind, source in held:
             try:
                 # Asked one at a time: a branch just made may contain the next.
-                unheld = _run(
-                    directory,
-                    *("rev-list", "--max-count=1", commit, "--not", "--branches"),
-                    timeout_seconds=timeout_seconds,
-                )
-                if not unheld:
+                if not _is_on_no_branch(directory, commit, timeout_seconds):
                     continue
                 name = _make_branch(
                     directory,
@@ -744,6 +745,39 @@ def _keep_commits(
             f"of git's records of it{records}, as with `git branch <name> <commit>`, then run "
             f"`{command}`."
         ) from error
+
+
+def _holder_of_unbranched_commits(worktree: str) -> str | None:
+    """What in the Worktree, its HEAD aside, holds a commit that no local branch contains, as the
+    user is to be told; None if nothing does. These are the places that go with the Worktree,
+    pseudo-refs such as `ORIG_HEAD` aside, which ordinary commands leave behind.
+
+    Raises GitError if that can't be found out.
+    """
+    own = _query(worktree, "rev-parse", "--absolute-git-dir").removesuffix("\n")
+    for holder, find in (
+        ("the autostash of a rebase or merge", _autostashes),
+        ("the start of a rebase or bisect in progress", _starting_commits),
+    ):
+        for commit, _ in find(worktree, own, QUERY_TIMEOUT_SECONDS):
+            if _is_on_no_branch(worktree, commit, QUERY_TIMEOUT_SECONDS):
+                return holder
+    # Run in the Worktree, these match its own refs only. A ref to no commit is passed over.
+    globs = [f"--glob=refs/{kind}/*" for kind in ("worktree", "rewritten", "bisect")]
+    if _query(worktree, "rev-list", "--max-count=1", *globs, "--not", "--branches"):
+        return "a ref of the Worktree's own"
+    return None
+
+
+def _is_on_no_branch(directory: str, commit: str, timeout_seconds: float) -> bool:
+    """Whether no local branch contains the commit."""
+    return bool(
+        _run(
+            directory,
+            *("rev-list", "--max-count=1", commit, "--not", "--branches"),
+            timeout_seconds=timeout_seconds,
+        )
+    )
 
 
 def _own_git_directories(directory: str, path: str, timeout_seconds: float) -> list[str]:
