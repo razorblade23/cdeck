@@ -777,11 +777,20 @@ def _stop_after_failed_opening(
 
     The caller has the Project's turn, so no other request can have opened a Session for the Task.
     If its id has passed to a new Task, the Task was deleted, which ended this Session, and one
-    there is now is the new Task's, and is left.
+    there is now is the new Task's, and is left. That is read under the write lock, or without it
+    if it can't be taken, as the Session is not to be left running for want of it.
     """
     try:
         db.rollback()  # what failed may have left a transaction that can't be gone on with
-        lock_out_other_changes(db)  # no Task can get the id, and so a Session, meanwhile
+        try:
+            lock_out_other_changes(db)  # no Task can get the id, and so a Session, meanwhile
+        except Exception:
+            logger.warning(
+                "Could not lock the database before stopping the Session of Task %s",
+                task_id,
+                exc_info=True,
+            )
+            db.rollback()
         task = db.get(Task, task_id)
         if task is not None and not is_same_task(task, identity):
             return True
