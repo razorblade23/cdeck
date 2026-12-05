@@ -55,9 +55,9 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | `CDECK_SYNC_TIMER_ENABLED` | `true` | `true` or `false` | Whether every Project with a GitHub repo is Synced at startup and then on an interval. |
-| `CDECK_SYNC_INTERVAL_SECONDS` | `300` | Above 0 | The seconds between those Syncs. |
+| `CDECK_SYNC_INTERVAL_SECONDS` | `300` | Above 0, at most 86400 | The seconds between those Syncs. |
 | `CDECK_SESSION_WATCH_ENABLED` | `true` | `true` or `false` | Whether cdeck checks tmux for Sessions that appear, change or end. See [Live updates](board.md#live-updates) for what stops with it off. |
-| `CDECK_SESSION_WATCH_INTERVAL_SECONDS` | `1` | Above 0 | The pause between two checks. It also paces the writing of [Handoff notes](handoff-notes.md#handoff-notes) and the clean-up of images of ended Sessions, with the watch off too. |
+| `CDECK_SESSION_WATCH_INTERVAL_SECONDS` | `1` | Above 0, at most 3600 | The pause between two checks. It also paces the writing of [Handoff notes](handoff-notes.md#handoff-notes) and the clean-up of images of ended Sessions, with the watch off too. |
 | `CDECK_NOTIFICATION_DELAY_SECONDS` | `10` | Above 0, at most 3600 | How long a Session must have been Needs input or Ready before a [Notification](notifications.md#what-notifies) is sent. |
 | `CDECK_CLAUDE_ARGS` | empty | Arguments, split as a shell would split them | Extra arguments for the `claude` of every [Session](sessions.md#sessions). Agent steps of Workflows and the Handoff note's model call don't get them. |
 | `CDECK_HANDOFF_SUMMARY` | `true` | `true` or `false` | Whether a model call condenses an ended Session's last exchange into its Task's [Handoff note](handoff-notes.md#the-model-call-its-cost-and-how-to-turn-it-off). |
@@ -70,7 +70,7 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_AGENT_STEP_LIMIT` | `1` | A whole number, 1 or more | How many Agent steps may run at once across all Projects. Sessions don't count. The others are [Queued](workflows/using.md#queued-runs). |
 | `CDECK_PLAN_HOLD_PERCENT` | unset (no hold) | A whole number from 1 to 100 | Holds an Agent step Queued while either [Plan limit](workflows/using.md#plan-limits) is at or above this percent. Leave it out to turn the hold off: an empty value is refused. |
 | `CDECK_RUN_OBSERVER_ENABLED` | `true` | `true` or `false` | Whether cdeck looks at unfinished Runs to carry them on. With `false`, a Run doesn't move past an Agent step that has ended, a Queued step is not started later, an Issue step is not written and a Done Task's Worktree is not removed when its cancelled step stops, so leave it on. |
-| `CDECK_RUN_OBSERVER_INTERVAL_SECONDS` | `1` | Above 0 | The pause between two of those looks. |
+| `CDECK_RUN_OBSERVER_INTERVAL_SECONDS` | `1` | Above 0, at most 3600 | The pause between two of those looks. |
 
 ## Under systemd
 
