@@ -54,7 +54,8 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   const [reading, setReading] = useState<OpenSessionRequest | null>(null)
   // Why that read failed, and for which Task.
   const [unread, setUnread] = useState<{ taskId: number; error: Error | null } | null>(null)
-  // Counts what has been asked for here, so that a Start that waited can tell whether it still is.
+  // Counts what has been asked for here, so that a Start that waited, for a read or a refusal, can
+  // tell whether it still is.
   const asked = useRef(0)
   // Nothing is, once the caller has been unmounted.
   useEffect(() => () => void asked.current++, [])
@@ -63,6 +64,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
 
   /** Each retry after a refusal keeps what the user chose for the ones before it. */
   function openSession(request: OpenSessionRequest) {
+    const turn = asked.current
     session.mutate(request, {
       onSuccess: () => onOpened?.(request.taskId),
       onError: (error) => {
@@ -71,7 +73,8 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
           setPendingSwap({ nowTasks, retry: (swap) => openSession({ ...request, ...swap }) })
         }
         const holdingTasks = busyRefusal(error)
-        if (holdingTasks) {
+        // Not if something has been asked for since, such as a Swap by `askForSwap`.
+        if (holdingTasks && turn === asked.current) {
           setPendingStop({
             holdingTasks,
             confirm: () =>
