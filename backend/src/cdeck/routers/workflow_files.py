@@ -32,6 +32,7 @@ class WorkflowSave(BaseModel):
     version: str  # the version of the file that was read
     overwrite: bool = False  # save though the file has changed on disk since
     save_anyway: bool = False  # save though the text is not a valid Workflow
+    confirm_widening: bool = False  # save though it widens a Grant or a Trigger
 
 
 class ErrorLocationRead(BaseModel):
@@ -62,7 +63,9 @@ def save_workflow_file(
 ):
     """Write a Workflow file that is there. Refused with `file_changed` where it has changed on
     disk since the version given, and with `invalid_workflow`, giving the `error`, where the text
-    is not valid; the same request may say to `overwrite` or to `save_anyway`.
+    is not valid; the same request may say to `overwrite` or to `save_anyway`. Refused with
+    `unconfirmed_widening`, listing the `changes`, where it widens a Grant or a Trigger of the
+    file on disk, unless it says to `confirm_widening`.
     """
     return editing.save(
         file_id,
@@ -70,6 +73,7 @@ def save_workflow_file(
         body.version,
         overwrite=body.overwrite,
         save_anyway=body.save_anyway,
+        confirm_widening=body.confirm_widening,
         project_names=workflow_listing.project_names(session),
         read_paths=read_paths,
     )

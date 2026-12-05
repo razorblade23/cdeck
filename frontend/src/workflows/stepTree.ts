@@ -52,6 +52,20 @@ const KINDS: StepKind[] = ['agent', 'condition', 'issue', 'notify', 'gate']
 
 export type TreeReading = { tree: StepList; reason: null } | { tree: null; reason: string }
 
+const samePath = (a: Path, b: Path) => a.length === b.length && a.every((part, i) => part === b[i])
+
+/** The Step of the tree that stands at `path`, or null. */
+export function stepAt(list: StepList, path: Path): TreeStep | null {
+  for (const step of list.steps) {
+    if (samePath(step.path, path)) return step
+    for (const branch of step.kind === 'condition' ? step.branches : []) {
+      const found = stepAt(branch, path)
+      if (found) return found
+    }
+  }
+  return null
+}
+
 /** Why there is no tree; the message is for you. */
 class Unreadable extends Error {}
 

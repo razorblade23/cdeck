@@ -5,8 +5,9 @@ import { placeError } from '../workflows/errorPlace'
 import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
-import { readStepTree } from '../workflows/stepTree'
+import { type Path, readStepTree, stepAt } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
+import { StepPanel } from './StepPanel'
 import { StepTree } from './StepTree'
 
 /** One Workflow file opened from the Workflows tab, to edit and save. */
@@ -61,6 +62,10 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
   // A file the tree can't show opens as YAML, and stays there until you ask for the tree.
   const [chosen, setChosen] = useState<View>(() => (reading.tree ? 'tree' : 'yaml'))
   const view: View = reading.tree ? chosen : 'yaml'
+  // The Step open to be edited, by where it stands in the file.
+  const [openPath, setOpenPath] = useState<Path | null>(null)
+  const openStep =
+    view === 'tree' && reading.tree && openPath ? stepAt(reading.tree, openPath) : null
   const dirty = text !== saved.text
   useLeaveGuard(dirty)
   const check = useWorkflowCheck(file.id, text, editable)
@@ -71,6 +76,11 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
     view === 'tree' && reading.tree && check.data?.error
       ? placeError(reading.tree, check.data.error, check.data.location)
       : null
+
+  const change = (changed: string) => {
+    setText(changed)
+    setRefusal(null)
+  }
 
   const send = (consent: SaveConsent) => {
     setRefusal(null)
@@ -115,7 +125,10 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
                 role="tab"
                 aria-selected={view === v.key}
                 disabled={v.key === 'tree' && !reading.tree}
-                onClick={() => setChosen(v.key)}
+                onClick={() => {
+                  setOpenPath(null)
+                  setChosen(v.key)
+                }}
               >
                 {v.label}
               </button>
@@ -124,7 +137,29 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
           {reading.reason !== null && (
             <p className="workflow-check muted">No tree view: {reading.reason}</p>
           )}
-          {view === 'tree' && reading.tree && <StepTree list={reading.tree} placed={placed} />}
+          {view === 'tree' && reading.tree && (
+            <StepTree
+              list={reading.tree}
+              placed={placed}
+              opening={
+                editable
+                  ? { open: openStep, onOpen: (step) => setOpenPath(step.path) }
+                  : undefined
+              }
+            />
+          )}
+          {openStep && (
+            <StepPanel
+              step={openStep}
+              source={{
+                text,
+                change,
+                readOnly: save.isPending,
+                error: placed?.step === openStep ? placed : null,
+              }}
+              onClose={() => setOpenPath(null)}
+            />
+          )}
         </>
       )}
       {file.text !== null && (
@@ -139,22 +174,32 @@ function Draft({ file, onReload }: { file: WorkflowFile; onReload: () => Promise
           autoCapitalize="off"
           autoComplete="off"
           autoCorrect="off"
-          onChange={(e) => {
-            setText(e.target.value)
-            setRefusal(null)
-          }}
+          onChange={(e) => change(e.target.value)}
         />
       )}
       {refusal && (
         <div className="run-stack" role="alert">
           <span className="workflow-problem">
-            {refusal.kind === 'invalid' ? `Not saved: ${refusal.message}` : refusal.message}
+            {refusal.kind === 'invalid' || refusal.kind === 'widening'
+              ? `Not saved: ${refusal.message}`
+              : refusal.message}
           </span>
+          {refusal.changes && (
+            <ul className="workflow-widening">
+              {refusal.changes.map((change, i) => (
+                <li key={i}>{change}</li>
+              ))}
+            </ul>
+          )}
           <div className="run-row">
             {refusal.kind === 'changed' && <button onClick={reload}>Reload</button>}
             {refusal.retry && (
               <button data-variant="danger" onClick={() => send(refusal.retry!)}>
-                {refusal.kind === 'changed' ? 'Overwrite' : 'Save anyway'}
+                {refusal.kind === 'changed'
+                  ? 'Overwrite'
+                  : refusal.kind === 'widening'
+                    ? 'Confirm and save'
+                    : 'Save anyway'}
               </button>
             )}
           </div>

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.workflows import files
+from cdeck.workflows import files, widening
 from cdeck.workflows.read_paths import ReadPathPolicy
 
 NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
@@ -65,13 +65,16 @@ def save(
     *,
     overwrite: bool,
     save_anyway: bool,
+    confirm_widening: bool,
     project_names: Collection[str],
     read_paths: ReadPathPolicy,
 ) -> FileContent:
     """Write the text to the file with this id, which was read at `version`.
 
     Refused where the file has changed since, unless told to `overwrite` it, and where the text
-    is not a valid Workflow, unless told to `save_anyway`. A file that uses CRLF keeps it.
+    is not a valid Workflow, unless told to `save_anyway`. Refused too where it widens a Grant
+    or a Trigger of the file on disk, unless told to `confirm_widening`. A file that uses CRLF
+    keeps it.
     """
     with _writing:
         path = _listed(file_id)
@@ -85,6 +88,20 @@ def save(
         error = validate(file_id, text, project_names, read_paths).error
         if error is not None and not save_anyway:
             raise InvalidInput("invalid_workflow", "The Workflow is not valid.", error=error)
+        if not confirm_widening:
+            # Only a valid file says what is already allowed.
+            on_disk = _text_of(current)
+            before = (
+                None
+                if on_disk is None
+                else files.check(file_id, on_disk, project_names, read_paths).document
+            )
+            if changes := widening.widenings(before, _with_plain_newlines(text)):
+                raise RuleViolation(
+                    "unconfirmed_widening",
+                    "The save widens a Grant or a Trigger.",
+                    changes=changes,
+                )
         if b"\r\n" in current:
             text = _with_plain_newlines(text).replace("\n", "\r\n")
         _write(path, text.encode("utf-8"))
