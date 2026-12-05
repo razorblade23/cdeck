@@ -1387,12 +1387,12 @@ class Runs:
         if failure is None:
             assert project is not None and repo is not None and run.issue_number is not None
             assert self._github is not None
-            run_id, number = run.id, run.issue_number
+            run_id, number, marker = run.id, run.issue_number, _comment_marker(run, step.key)
             db.commit()  # no transaction stays open while GitHub is written to
             try:
                 wrote = True
                 self._write_to_issue(
-                    project.id, repo, number, run_id, step.key, definition, comment
+                    project.id, repo, number, run_id, step.key, definition, comment, marker
                 )
             except _RunEnded:  # cancelled meanwhile: nothing further is written
                 pass
@@ -1426,6 +1426,7 @@ class Runs:
         key: str,
         definition: dict[str, Any],
         comment: str | None,
+        marker: str,
     ) -> None:
         """The labels, then the Comment; nothing else is ever written.
 
@@ -1465,7 +1466,6 @@ class Runs:
             github.remove_labels(repo, number, remove)
         if comment is not None:
             still_unfinished()
-            marker = f"<!-- cdeck run={run_id} step={key} -->"
             if not any(marker in c.body for c in github.comments(repo, number).visible):
                 github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
 
@@ -1492,6 +1492,15 @@ class _RunEnded(Exception):
 def _joined(message: str | None, note: str) -> str | None:
     """The reason a Step failed for, followed by what the checks found, if anything."""
     return " ".join(part for part in (message, note) if part) or None
+
+
+def _comment_marker(run: Run, key: str) -> str:
+    """What tells the Comment of this Run's Step from any other's. A Run's id is given out again
+    once it is deleted, so its creation time is part of it.
+    """
+    # Without a zone: SQLite hands the time back without one.
+    created = run.created_at.replace(tzinfo=None).isoformat(timespec="microseconds")
+    return f"<!-- cdeck run={run.id} step={key} created={created} -->"
 
 
 def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:

@@ -1,5 +1,6 @@
 """Issue steps: labels and a Comment written to the Task's Issue, and nothing else (ADR-0010)."""
 
+import re
 from pathlib import Path
 
 import stand_in_claude
@@ -73,7 +74,7 @@ def test_the_comment_has_a_visible_line_and_a_hidden_marker_and_notifies_nobody(
     [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
 
     assert body.startswith(f"Need more on {task['title']}. @​someone and @​org/team please")
-    assert f"<!-- cdeck run={run['id']} step=ask -->" in body
+    assert re.search(rf"<!-- cdeck run={run['id']} step=ask created=[0-9T:.-]+ -->", body)
     visible = [line for line in body.splitlines() if not line.startswith("<!--")]
     assert any("cdeck" in line and f"Run {run['id']}" in line for line in visible)
 
@@ -94,6 +95,27 @@ def test_repeating_the_step_in_the_run_writes_no_second_comment_and_no_second_la
     assert [w[0] for w in github.writes].count("post_comment") == 1
     assert len(github.comments(REPO, 1).visible) == 1
     assert github.labels_of(REPO, 1) == ("needs-info",)
+
+
+def test_a_run_reusing_the_id_of_a_deleted_one_posts_its_own_comment(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project, _, run = issue_run(client, github, tmp_path, workflows)
+    finished(client, run["id"])
+    # Sync removes the Task of an Issue closed as not planned, and its Runs with it.
+    github.close_issue(REPO, 1, reason="not_planned")
+    sync(client, project["id"])
+    github.reopen_issue(REPO, 1)
+    [task] = _sync_one(client, project)
+    comments = [{"author": c.author, "text": c.body} for c in github.comments(REPO, 1).visible]
+    again = dispatched(client, task["id"], "ask", approved_text("issue 1", comments=comments))
+    assert again["id"] == run["id"]
+
+    done = finished(client, again["id"])
+
+    assert done["state"] == "completed"
+    assert [w[0] for w in github.writes].count("post_comment") == 2
+    assert len(github.comments(REPO, 1).visible) == 2
 
 
 def test_a_label_the_repo_lacks_fails_the_step_before_anything_is_written(
