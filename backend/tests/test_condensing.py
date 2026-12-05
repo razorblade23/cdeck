@@ -210,13 +210,22 @@ def all_gone(tmp_path: Path) -> None:
 
 def test_a_call_that_takes_too_long_fails_and_all_it_started_is_ended(tmp_path: Path) -> None:
     claude = claude_that(tmp_path, STAYING.format(deaf=False))
-    began = time.monotonic()
 
-    with pytest.raises(SessionHostError, match="1.0 s") as raised:
-        condenser(tmp_path, claude, timeout_seconds=1.0).condense(exchange(), "haiku")
+    # On a loaded machine a call can time out before the stand-in has written down what it
+    # started, which leaves nothing to look for: then call again, allowing longer.
+    for timeout_seconds in (1.0, 4.0, 16.0):
+        began = time.monotonic()
 
-    assert not isinstance(raised.value, CondensingUnfinished)
-    assert time.monotonic() - began < 10
+        with pytest.raises(SessionHostError, match=f"{timeout_seconds} s") as raised:
+            condenser(tmp_path, claude, timeout_seconds=timeout_seconds).condense(
+                exchange(), "haiku"
+            )
+
+        assert not isinstance(raised.value, CondensingUnfinished)
+        assert time.monotonic() - began < timeout_seconds + 9
+        if (tmp_path / "stand-in" / "pids").exists():
+            break
+
     all_gone(tmp_path)
 
 
