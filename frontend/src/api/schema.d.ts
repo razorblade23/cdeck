@@ -624,6 +624,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Workflow File
+         * @description The raw text of a Workflow file and a version of its content, read now.
+         */
+        get: operations["read_workflow_file_api_workflow_files__file_id__get"];
+        /**
+         * Save Workflow File
+         * @description Write a Workflow file that is there. Refused with `file_changed` where it has changed on
+         *     disk since the version given, and with `invalid_workflow`, giving the `error`, where the text
+         *     is not valid; the same request may say to `overwrite` or to `save_anyway`.
+         */
+        put: operations["save_workflow_file_api_workflow_files__file_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-files/{file_id}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate Workflow File
+         * @description Check unsaved text as the file with this id would be checked. Nothing is written.
+         */
+        post: operations["validate_workflow_file_api_workflow_files__file_id__validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/runs": {
         parameters: {
             query?: never;
@@ -1919,6 +1965,26 @@ export interface components {
             /** Over Target */
             over_target: boolean;
         };
+        /** WorkflowCheckRead */
+        WorkflowCheckRead: {
+            /** Error */
+            error: string | null;
+        };
+        /** WorkflowFileRead */
+        WorkflowFileRead: {
+            /** Id */
+            id: string;
+            /** File Name */
+            file_name: string;
+            /** Version */
+            version: string;
+            /** Text */
+            text: string | null;
+            /** Error */
+            error: string | null;
+            /** Unsaveable Reason */
+            unsaveable_reason: string | null;
+        };
         /** WorkflowOverviewRead */
         WorkflowOverviewRead: {
             /** Id */
@@ -1954,6 +2020,28 @@ export interface components {
             trigger_label: string | null;
             /** Trigger State */
             trigger_state: string | null;
+        };
+        /** WorkflowSave */
+        WorkflowSave: {
+            /** Text */
+            text: string;
+            /** Version */
+            version: string;
+            /**
+             * Overwrite
+             * @default false
+             */
+            overwrite: boolean;
+            /**
+             * Save Anyway
+             * @default false
+             */
+            save_anyway: boolean;
+        };
+        /** WorkflowText */
+        WorkflowText: {
+            /** Text */
+            text: string;
         };
     };
     responses: never;
@@ -3173,6 +3261,107 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    read_workflow_file_api_workflow_files__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowFileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_workflow_file_api_workflow_files__file_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowFileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validate_workflow_file_api_workflow_files__file_id__validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowCheckRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

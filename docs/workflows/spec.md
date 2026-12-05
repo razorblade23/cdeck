@@ -16,6 +16,13 @@ The reference pipeline every decision was tested against is the real one: `/tria
 - `projects:` lists Projects by name. It is required, there is no "all", and an unknown name is an error.
 - Plain data, described by one JSON Schema that cdeck publishes at `/api/workflow-schema`. Unknown keys are errors. `description:` holds anything worth keeping.
 - An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version. The Workflows tab lists every file; a Task's `▷ Workflow` lists those that name its Project or whose `projects` can't be read. Files are read afresh whenever they are needed, and a Run keeps the copy it began with.
+- A file whose YAML can't be made into data, such as one with an impossible date, a value that contains itself through an anchor, or nesting too deep, is invalid like any other, with an error saying so.
+- The web may write these files ([ADR-0022](../adr/0022-the-web-may-write-workflow-files.md)), only in this directory and only under names allowed above:
+  - `GET /api/workflow-files/{id}` gives the file's text (with `\n` newlines), a version of its bytes, its error and, if it can't be saved, why: a name that isn't allowed, or text that isn't UTF-8 (then no text is given). Only a listed file is found.
+  - `POST /api/workflow-files/{id}/validate` gives the error the listing would for unsaved text. It writes nothing.
+  - `PUT /api/workflow-files/{id}` saves a file that is there; it makes none. It is refused with `file_changed` where the file no longer has the version given, unless it says `overwrite`, and with `invalid_workflow` and the `error` where the text is not valid, unless it says `save_anyway`. The write is atomic, goes through a symlink to its target, keeps the extension and permissions, and writes CRLF where the file uses it.
+- How the editor behaves is in [Editing a Workflow file](using.md#editing-a-workflow-file).
+- Certain Grants let an Agent step reach cdeck's own API, which can write these files. The accepted risk is set out in [Editing a Workflow file](using.md#editing-a-workflow-file) and ADR-0022.
 - A file with an Issue step or `{{ issue }}` is refused at Dispatch on a Local Task. A file with a file-changing Agent step is refused where Parallel Sessions are off (ADR-0012).
 
 ### Steps
@@ -103,7 +110,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - **Run drawer:** over the board, full screen on a phone. Header with the Task, Workflow and Run state, Cancel Run (after a confirmation) and a picker of earlier Runs. A timeline in order, a Condition as "took *branch*", Steps not reached hidden unless asked for. An Agent step has a fold per attempt with time and spend against its limits, the read-only log and the reason it failed, and for an attempt that asked, its questions and your Answer. A notice to review the code of a Run that reached a file-changing Step like a stranger's pull request, with **Open Pull request** (ADR-0020). Each Attempt can be Resumed in a Session once the Run has ended.
 - **Pinned at the bottom** is what needs you: a Gate (message, answers, optional note, a warning that is not blocking if the Issue changed), an Asking Run (the questions as plain text, a box for your Answer, **Answer**, **Go with recommended** and **Carry on without answering**, and the same Issue warning), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value). A Cancelled Run has no such dock yet ([#272](https://github.com/razorblade23/cdeck/issues/272)).
 - **Card:** an amber banner At a Gate or, reading "Has questions", Asking, a red one when Failed, the Step's name while Queued or Running, a quiet "Last Run" line otherwise. **Header:** `◆ n`, only while Runs need you. Its **More** menu (**Menu** on a phone) has **Workflows**, with the number of Runs At a Gate or Asking.
-- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Has questions (Asking), Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first, which is the [order they start in](using.md#queued-runs)) and **Workflows** (every file, read-only, with its error and its Trigger as Live, Disabled or Clashing).
+- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Has questions (Asking), Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first, which is the [order they start in](using.md#queued-runs)) and **Workflows** (every file, with its error and its Trigger as Live, Disabled or Clashing; each opens as [editable YAML](using.md#editing-a-workflow-file), whatever Project it names).
 
 ## The reference pipeline
 
@@ -117,4 +124,4 @@ The file is [`triage.yaml`](triage.yaml), described in [Example Workflows](READM
 
 ## Not in this spec
 
-A builder UI, a block plugin registry, library features such as import and export, arbitrary DAGs, webhook triggers, and sharing or untrusted files. The file format is kept fit for a builder to read and write later.
+A node-and-wire canvas, a block plugin registry, library features such as import and export, versioning of files, arbitrary DAGs, webhook triggers, and sharing or untrusted files. The editor so far edits a file's YAML only; the rest of it is [#318](https://github.com/razorblade23/cdeck/issues/318).

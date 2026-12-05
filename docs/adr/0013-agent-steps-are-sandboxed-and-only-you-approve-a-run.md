@@ -43,3 +43,9 @@ A read path may not be, be inside or contain a place known to hold credentials, 
 - Hidden text other than HTML comments can still reach the Agent.
 - Resuming a step's conversation puts it under your usual Session permissions, so cdeck asks you to confirm first.
 - Containment was tried on Claude Code 2.1.333 and Linux, in a [throwaway prototype](https://github.com/razorblade23/cdeck/tree/prototype/containment-216/prototypes/containment-216). The branch, tag and nested configuration checks, resuming a conversation and granted web tools weren't tried.
+- An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints (ADR-0022) add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
+  - With no domain Grant and no web tools: not reachable (documented, and observed by the containment prototype).
+  - `domains` naming `localhost` or `127.0.0.1`: reachable by shell commands (from docs and source, not run).
+  - `domains` naming the machine's tailnet IP with `tailscale serve` on: probably reachable (inferred).
+  - `web_tools: true`: WebFetch may read, though not write, through the tailnet HTTPS name (inferred).
+  - A bare `*` domain: untested.

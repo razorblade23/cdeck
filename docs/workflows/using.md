@@ -150,9 +150,31 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 | --- | --- |
 | **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
-| **Workflows** | Every Workflow file, whatever its Project, read-only: name, description, Projects, whether it is usable (and the error if not) and its [Trigger](#triggers). |
+| **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. |
 
-Runs and Queue have a Project picker. The cap on Agent steps counts all Projects, so a Project's Queue can wait on another's Run. Pressing a Run opens its drawer. cdeck has no editor for Workflow files: edit them on disk, and they are read afresh.
+Runs and Queue have a Project picker. The cap on Agent steps counts all Projects, so a Project's Queue can wait on another's Run. Pressing a Run opens its drawer.
+
+## Editing a Workflow file
+
+**Edit** on the **Workflows** tab opens any file, valid or not, as its YAML in a plain text box, on the desktop and on a phone. What you save is the text you see, comments and formatting included. You can still edit the files on disk: they are read afresh.
+
+- The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box.
+- **Save** writes the file. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
+- If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
+- The text box is never refreshed behind your back.
+- With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, **← Board**, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
+- A save keeps the file's name and extension, writes through a symlink to its target, and keeps CRLF line endings where the file has them.
+- A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: rename it on disk. A file that isn't UTF-8 text can't be edited here.
+
+A Run keeps the copy of the file it began with, so saving changes nothing about Runs already begun.
+
+> **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
+>
+> - With no domain Grant and no web tools: not reachable (documented, and observed by the containment prototype).
+> - `domains` naming `localhost` or `127.0.0.1`: reachable by shell commands (from docs and source, not run).
+> - `domains` naming the machine's tailnet IP with `tailscale serve` on: probably reachable (inferred).
+> - `web_tools: true`: WebFetch may read, though not write, through the tailnet HTTPS name (inferred).
+> - A bare `*` domain: untested.
 
 ## Triggers
 

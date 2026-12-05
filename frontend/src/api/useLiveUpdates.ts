@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { SKILL_LISTING_KEY } from '../settings/api'
 import { COMMENTS_KEY } from '../tasks/api'
 import { SHEET_KEY } from '../workflows/api'
+import { FILE_KEY } from '../workflows/fileApi'
 
 // How long to wait before opening the stream anew after the browser has given up on it.
 const REOPEN_MS = 3_000
@@ -10,8 +11,8 @@ const REOPEN_MS = 3_000
 /**
  * Holds the page's one event stream, and refetches whatever is on screen when the server says
  * something changed. It does so on every connection too, as changes may have been missed while
- * there was none. Comments, listings of skills and the text a Dispatch sheet shows are the
- * exceptions: they are not read again unless the user asks.
+ * there was none. Comments, listings of skills, the text a Dispatch sheet shows and the
+ * Workflow file being edited are the exceptions: they are not read again unless the user asks.
  */
 export function useLiveUpdates() {
   const queryClient = useQueryClient()
@@ -24,7 +25,8 @@ export function useLiveUpdates() {
         predicate: ({ queryKey }) =>
           queryKey[0] !== COMMENTS_KEY &&
           queryKey[0] !== SKILL_LISTING_KEY &&
-          queryKey[0] !== SHEET_KEY,
+          queryKey[0] !== SHEET_KEY &&
+          queryKey[0] !== FILE_KEY,
       })
 
     function open() {
