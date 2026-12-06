@@ -1,5 +1,7 @@
 """One Workflow file's text, read and written (ADR-0022). Listing the files is in `workflows`."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
@@ -23,6 +25,9 @@ class WorkflowFileRead(BaseModel):
 class WorkflowCreate(BaseModel):
     id: str  # the file name without `.yaml`
     projects: list[str]  # by name
+    # Start from the reference triage Workflow, not from the minimal file.
+    template: Literal["triage"] | None = None
+    confirm_widening: bool = False  # create though the file has a Grant or a Trigger
 
 
 class WorkflowRename(BaseModel):
@@ -56,11 +61,19 @@ class WorkflowCheckRead(BaseModel):
 
 @router.post("", response_model=WorkflowFileRead, status_code=201)
 def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: ReadPathsDep):
-    """Make a `.yaml` file with a minimal valid Workflow. Refused with `unusable_name`,
-    `name_taken` (by either extension) or, where the Projects won't do, `invalid_workflow`.
+    """Make a `.yaml` file with a minimal valid Workflow, or from the `template` named. Refused
+    with `unusable_name`, `name_taken` (by either extension), where the Projects won't do with
+    `invalid_workflow`, and with `unconfirmed_widening`, listing the `changes`, where the file
+    has a Grant or a Trigger, unless it says to `confirm_widening`.
     """
-    names = workflow_listing.project_names(session)
-    return editing.create(body.id, body.projects, names, read_paths)
+    return editing.create(
+        body.id,
+        body.projects,
+        template=body.template,
+        confirm_widening=body.confirm_widening,
+        project_names=workflow_listing.project_names(session),
+        read_paths=read_paths,
+    )
 
 
 @router.get("/{file_id}", response_model=WorkflowFileRead)
