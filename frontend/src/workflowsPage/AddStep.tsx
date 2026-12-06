@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { KIND_LABELS } from '../workflows/stepCard'
 import type { StepKind } from '../workflows/stepTree'
+import { FieldProblem } from './Fields'
 
 /** A button that asks which kind of Step to add, there where it stands. */
 export function AddStep({
@@ -45,7 +46,7 @@ export function AddStep({
           ))}
         </div>
       )}
-      {reason && <small className="warning">{reason}</small>}
+      <FieldProblem reason={reason} />
     </div>
   )
 }

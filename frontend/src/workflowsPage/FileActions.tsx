@@ -1,6 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ApiError } from '../api/client'
 import {
   deleteWorkflowFile,
   duplicateWorkflowFile,
@@ -8,6 +7,7 @@ import {
   type WorkflowFile,
 } from '../workflows/fileRequests'
 import { FileNameDialog } from './FileDialogs'
+import { FileRefusal } from './Refusals'
 
 /**
  * Rename, duplicate and delete the file open in the editor. Each takes you away from the text
@@ -62,21 +62,13 @@ export function FileActions({
         </button>
       </div>
       {remove.error && (
-        <div className="run-stack" role="alert">
-          <span className="workflow-problem">{remove.error.message}</span>
-          {remove.error instanceof ApiError && remove.error.reason === 'file_changed' && (
-            <div className="run-row">
-              <button
-                onClick={() => {
-                  remove.reset()
-                  onReload()
-                }}
-              >
-                Reload
-              </button>
-            </div>
-          )}
-        </div>
+        <FileRefusal
+          error={remove.error}
+          onReload={() => {
+            remove.reset()
+            onReload()
+          }}
+        />
       )}
       {asking === 'rename' && (
         <FileNameDialog

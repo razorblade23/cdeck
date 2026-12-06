@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { addItem, removeItem, setText } from './fieldEdits.ts'
+import { addItem, removeItem, setText, chooseItem } from './fieldEdits.ts'
 import {
   addGrant,
   addTrigger,
-  choiceEdit,
   flagEdit,
   grantNameProblem,
   minutesEdit,
@@ -111,12 +110,12 @@ test('the name and description are edited, the folded block staying folded', () 
 
 test('Projects are chosen and given up', () => {
   const path = ['projects']
-  const added = edited(triage, choiceEdit(path, ['cdeck'], 'other', true))
+  const added = edited(triage, ...chooseItem(path, ['cdeck'], 'other', true))
   assert.equal(added, triageWith('projects: [cdeck]', 'projects: [cdeck, other]'))
-  assert.equal(edited(added, choiceEdit(path, ['cdeck', 'other'], 'other', false)), triage)
+  assert.equal(edited(added, ...chooseItem(path, ['cdeck', 'other'], 'other', false)), triage)
   // Projects are required, so their list is left, empty, for the file's check to speak of.
   assert.equal(
-    edited(triage, choiceEdit(path, ['cdeck'], 'cdeck', false)),
+    edited(triage, ...chooseItem(path, ['cdeck'], 'cdeck', false)),
     triageWith('projects: [cdeck]', 'projects: []'),
   )
 })
@@ -263,7 +262,7 @@ test('what an anchor or alias has a part in is left to the YAML view', () => {
     'projects: &p [a]\ngrants:\n  one: &g\n    domains: [x]\n  two: *g\nsteps: []\n'
   assert.deepEqual(readSettings(text).grants.value![1].domains, ['x'])
   for (const edit of [
-    choiceEdit(['projects'], ['a'], 'b', true),
+    ...chooseItem(['projects'], ['a'], 'b', true),
     removeGrant('one', 2),
     addItem(['grants', 'two', 'domains']),
   ]) {

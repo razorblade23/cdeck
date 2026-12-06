@@ -57,7 +57,7 @@ export function branchHolds(branch: Branch, step: TreeStep): boolean {
 }
 
 /** The fields of each kind of Step that its panel has: a new one is added here. */
-const PANEL_FIELDS: Partial<Record<StepKind, string[]>> = {
+const PANEL_FIELDS: Record<StepKind, string[]> = {
   agent: [
     'skill',
     'prompt',

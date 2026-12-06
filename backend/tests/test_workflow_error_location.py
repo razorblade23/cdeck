@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_projects import make_project
 from workflow_helpers import write_workflow
 
 HEAD = "version: 1\nprojects: [web]\n"
@@ -22,9 +21,7 @@ AGENT = """\
 """
 
 
-@pytest.fixture(autouse=True)
-def projects(client: TestClient, tmp_path: Path) -> None:
-    make_project(client, tmp_path, "web")
+pytestmark = pytest.mark.usefixtures("web_project")
 
 
 def validate(client: TestClient, workflows: Path, text: str, file_id: str = "flow") -> dict:

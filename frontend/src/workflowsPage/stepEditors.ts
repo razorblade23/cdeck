@@ -4,8 +4,8 @@
 import type { ComponentType } from 'react'
 import type { StepKind } from '../workflows/stepTree'
 import { AgentFields } from './AgentFields'
-import { ConditionFields } from './conditionFields'
-import { GateFields, IssueFields, NotifyFields, type Props } from './stepFields'
+import { ConditionFields } from './ConditionFields'
+import { GateFields, IssueFields, NotifyFields, type Props } from './StepFields'
 
 export const STEP_EDITORS: { [K in StepKind]: ComponentType<Props<K>> } = {
   agent: AgentFields,

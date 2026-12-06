@@ -13,18 +13,16 @@ import {
 } from '../workflows/conditionEdits'
 import { errorAt } from '../workflows/errorPlace'
 import type { Branch } from '../workflows/stepTree'
-import { whyNotEditable } from '../workflows/yamlEdit'
-import { ErrorAt, FieldError } from './fields'
-import type { Props } from './stepFields'
-import { useFieldEdits } from './useFieldEdits'
+import { ErrorAt, FieldError, FieldProblem } from './Fields'
+import type { Props } from './StepFields'
+import { useControl } from './useFieldEdits'
 
 export function ConditionFields({ source, step }: Props<'condition'>) {
   const id = useId()
-  const edits = useFieldEdits(source)
-  const { values, choices, unused } = conditionView(source.text, step)
-  const blocked = whyNotEditable(source.text, [...step.path, 'value'])
-  const read = step.value ?? ''
   const valuePath = [...step.path, 'value']
+  const { edits, blocked, disabled } = useControl(source, valuePath)
+  const { values, choices, unused } = conditionView(source.text, step)
+  const read = step.value ?? ''
   const cases = step.branches.filter((branch) => !branch.otherwise)
   // The case the error is about, by its place; one about them all is said below them.
   const found = errorAt(source.error, [...step.path, 'cases'])
@@ -44,7 +42,7 @@ export function ConditionFields({ source, step }: Props<'condition'>) {
           id={id}
           value={read}
           aria-invalid={errorAt(source.error, valuePath) !== null || undefined}
-          disabled={source.readOnly || blocked !== null}
+          disabled={disabled}
           onChange={(e) => edits.make(setValue(step.path, e.target.value))}
         >
           {!read && <option value="">Choose a value</option>}
@@ -58,7 +56,7 @@ export function ConditionFields({ source, step }: Props<'condition'>) {
           ))}
         </select>
         <ErrorAt source={source} path={valuePath} />
-        {blocked && <small className="warning">{blocked}</small>}
+        <FieldProblem reason={blocked} />
         {values.length === 0 && (
           <small className="muted">
             No Step before this one gives a value a Condition can read: a required choice of an Agent
@@ -112,7 +110,7 @@ export function ConditionFields({ source, step }: Props<'condition'>) {
         ))}
         {choices === null && <small className="muted">Choose a value above to add cases.</small>}
         {found && !invalid && <FieldError source={source} />}
-        {edits.reason && <small className="warning">{edits.reason}</small>}
+        <FieldProblem reason={edits.reason} />
       </fieldset>
     </>
   )

@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { holdsReferences, insertReference, offeredReferences, referenceAt } from './references.ts'
+import {
+  caretAfterSelecting,
+  caretAfterTyping,
+  closesOffers,
+  holdsReferences,
+  insertReference,
+  offeredReferences,
+  offersAt,
+  referenceAt,
+} from './references.ts'
+import type { Path } from './stepTree'
 
 const triage = readFileSync(
   new URL('../../../docs/workflows/triage.yaml', import.meta.url),
@@ -100,4 +110,31 @@ test('choosing inside a reference that is closed replaces it', () => {
 
 test('without a `{{` at the caret nothing is inserted', () => {
   assert.equal(choose('plain|', 'issue'), 'plain|')
+})
+
+const PROMPT: Path = ['steps', 0, 'prompt']
+const ONE = 'steps:\n  - id: a\n    type: agent\n    prompt: x\n'
+
+test('the list is open only where a reference is being typed in a text that may hold one', () => {
+  assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ ', 7), ['issue', 'task.title'])
+  assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ ti', 9), ['task.title'])
+  // Closed: no `{{`, nothing that matches, a field with no references, or no caret held.
+  assert.deepEqual(offersAt(ONE, PROMPT, 'See ', 4), [])
+  assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ zz', 9), [])
+  assert.deepEqual(offersAt(ONE, ['description'], 'See {{ ', 7), [])
+  assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ ', null), [])
+})
+
+test('typing opens the list, moving the caret never does, and a selection closes it', () => {
+  assert.equal(caretAfterTyping(false, 7), 7)
+  assert.equal(caretAfterTyping(true, 7), null)
+  assert.equal(caretAfterSelecting(null, 7, 7), null)
+  assert.equal(caretAfterSelecting(7, 4, 4), 4)
+  assert.equal(caretAfterSelecting(7, 4, 7), null)
+})
+
+test('Escape closes an open list, and is left to the panel otherwise', () => {
+  assert.equal(closesOffers('Escape', true), true)
+  assert.equal(closesOffers('Escape', false), false)
+  assert.equal(closesOffers('Enter', true), false)
 })

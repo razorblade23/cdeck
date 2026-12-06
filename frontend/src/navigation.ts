@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { isNarrowScreen, subscribeNarrowScreen } from './layout'
-import { mayLeave } from './leaveGuard'
+import { departure } from './leaveGuard'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 const FOCUS_VIEW_PATH = /^\/focus\/?$/
@@ -20,7 +20,7 @@ export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
  * unsaved changes on the page you are asked first (see leaveGuard).
  */
 export function navigate(path: string) {
-  if (path === window.location.pathname || !mayLeave()) return
+  if (departure(window.location.pathname, path) !== 'leave') return
   if (historyDepth() > 0) window.history.replaceState(null, '', path)
   else window.history.pushState(null, '', path)
   shownPath = path
@@ -71,15 +71,13 @@ window.addEventListener('popstate', (event) => {
   if (!event.isTrusted) return // navigate()'s own
   // The browser's back or forward has already changed the address. This listener is the first,
   // so that putting it back keeps the page on screen.
-  if (window.location.pathname !== shownPath) {
-    if (!mayLeave()) {
-      window.history.pushState(null, '', shownPath)
-      goingBack = false
-      matchHistory()
-      return
-    }
-    shownPath = window.location.pathname
+  if (departure(shownPath, window.location.pathname) === 'stay') {
+    window.history.pushState(null, '', shownPath)
+    goingBack = false
+    matchHistory()
+    return
   }
+  shownPath = window.location.pathname
   const closing = isNarrowScreen() ? openLayers.slice(historyDepth()) : []
   if (goingBack || closing.length === 0) {
     // Our own going back has arrived, or there is nothing to close. An entry left over from

@@ -40,3 +40,25 @@ export function insertReference(value: string, caret: number, reference: string)
   const before = `${value.slice(0, typed.start)}{{ ${reference} }}`
   return { value: before + value.slice(caret + rest.length), caret: before.length }
 }
+
+// The list of references to choose from is open where there are offers for the caret it is held
+// for, which is null while none is. Only typing opens it.
+
+/** The caret to hold after a keystroke. */
+export const caretAfterTyping = (readOnly: boolean, caret: number) => (readOnly ? null : caret)
+
+/** The caret to hold after the selection moves, which may close the list but never opens it. */
+export const caretAfterSelecting = (was: number | null, start: number, end: number) =>
+  was === null || start !== end ? null : start
+
+/** What to offer at `caret` of `value`, which is what is written at `path`. */
+export function offersAt(text: string, path: Path, value: string, caret: number | null): string[] {
+  const typed = caret === null || !holdsReferences(path) ? null : referenceAt(value, caret)
+  if (!typed) return []
+  return offeredReferences(text, path.slice(0, -1)).filter((reference) =>
+    reference.toLowerCase().includes(typed.query.toLowerCase()),
+  )
+}
+
+/** Whether a key closes the list, rather than whatever it would close otherwise. */
+export const closesOffers = (key: string, open: boolean) => open && key === 'Escape'

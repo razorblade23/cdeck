@@ -12,9 +12,7 @@ from cdeck.workflows import editing
 REFERENCE = Path(__file__).parents[2] / "docs" / "workflows" / "triage.yaml"
 
 
-@pytest.fixture(autouse=True)
-def projects(client: TestClient, tmp_path: Path) -> None:
-    make_project(client, tmp_path, "web")
+pytestmark = pytest.mark.usefixtures("web_project")
 
 
 def from_template(client: TestClient, file_id: str, projects: list[str], **flags: bool):

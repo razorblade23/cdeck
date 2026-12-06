@@ -4,12 +4,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_projects import make_project
 
-
-@pytest.fixture(autouse=True)
-def projects(client: TestClient, tmp_path: Path) -> None:
-    make_project(client, tmp_path, "web")
+pytestmark = pytest.mark.usefixtures("web_project")
 
 
 def workflow(*, grants: str = "", trigger: str = "", steps: str = "") -> str:

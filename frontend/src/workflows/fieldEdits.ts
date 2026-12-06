@@ -21,6 +21,28 @@ export const removeItem = (
   path: count === 1 && optional ? path : [...path, index],
 })
 
+/**
+ * Put `value` in the list at `path`, which holds `values`, or take every one of it from there.
+ * Where nothing else is in the list, `emptied` is the edit made instead, if given.
+ */
+export function chooseItem(
+  path: Path,
+  values: string[],
+  value: string,
+  chosen: boolean,
+  emptied?: Edit,
+): Edit[] {
+  if (chosen) return values.includes(value) ? [] : [{ op: 'insert', path, value }]
+  if (!values.includes(value)) return []
+  if (emptied && values.every((other) => other === value)) return [emptied]
+  // From the last, so that the places of those still to go stay.
+  return values
+    .flatMap((other, index): Edit[] =>
+      other === value ? [{ op: 'remove', path: [...path, index] }] : [],
+    )
+    .reverse()
+}
+
 /** Where a field stands while it is typed in: the text before, and what has been made of it. */
 export type Typing = { before: string; made: string; reason: string | null }
 

@@ -11,10 +11,7 @@ from test_tasks import make_task
 from test_workflow_files import files_in, listing, read, refused, text_of, version_of
 from workflow_helpers import write_workflow
 
-
-@pytest.fixture(autouse=True)
-def projects(client: TestClient, tmp_path: Path) -> None:
-    make_project(client, tmp_path, "web")
+pytestmark = pytest.mark.usefixtures("web_project")
 
 
 def create(client: TestClient, file_id: str, projects: list[str]):

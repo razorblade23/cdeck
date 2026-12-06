@@ -18,3 +18,12 @@ export function setLeaveGuard(ask: () => boolean): () => void {
 export function mayLeave(): boolean {
   return guard === null || guard()
 }
+
+/**
+ * What becomes of a change of address from the page at `shown` to `to`. Where it is the same page
+ * nothing is left, so you aren't asked; otherwise you leave it, or choose to stay.
+ */
+export function departure(shown: string, to: string): 'none' | 'leave' | 'stay' {
+  if (to === shown) return 'none'
+  return mayLeave() ? 'leave' : 'stay'
+}

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { addStep, deleteStep, deletionWarning, moveStep, type Reshaped } from '../workflows/stepOps'
 import type { TreeStep } from '../workflows/stepTree'
 import { AddStep } from './AddStep'
-import type { Source } from './fields'
+import { FieldProblem, type Source } from './Fields'
 
 /** Make a change to the shape of the Workflow, or give why it isn't made. */
 export type Reshape = (shaped: Reshaped) => string | null
@@ -55,7 +55,7 @@ export function StepActions({
         disabled={source.readOnly}
         onAdd={(kind) => reshape(addStep(source.text, step.path.slice(0, -1), index, kind))}
       />
-      {reason && <small className="warning">{reason}</small>}
+      <FieldProblem reason={reason} />
     </div>
   )
 }

@@ -1,7 +1,7 @@
 /**
  * The fields of an Agent step in the editor's panel.
  */
-import { Fragment, useId, useState } from 'react'
+import { useId } from 'react'
 import {
   addOutputField,
   type AgentStep,
@@ -24,11 +24,18 @@ import {
   type ValueList,
   valuesPath,
 } from '../workflows/agentStep'
-import { errorAt } from '../workflows/errorPlace'
-import { type Path, whyNotEditable } from '../workflows/yamlEdit'
-import { ErrorAt, FieldError, FieldProblem, ListField, type Source, TextField } from './fields'
-import type { Props } from './stepFields'
-import { useFieldEdits, useNameField } from './useFieldEdits'
+import type { Path } from '../workflows/yamlEdit'
+import { ChoicesField } from './ChoiceFields'
+import {
+  ErrorAt,
+  FieldProblem,
+  ListField,
+  NumberField,
+  type Source,
+  TextField,
+} from './Fields'
+import type { Props } from './StepFields'
+import { useControl, useFieldEdits, useNameField } from './useFieldEdits'
 
 const TYPE_NAMES: Record<FieldType, string> = {
   string: 'Text',
@@ -75,7 +82,19 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       <fieldset className="side-panel-list">
         <legend>Limits</legend>
         {LIMITS.map((limit) => (
-          <LimitField key={limit} {...part} limit={limit} />
+          <NumberField
+            key={limit}
+            source={source}
+            path={[...path, 'limits', limit]}
+            label={LIMIT_NAMES[limit]}
+            value={agent.limits[limit]}
+            inputMode={limit === 'turns' ? 'numeric' : 'decimal'}
+            edit={(typed) => {
+              const value = typedNumber(typed)
+              return value === undefined ? null : setLimit(source.text, path, limit, value)
+            }}
+            refusal="Not a number, so the file is not changed."
+          />
         ))}
         <ErrorAt source={source} path={[...path, 'limits']} />
       </fieldset>
@@ -90,17 +109,6 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       <Ask {...part} />
     </>
   )
-}
-
-/** A field's edits, and whether what is at `path` can be changed here. */
-function useControl(source: Source, path: Path) {
-  const edits = useFieldEdits(source)
-  const blocked = whyNotEditable(source.text, path)
-  return {
-    edits,
-    disabled: source.readOnly || blocked !== null,
-    problem: blocked ?? edits.reason,
-  }
 }
 
 function ChangesFiles({ source, path, agent }: Part) {
@@ -125,36 +133,17 @@ function ChangesFiles({ source, path, agent }: Part) {
 }
 
 function Grants({ source, path, agent }: Part) {
-  const { edits, disabled, problem } = useControl(source, [...path, 'grants'])
-  const names = [...new Set([...agent.definedGrants, ...agent.grants])]
-  const found = errorAt(source.error, [...path, 'grants'])
-  const invalid = typeof found?.item === 'number' ? agent.grants[found.item] : undefined
   return (
-    <fieldset className="side-panel-list">
-      <legend>Grants</legend>
-      {names.length === 0 && <span className="muted">The file defines none.</span>}
-      {names.map((name) => (
-        <Fragment key={name}>
-          <label className="side-panel-check">
-            <input
-              type="checkbox"
-              checked={agent.grants.includes(name)}
-              disabled={disabled}
-              onChange={(e) =>
-                edits.make(...chooseGrant(source.text, path, name, e.target.checked))
-              }
-            />
-            {name}
-            {!agent.definedGrants.includes(name) && (
-              <small className="warning">not defined in the file</small>
-            )}
-          </label>
-          {name === invalid && <FieldError source={source} />}
-        </Fragment>
-      ))}
-      {found && invalid === undefined && <FieldError source={source} />}
-      <FieldProblem reason={problem} />
-    </fieldset>
+    <ChoicesField
+      source={source}
+      path={[...path, 'grants']}
+      label="Grants"
+      options={agent.definedGrants}
+      chosen={agent.grants}
+      edit={(name, ticked) => chooseGrant(source.text, path, name, ticked)}
+      note={(name) => (agent.definedGrants.includes(name) ? null : 'not defined in the file')}
+      empty="The file defines none."
+    />
   )
 }
 
@@ -261,37 +250,6 @@ function OutputFieldRow({
       </button>
       <ErrorAt source={source} path={at} />
       <FieldProblem reason={problem} />
-    </div>
-  )
-}
-
-function LimitField({ source, path, agent, limit }: Part & { limit: Limit }) {
-  const id = useId()
-  const { edits, disabled, problem } = useControl(source, [...path, 'limits', limit])
-  // What you type stays as typed, such as `2.` on the way to `2.5`.
-  const [typing, setTyping] = useState<string | null>(null)
-  const refused = typing !== null && typedNumber(typing) === undefined
-  return (
-    <div className="run-stack">
-      <label htmlFor={id}>{LIMIT_NAMES[limit]}</label>
-      <input
-        id={id}
-        type="text"
-        inputMode={limit === 'turns' ? 'numeric' : 'decimal'}
-        value={typing ?? agent.limits[limit] ?? ''}
-        readOnly={disabled}
-        onChange={(e) => {
-          setTyping(e.target.value)
-          const value = typedNumber(e.target.value)
-          if (value !== undefined) edits.type(setLimit(source.text, path, limit, value))
-        }}
-        onBlur={() => {
-          setTyping(null)
-          edits.done()
-        }}
-      />
-      <ErrorAt source={source} path={[...path, 'limits', limit]} />
-      <FieldProblem reason={refused ? 'Not a number, so the file is not changed.' : problem} />
     </div>
   )
 }

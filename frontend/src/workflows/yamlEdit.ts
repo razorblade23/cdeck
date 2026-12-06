@@ -98,7 +98,7 @@ function read(text: string): Document {
   return document
 }
 
-type Step = {
+type Hop = {
   /** What holds this, and which of its items it is. */
   holder: CollectionNode
   index: number
@@ -110,7 +110,7 @@ type Location = {
   /** Whether an anchor or alias stands on the way, the node itself included. */
   anchored: boolean
   /** The holders gone through, the last holding the node. */
-  steps: Step[]
+  hops: Hop[]
 }
 
 const keyOf = (pair: PairLike) => (isScalar(pair.key) ? pair.key.value : undefined)
@@ -146,16 +146,16 @@ function holdsAnchor(node: unknown): boolean {
 function locate(document: Document, path: Path): Location & { missing: Path } {
   let node: unknown = document.contents
   let anchored = hasAnchor(node)
-  const steps: Step[] = []
+  const hops: Hop[] = []
   for (const [depth, part] of path.entries()) {
     if (isAlias(node)) node = node.resolve(document)
     if (!isMap(node) && !isSeq(node)) {
-      return { node, anchored, steps, missing: path.slice(depth) }
+      return { node, anchored, hops, missing: path.slice(depth) }
     }
     const index = indexIn(node, part)
-    if (index < 0) return { node, anchored, steps, missing: path.slice(depth) }
+    if (index < 0) return { node, anchored, hops, missing: path.slice(depth) }
     const holder = node as unknown as CollectionNode
-    steps.push({ holder, index })
+    hops.push({ holder, index })
     const item = holder.items[index]
     if (isMap(node)) {
       const pair = item as PairLike
@@ -164,7 +164,7 @@ function locate(document: Document, path: Path): Location & { missing: Path } {
     } else node = item
     anchored ||= hasAnchor(node)
   }
-  return { node, anchored, steps, missing: [] }
+  return { node, anchored, hops, missing: [] }
 }
 
 /** The comments of the text, each with where it begins. */
@@ -524,20 +524,20 @@ function add(
 }
 
 /** Whether a collection is an empty `[]` or `{}` that can be written as a block where it is. */
-const canUnfold = (holder: CollectionNode, steps: Step[]) =>
-  holder.flow && holder.items.length === 0 && !steps.some((step) => step.holder.flow)
+const canUnfold = (holder: CollectionNode, hops: Hop[]) =>
+  holder.flow && holder.items.length === 0 && !hops.some((hop) => hop.holder.flow)
 
 /**
  * Write an empty `[]` or `{}` as a block holding one entry, which `written` gives for the column it
- * is to stand at. `steps` are the holders gone through to the collection.
+ * is to stand at. `hops` lead to the collection.
  */
 function unfold(
   text: string,
-  steps: Step[],
+  hops: Hop[],
   holder: CollectionNode,
   written: (indent: number) => string,
 ): string {
-  const parent = steps.at(-1)
+  const parent = hops.at(-1)
   if (!parent) throw new Refused(UNSAFE)
   const [open, close] = holder.range
   const alone = beginsLine(text, open)
@@ -556,8 +556,8 @@ function unfold(
 }
 
 /** Take an item out of its mapping or list, keeping the comments that were with it. */
-function takeOut(text: string, steps: Step[]): string {
-  const { holder, index } = steps.at(-1)!
+function takeOut(text: string, hops: Hop[]): string {
+  const { holder, index } = hops.at(-1)!
   const count = holder.items.length
   const empty = isMap(holder) ? '{}' : '[]'
   if (holder.flow) {
@@ -580,7 +580,7 @@ function takeOut(text: string, steps: Step[]): string {
   const from = itemStart(holder, index)
   if (count === 1) {
     const end = lineEnd(text, itemEnd(text, holder, index))
-    const parent = steps.at(-2)
+    const parent = hops.at(-2)
     const at = parent ? indicator(parent.holder, parent.index) + 1 : from
     const kept = commentsIn(text, at, end)
     const indent = ' '.repeat(column(text, from))
@@ -656,7 +656,7 @@ function swap(text: string, holder: CollectionNode, first: number): string {
 
 function move(text: string, path: Path, by: -1 | 1): string {
   const found = locate(read(text), path)
-  const last = found.steps.at(-1)
+  const last = found.hops.at(-1)
   if (found.missing.length > 0 || !last || !isSeq(last.holder)) throw new Refused(UNSAFE)
   const { holder, index } = last
   const other = index + by
@@ -715,8 +715,8 @@ const nest = (path: Path, value: Value): Value =>
     return { [part]: inner }
   }, value)
 
-const indentOf = (text: string, steps: Step[]) => {
-  const last = steps.at(-1)
+const indentOf = (text: string, hops: Hop[]) => {
+  const last = hops.at(-1)
   return last ? column(text, itemStart(last.holder, last.index)) : 0
 }
 
@@ -739,8 +739,8 @@ function set(text: string, path: Path, value: Value, block?: boolean): string {
   if (path.length === 0) throw new Refused(UNSAFE)
   const document = read(text)
   const found = locate(document, path)
-  const { node, steps, missing } = found
-  const flow = steps.some((step) => step.holder.flow)
+  const { node, hops, missing } = found
+  const flow = hops.some((hop) => hop.holder.flow)
 
   if (missing.length > 0 && isMap(node)) {
     if (found.anchored) throw new Refused(ANCHORED)
@@ -748,15 +748,15 @@ function set(text: string, path: Path, value: Value, block?: boolean): string {
     const added = nest(rest, value)
     const holder = node as unknown as CollectionNode
     const place =
-      steps.length === 0
+      hops.length === 0
         ? filePlace(holder, String(key))
         : { index: holder.items.length, follow: false }
     const changed =
-      block && canUnfold(holder, steps)
-        ? unfold(text, steps, holder, (indent) => entry(String(key), added, indent))
+      block && canUnfold(holder, hops)
+        ? unfold(text, hops, holder, (indent) => entry(String(key), added, indent))
         : add(text, holder, place.index, String(key), added, place.follow)
     return checked(text, changed, (whole) => {
-      at(whole, path.slice(0, steps.length))[String(key)] = added
+      at(whole, path.slice(0, hops.length))[String(key)] = added
     })
   }
 
@@ -774,10 +774,10 @@ function set(text: string, path: Path, value: Value, block?: boolean): string {
     return setMapping(text, target, current, value)
   }
   if (node && holdsAnchor(node)) throw new Refused(ANCHORED)
-  if (steps.length === 0) throw new Refused(UNSAFE)
+  if (hops.length === 0) throw new Refused(UNSAFE)
 
-  const { holder, index } = steps.at(-1)!
-  const indent = indentOf(text, steps)
+  const { holder, index } = hops.at(-1)!
+  const indent = indentOf(text, hops)
   let changed: string
   if (empty) {
     // A written `~` or `null` makes way first.
@@ -869,8 +869,8 @@ function insert(
   const place = Math.min(index ?? holder.items.length, holder.items.length)
   // An empty list is always `[]`, so there is an item to take the style of otherwise.
   const changed =
-    block && canUnfold(holder, found.steps)
-      ? unfold(text, found.steps, holder, (indent) => listItem(value, indent))
+    block && canUnfold(holder, found.hops)
+      ? unfold(text, found.hops, holder, (indent) => listItem(value, indent))
       : add(text, holder, place, null, value)
   return checked(text, changed, (whole) => {
     ;(at(whole, path) as unknown as unknown[]).splice(place, 0, value)
@@ -879,9 +879,9 @@ function insert(
 
 function remove(text: string, path: Path): string {
   const found = locate(read(text), path)
-  if (found.missing.length > 0 || found.steps.length === 0) return text
+  if (found.missing.length > 0 || found.hops.length === 0) return text
   if (found.anchored || holdsAnchor(found.node)) throw new Refused(ANCHORED)
-  return checked(text, takeOut(text, found.steps), (whole) => {
+  return checked(text, takeOut(text, found.hops), (whole) => {
     const holder = at(whole, path.slice(0, -1))
     if (Array.isArray(holder)) holder.splice(path.at(-1) as number, 1)
     else delete holder[String(path.at(-1))]
@@ -890,7 +890,7 @@ function remove(text: string, path: Path): string {
 
 function rename(text: string, path: Path, to: string): string {
   const found = locate(read(text), path)
-  const last = found.steps.at(-1)
+  const last = found.hops.at(-1)
   if (found.missing.length > 0 || !last || !isMap(last.holder)) throw new Refused(UNSAFE)
   const key = (last.holder.items[last.index] as PairLike).key as Scalar & Ranged
   const from = String(key.value)

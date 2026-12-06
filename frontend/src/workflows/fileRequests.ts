@@ -9,6 +9,9 @@ export type WorkflowCheck = components['schemas']['WorkflowCheckRead']
 // The requests that read and change Workflow files. Paths are relative to /api, which the
 // client adds.
 
+/** The key of the editor's queries, which aren't read again when the server tells of a change. */
+export const FILE_KEY = 'workflow-file'
+
 const filePath = (id: string) => `/workflow-files/${encodeURIComponent(id)}`
 
 export const createWorkflowFile = (

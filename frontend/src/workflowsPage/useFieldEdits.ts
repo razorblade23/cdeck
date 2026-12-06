@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { type Naming, typed, typedName, type Typing } from '../workflows/fieldEdits'
-import { type Edit, editYaml } from '../workflows/yamlEdit'
-import type { Source } from './fields'
+import { type Edit, editYaml, type Path, whyNotEditable } from '../workflows/yamlEdit'
+import type { Source } from './Fields'
 
 /** Make edits from one field, keeping why one was refused. */
 export function useFieldEdits(source: Source) {
@@ -26,6 +26,19 @@ export function useFieldEdits(source: Source) {
     done() {
       held.current = null
     },
+  }
+}
+
+/** A field's edits, and whether what is at `path` can be changed here. */
+export function useControl(source: Source, path: Path) {
+  const edits = useFieldEdits(source)
+  const blocked = whyNotEditable(source.text, path)
+  return {
+    edits,
+    /** Why it can't be changed here, or null where it can. */
+    blocked,
+    disabled: source.readOnly || blocked !== null,
+    problem: blocked ?? edits.reason,
   }
 }
 
