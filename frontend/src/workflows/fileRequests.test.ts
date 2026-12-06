@@ -66,6 +66,17 @@ test('creating posts the file name and the Projects', async () => {
   ])
 })
 
+test('creating from a template posts which, and the confirmation of what it widens', async () => {
+  const vars = {
+    id: 'mine',
+    projects: ['web'],
+    template: 'triage' as const,
+    confirm_widening: true,
+  }
+  const calls = await requested(() => createWorkflowFile(vars))
+  assert.deepEqual(calls, [{ method: 'POST', url: '/api/workflow-files', body: vars }])
+})
+
 test('renaming posts the new name and the version read', async () => {
   const calls = await requested(() =>
     renameWorkflowFile('my flow', { new_id: 'flow', version: 'v1' }),

@@ -11,8 +11,10 @@ export type WorkflowCheck = components['schemas']['WorkflowCheckRead']
 
 const filePath = (id: string) => `/workflow-files/${encodeURIComponent(id)}`
 
-export const createWorkflowFile = (vars: components['schemas']['WorkflowCreate']) =>
-  apiPost<WorkflowFile>('/workflow-files', vars)
+export const createWorkflowFile = (
+  vars: Pick<components['schemas']['WorkflowCreate'], 'id' | 'projects' | 'template'> &
+    Pick<SaveConsent, 'confirm_widening'>,
+) => apiPost<WorkflowFile>('/workflow-files', vars)
 
 export const renameWorkflowFile = (id: string, vars: components['schemas']['WorkflowRename']) =>
   apiPost<WorkflowFile>(`${filePath(id)}/rename`, vars)

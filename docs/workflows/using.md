@@ -290,11 +290,18 @@ Narrowing or removing is not asked about, and neither are changes to a Step's li
 
 Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question. With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual. A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
 
+[Creating](#creating-renaming-duplicating-and-deleting) a file that has a Grant or a Trigger, as one from a template may, asks in the same way, everything in it counting as added.
+
 The confirmation is there so that you don't widen anything unawares. It is no defence against a request to the API, which can confirm itself.
 
 ## Creating, renaming, duplicating and deleting
 
-**New Workflow** on the **Workflows** tab asks for a file name, without `.yaml`, and the Projects. It writes a minimal valid file, of one Notify step, and opens it. **Rename**, **Duplicate** and **Delete** are on an open file.
+**New Workflow** on the **Workflows** tab asks for a file name, without `.yaml`, what to start from and the Projects. It writes the file and opens it. **Rename**, **Duplicate** and **Delete** are on an open file.
+
+What you can start from:
+
+- **Minimal file**: a valid file of one Notify step.
+- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own. Its Grants are listed and nothing is written until you press **Confirm and create**. All else is the example's, comments included, so change what is [particular to one machine](README.md#triageyaml), such as the `node` read path. As the example changes files, it can't be Dispatched on a Project with Parallel Sessions off.
 
 - **Rename** changes the file name, which is the Workflow's id. The extension stays. Use it also to fix a name that isn't allowed.
 - **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash. The `name:` in the file is copied too, so change it to tell the two apart in the list. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
