@@ -1,0 +1,161 @@
+"""One Workflow file's text, read and written (ADR-0022). Listing the files is in `workflows`."""
+
+from dataclasses import asdict
+from typing import Literal
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+
+from cdeck.board import workflow_listing
+from cdeck.changes import publishes_itself
+from cdeck.routers.deps import ReadPathsDep, SessionDep
+from cdeck.workflows import editing
+
+router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
+
+
+class WorkflowFileRead(BaseModel):
+    id: str  # the file name without `.yaml` or `.yml`
+    file_name: str
+    version: str  # of the file's content, which a save must give back
+    text: str | None  # None where the file isn't UTF-8
+    error: str | None  # the file's error, as the listing gives it
+    unsaveable_reason: str | None  # why the web can't save the file, if it can't
+
+
+class WorkflowCreate(BaseModel):
+    id: str  # the file name without `.yaml`
+    projects: list[str]  # by name
+    # Start from the reference triage Workflow, not from the minimal file.
+    template: Literal["triage"] | None = None
+    confirm_widening: bool = False  # create though the file has a Grant or a Trigger
+
+
+class WorkflowRename(BaseModel):
+    new_id: str  # the new file name without its extension, which the file keeps
+    version: str  # the version of the file that was read
+
+
+class WorkflowDuplicate(BaseModel):
+    new_id: str  # the copy's file name without its extension, which is the original's
+
+
+class WorkflowDelete(BaseModel):
+    version: str  # the version of the file that was read
+
+
+class WorkflowText(BaseModel):
+    text: str
+
+
+class WorkflowSave(BaseModel):
+    text: str
+    version: str  # the version of the file that was read
+    overwrite: bool = False  # save though the file has changed on disk since
+    save_anyway: bool = False  # save though the text is not a valid Workflow
+    confirm_widening: bool = False  # save though it widens a Grant or a Trigger
+
+
+class ErrorLocationRead(BaseModel):
+    """What of the file an error is about."""
+
+    # The Step, as its index in `steps` and then, for each Condition on the way, the branch (the
+    # place of the case among `cases`, or "otherwise") and the index in it. None for no Step.
+    step: list[int | Literal["otherwise"]] | None
+    # The field, from the Step or else from the top of the file; empty for the whole of it. Under
+    # `cases`, a case is given as its place among them.
+    field: list[int | str]
+
+
+class WorkflowCheckRead(BaseModel):
+    error: str | None  # what the listing would say of a file holding the text
+    location: ErrorLocationRead | None  # what the error is about, where that can be told
+
+
+@router.post("", response_model=WorkflowFileRead, status_code=201)
+def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: ReadPathsDep):
+    """Make a `.yaml` file with a minimal valid Workflow, or from the `template` named. Refused
+    with `unusable_name`, `name_taken` (by either extension), where the Projects won't do with
+    `invalid_workflow`, and with `unconfirmed_widening`, listing the `changes`, where the file
+    has a Grant or a Trigger, unless it says to `confirm_widening`.
+    """
+    return editing.create(
+        body.id,
+        body.projects,
+        template=body.template,
+        confirm_widening=body.confirm_widening,
+        project_names=workflow_listing.project_names(session),
+        read_paths=read_paths,
+    )
+
+
+@router.get("/{file_id}", response_model=WorkflowFileRead)
+def read_workflow_file(file_id: str, session: SessionDep, read_paths: ReadPathsDep):
+    """The raw text of a Workflow file and a version of its content, read now."""
+    return editing.read(file_id, workflow_listing.project_names(session), read_paths)
+
+
+@router.put("/{file_id}", response_model=WorkflowFileRead)
+def save_workflow_file(
+    file_id: str, body: WorkflowSave, session: SessionDep, read_paths: ReadPathsDep
+):
+    """Write a Workflow file that is there. Refused with `file_changed` where it has changed on
+    disk since the version given, and with `invalid_workflow`, giving the `error`, where the text
+    is not valid; the same request may say to `overwrite` or to `save_anyway`. Refused with
+    `unconfirmed_widening`, listing the `changes`, where it widens a Grant or a Trigger of the
+    file on disk, unless it says to `confirm_widening`.
+    """
+    return editing.save(
+        file_id,
+        body.text,
+        body.version,
+        overwrite=body.overwrite,
+        save_anyway=body.save_anyway,
+        confirm_widening=body.confirm_widening,
+        project_names=workflow_listing.project_names(session),
+        read_paths=read_paths,
+    )
+
+
+@router.post("/{file_id}/rename", response_model=WorkflowFileRead)
+def rename_workflow_file(
+    file_id: str, body: WorkflowRename, session: SessionDep, read_paths: ReadPathsDep
+):
+    """Rename a Workflow file, which changes the Workflow's id. Refused with `file_changed`,
+    `unusable_name` or `name_taken`.
+    """
+    names = workflow_listing.project_names(session)
+    return editing.rename(file_id, body.new_id, body.version, names, read_paths)
+
+
+@router.post("/{file_id}/duplicate", response_model=WorkflowFileRead, status_code=201)
+def duplicate_workflow_file(
+    file_id: str, body: WorkflowDuplicate, session: SessionDep, read_paths: ReadPathsDep
+):
+    """Copy a Workflow file, its Trigger `enabled: false`. Refused with `unusable_name`,
+    `name_taken`, `not_text` or `trigger_not_switched_off`.
+    """
+    names = workflow_listing.project_names(session)
+    return editing.duplicate(file_id, body.new_id, names, read_paths)
+
+
+@router.delete("/{file_id}", status_code=204)
+def delete_workflow_file(file_id: str, body: WorkflowDelete):
+    """Delete a Workflow file. Refused with `file_changed`."""
+    editing.delete(file_id, body.version)
+
+
+# Publishing nothing: it changes nothing, and is asked again and again as one types.
+@router.post(
+    "/{file_id}/validate",
+    response_model=WorkflowCheckRead,
+    dependencies=[Depends(publishes_itself)],
+)
+def validate_workflow_file(
+    file_id: str, body: WorkflowText, session: SessionDep, read_paths: ReadPathsDep
+):
+    """Check unsaved text as the file with this id would be checked. Nothing is written."""
+    names = workflow_listing.project_names(session)
+    checked = editing.validate(file_id, body.text, names, read_paths)
+    location = None if checked.location is None else asdict(checked.location)
+    return WorkflowCheckRead(error=checked.error, location=location)

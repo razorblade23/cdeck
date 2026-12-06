@@ -924,3 +924,322 @@ header:has(.phone-sessions-menu) {
 .workflow-trigger[data-state='disabled'] {
   color: var(--muted);
 }
+
+.workflow-card > button {
+  justify-self: start;
+  margin-top: 0.4rem;
+}
+
+/* The Workflows list: its New Workflow button above the cards. */
+.workflow-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.workflow-list > button {
+  justify-self: start;
+}
+
+/* Making, renaming or copying a Workflow file. */
+.file-dialog {
+  box-sizing: border-box;
+  max-width: min(28rem, calc(100% - 1rem));
+  /* What there is to confirm may be long. The phone layout sets its own. */
+  max-height: calc(80% - 1rem);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.file-dialog :is(p, fieldset) {
+  margin: 0;
+  min-width: 0;
+}
+
+.file-dialog label:not(.file-choice) {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.file-choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* One Workflow file being edited: nothing in it is wider than the page. */
+.workflow-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.workflow-check {
+  margin: 0;
+}
+
+/* What a save widens, to be confirmed. */
+.workflow-widening {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+/* The YAML as plain text, whose long lines wrap. */
+.workflow-source {
+  width: 100%;
+  height: 60dvh;
+  resize: vertical;
+  padding: 0.5rem;
+  background: var(--field-bg);
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  tab-size: 2;
+  overflow-wrap: anywhere;
+}
+
+/* The switch between the Step tree and the YAML. */
+.workflow-views {
+  margin: 0;
+}
+
+/* The Step tree: one column from top to bottom at every width, each branch indented by a little,
+   so that a deeply nested Step still fits a phone. */
+.step-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.step-card {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+.step-card[data-invalid] {
+  border-color: var(--danger);
+}
+
+.step-fact {
+  white-space: pre-wrap;
+}
+
+/* A card that opens its Step: the base button's looks, laid out as the card it is. */
+button.step-card {
+  font: inherit;
+  width: 100%;
+  text-align: left;
+}
+
+button.step-card[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+
+/* The editor's panel, down the right side; in the phone layout a sheet up from the bottom, which
+   the on-screen keyboard pushes up as it shrinks the page. */
+.side-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(26rem, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--popover-shadow);
+  overflow-wrap: anywhere;
+}
+
+.side-panel-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+.side-panel :is(input[type='text'], textarea, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.side-panel textarea {
+  resize: vertical;
+}
+
+/* The references offered as `{{` is typed: they wrap, and scroll only up and down. */
+.reference-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+.reference-offers > button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Where a Step can be added, and what can be done to the place of the open one. */
+.step-add {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.step-actions {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.side-panel-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.side-panel-list > legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+}
+
+.side-panel-list > button {
+  justify-self: start;
+}
+
+.side-panel-item {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.side-panel-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+.side-panel-grant > button {
+  justify-self: start;
+}
+
+.workflow-settings {
+  justify-self: start;
+}
+
+.side-panel-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A list within a list, such as the values of one output field. */
+.side-panel-list .side-panel-list {
+  padding-left: 0.6rem;
+}
+
+/* One output field of an Agent step. */
+.side-panel-group {
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--line);
+}
+
+.side-panel-group > button {
+  justify-self: start;
+}
+
+.step-branch {
+  margin-top: 0.4rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--line);
+}
+
+.step-branch > summary {
+  cursor: pointer;
+  padding: 0.25rem 0;
+  margin-bottom: 0.25rem;
+}
+
+/* Said of a branch only while it is folded away, hiding the card with the error. */
+.step-folded-problem {
+  color: var(--danger);
+}
+
+.step-branch[open] > summary > .step-folded-problem {
+  display: none;
+}
+
+.step-none {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .step-branch > summary {
+    padding: 0.75rem 0;
+  }
+
+  /* Smaller text in a field makes a phone zoom in on it. */
+  .workflow-source {
+    font-size: 1rem;
+  }
+
+  .workflow-card > button,
+  .workflow-list > button,
+  .workflow-editor button,
+  .file-dialog button,
+  .file-choice {
+    min-height: 2.75rem;
+  }
+
+  .side-panel {
+    top: auto;
+    left: 0;
+    width: 100%;
+    max-height: 80%;
+    border-left: none;
+    border-top: 1px solid var(--line);
+    border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  }
+
+  .side-panel button {
+    min-height: 2.75rem;
+  }
+
+  .side-panel :is(input:not([type='checkbox']), textarea, select) {
+    font-size: 1rem;
+    min-height: 2.75rem;
+  }
+
+  .side-panel-check {
+    min-height: 2.75rem;
+  }
+
+  .side-panel-item > button {
+    min-width: 2.75rem;
+  }
+
+  .file-dialog input:not([type='checkbox']) {
+    font-size: 1rem;
+  }
+}

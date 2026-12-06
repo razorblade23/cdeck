@@ -1,0 +1,71 @@
+/**
+ * The fields of each kind of Step in the editor's panel.
+ */
+import type { StepKind, TreeStep } from '../workflows/stepTree'
+import { ListField, type Source, TextField } from './Fields'
+
+export type Props<K extends StepKind> = { source: Source; step: Extract<TreeStep, { kind: K }> }
+
+export function NotifyFields({ source, step }: Props<'notify'>) {
+  return (
+    <TextField
+      source={source}
+      path={[...step.path, 'message']}
+      label="Message"
+      value={step.message}
+      multiline
+    />
+  )
+}
+
+export function GateFields({ source, step }: Props<'gate'>) {
+  return (
+    <>
+      <TextField
+        source={source}
+        path={[...step.path, 'message']}
+        label="Message"
+        value={step.message}
+        multiline
+      />
+      <ListField
+        source={source}
+        path={[...step.path, 'answers']}
+        label="Answers"
+        item="Answer"
+        values={step.answers}
+      />
+    </>
+  )
+}
+
+export function IssueFields({ source, step }: Props<'issue'>) {
+  return (
+    <>
+      <ListField
+        source={source}
+        path={[...step.path, 'add']}
+        label="Labels to add"
+        item="Label to add"
+        values={step.add}
+        optional
+      />
+      <ListField
+        source={source}
+        path={[...step.path, 'remove']}
+        label="Labels to remove"
+        item="Label to remove"
+        values={step.remove}
+        optional
+      />
+      <TextField
+        source={source}
+        path={[...step.path, 'comment']}
+        label="Comment"
+        value={step.comment}
+        optional
+        multiline
+      />
+    </>
+  )
+}

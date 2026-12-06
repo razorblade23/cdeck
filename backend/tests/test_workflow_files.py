@@ -1,0 +1,348 @@
+"""Reading, validating and saving a Workflow file over the web API (ADR-0022)."""
+
+import hashlib
+import os
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from workflow_helpers import MINIMAL, write_workflow
+
+pytestmark = pytest.mark.usefixtures("web_project")
+
+
+def read(client: TestClient, file_id: str) -> dict:
+    response = client.get(f"/api/workflow-files/{file_id}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def text_of(name: str = "Triage", projects: str = "web") -> str:
+    return MINIMAL.format(name=name, projects=projects)
+
+
+def version_of(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def test_reading_gives_the_raw_text_and_a_version(client: TestClient, workflows: Path):
+    text = "# keep me\n" + text_of(projects="nope")
+    write_workflow(workflows, "triage", text)
+
+    assert read(client, "triage") == {
+        "id": "triage",
+        "file_name": "triage.yaml",
+        "text": text,
+        "version": version_of(text.encode()),
+        "error": "`projects` names 'nope', which is not a Project.",
+        "unsaveable_reason": None,
+    }
+
+
+def listing(client: TestClient) -> dict[str, str | None]:
+    response = client.get("/api/workflows")
+    assert response.status_code == 200, response.text
+    return {w["id"]: w["unusable_reason"] for w in response.json()}
+
+
+@pytest.mark.parametrize("file_id", ["absent", "..%2Fsecret", "%2E%2E"])
+def test_only_a_listed_file_can_be_read(client: TestClient, workflows: Path, file_id: str):
+    (workflows.parent / "secret.yaml").write_text("password: x\n")
+
+    response = client.get(f"/api/workflow-files/{file_id}")
+
+    assert response.status_code == 404
+    assert "password" not in response.text
+
+
+def test_a_badly_named_file_can_be_read_but_not_saved(client: TestClient, workflows: Path):
+    write_workflow(workflows, "my flow", text_of())
+
+    found = read(client, "my%20flow")
+
+    assert found["text"] == text_of()
+    assert found["unsaveable_reason"].startswith("Rename the file")
+    assert found["error"] == found["unsaveable_reason"]
+
+
+def test_a_file_that_is_not_utf8_has_no_text(client: TestClient, workflows: Path):
+    data = b"name: caf\xe9\n"
+    (workflows / "latin.yaml").write_bytes(data)
+
+    found = read(client, "latin")
+
+    assert found["text"] is None
+    assert found["version"] == version_of(data)
+    assert "UTF-8" in found["unsaveable_reason"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_a_file_that_may_not_be_read_says_why(client: TestClient, workflows: Path):
+    write_workflow(workflows, "locked", text_of()).chmod(0)
+
+    response = client.get("/api/workflow-files/locked")
+
+    assert "Permission denied" in refused(response, 409, "unreadable_file")["message"]
+
+
+def test_crlf_text_is_read_with_plain_newlines(client: TestClient, workflows: Path):
+    data = text_of().replace("\n", "\r\n").encode()
+    (workflows / "dos.yaml").write_bytes(data)
+
+    found = read(client, "dos")
+
+    assert found["text"] == text_of()
+    assert found["version"] == version_of(data)
+
+
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        ("name: 2020-13-45\n", "month must be in 1..12"),
+        ("version: 1\nprojects: [web]\nsteps: &s\n  - *s\n", "contains itself"),
+        ("version: 1\nprojects: [web]\ngrants: &g {x: *g}\nsteps: []\n", "contains itself"),
+        ("a: !!timestamp nonsense\n", "can't be read as YAML"),
+        ("a: " + "[" * 5000 + "]" * 5000 + "\n", "can't be read as YAML"),
+    ],
+)
+def test_a_file_that_would_crash_the_loader_is_listed_with_an_error(
+    client: TestClient, workflows: Path, text: str, complaint: str
+):
+    write_workflow(workflows, "odd", text)
+
+    assert complaint in listing(client)["odd"]
+    assert read(client, "odd")["error"] == listing(client)["odd"]
+
+
+def validate(client: TestClient, file_id: str, text: str) -> str | None:
+    response = client.post(f"/api/workflow-files/{file_id}/validate", json={"text": text})
+    assert response.status_code == 200, response.text
+    return response.json()["error"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "version: 1\nprojects: [web]\nsteps: []\n",
+        "version: 1\nprojects: [nowhere]\nsteps:\n  - {id: a, type: notify, message: Hi}\n",
+        "version: 1\nprojects: [web]\ngrants: {g: {read: [~/.ssh]}}\n"
+        "steps:\n  - {id: a, type: agent, grants: [g]}\n",
+        "version: 1\n  projects: [web]\n",
+        "version: 1\r\nprojects: [web]\r\nsteps: [\r\n",
+        "just text",
+        "name: 2020-13-45\n",
+    ],
+)
+def test_validating_gives_the_error_the_listing_would_and_writes_nothing(
+    client: TestClient, workflows: Path, text: str
+):
+    path = write_workflow(workflows, "triage", text_of())
+
+    error = validate(client, "triage", text)
+
+    assert path.read_text() == text_of()
+    assert error
+    path.write_bytes(text.encode())
+    assert listing(client)["triage"] == error
+
+
+def test_valid_text_has_no_error(client: TestClient, workflows: Path):
+    assert validate(client, "triage", text_of()) is None
+
+
+def test_validating_changes_nothing_for_open_pages(client: TestClient, workflows: Path):
+    published = []
+    client.app.state.changes.publish = lambda: published.append(1)
+
+    validate(client, "triage", text_of())
+
+    assert published == []
+
+
+@pytest.mark.parametrize(
+    ("output", "complaint"),
+    [
+        ("properties:", "`output.properties` must be a mapping"),
+        ("properties: outc", "`output.properties` must be a mapping"),
+        ("required: 3, properties: {a: {}}", "`output.required` must be a list"),
+    ],
+)
+def test_a_half_written_output_is_an_error_and_not_a_crash(
+    client: TestClient, workflows: Path, output: str, complaint: str
+):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        f"  - {{id: a, type: agent, output: {{type: object, {output}}}}}\n"
+    )
+
+    assert validate(client, "flow", text) == f"Step 'a': {complaint}."
+
+
+def test_a_value_used_twice_through_an_anchor_does_not_contain_itself(
+    client: TestClient, workflows: Path
+):
+    text = text_of().replace("[go, no]", "&a [go, no]") + (
+        "  - {id: again, type: gate, message: Sure, answers: *a}\n"
+    )
+    write_workflow(workflows, "shared", text)
+
+    assert listing(client) == {"shared": None}
+
+
+def save(client: TestClient, file_id: str, text: str, version: str, **flags: bool):
+    body = {"text": text, "version": version, **flags}
+    return client.put(f"/api/workflow-files/{file_id}", json=body)
+
+
+def saved(client: TestClient, file_id: str, text: str, version: str, **flags: bool) -> dict:
+    response = save(client, file_id, text, version, **flags)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def refused(response, status: int, reason: str) -> dict:
+    assert response.status_code == status, response.text
+    assert response.json()["reason"] == reason
+    return response.json()
+
+
+def files_in(directory: Path) -> list[str]:
+    return sorted(p.name for p in directory.iterdir())
+
+
+def test_saving_writes_the_text_and_gives_its_version(client: TestClient, workflows: Path):
+    path = write_workflow(workflows, "triage", text_of())
+    path.chmod(0o640)
+    new = "# a comment\n" + text_of("Renamed")
+
+    found = saved(client, "triage", new, read(client, "triage")["version"])
+
+    assert path.read_text() == new
+    assert path.stat().st_mode & 0o777 == 0o640
+    assert files_in(workflows) == ["triage.yaml"]
+    assert found == read(client, "triage")
+    assert found["version"] == version_of(new.encode())
+    assert found["error"] is None
+
+
+def test_a_file_changed_on_disk_is_not_saved_over_until_asked_again(
+    client: TestClient, workflows: Path
+):
+    path = write_workflow(workflows, "triage", text_of())
+    version = read(client, "triage")["version"]
+    path.write_text(text_of("Elsewhere"))
+
+    refused(save(client, "triage", text_of("Mine"), version), 409, "file_changed")
+    assert path.read_text() == text_of("Elsewhere")
+
+    saved(client, "triage", text_of("Mine"), version, overwrite=True)
+    assert path.read_text() == text_of("Mine")
+
+
+def test_a_failed_write_leaves_the_file_as_it_was(
+    client: TestClient, workflows: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = write_workflow(workflows, "triage", text_of())
+    version = read(client, "triage")["version"]
+
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("os.replace", full)
+
+    body = refused(save(client, "triage", text_of("Mine"), version), 409, "write_failed")
+    assert "No space left" in body["message"]
+    assert path.read_text() == text_of()
+    assert files_in(workflows) == ["triage.yaml"]
+
+
+def test_invalid_text_is_saved_only_when_told_to_anyway(client: TestClient, workflows: Path):
+    path = write_workflow(workflows, "triage", text_of())
+    version = read(client, "triage")["version"]
+    bad = text_of(projects="nowhere")
+    error = "`projects` names 'nowhere', which is not a Project."
+
+    body = refused(save(client, "triage", bad, version), 422, "invalid_workflow")
+    assert body["error"] == error
+    assert path.read_text() == text_of()
+
+    assert saved(client, "triage", bad, version, save_anyway=True)["error"] == error
+    assert path.read_text() == bad
+
+
+def test_a_changed_file_is_told_before_invalid_text(client: TestClient, workflows: Path):
+    path = write_workflow(workflows, "triage", text_of())
+    version = read(client, "triage")["version"]
+    path.write_text(text_of("Elsewhere"))
+
+    refused(save(client, "triage", "nonsense", version, save_anyway=True), 409, "file_changed")
+    refused(save(client, "triage", "nonsense", version, overwrite=True), 422, "invalid_workflow")
+    assert path.read_text() == text_of("Elsewhere")
+
+
+@pytest.mark.parametrize("file_id", ["new", "..%2Fnew", "%2E%2E"])
+def test_a_save_never_makes_a_file(client: TestClient, workflows: Path, file_id: str):
+    response = save(client, file_id, text_of(), "x", overwrite=True, save_anyway=True)
+
+    assert response.status_code in (404, 405), response.text
+    assert files_in(workflows) == []
+    assert files_in(workflows.parent) == ["workflows"]
+
+
+@pytest.mark.parametrize("name", ["my flow.yaml", "-x.yml"])
+def test_a_badly_named_file_is_not_saved(client: TestClient, workflows: Path, name: str):
+    path = workflows / name
+    path.write_text(text_of())
+    version = version_of(path.read_bytes())
+
+    response = save(client, path.stem, text_of("Mine"), version, save_anyway=True, overwrite=True)
+
+    assert refused(response, 422, "unusable_name")["message"].startswith("Rename the file")
+    assert path.read_text() == text_of()
+
+
+def test_a_file_that_is_not_utf8_is_not_saved(client: TestClient, workflows: Path):
+    path = workflows / "latin.yaml"
+    path.write_bytes(b"name: caf\xe9\n")
+    version = version_of(path.read_bytes())
+
+    response = save(client, "latin", text_of(), version, save_anyway=True)
+
+    refused(response, 422, "not_text")
+    assert path.read_bytes() == b"name: caf\xe9\n"
+
+
+def test_a_symlinked_file_is_written_through_to_its_target(
+    client: TestClient, tmp_path: Path, workflows: Path
+):
+    target = tmp_path / "dotfiles" / "flow.txt"
+    target.parent.mkdir()
+    target.write_text(text_of())
+    link = workflows / "triage.yaml"
+    link.symlink_to(target)
+
+    saved(client, "triage", text_of("Mine"), read(client, "triage")["version"])
+
+    assert link.is_symlink()
+    assert link.readlink() == target
+    assert target.read_text() == text_of("Mine")
+    assert files_in(target.parent) == ["flow.txt"]
+
+
+def test_a_yml_file_keeps_its_extension(client: TestClient, workflows: Path):
+    path = write_workflow(workflows, "triage", text_of(), extension=".yml")
+
+    saved(client, "triage", text_of("Mine"), read(client, "triage")["version"])
+
+    assert path.read_text() == text_of("Mine")
+    assert files_in(workflows) == ["triage.yml"]
+
+
+def test_a_crlf_file_stays_crlf(client: TestClient, workflows: Path):
+    path = workflows / "dos.yaml"
+    path.write_bytes(text_of().replace("\n", "\r\n").encode())
+
+    found = saved(client, "dos", text_of("Mine"), read(client, "dos")["version"])
+
+    assert path.read_bytes() == text_of("Mine").replace("\n", "\r\n").encode()
+    assert found["version"] == version_of(path.read_bytes())

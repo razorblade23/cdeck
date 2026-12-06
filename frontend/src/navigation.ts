@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { isNarrowScreen, subscribeNarrowScreen } from './layout'
+import { departure } from './leaveGuard'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 const FOCUS_VIEW_PATH = /^\/focus\/?$/
@@ -15,12 +16,14 @@ export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 /**
  * Go to another of the app's paths, as a new entry in the browser's history. Going to the present
  * path does nothing. From a history entry that stands for something open over the page (see
- * useBackToClose), the new path takes that entry's place, so that going back skips it.
+ * useBackToClose), the new path takes that entry's place, so that going back skips it. With
+ * unsaved changes on the page you are asked first (see leaveGuard).
  */
 export function navigate(path: string) {
-  if (path === window.location.pathname) return
+  if (departure(window.location.pathname, path) !== 'leave') return
   if (historyDepth() > 0) window.history.replaceState(null, '', path)
   else window.history.pushState(null, '', path)
+  shownPath = path
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
@@ -36,7 +39,9 @@ const usePath = () => useSyncExternalStore(subscribe, () => window.location.path
 // What is open over the page, such as a panel or a dialog, as the way to close each, the one
 // opened last at the end. In the phone layout each gets a history entry of its own, of the same
 // path, for the browser's back button to leave. An entry's depth is how many are open at it.
-const openLayers: Array<() => void> = []
+const openLayers: Array<() => unknown> = []
+// The path of the page on screen, to go back to should leaving it be refused.
+let shownPath = window.location.pathname
 // Whether a history.go() is under way: it takes effect later, with a popstate.
 let goingBack = false
 
@@ -64,6 +69,15 @@ if (historyDepth() > 0) window.history.replaceState(null, '')
 subscribeNarrowScreen(matchHistory)
 window.addEventListener('popstate', (event) => {
   if (!event.isTrusted) return // navigate()'s own
+  // The browser's back or forward has already changed the address. This listener is the first,
+  // so that putting it back keeps the page on screen.
+  if (departure(shownPath, window.location.pathname) === 'stay') {
+    window.history.pushState(null, '', shownPath)
+    goingBack = false
+    matchHistory()
+    return
+  }
+  shownPath = window.location.pathname
   const closing = isNarrowScreen() ? openLayers.slice(historyDepth()) : []
   if (goingBack || closing.length === 0) {
     // Our own going back has arrived, or there is nothing to close. An entry left over from
@@ -71,17 +85,21 @@ window.addEventListener('popstate', (event) => {
     goingBack = false
     matchHistory()
   } else {
-    closing.reverse().forEach((close) => close())
+    const kept = closing.reverse().map((close) => close())
+    if (kept.includes(STAY)) matchHistory() // the entry just left is wanted again
   }
 })
+
+/** What `onClose` of useBackToClose returns to stay open, as when you choose to keep editing. */
+export const STAY = 'stay'
 
 /**
  * In the phone layout, has the browser's back button (Android's back) call `onClose` instead of
  * leaving the page, while `open`. Of several open at once, back closes only the one opened last.
- * `onClose` must end in `open` turning false or the caller being unmounted. In the wide layout
- * the back button is left alone.
+ * `onClose` must end in `open` turning false or the caller being unmounted, or return `STAY`. In
+ * the wide layout the back button is left alone.
  */
-export function useBackToClose(onClose: () => void, open = true) {
+export function useBackToClose(onClose: () => unknown, open = true) {
   const close = useEffectEvent(onClose)
   useEffect(() => {
     if (!open) return

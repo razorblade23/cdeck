@@ -1,11 +1,45 @@
+import { useState } from 'react'
 import { useAllWorkflows } from '../workflows/api'
 import { workflowRow } from '../workflows/workflowRows'
+import { NewWorkflowDialog } from './FileDialogs'
+import { WorkflowEditor } from './WorkflowEditor'
+
+/** Every Workflow file, whatever the Project, or the one of them opened to be edited. */
+export function WorkflowsTab() {
+  const [openId, setOpenId] = useState<string | null>(null)
+  if (openId !== null) {
+    return (
+      <WorkflowEditor
+        key={openId}
+        id={openId}
+        onOpen={setOpenId}
+        onClose={() => setOpenId(null)}
+      />
+    )
+  }
+  return (
+    <div className="workflow-list">
+      <NewWorkflow onCreated={setOpenId} />
+      <WorkflowList onOpen={setOpenId} />
+    </div>
+  )
+}
+
+function NewWorkflow({ onCreated }: { onCreated: (id: string) => void }) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <>
+      <button onClick={() => setAsking(true)}>New Workflow</button>
+      {asking && <NewWorkflowDialog onCreated={onCreated} onCancel={() => setAsking(false)} />}
+    </>
+  )
+}
 
 /**
- * Every Workflow file, whatever the Project, read-only. Each is a card, which in the wide layout
- * lies in a row of the grid; an invalid file is listed with its error.
+ * Each file is a card, which in the wide layout lies in a row of the grid; an invalid file is
+ * listed with its error.
  */
-export function WorkflowsTab() {
+function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
   const workflows = useAllWorkflows()
   if (workflows.isPending) return <p>Reading…</p>
   if (workflows.error) return <p role="alert">{workflows.error.message}</p>
@@ -39,6 +73,9 @@ export function WorkflowsTab() {
                 {row.triggerNote && ` · ${row.triggerNote}`}
               </small>
             )}
+            <button aria-label={`Edit ${row.name}`} onClick={() => onOpen(row.id)}>
+              Edit
+            </button>
           </li>
         )
       })}

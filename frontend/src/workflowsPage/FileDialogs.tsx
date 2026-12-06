@@ -1,0 +1,243 @@
+import { useMutation } from '@tanstack/react-query'
+import { useState, type ReactNode } from 'react'
+import { useDialogProps } from '../dialogProps'
+import { LAYERS } from '../layers'
+import { useBackToClose } from '../navigation'
+import { useProjects } from '../projects/api'
+import { createWorkflowFile, type WorkflowFile } from '../workflows/fileRequests'
+import { saveRefusal } from '../workflows/saveRefusal'
+import { FileRefusal, WideningList } from './Refusals'
+
+/** A small form over the page that makes, renames or copies a Workflow file. */
+function FileDialog({
+  title,
+  submitLabel,
+  ready,
+  pending,
+  onSubmit,
+  onCancel,
+  children,
+}: {
+  title: string
+  submitLabel: string
+  ready: boolean
+  pending: boolean
+  onSubmit: () => void
+  onCancel: () => void
+  children: ReactNode
+}) {
+  const { className = '', style } = useDialogProps()
+  useBackToClose(onCancel)
+
+  return (
+    <dialog
+      open
+      aria-label={title}
+      className={`file-dialog ${className}`}
+      style={{ ...style, zIndex: LAYERS.fileDialog }}
+    >
+      <form
+        className="run-stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (ready && !pending) onSubmit()
+        }}
+      >
+        <h2 className="run-heading">{title}</h2>
+        {children}
+        <div className="run-row">
+          <button type="submit" data-variant="primary" disabled={!ready || pending}>
+            {submitLabel}
+          </button>
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+function NameField({
+  value,
+  extension,
+  onChange,
+}: {
+  value: string
+  extension: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <label>
+      File name, without <code>{extension}</code>
+      <input
+        autoFocus
+        value={value}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoComplete="off"
+        autoCorrect="off"
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  )
+}
+
+/** What a new file can start from; `null` is the minimal file. */
+const STARTS = [
+  { template: null, label: 'Minimal file' },
+  { template: 'triage', label: 'Reference triage Workflow' },
+] as const
+
+/**
+ * A new file for the Projects chosen, with a minimal valid Workflow or one from a template. One
+ * with a Grant or a Trigger is made only once you have confirmed what it lists.
+ */
+export function NewWorkflowDialog({
+  onCreated,
+  onCancel,
+}: {
+  onCreated: (id: string) => void
+  onCancel: () => void
+}) {
+  const projects = useProjects()
+  const [name, setName] = useState('')
+  const [chosen, setChosen] = useState<string[]>([])
+  const [template, setTemplate] = useState<(typeof STARTS)[number]['template']>(null)
+  const create = useMutation({
+    mutationFn: createWorkflowFile,
+    onSuccess: (written) => onCreated(written.id),
+  })
+  const refusal = create.error && saveRefusal(create.error, {})
+  const widening = refusal?.kind === 'widening' ? refusal : null
+  // What was listed to be confirmed, or refused, was for what had been filled in then.
+  const edited = () => {
+    if (!create.isPending) create.reset()
+  }
+
+  return (
+    <FileDialog
+      title="New Workflow"
+      submitLabel={widening ? 'Confirm and create' : 'Create'}
+      ready={name !== '' && chosen.length > 0}
+      pending={create.isPending}
+      onSubmit={() =>
+        create.mutate({ id: name, projects: chosen, template, confirm_widening: !!widening })
+      }
+      onCancel={onCancel}
+    >
+      <NameField
+        value={name}
+        extension=".yaml"
+        onChange={(value) => {
+          setName(value)
+          edited()
+        }}
+      />
+      <fieldset className="run-stack">
+        <legend>Start from</legend>
+        {STARTS.map((start) => (
+          <label key={start.label} className="file-choice">
+            <input
+              type="radio"
+              name="start"
+              checked={template === start.template}
+              onChange={() => {
+                setTemplate(start.template)
+                edited()
+              }}
+            />
+            {start.label}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="run-stack">
+        <legend>Projects</legend>
+        {projects.data?.length === 0 && <span className="muted">There are no Projects yet.</span>}
+        {projects.data?.map((p) => (
+          <label key={p.id} className="file-choice">
+            <input
+              type="checkbox"
+              checked={chosen.includes(p.name)}
+              onChange={(e) => {
+                setChosen(
+                  e.target.checked ? [...chosen, p.name] : chosen.filter((n) => n !== p.name),
+                )
+                edited()
+              }}
+            />
+            {p.name}
+          </label>
+        ))}
+      </fieldset>
+      {refusal && (
+        <div className="run-stack" role="alert">
+          <span className="workflow-problem">
+            {widening ? `Not created yet: ${refusal.message}` : create.error?.message}
+          </span>
+          {widening && <WideningList changes={widening.changes} />}
+        </div>
+      )}
+    </FileDialog>
+  )
+}
+
+/**
+ * Asks for the name to rename or copy a file to, and does it with `run`. `onReload` is offered
+ * where that was refused because the file has changed on disk.
+ */
+export function FileNameDialog({
+  title,
+  submitLabel,
+  initial,
+  current,
+  extension,
+  note,
+  confirm,
+  run,
+  onDone,
+  onReload,
+  onCancel,
+}: {
+  title: string
+  submitLabel: string
+  initial: string
+  /** A name that would change nothing, so can't be sent. */
+  current: string
+  extension: string
+  note: string
+  /** Whether to go on, asking you if there is something to lose. */
+  confirm: () => boolean
+  run: (name: string) => Promise<WorkflowFile>
+  onDone: (id: string) => void
+  onReload: () => void
+  onCancel: () => void
+}) {
+  const [name, setName] = useState(initial)
+  const send = useMutation({ mutationFn: run, onSuccess: (written) => onDone(written.id) })
+
+  return (
+    <FileDialog
+      title={title}
+      submitLabel={submitLabel}
+      ready={name !== '' && name !== current}
+      pending={send.isPending}
+      onSubmit={() => {
+        if (confirm()) send.mutate(name)
+      }}
+      onCancel={onCancel}
+    >
+      <p className="muted">{note}</p>
+      <NameField value={name} extension={extension} onChange={setName} />
+      {send.error && (
+        <FileRefusal
+          error={send.error}
+          onReload={() => {
+            onCancel()
+            onReload()
+          }}
+        />
+      )}
+    </FileDialog>
+  )
+}

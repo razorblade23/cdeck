@@ -23,6 +23,10 @@ EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.ya
 
 # What a file name without its extension must be to identify a Workflow.
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+NAME_RULE = (  # the same in words
+    "before its extension, a file name may use only ASCII letters, digits, `.`, `_` and `-`, and "
+    "must start with a letter or digit."
+)
 
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
@@ -45,6 +49,28 @@ _Loader.add_implicit_resolver(
 )
 
 
+# A place in the document: keys of mappings and indexes of lists, from the top.
+_Path = tuple[Any, ...]
+
+
+@dataclass(frozen=True)
+class Location:
+    """What of a file an error is about, for an editor to show it there."""
+
+    # The Step, as its index in `steps` and then, for each Condition on the way, the branch (the
+    # place of the case among `cases`, or "otherwise") and the index in it. None for no Step.
+    step: tuple[int | str, ...] | None
+    # The field, from the Step or else from the top of the file; empty for the whole of it. Under
+    # `cases`, a case is given as its place among them.
+    field: tuple[int | str, ...]
+
+
+@dataclass(frozen=True)
+class _Problem:
+    message: str
+    path: _Path  # what it is about
+
+
 @dataclass(frozen=True)
 class WorkflowFile:
     """One file of the Workflows directory as it was read, valid or not."""
@@ -62,6 +88,8 @@ class WorkflowFile:
     trigger_label: str | None = None
     trigger_enabled: bool = True
     document: dict[str, Any] | None = field(default=None, compare=False)
+    # What the error is about, where that can be told.
+    location: Location | None = field(default=None, compare=False)
 
     def names_project(self, project_name: str) -> bool:
         """Whether the Workflow is for this Project, or cannot say whom it is for."""
@@ -80,16 +108,23 @@ def schema() -> dict[str, Any]:
 
 def read_all(project_names: Collection[str], read_paths: ReadPathPolicy) -> list[WorkflowFile]:
     """Every Workflow file, in order of file name, read now."""
+    ordered = sorted(listed_paths().values(), key=lambda p: p.name)
+    return [read_path(p, project_names, read_paths) for p in ordered]
+
+
+def listed_paths() -> dict[str, Path]:
+    """The path of every Workflow file there is to list, by the id it is listed under, which for a
+    badly named file is one `read` refuses.
+    """
     directory = workflows_directory()
     if not directory.is_dir():
-        return []
+        return {}
     paths: dict[str, Path] = {}
     for extension in EXTENSIONS:  # `.yaml` first, so that it wins over a `.yml` of the same id
         for p in directory.glob(f"*{extension}"):
             if p.is_file() and not p.name.startswith("."):
                 paths.setdefault(p.name.removesuffix(extension), p)
-    ordered = sorted(paths.values(), key=lambda p: p.name)
-    return [read_path(p, project_names, read_paths) for p in ordered]
+    return paths
 
 
 def read(
@@ -109,23 +144,37 @@ def read_path(
     path: Path, project_names: Collection[str], read_paths: ReadPathPolicy
 ) -> WorkflowFile:
     file_id = path.stem
-    # Told before anything wrong with the content, as a renaming is needed whatever it holds.
-    name_problem = _name_problem(file_id)
     try:
-        document = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
-        problem = f"The file can't be read as YAML: {_first_line(error)}"
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return _invalid(file_id, None, name_problem_of(file_id) or _unreadable(_first_line(error)))
+    return check(file_id, text, project_names, read_paths)
+
+
+def compose(text: str) -> yaml.Node | None:
+    """The tree of a file's text, saying where in the text each part stands."""
+    return yaml.compose(text, Loader=_Loader)
+
+
+def check(
+    file_id: str, text: str, project_names: Collection[str], read_paths: ReadPathPolicy
+) -> WorkflowFile:
+    """What the file with this id would be if it held this text, whose newlines are `\\n`."""
+    # Told before anything wrong with the content, as a renaming is needed whatever it holds.
+    name_problem = name_problem_of(file_id)
+    document, problem = load(text)
+    if problem is not None:
         return _invalid(file_id, None, name_problem or problem)
     if not isinstance(document, dict):
         problem = "The file must be a mapping with `version`, `projects` and `steps`."
         return _invalid(file_id, None, name_problem or problem)
 
-    if (
-        (problem := name_problem)
-        or (problem := _schema_problem(document))
-        or (problem := _meaning_problem(document, project_names, read_paths))
+    if name_problem:
+        return _invalid(file_id, document, name_problem)
+    if problem := _schema_problem(document) or _meaning_problem(
+        document, project_names, read_paths
     ):
-        return _invalid(file_id, document, problem)
+        return _invalid(file_id, document, problem.message, _locate(document, problem.path))
     return WorkflowFile(
         id=file_id,
         name=document.get("name") or file_id,
@@ -140,7 +189,26 @@ def read_path(
     )
 
 
-def _invalid(file_id: str, document: dict | None, error: str) -> WorkflowFile:
+def load(text: str) -> tuple[Any, str | None]:
+    """What the text holds as cdeck reads YAML, whether or not it makes a Workflow, and why it
+    can't be read where it can't.
+    """
+    try:
+        document = yaml.load(text, Loader=_Loader)
+        if _contains_itself(document, set(), set()):
+            raise ValueError("a value contains itself, through an anchor.")
+    except RecursionError:
+        return None, _unreadable("it is nested too deeply.")
+    # Beyond `YAMLError`, the loader lets through whatever making a value raises, such as the
+    # `ValueError` of an impossible date.
+    except Exception as error:
+        return None, _unreadable(_first_line(error))
+    return document, None
+
+
+def _invalid(
+    file_id: str, document: dict | None, error: str, location: Location | None = None
+) -> WorkflowFile:
     name, description, projects = file_id, None, None
     if document is not None:
         if isinstance(document.get("name"), str) and document["name"]:
@@ -150,24 +218,71 @@ def _invalid(file_id: str, document: dict | None, error: str) -> WorkflowFile:
         listed = document.get("projects")
         if isinstance(listed, list) and listed and all(isinstance(p, str) for p in listed):
             projects = tuple(listed)
-    return WorkflowFile(file_id, name, description, projects, error)
+    return WorkflowFile(file_id, name, description, projects, error, location=location)
 
 
-def _name_problem(file_id: str) -> str | None:
+def _locate(document: dict, path: _Path) -> Location:
+    """The Step and field at a place in the document."""
+    step: list[int | str] = []
+    node: Any = document
+    rest = path
+    if len(path) > 1 and path[0] == "steps" and isinstance(path[1], int):
+        step, node, rest = [path[1]], document["steps"][path[1]], path[2:]
+    # Down through the branches, for as long as the path goes into a Step of one.
+    while step and rest and rest[0] in ("cases", "otherwise"):
+        if rest[0] == "otherwise":
+            branch, key, inside = "otherwise", "otherwise", rest[1:]
+            holder = node
+        elif len(rest) > 1 and isinstance(node.get("cases"), dict):
+            branch, key, inside = list(node["cases"]).index(rest[1]), rest[1], rest[2:]
+            holder = node["cases"]
+        else:
+            break
+        if not (inside and isinstance(inside[0], int) and isinstance(holder.get(key), list)):
+            if rest[0] == "cases":
+                rest = ("cases", branch, *inside)
+            break
+        step += [branch, inside[0]]
+        node, rest = holder[key][inside[0]], inside[1:]
+    return Location(
+        tuple(step) if step else None,
+        # A key may be any scalar of YAML; `bool` is an `int`, but is no index.
+        tuple(part if type(part) in (int, str) else _enum_text(part) for part in rest),
+    )
+
+
+def name_problem_of(file_id: str) -> str | None:
     """What is wrong with the file name, which `read` must accept for the file to be usable."""
     if _ID.fullmatch(file_id):
         return None
-    return (
-        "Rename the file: before its extension, a file name may use only ASCII letters, digits, "
-        "`.`, `_` and `-`, and must start with a letter or digit."
-    )
+    return f"Rename the file: {NAME_RULE}"
 
 
 def _first_line(error: Exception) -> str:
     return " ".join(str(error).split())
 
 
-def _schema_problem(document: dict) -> str | None:
+def _unreadable(why: str) -> str:
+    return f"The file can't be read as YAML: {why}"
+
+
+def _contains_itself(value: Any, holders: set[int], seen: set[int]) -> bool:
+    """Whether a mapping or list is somewhere inside itself, as an alias can make it. `holders`
+    are those around `value`; `seen` those already looked through, which aliases share.
+    """
+    if not isinstance(value, dict | list) or id(value) in seen:
+        return False
+    if id(value) in holders:
+        return True
+    holders.add(id(value))
+    items = value.values() if isinstance(value, dict) else value
+    found = any(_contains_itself(item, holders, seen) for item in items)
+    holders.remove(id(value))
+    seen.add(id(value))
+    return found
+
+
+def _schema_problem(document: dict) -> _Problem | None:
     """What is wrong with the file by the schema, in the one error that matters most."""
     error = best_match(Draft202012Validator(schema()).iter_errors(document))
     if error is None:
@@ -177,7 +292,14 @@ def _schema_problem(document: dict) -> str | None:
         names = ", ".join(repr(e.message.split("'")[1]) for e in error.context)
         message = f"One of {names} is required."
     where = _where(error.absolute_path)
-    return f"{where}: {message}" if where else message
+    path = tuple(error.absolute_path)
+    if error.validator == "required":  # about the field that isn't there
+        path += tuple(
+            name
+            for name in error.validator_value
+            if error.message == f"{name!r} is a required property"
+        )
+    return _Problem(f"{where}: {message}" if where else message, path)
 
 
 def _where(path: Iterator | Any) -> str:
@@ -189,48 +311,87 @@ def _where(path: Iterator | Any) -> str:
 
 def _meaning_problem(
     document: dict, project_names: Collection[str], read_paths: ReadPathPolicy
-) -> str | None:
+) -> _Problem | None:
     """What is wrong with a file that the schema allows: names that don't resolve, and paths that
     no Step may be given.
     """
     unknown = [p for p in document["projects"] if p not in project_names]
     if unknown:
-        return (
-            "`projects` names " + ", ".join(f"{p!r}" for p in unknown) + ", which is not a Project."
+        return _Problem(
+            "`projects` names "
+            + ", ".join(f"{p!r}" for p in unknown)
+            + ", which is not a Project.",
+            ("projects", document["projects"].index(unknown[0])),
         )
+    steps = list(_placed(document["steps"], ("steps",)))
     ids: set[str] = set()
-    for step in walk(document["steps"]):
+    for path, step in steps:
         if step["id"] in ids:
-            return f"Step id {step['id']!r} is used more than once."
+            return _Problem(f"Step id {step['id']!r} is used more than once.", (*path, "id"))
         ids.add(step["id"])
     grants = document.get("grants", {})
-    for step in walk(document["steps"]):
-        for name in step.get("grants", []):
+    for path, step in steps:
+        for index, name in enumerate(step.get("grants", [])):
             if name not in grants:
-                return f"Step {step['id']!r} uses grants {name!r}, which the file doesn't define."
+                return _Problem(
+                    f"Step {step['id']!r} uses grants {name!r}, which the file doesn't define.",
+                    (*path, "grants", index),
+                )
     # Every Grant, whether a Step uses it or not.
-    if (problem := read_paths.grants_problem(grants, grants)) is not None:
-        return problem
-    for step in walk(document["steps"]):
-        for label in (*step.get("add", []), *step.get("remove", [])):
-            if REFERENCE.search(label):
-                return f"Step {step['id']!r} names the label {label!r}: labels are literal."
-    for step in walk(document["steps"]):
-        if "ask" in step and (problem := _ask_problem(step)) is not None:
+    if (refused := read_paths.refused_grant(grants, grants)) is not None:
+        return _Problem(refused.message, ("grants", refused.grant, "read", refused.index))
+    for path, step in steps:
+        for key in ("add", "remove"):
+            for index, label in enumerate(step.get(key, [])):
+                if REFERENCE.search(label):
+                    return _Problem(
+                        f"Step {step['id']!r} names the label {label!r}: labels are literal.",
+                        (*path, key, index),
+                    )
+    # The schema says nothing of these two, which what follows reads.
+    for path, step in steps:
+        output = step.get("output", {})
+        if not isinstance(output.get("properties", {}), dict):
+            return _Problem(
+                f"Step {step['id']!r}: `output.properties` must be a mapping.",
+                (*path, "output", "properties"),
+            )
+        if not isinstance(output.get("required", []), list):
+            return _Problem(
+                f"Step {step['id']!r}: `output.required` must be a list.",
+                (*path, "output", "required"),
+            )
+    for path, step in steps:
+        if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
-    return _reference_problem(document["steps"], {})
+    return _reference_problem(document["steps"], ("steps",), {})
 
 
 def walk(steps: list[dict]) -> Iterator[dict]:
     """Every Step of the tree, a Condition before the Steps of its branches."""
-    for step in steps:
-        yield step
+    return (step for _, step in _placed(steps, ()))
+
+
+def _placed(steps: list[dict], at: _Path) -> Iterator[tuple[_Path, dict]]:
+    """The Steps of `walk` over the list at this place, each with its own place."""
+    for index, step in enumerate(steps):
+        path = (*at, index)
+        yield path, step
         if step["type"] == "condition":
-            for branch in (*step["cases"].values(), step["otherwise"]):
-                yield from walk(branch)
+            for inside, branch in _branches(step, path):
+                yield from _placed(branch, inside)
 
 
-def _reference_problem(steps: list[dict], known: dict[str, dict[str, Any]]) -> str | None:
+def _branches(step: dict, path: _Path) -> Iterator[tuple[_Path, list[dict]]]:
+    """The lists of Steps of a Condition at this place, each with its own."""
+    for case, branch in step["cases"].items():
+        yield (*path, "cases", case), branch
+    yield (*path, "otherwise"), step["otherwise"]
+
+
+def _reference_problem(
+    steps: list[dict], at: _Path, known: dict[str, dict[str, Any]]
+) -> _Problem | None:
     """What is wrong with how Steps name values: a value may be named only once a Step certain to
     have run has made it.
 
@@ -238,20 +399,20 @@ def _reference_problem(steps: list[dict], known: dict[str, dict[str, Any]]) -> s
     none to give.
     """
     known = dict(known)
-    for step in steps:
-        for text in _texts(step):
+    for index, step in enumerate(steps):
+        path = (*at, index)
+        for name, text in _texts(step):
             for match in REFERENCE.finditer(text):
                 if (
                     problem := _check_reference(match.group(1).strip(), step["id"], known)
                 ) is not None:
-                    return problem
+                    return _Problem(problem, (*path, name))
         if step["type"] == "condition":
-            problem = _check_condition(step, known)
-            if problem is None:
-                for branch in (*step["cases"].values(), step["otherwise"]):
-                    problem = problem or _reference_problem(branch, known)
-            if problem:
+            if problem := _check_condition(step, path, known):
                 return problem
+            for inside, branch in _branches(step, path):
+                if problem := _reference_problem(branch, inside, known):
+                    return problem
         elif step["type"] == "agent":
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
@@ -269,38 +430,43 @@ def _output_fields(step: dict) -> dict[str, Any]:
     }
 
 
-def _ask_problem(step: dict) -> str | None:
+def _ask_problem(step: dict, path: _Path) -> _Problem | None:
     """What is wrong with how an Agent step's `ask` names its output."""
     fields = _output_fields(step)
     for name, values in step["ask"]["when"].items():
+        at = (*path, "ask", "when", name)
         schema_of_field = fields.get(name, {})
         if not schema_of_field.get("_required") or not isinstance(
             schema_of_field.get("enum"), list
         ):
-            return (
+            return _Problem(
                 f"Step {step['id']!r}: `ask.when` names {name!r}, which must be a required `enum` "
-                "of the step's `output`."
+                "of the step's `output`.",
+                at,
             )
         strays = [v for v in values if v not in map(_enum_text, schema_of_field["enum"])]
         if strays:
-            return (
+            return _Problem(
                 f"Step {step['id']!r}: `ask.when` gives {name!r} the value {strays[0]!r}, which "
-                "is not a value of its `enum`."
+                "is not a value of its `enum`.",
+                at,
             )
     questions = step["ask"]["questions"]
     schema_of_field = fields.get(questions, {})
     if not schema_of_field.get("_required") or schema_of_field.get("type") != "string":
-        return (
+        return _Problem(
             f"Step {step['id']!r}: `ask.questions` names {questions!r}, which must be a required "
-            "text field (`type: string`) of the step's `output`."
+            "text field (`type: string`) of the step's `output`.",
+            (*path, "ask", "questions"),
         )
     return None
 
 
-def _texts(step: dict) -> Iterator[str]:
+def _texts(step: dict) -> Iterator[tuple[str, str]]:
+    """Each text of the Step a reference may stand in, with the field it is."""
     for name in _TEXT_FIELDS:
         if isinstance(step.get(name), str):
-            yield step[name]
+            yield name, step[name]
 
 
 def _check_reference(reference: str, step_id: str, known: dict[str, dict[str, Any]]) -> str | None:
@@ -315,25 +481,31 @@ def _check_reference(reference: str, step_id: str, known: dict[str, dict[str, An
     )
 
 
-def _check_condition(step: dict, known: dict[str, dict[str, Any]]) -> str | None:
+def _check_condition(step: dict, path: _Path, known: dict[str, dict[str, Any]]) -> _Problem | None:
+    value_path = (*path, "value")
     step_id, field_name = step["value"].split(".", 1)
     fields = known.get(step_id)
     if fields is None or field_name not in fields:
-        return (
+        return _Problem(
             f"Condition {step['id']!r} reads {step['value']!r}, which no Step certain to have run "
-            "before it gives."
+            "before it gives.",
+            value_path,
         )
     schema_of_field = fields[field_name]
     if not schema_of_field.get("_required", True) or not isinstance(
         schema_of_field.get("enum"), list
     ):
-        return f"Condition {step['id']!r} reads {step['value']!r}, which must be a required `enum`."
+        return _Problem(
+            f"Condition {step['id']!r} reads {step['value']!r}, which must be a required `enum`.",
+            value_path,
+        )
     values = [_enum_text(v) for v in schema_of_field["enum"]]
-    strays = [str(key) for key in step["cases"] if _enum_text(key) not in values]
+    strays = [key for key in step["cases"] if _enum_text(key) not in values]
     if strays:
-        return (
-            f"Condition {step['id']!r} has the case {strays[0]!r}, which is not a value of the "
-            f"`enum` of {step['value']!r}."
+        return _Problem(
+            f"Condition {step['id']!r} has the case {str(strays[0])!r}, which is not a value of "
+            f"the `enum` of {step['value']!r}.",
+            (*path, "cases", strays[0]),
         )
     return None
 
@@ -347,7 +519,8 @@ def _uses_issue(steps: list[dict]) -> bool:
     for step in walk(steps):
         if step["type"] == "issue":
             return True
-        if any(m.group(1).strip() == "issue" for t in _texts(step) for m in REFERENCE.finditer(t)):
+        texts = (text for _, text in _texts(step))
+        if any(m.group(1).strip() == "issue" for t in texts for m in REFERENCE.finditer(t)):
             return True
     return False
 

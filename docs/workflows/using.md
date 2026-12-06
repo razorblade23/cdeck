@@ -150,9 +150,168 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 | --- | --- |
 | **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
-| **Workflows** | Every Workflow file, whatever its Project, read-only: name, description, Projects, whether it is usable (and the error if not) and its [Trigger](#triggers). |
+| **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
-Runs and Queue have a Project picker. The cap on Agent steps counts all Projects, so a Project's Queue can wait on another's Run. Pressing a Run opens its drawer. cdeck has no editor for Workflow files: edit them on disk, and they are read afresh.
+Runs and Queue have a Project picker. The cap on Agent steps counts all Projects, so a Project's Queue can wait on another's Run. Pressing a Run opens its drawer.
+
+## Editing a Workflow file
+
+**Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; [editing a Step](#editing-a-step), [the settings and Grants](#editing-settings-and-grants) or [changing the Steps](#adding-moving-and-deleting-steps) in the tree changes that text. You can still edit the files on disk: they are read afresh.
+
+- The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box; the tree [shows it at its Step](#errors-in-the-tree) where it can.
+- **Save** writes the file. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
+- A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
+- If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
+- The text box is never refreshed behind your back.
+- With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, **← Board**, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
+- A save keeps the file's name and extension, writes through a symlink to its target, and keeps CRLF line endings where the file has them.
+- A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: [rename it](#creating-renaming-duplicating-and-deleting) first. A file that isn't UTF-8 text can't be edited here.
+
+A Run keeps the copy of the file it began with, so saving changes nothing about Runs already begun.
+
+### The Step tree
+
+The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and [edit](#editing-a-step) each kind of Step, as well as [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
+
+- Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; the labels an Issue step adds and removes and its comment; a Notify step's message; a Gate's message and answers.
+- A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
+- Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
+- A file the tree can show opens in it, valid or not. A Step still missing fields is shown with what it has.
+
+Some files open in the YAML view instead, which says why, and **Tree** stays unavailable until that is put right:
+
+- the text can't be read as YAML;
+- it is not the shape of a Workflow: `steps` is not a list, a Step has no id or kind, or a field the tree shows holds the wrong sort of value;
+- a key is written twice in one mapping, or a `<<` merge key is used. cdeck accepts both, but only the YAML view can edit them.
+
+#### Editing a Step
+
+Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
+
+| Step | What you can edit |
+| --- | --- |
+| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on` and `ask` |
+| Condition step | the value it reads and its cases, [as below](#a-conditions-value-and-cases) |
+| Notify step | its message |
+| Gate | its message and answers |
+| Issue step | the labels to add, the labels to remove and the comment |
+
+- What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
+- Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
+- Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of an Issue step's lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
+- Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view. So too for the rare change the editor can't make without harm to the rest of the file.
+- A file that can't be saved here can't be edited in the tree either.
+
+#### Offered values
+
+Typing `{{` in a prompt, a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name. Choosing one writes the whole reference, such as `{{ triage.comment }}`.
+
+- `issue` and `task.title` are always listed.
+- `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases). A reference needs no `enum` or required field.
+- A field whose name a reference can't hold, one with a space, `-` or `.`, say, is not listed.
+- Typing on after `{{` narrows the list. Escape closes it until you type again.
+- The YAML view offers nothing.
+
+#### An Agent step's fields
+
+- **Changes files** is on unless the file says `changes_files: false`. Ticking it removes the key.
+- **Grants** are ticked from those the file's `grants` defines. A Grant the Step names but the file doesn't define is marked, and can be unticked. Grants are defined in [Settings and Grants](#editing-settings-and-grants).
+- **Output fields** write the Step's `output`, a JSON Schema, for you. Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values. **Add field** adds a required text field to be renamed.
+  - Anything else in the schema, such as a `description` or what a list holds, is kept as written. Changing a choice to another type removes its values (`enum`). A schema of a type not listed shows as **Other**.
+  - A name is written as you type it. The Step's `fails_on` and `ask` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit. While what is in the box can't be the name (empty, another field's, or only digits), the file keeps the name the field had, and the box says so.
+  - Removing a field leaves `fails_on` and `ask` as they are, so untick what named it.
+- **Limits** are minutes, cost in USD and turns. Text that is not a number is not written.
+- **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step. For a field of another type you write the values.
+- **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
+- A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
+
+#### A Condition's value and cases
+
+- **Reads** offers the values a Condition here may read: each required choice (`enum`) in the output of an Agent step, and the `answer` of a Gate, of the Steps certain to have run. Those are the Steps before it in its list and before each Condition around it; what is made inside a branch isn't read after the Condition.
+- Cases are chosen from the values of the field read, so none is misspelled. **Add case** adds an empty one for a value that has none, each case can be given another value, keeping its Steps, and ✕ removes it, telling you first if it has Steps.
+- A case that isn't one of the values, for instance after you change what the Condition reads, is marked so. cdeck's check says what is wrong with it until you change or remove it.
+- A new Condition has an empty `otherwise`. One written without it gets it in the YAML view.
+
+#### Adding, moving and deleting Steps
+
+- **Add Step**, at the end of every list, branches and empty ones included, asks for the kind. **Add Step above**, in an open Step's panel, puts the new one before it. The new Step opens.
+- A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in. Ids are changed in the YAML view.
+- **Move up** and **Move down** in the panel change places with the next Step of the same list. To put a Step in another branch, use the YAML view. There is no dragging.
+- A Step's comments move with it: those within it, those directly above it and those indented under it. A comment above it that a blank line sets apart stays where it is.
+- **Delete Step** takes the Step out. For a Condition with branches it tells you first that they, and the Steps in them, go too. Comments of what is deleted stay in the file.
+- As with fields, where an anchor or alias has a part in the Steps concerned, the change isn't made and the panel says to make it in the YAML view. So too for moving a Step in a `[]` list that has comments in it.
+
+#### Editing settings and Grants
+
+**Settings and Grants**, above the tree, opens them in the same panel or sheet as a Step. What you change there is written to the text as [a Step's fields](#editing-a-step) are, and saved the same way, with the same check, version check and [confirmation](#confirming-a-save-that-widens).
+
+| Part | What you can edit |
+| --- | --- |
+| Workflow | its name, description and Projects, which are ticked among your Projects |
+| Trigger | add or remove it, its label, and whether it is enabled |
+| Grants | define, rename and remove them; each one's domains, read paths, web tools, Unix sockets and command timeout in minutes |
+
+- A Project the file names that isn't in the list, such as an archived one, is shown ticked after the others. To name it again once unticked, use the YAML view.
+- A key the file didn't have is put where the [format](spec.md#workflow-files-adr-0014) lists it, so a new name or Trigger doesn't land below the Steps.
+- Emptying the name or description removes the key, as does emptying the command timeout, removing a Grant's last domain or read path, or unticking web tools or Unix sockets. Enabling a Trigger removes `enabled: false`. Removing the last Grant removes `grants`.
+- A command timeout that isn't a number stays in its field and out of the file.
+- A Grant is renamed as you type its name. While what is in the box can't be the name, the file keeps the name the Grant had, and the box says so. A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
+- Renaming or removing a Grant leaves the Steps that name it as they are. The check then says the file is invalid until you change them: an Agent step's Grants are [ticked in the tree](#an-agent-steps-fields).
+- A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view. The same goes for what an anchor or alias has a part in.
+
+#### Errors in the tree
+
+An error about one Step is shown on that Step's card, in the same words as in the list, and the line above the tree names the Step. A folded branch that hides the card says that it has the error.
+
+Any other error stands at the top: one about the file's name or YAML, its settings or a Grant's definition (such as a refused read path), or the list of Steps itself. The YAML view always shows the error at the top. Only the first error is reported, so another may appear once it is put right.
+
+The panels show it at the field too, down to the item of a list or the case of a Condition:
+
+- in the [panel](#editing-a-step) of the Step it is about, or at the top of that panel where no field there is the one;
+- in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Projects, Trigger or a Grant. It stays at the top of the page as well.
+
+> **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
+>
+> - With no domain Grant and no web tools: not reachable (documented, and observed by the containment prototype).
+> - `domains` naming `localhost` or `127.0.0.1`: reachable by shell commands (from docs and source, not run).
+> - `domains` naming the machine's tailnet IP with `tailscale serve` on: probably reachable (inferred).
+> - `web_tools: true`: WebFetch may read, though not write, through the tailnet HTTPS name (inferred).
+> - A bare `*` domain: untested.
+
+### Confirming a save that widens
+
+cdeck compares the file on disk with what you save, and asks you to confirm a save that:
+
+- adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets or a longer command timeout (giving a command timeout where there was none counts);
+- takes from a Grant a command timeout of less than 10 minutes. Without one, Claude Code gives a command 2 minutes unless the Agent asks for longer, and lets it ask for up to 10;
+- makes an Agent step name a Grant it did not before, a Step with a new id included;
+- adds a Trigger, switched on or off, switches one on or gives it another label. A change of case only is not another label.
+
+Other narrowing or removing is not asked about, and neither are changes to a Step's limits or to `changes_files`, or to anything else in the file.
+
+Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question. With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual. A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
+
+[Creating](#creating-renaming-duplicating-and-deleting) a file that has a Grant or a Trigger, as one from a template may, asks in the same way, everything in it counting as added.
+
+The confirmation is there so that you don't widen anything unawares. It is no defence against a request to the API, which can confirm itself.
+
+## Creating, renaming, duplicating and deleting
+
+**New Workflow** on the **Workflows** tab asks for a file name, without `.yaml`, what to start from and the Projects. It writes the file and opens it. **Rename**, **Duplicate** and **Delete** are on an open file.
+
+What you can start from:
+
+- **Minimal file**: a valid file of one Notify step.
+- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own. Its Grants are listed and nothing is written until you press **Confirm and create**. All else is the example's, comments included, so change what is [particular to one machine](README.md#triageyaml), such as the `node` read path. As the example changes files, it can't be Dispatched on a Project with Parallel Sessions off.
+
+- **Rename** changes the file name, which is the Workflow's id. The extension stays. Use it also to fix a name that isn't allowed.
+- **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash. The `name:` in the file is copied too, so change it to tell the two apart in the list. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
+- **Delete** asks first. There is no undo.
+- A name that isn't allowed, or is taken by a `.yaml` or `.yml` file, is refused: nothing is written over.
+- A rename or deletion is refused if the file has changed on disk since you opened it; **Reload**, then try again.
+- With unsaved changes you are asked before any of the three loses them.
+- Of a file that is a symlink, the link is renamed or deleted, not the file it points to.
+- Runs already begun are not affected.
 
 ## Triggers
 

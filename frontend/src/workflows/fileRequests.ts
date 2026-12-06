@@ -1,0 +1,39 @@
+// The `.ts` extension lets node's test runner load this file.
+import { apiDelete, apiGet, apiPost, apiPut } from '../api/client.ts'
+import type { components } from '../api/schema'
+import type { SaveConsent } from './saveRefusal'
+
+export type WorkflowFile = components['schemas']['WorkflowFileRead']
+export type WorkflowCheck = components['schemas']['WorkflowCheckRead']
+
+// The requests that read and change Workflow files. Paths are relative to /api, which the
+// client adds.
+
+/** The key of the editor's queries, which aren't read again when the server tells of a change. */
+export const FILE_KEY = 'workflow-file'
+
+const filePath = (id: string) => `/workflow-files/${encodeURIComponent(id)}`
+
+export const createWorkflowFile = (
+  vars: Pick<components['schemas']['WorkflowCreate'], 'id' | 'projects' | 'template'> &
+    Pick<SaveConsent, 'confirm_widening'>,
+) => apiPost<WorkflowFile>('/workflow-files', vars)
+
+export const renameWorkflowFile = (id: string, vars: components['schemas']['WorkflowRename']) =>
+  apiPost<WorkflowFile>(`${filePath(id)}/rename`, vars)
+
+export const duplicateWorkflowFile = (id: string, newId: string) =>
+  apiPost<WorkflowFile>(`${filePath(id)}/duplicate`, { new_id: newId })
+
+export const deleteWorkflowFile = (id: string, version: string) =>
+  apiDelete(filePath(id), { version })
+
+export const getWorkflowFile = (id: string) => apiGet<WorkflowFile>(filePath(id))
+
+export const validateWorkflowText = (id: string, text: string) =>
+  apiPost<WorkflowCheck>(`${filePath(id)}/validate`, { text })
+
+export const saveWorkflowFile = (
+  id: string,
+  vars: { text: string; version: string } & SaveConsent,
+) => apiPut<WorkflowFile>(filePath(id), vars)

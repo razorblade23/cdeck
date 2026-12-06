@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { addItem, removeItem, setText, chooseItem } from './fieldEdits.ts'
+import {
+  addGrant,
+  addTrigger,
+  flagEdit,
+  grantNameProblem,
+  minutesEdit,
+  readSettings,
+  removeGrant,
+  removeTrigger,
+  renameGrant,
+} from './settings.ts'
+import { type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
+
+const triage = readFileSync(
+  new URL('../../../docs/workflows/triage.yaml', import.meta.url),
+  'utf8',
+)
+
+const edited = (text: string, ...edits: Edit[]): string => {
+  const result = editYaml(text, ...edits)
+  assert.equal(result.reason, null)
+  return result.text!
+}
+
+/** The reference file with one stretch of it, found once, written otherwise. */
+const triageWith = (written: string, instead: string): string => {
+  assert.equal(triage.split(written).length, 2, `once in the file: ${written}`)
+  return triage.replace(written, () => instead)
+}
+
+test('a new top-level key goes where the format has it, not after the Steps', () => {
+  assert.equal(
+    edited(triage, { op: 'set', path: ['trigger'], value: { label: 'x' } }),
+    triageWith('projects: [cdeck]\n', 'projects: [cdeck]\ntrigger:\n  label: x\n'),
+  )
+  const bare = 'version: 1 # the format\nprojects: [a]\n\n# What it does.\nsteps: []\n'
+  assert.equal(
+    edited(bare, { op: 'set', path: ['name'], value: 'N' }),
+    'version: 1 # the format\nname: N\nprojects: [a]\n\n# What it does.\nsteps: []\n',
+  )
+  assert.equal(
+    edited(bare, { op: 'set', path: ['grants', 'g'], value: {} }),
+    'version: 1 # the format\nprojects: [a]\ngrants:\n  g: {}\n\n# What it does.\nsteps: []\n',
+  )
+  // With nothing before it, it goes above what comes after it.
+  assert.equal(
+    edited('projects: [a]\nsteps: []\n', { op: 'set', path: ['name'], value: 'N' }),
+    'name: N\nprojects: [a]\nsteps: []\n',
+  )
+  assert.equal(
+    edited('{version: 1, steps: []}\n', { op: 'set', path: ['name'], value: 'N' }),
+    '{version: 1, name: N, steps: []}\n',
+  )
+  // A key the format doesn't have goes last.
+  assert.equal(edited('a: 1\n', { op: 'set', path: ['b'], value: 2 }), 'a: 1\nb: 2\n')
+})
+
+test("the reference Workflow's settings are read", () => {
+  const settings = readSettings(triage)
+  assert.equal(settings.name.value, 'triage')
+  assert.match(settings.description.value!, /^Triage the Issue with \/triage.*notifies you\.$/)
+  assert.deepEqual(settings.projects.value, ['cdeck'])
+  assert.deepEqual(settings.trigger, { value: null, reason: null })
+  assert.deepEqual(
+    readSettings('trigger: { label: go, enabled: false }\n').trigger.value,
+    { label: 'go', enabled: false },
+  )
+  assert.deepEqual(readSettings('trigger: { label: go }\n').trigger.value, {
+    label: 'go',
+    enabled: true,
+  })
+  const none = readSettings('steps: []\n')
+  assert.deepEqual(
+    [none.name.value, none.description.value, none.projects.value],
+    [null, null, []],
+  )
+})
+
+test('a setting that is not the shape it should be is left to the YAML view', () => {
+  const settings = readSettings(
+    'name: [a]\ndescription: {}\nprojects: cdeck\ntrigger: go\nsteps: []\n',
+  )
+  for (const section of [settings.name, settings.description, settings.projects, settings.trigger]) {
+    assert.equal(section.value, null)
+    assert.match(section.reason!, /YAML view/)
+  }
+  assert.match(readSettings('trigger: { label: a, enabled: yes }\n').trigger.reason!, /enabled/)
+  assert.match(readSettings('a: [\n').name.reason!, /YAML view/)
+})
+
+test('the name and description are edited, the folded block staying folded', () => {
+  assert.equal(
+    edited(triage, setText(['name'], 'sort', true)),
+    triageWith('name: triage\n', 'name: sort\n'),
+  )
+  const changed = edited(triage, setText(['description'], 'Sorts Issues.', true))
+  assert.equal(
+    changed,
+    triage.replace(/description: >-\n(  .*\n)+/, 'description: >-\n  Sorts Issues.\n'),
+  )
+  assert.equal(
+    edited(triage, setText(['name'], '', true)),
+    triageWith('name: triage\n', ''),
+  )
+})
+
+test('Projects are chosen and given up', () => {
+  const path = ['projects']
+  const added = edited(triage, ...chooseItem(path, ['cdeck'], 'other', true))
+  assert.equal(added, triageWith('projects: [cdeck]', 'projects: [cdeck, other]'))
+  assert.equal(edited(added, ...chooseItem(path, ['cdeck', 'other'], 'other', false)), triage)
+  // Projects are required, so their list is left, empty, for the file's check to speak of.
+  assert.equal(
+    edited(triage, ...chooseItem(path, ['cdeck'], 'cdeck', false)),
+    triageWith('projects: [cdeck]', 'projects: []'),
+  )
+})
+
+test('a Trigger is added, switched off and on, and removed', () => {
+  const added = edited(triage, addTrigger())
+  assert.equal(
+    added,
+    triageWith('projects: [cdeck]\n', 'projects: [cdeck]\ntrigger:\n  label: ""\n'),
+  )
+  const labelled = edited(added, setText(['trigger', 'label'], 'needs-triage', false))
+  const off = edited(labelled, flagEdit(['trigger', 'enabled'], false, true))
+  assert.equal(
+    off,
+    triageWith(
+      'projects: [cdeck]\n',
+      'projects: [cdeck]\ntrigger:\n  label: "needs-triage"\n  enabled: false\n',
+    ),
+  )
+  assert.equal(edited(off, flagEdit(['trigger', 'enabled'], true, true)), labelled)
+  assert.equal(edited(labelled, removeTrigger()), triage)
+})
+
+test("the reference Workflow's Grants are read", () => {
+  assert.deepEqual(readSettings(triage).grants.value, [
+    {
+      name: 'python',
+      domains: ['pypi.org', 'files.pythonhosted.org'],
+      read: ['~/.local/bin', '~/.local/share/uv/python'],
+      webTools: false,
+      unixSockets: false,
+      commandMinutes: null,
+    },
+    {
+      name: 'node',
+      domains: ['registry.npmjs.org'],
+      read: ['~/.nvm/versions/node/v24.11.0'],
+      webTools: false,
+      unixSockets: false,
+      commandMinutes: null,
+    },
+    {
+      name: 'tests',
+      domains: [],
+      read: [],
+      webTools: false,
+      unixSockets: true,
+      commandMinutes: '15',
+    },
+  ])
+  assert.deepEqual(readSettings('steps: []\n').grants.value, [])
+  for (const grants of ['[a]', '{ a: 1 }', '{ a: { domains: x } }', '{ a: { web_tools: 1 } }']) {
+    assert.match(readSettings(`grants: ${grants}\n`).grants.reason!, /YAML view/, grants)
+  }
+})
+
+test("a Grant's lists, switches and timeout are edited", () => {
+  const domains = ['grants', 'node', 'domains']
+  assert.equal(
+    edited(triage, addItem(domains), setText([...domains, 1], 'nodejs.org', false)),
+    triageWith('[registry.npmjs.org]', '[registry.npmjs.org, "nodejs.org"]'),
+  )
+  assert.equal(
+    edited(triage, removeItem(domains, 0, 1, true)),
+    triageWith('    domains: [registry.npmjs.org]\n', ''),
+  )
+  assert.equal(
+    edited(triage, flagEdit(['grants', 'tests', 'web_tools'], true, false)),
+    triageWith('command_minutes: 15\n', 'command_minutes: 15\n    web_tools: true\n'),
+  )
+  assert.equal(
+    edited(triage, flagEdit(['grants', 'tests', 'unix_sockets'], false, false)),
+    triageWith('    unix_sockets: true\n', ''),
+  )
+  const minutes = ['grants', 'tests', 'command_minutes']
+  assert.equal(
+    edited(triage, minutesEdit(minutes, '2.5')!),
+    triageWith('command_minutes: 15', 'command_minutes: 2.5'),
+  )
+  assert.equal(
+    edited(triage, minutesEdit(minutes, '')!),
+    triageWith('    command_minutes: 15\n', ''),
+  )
+  assert.equal(minutesEdit(minutes, 'soon'), null)
+  assert.equal(minutesEdit(minutes, '0.0000001'), null)
+})
+
+test('a Grant is defined, and given what it widens', () => {
+  const added = edited(triage, addGrant('docs'))
+  assert.equal(
+    added,
+    triageWith('command_minutes: 15\n', 'command_minutes: 15\n  docs: {}\n'),
+  )
+  assert.equal(
+    edited(added, addItem(['grants', 'docs', 'domains'])),
+    added.replace('docs: {}', 'docs: { domains: [""] }'),
+  )
+  // The first Grant of a file stands before its Steps.
+  assert.equal(
+    edited('version: 1\nprojects: [a]\nsteps: []\n', addGrant('g')),
+    'version: 1\nprojects: [a]\ngrants:\n  g: {}\nsteps: []\n',
+  )
+})
+
+test('a Grant is renamed or removed, the Steps naming it left as they are', () => {
+  assert.equal(
+    edited(triage, renameGrant('python', 'py')),
+    triageWith('  python:\n', '  py:\n'),
+  )
+  assert.equal(editYaml(triage, renameGrant('python', 'node')).text, null)
+  assert.equal(
+    edited(triage, removeGrant('python', 3)),
+    triageWith(
+      '  python:\n    domains: [pypi.org, files.pythonhosted.org]\n' +
+        '    read: [~/.local/bin, ~/.local/share/uv/python]\n',
+      '',
+    ),
+  )
+  // The comment above a Grant stays.
+  assert.equal(
+    edited(triage, removeGrant('node', 3)),
+    triageWith(
+      '  node:\n    domains: [registry.npmjs.org]\n    read: [~/.nvm/versions/node/v24.11.0]\n',
+      '',
+    ),
+  )
+  // The last takes `grants` with it.
+  assert.equal(
+    edited('a: 1\ngrants:\n  # keep\n  g: {}\nsteps: []\n', removeGrant('g', 1)),
+    'a: 1\n# keep\nsteps: []\n',
+  )
+})
+
+test('a Grant needs a name the format allows, not taken', () => {
+  assert.equal(grantNameProblem('node-2_b', ['node']), null)
+  assert.match(grantNameProblem('', [])!, /begins with a letter/)
+  assert.match(grantNameProblem('2a', [])!, /begins with a letter/)
+  assert.match(grantNameProblem('a b', [])!, /begins with a letter/)
+  assert.match(grantNameProblem('node', ['node'])!, /already a Grant/)
+})
+
+test('what an anchor or alias has a part in is left to the YAML view', () => {
+  const text =
+    'projects: &p [a]\ngrants:\n  one: &g\n    domains: [x]\n  two: *g\nsteps: []\n'
+  assert.deepEqual(readSettings(text).grants.value![1].domains, ['x'])
+  for (const edit of [
+    ...chooseItem(['projects'], ['a'], 'b', true),
+    removeGrant('one', 2),
+    addItem(['grants', 'two', 'domains']),
+  ]) {
+    assert.match(editYaml(text, edit).reason!, /anchor/)
+  }
+  assert.match(whyNotEditable(text, ['grants', 'two', 'domains'])!, /anchor/)
+})

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useNarrowScreen } from '../layout'
+import { mayLeave } from '../leaveGuard'
 import { useProjects } from '../projects/api'
 import { pickProject, readLastProjectId, rememberProject } from '../projects/lastProject'
 import { projectColourStyle } from '../projects/colour'
@@ -91,7 +92,9 @@ export function WorkflowsPage() {
               key={t.key}
               role="tab"
               aria-selected={tab === t.key}
-              onClick={() => setTab(t.key)}
+              onClick={() => {
+                if (t.key !== tab && mayLeave()) setTab(t.key)
+              }}
             >
               {t.label}
             </button>
