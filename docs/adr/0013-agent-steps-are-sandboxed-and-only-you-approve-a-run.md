@@ -42,4 +42,4 @@ A read path may not be, be inside or contain a place known to hold credentials, 
 - Issue steps use only labels written in the file, so the Agent can't choose a label that approves another Run. Labels anything else adds through your login still count as yours.
 - Hidden text other than HTML comments can still reach the Agent.
 - Resuming a step's conversation puts it under your usual Session permissions, so cdeck asks you to confirm first.
-- Containment was tried on Claude Code 2.1.333 and Linux, in a [throwaway prototype](https://github.com/razorblade23/cdeck/tree/prototype/containment-216/prototypes/containment-216). The branch, tag and nested configuration checks, resuming a conversation and granted web tools weren't tried.
+- Containment was tried on Claude Code 2.1.333 and Linux, in a [throwaway prototype](https://github.com/razorblade23/cdeck/tree/archive/prototype/containment-216/prototypes/containment-216). The branch, tag and nested configuration checks, resuming a conversation and granted web tools weren't tried.
