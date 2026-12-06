@@ -1,7 +1,7 @@
 /**
  * The fields of an Agent step in the editor's panel.
  */
-import { useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import {
   addOutputField,
   type AgentStep,
@@ -24,8 +24,9 @@ import {
   type ValueList,
   valuesPath,
 } from '../workflows/agentStep'
+import { errorAt } from '../workflows/errorPlace'
 import { type Path, whyNotEditable } from '../workflows/yamlEdit'
-import { FieldProblem, ListField, type Source, TextField } from './fields'
+import { ErrorAt, FieldError, FieldProblem, ListField, type Source, TextField } from './fields'
 import type { Props } from './stepFields'
 import { useFieldEdits } from './useFieldEdits'
 
@@ -76,6 +77,7 @@ export function AgentFields({ source, step }: Props<'agent'>) {
         {LIMITS.map((limit) => (
           <LimitField key={limit} {...part} limit={limit} />
         ))}
+        <ErrorAt source={source} path={[...path, 'limits']} />
       </fieldset>
       <TextField
         source={source}
@@ -116,6 +118,7 @@ function ChangesFiles({ source, path, agent }: Part) {
         />
         Changes files
       </label>
+      <ErrorAt source={source} path={[...path, 'changes_files']} />
       <FieldProblem reason={problem} />
     </div>
   )
@@ -124,26 +127,32 @@ function ChangesFiles({ source, path, agent }: Part) {
 function Grants({ source, path, agent }: Part) {
   const { edits, disabled, problem } = useControl(source, [...path, 'grants'])
   const names = [...new Set([...agent.definedGrants, ...agent.grants])]
+  const found = errorAt(source.error, [...path, 'grants'])
+  const invalid = typeof found?.item === 'number' ? agent.grants[found.item] : undefined
   return (
     <fieldset className="side-panel-list">
       <legend>Grants</legend>
       {names.length === 0 && <span className="muted">The file defines none.</span>}
       {names.map((name) => (
-        <label key={name} className="side-panel-check">
-          <input
-            type="checkbox"
-            checked={agent.grants.includes(name)}
-            disabled={disabled}
-            onChange={(e) =>
-              edits.make(...chooseGrant(source.text, path, name, e.target.checked))
-            }
-          />
-          {name}
-          {!agent.definedGrants.includes(name) && (
-            <small className="warning">not defined in the file</small>
-          )}
-        </label>
+        <Fragment key={name}>
+          <label className="side-panel-check">
+            <input
+              type="checkbox"
+              checked={agent.grants.includes(name)}
+              disabled={disabled}
+              onChange={(e) =>
+                edits.make(...chooseGrant(source.text, path, name, e.target.checked))
+              }
+            />
+            {name}
+            {!agent.definedGrants.includes(name) && (
+              <small className="warning">not defined in the file</small>
+            )}
+          </label>
+          {name === invalid && <FieldError source={source} />}
+        </Fragment>
       ))}
+      {found && invalid === undefined && <FieldError source={source} />}
       <FieldProblem reason={problem} />
     </fieldset>
   )
@@ -165,6 +174,7 @@ function Output({ source, path, agent }: Part) {
       >
         Add field
       </button>
+      <ErrorAt source={source} path={[...path, 'output']} />
       <FieldProblem reason={edits.reason} />
     </fieldset>
   )
@@ -255,6 +265,7 @@ function OutputFieldRow({
       >
         Remove field
       </button>
+      <ErrorAt source={source} path={at} />
       <FieldProblem reason={problem} />
     </div>
   )
@@ -285,6 +296,7 @@ function LimitField({ source, path, agent, limit }: Part & { limit: Limit }) {
           edits.done()
         }}
       />
+      <ErrorAt source={source} path={[...path, 'limits', limit]} />
       <FieldProblem reason={refused ? 'Not a number, so the file is not changed.' : problem} />
     </div>
   )
@@ -335,6 +347,7 @@ function FailsOn({ source, path, agent }: Part) {
           />
         )
       })}
+      <ErrorAt source={source} path={[...path, 'fails_on']} />
     </fieldset>
   )
 }
@@ -374,6 +387,7 @@ function Values({
           {value}
         </label>
       ))}
+      <ErrorAt source={source} path={valuesPath(path, list, field)} />
       <FieldProblem reason={problem} />
     </fieldset>
   )
@@ -408,6 +422,7 @@ function Ask({ source, path, agent }: Part) {
           </option>
         ))}
       </select>
+      <ErrorAt source={source} path={[...path, 'ask', 'questions']} />
       <FieldProblem reason={problem} />
       {when.length > 0 && <span>Asking when</span>}
       {when.map((name) => (
@@ -421,6 +436,7 @@ function Ask({ source, path, agent }: Part) {
           chosen={agent.askWhen[name] ?? []}
         />
       ))}
+      <ErrorAt source={source} path={[...path, 'ask']} />
     </fieldset>
   )
 }

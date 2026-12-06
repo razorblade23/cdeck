@@ -1,7 +1,9 @@
 /** The editor's checkboxes, which write back into the file's text as its other fields do. */
+import { Fragment } from 'react'
+import { errorAt } from '../workflows/errorPlace'
 import { choiceEdit, flagEdit } from '../workflows/settings'
 import { type Path, whyNotEditable } from '../workflows/yamlEdit'
-import { FieldProblem, type Source } from './fields'
+import { ErrorAt, FieldError, FieldProblem, type Source } from './fields'
 import { useFieldEdits } from './useFieldEdits'
 
 type FlagProps = {
@@ -28,6 +30,7 @@ export function FlagField({ source, path, label, checked, standard }: FlagProps)
         />
         {label}
       </label>
+      <ErrorAt source={source} path={path} />
       <FieldProblem reason={blocked ?? edits.reason} />
     </div>
   )
@@ -49,22 +52,29 @@ type ChoicesProps = {
 export function ChoicesField({ source, path, label, options, chosen, optional }: ChoicesProps) {
   const edits = useFieldEdits(source)
   const blocked = whyNotEditable(source.text, path)
+  const found = errorAt(source.error, path)
+  // The item the error is about, said under its box; any other is said below them all.
+  const invalid = typeof found?.item === 'number' ? chosen[found.item] : undefined
   return (
     <fieldset className="side-panel-list">
       <legend>{label}</legend>
       {[...new Set([...options, ...chosen])].map((option) => (
-        <label key={option} className="side-panel-check">
-          <input
-            type="checkbox"
-            checked={chosen.includes(option)}
-            disabled={source.readOnly || blocked !== null}
-            onChange={(e) =>
-              edits.make(choiceEdit(path, chosen, option, e.target.checked, optional))
-            }
-          />
-          {option}
-        </label>
+        <Fragment key={option}>
+          <label className="side-panel-check">
+            <input
+              type="checkbox"
+              checked={chosen.includes(option)}
+              disabled={source.readOnly || blocked !== null}
+              onChange={(e) =>
+                edits.make(choiceEdit(path, chosen, option, e.target.checked, optional))
+              }
+            />
+            {option}
+          </label>
+          {option === invalid && <FieldError source={source} />}
+        </Fragment>
       ))}
+      {found && invalid === undefined && <FieldError source={source} />}
       <FieldProblem reason={blocked ?? edits.reason} />
     </fieldset>
   )

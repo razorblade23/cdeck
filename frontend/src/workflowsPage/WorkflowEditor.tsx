@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { mayLeave } from '../leaveGuard'
 import { STAY, useBackToClose } from '../navigation'
+import { placeError } from '../workflows/errorPlace'
 import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
@@ -96,6 +97,11 @@ function Draft({
   const check = useWorkflowCheck(file.id, text, editable)
   const save = useSaveWorkflowFile(file.id)
   const error = check.data ? check.data.error : file.error
+  // In the tree, an error about a Step is shown on its card; any other stays at the top.
+  const placed =
+    view === 'tree' && reading.tree && check.data?.error
+      ? placeError(reading.tree, check.data.error, check.data.location)
+      : null
 
   const change = (changed: string) => {
     setText(changed)
@@ -144,6 +150,10 @@ function Draft({
         <p className="workflow-check" aria-live="polite">
           {check.error ? (
             <span className="warning">Couldn't check: {check.error.message}</span>
+          ) : placed?.step ? (
+            <span className="workflow-problem">
+              Not valid: see the Step <code>{placed.step.id}</code> below.
+            </span>
           ) : error ? (
             <span className="workflow-problem">{error}</span>
           ) : (
@@ -189,6 +199,7 @@ function Draft({
           {view === 'tree' && reading.tree && (
             <StepTree
               list={reading.tree}
+              placed={placed}
               opening={
                 editable
                   ? {
@@ -207,14 +218,25 @@ function Draft({
           )}
           {view === 'tree' && settingsOpen && (
             <SettingsPanel
-              source={{ text, change, readOnly: save.isPending }}
+              source={{
+                text,
+                change,
+                readOnly: save.isPending,
+                // One about a Step is not about anything in the settings.
+                error: placed && !placed.step ? placed : null,
+              }}
               onClose={() => setSettingsOpen(false)}
             />
           )}
           {openStep && (
             <StepPanel
               step={openStep}
-              source={{ text, change, readOnly: save.isPending }}
+              source={{
+                text,
+                change,
+                readOnly: save.isPending,
+                error: placed?.step === openStep ? placed : null,
+              }}
               last={isLast(reading.tree!, openStep.path)}
               reshape={reshape}
               onClose={() => setOpenPath(null)}

@@ -158,7 +158,7 @@ Runs and Queue have a Project picker. The cap on Agent steps counts all Projects
 
 **Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; [editing a Step](#editing-a-step), [the settings and Grants](#editing-settings-and-grants) or [changing the Steps](#adding-moving-and-deleting-steps) in the tree changes that text. You can still edit the files on disk: they are read afresh.
 
-- The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box.
+- The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box; the tree [shows it at its Step](#errors-in-the-tree) where it can.
 - **Save** writes the file. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
 - A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
 - If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
@@ -258,6 +258,17 @@ Typing `{{` in a prompt, a message or an Issue step's comment lists below the bo
 - A Grant is renamed as you leave its name field or press Enter. A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
 - Renaming or removing a Grant leaves the Steps that name it as they are. The check then says the file is invalid until you change them: an Agent step's Grants are [ticked in the tree](#an-agent-steps-fields).
 - A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view. The same goes for what an anchor or alias has a part in.
+
+#### Errors in the tree
+
+An error about one Step is shown on that Step's card, in the same words as in the list, and the line above the tree names the Step. A folded branch that hides the card says that it has the error.
+
+Any other error stands at the top: one about the file's name or YAML, its settings or a Grant's definition (such as a refused read path), or the list of Steps itself. The YAML view always shows the error at the top. Only the first error is reported, so another may appear once it is put right.
+
+The panels show it at the field too, down to the item of a list or the case of a Condition:
+
+- in the [panel](#editing-a-step) of the Step it is about, or at the top of that panel where no field there is the one;
+- in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Projects, Trigger or a Grant. It stays at the top of the page as well.
 
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
 >

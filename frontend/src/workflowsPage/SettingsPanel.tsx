@@ -14,7 +14,7 @@ import {
 } from '../workflows/settings'
 import { type Path, whyNotEditable } from '../workflows/yamlEdit'
 import { ChoicesField, FlagField } from './choiceFields'
-import { FieldProblem, ListField, type Source, TextField } from './fields'
+import { ErrorAt, FieldProblem, ListField, type Source, TextField } from './fields'
 import { SidePanel } from './SidePanel'
 import { useFieldEdits } from './useFieldEdits'
 
@@ -90,9 +90,11 @@ export function SettingsPanel({ source, onClose }: { source: Source; onClose: ()
             Add Trigger
           </button>
         )}
+        <ErrorAt source={source} path={['trigger']} />
         <FieldProblem reason={edits.reason} />
 
         <h3>Grants</h3>
+        <ErrorAt source={source} path={['grants']} />
         {grants.reason === null ? (
           <Grants source={source} grants={grants.value} />
         ) : (
@@ -212,6 +214,7 @@ function GrantFields({
       >
         Remove Grant {grant.name}
       </button>
+      <ErrorAt source={source} path={path} />
       <FieldProblem reason={edits.reason} />
     </fieldset>
   )
@@ -297,6 +300,7 @@ function MinutesField({
           edits.done()
         }}
       />
+      <ErrorAt source={source} path={path} />
       <FieldProblem
         reason={blocked ?? (unwritten ? 'Not a number, so not in the file.' : edits.reason)}
       />

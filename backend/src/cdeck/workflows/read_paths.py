@@ -73,6 +73,15 @@ Parts = tuple[str, ...]
 
 
 @dataclass(frozen=True)
+class RefusedPath:
+    """A read path of a Grant that no Step may be given."""
+
+    grant: str
+    index: int  # in the Grant's `read`
+    message: str  # why, naming both
+
+
+@dataclass(frozen=True)
 class _Protected:
     name: str  # what a refusal calls it
     forms: frozenset[Parts]  # as written and resolved
@@ -107,10 +116,16 @@ class ReadPathPolicy:
 
     def grants_problem(self, grants: Mapping[str, Any], names: Iterable[str]) -> str | None:
         """What is refused among the read paths of these Grants, in words naming both, or None."""
+        refused = self.refused_grant(grants, names)
+        return None if refused is None else refused.message
+
+    def refused_grant(self, grants: Mapping[str, Any], names: Iterable[str]) -> RefusedPath | None:
+        """The first read path refused among these Grants, or None."""
         for name in names:
-            for path in grants.get(name, {}).get("read", []):
+            for index, path in enumerate(grants.get(name, {}).get("read", [])):
                 if (problem := self.problem(path)) is not None:
-                    return f"Grant {name!r} may not read {path!r}: {problem}"
+                    message = f"Grant {name!r} may not read {path!r}: {problem}"
+                    return RefusedPath(name, index, message)
         return None
 
     def _locations(self) -> list[_Protected]:

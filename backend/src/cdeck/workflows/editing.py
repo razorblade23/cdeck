@@ -61,9 +61,9 @@ def read(file_id: str, project_names: Collection[str], read_paths: ReadPathPolic
 
 def validate(
     file_id: str, text: str, project_names: Collection[str], read_paths: ReadPathPolicy
-) -> str | None:
-    """The error the listing would give were the file saved with this text."""
-    return files.check(file_id, _with_plain_newlines(text), project_names, read_paths).error
+) -> files.WorkflowFile:
+    """What the listing would make of the file were it saved with this text."""
+    return files.check(file_id, _with_plain_newlines(text), project_names, read_paths)
 
 
 def save(
@@ -93,7 +93,7 @@ def save(
             raise _file_changed()
         if _text_of(current) is None and not overwrite:
             raise InvalidInput("not_text", NOT_TEXT)
-        error = validate(file_id, text, project_names, read_paths)
+        error = validate(file_id, text, project_names, read_paths).error
         if error is not None and not save_anyway:
             raise InvalidInput("invalid_workflow", "The Workflow is not valid.", error=error)
         if not confirm_widening:
@@ -129,7 +129,7 @@ def create(
     with _writing:
         path = _new_path(file_id, files.EXTENSIONS[0])
         text = _minimal(projects) if template is None else _from_template(template, projects)
-        if (error := validate(file_id, text, project_names, read_paths)) is not None:
+        if (error := validate(file_id, text, project_names, read_paths).error) is not None:
             raise InvalidInput("invalid_workflow", error, error=error)
         if not confirm_widening:
             _refuse_widening(None, text, "The new file has a Grant or a Trigger.")

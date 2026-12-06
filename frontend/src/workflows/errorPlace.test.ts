@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { branchHolds, errorAt, type ErrorLocation, panelSlot, placeError } from './errorPlace.ts'
+import { readStepTree } from './stepTree.ts'
+
+const tree = readStepTree(`
+steps:
+  - {id: triage, type: agent}
+  - id: route
+    type: condition
+    value: triage.outcome
+    cases:
+      b.c d: []
+      2:
+        - {id: tell, type: notify, message: Hi}
+        - id: again
+          type: condition
+          value: x.y
+          cases: {k: []}
+          otherwise:
+            - {id: deep, type: notify}
+    otherwise:
+      - {id: last, type: notify}
+`).tree!
+
+const place = (step: ErrorLocation['step'], ...field: (string | number)[]) =>
+  placeError(tree, 'Wrong.', { step, field })
+
+const placedAt = (step: ErrorLocation['step']) => place(step).step?.id
+
+test('an error is placed at the Step its location names', () => {
+  assert.equal(placedAt([0]), 'triage')
+  assert.equal(placedAt([1]), 'route')
+})
+
+test('a branch is told by its place among the cases, whatever its name', () => {
+  assert.equal(placedAt([1, 1, 0]), 'tell')
+  assert.equal(placedAt([1, 'otherwise', 0]), 'last')
+  assert.equal(placedAt([1, 1, 1, 'otherwise', 0]), 'deep')
+})
+
+test('the error and the field it is about come with the Step', () => {
+  const placed = place([1, 1, 0], 'message')
+  assert.equal(placed.message, 'Wrong.')
+  assert.deepEqual(placed.field, ['message'])
+  assert.equal(placed.step?.id, 'tell')
+})
+
+test('an error that is about no Step of the tree stays at the top', () => {
+  for (const location of [
+    null,
+    undefined,
+    { step: null, field: ['projects', 0] },
+    { step: [2], field: ['grants', 0] },
+    { step: [1, 5, 0], field: [] },
+    { step: [0, 0, 0], field: [] },
+    { step: [0, 'otherwise', 0], field: [] },
+  ] satisfies (ErrorLocation | null | undefined)[]) {
+    assert.deepEqual(placeError(tree, 'Wrong.', location), {
+      message: 'Wrong.',
+      step: null,
+      // The field of a Step that isn't found is not taken for one of the file's own.
+      field: location && !location.step ? location.field : [],
+    })
+  }
+})
+
+test('a Condition has fields for its value and its cases, a case by its place', () => {
+  assert.deepEqual(panelSlot(place([1], 'value')), {
+    path: ['steps', 1, 'value'],
+    item: null,
+  })
+  assert.deepEqual(panelSlot(place([1], 'cases', 1)), { path: ['steps', 1, 'cases'], item: 1 })
+  assert.equal(panelSlot(place([1], 'otherwise')), null)
+})
+
+/** The settings field for an error about no Step, and the item in it. */
+const setting = (...field: (string | number)[]) => {
+  const slot = panelSlot(place(null, ...field))
+  return slot && [slot.path, slot.item]
+}
+
+test('an error about the name, Projects, Trigger or a Grant is shown at that setting', () => {
+  assert.deepEqual(setting('name'), [['name'], null])
+  assert.deepEqual(setting('projects', 1), [['projects'], 1])
+  assert.deepEqual(setting('trigger'), [['trigger'], null])
+  assert.deepEqual(setting('trigger', 'label'), [['trigger', 'label'], null])
+  assert.deepEqual(setting('trigger', 'other'), [['trigger'], 'other'])
+  assert.deepEqual(setting('grants'), [['grants'], null])
+  assert.deepEqual(setting('grants', 'g'), [['grants', 'g'], null])
+  assert.deepEqual(setting('grants', 'g', 'read', 1), [['grants', 'g', 'read'], 1])
+  assert.deepEqual(setting('grants', 'g', 'command_minutes'), [
+    ['grants', 'g', 'command_minutes'],
+    null,
+  ])
+  assert.deepEqual(setting('grants', 'g', 'env'), [['grants', 'g'], 'env'])
+})
+
+test('an error about the file or its list of Steps is at no setting', () => {
+  assert.equal(setting(), null)
+  assert.equal(setting('steps'), null)
+  assert.equal(setting('version'), null)
+  assert.equal(panelSlot(place([9], 'grants', 0)), null)
+})
+
+const tell = ['steps', 1, 'cases', 2, 0]
+
+test('one field of the panel is given the error, with what is left of it inside', () => {
+  const placed = place([1, 1, 0], 'message')
+  assert.deepEqual(errorAt(placed, [...tell, 'message']), { item: null })
+  assert.equal(errorAt(placed, [...tell, 'add']), null)
+  assert.equal(errorAt(placed, ['steps', 0, 'message']), null)
+  // The Condition that holds the Step has no part in it.
+  assert.equal(errorAt(placed, ['steps', 1, 'message']), null)
+  assert.equal(errorAt(place(null, 'message'), [...tell, 'message']), null)
+  assert.equal(errorAt(null, [...tell, 'message']), null)
+})
+
+/** The panel's field for an error of the Agent step, from the Step, and the item in it. */
+const shown = (...field: (string | number)[]) => {
+  const slot = panelSlot(place([0], ...field))
+  return slot && [slot.path.slice(2), slot.item]
+}
+
+test('an error is shown at the deepest field the panel has for it, and only there', () => {
+  assert.deepEqual(shown('prompt'), [['prompt'], null])
+  assert.deepEqual(shown('grants', 1), [['grants'], 1])
+  assert.deepEqual(shown('limits'), [['limits'], null])
+  assert.deepEqual(shown('limits', 'turns'), [['limits', 'turns'], null])
+  assert.deepEqual(shown('output', 'type'), [['output'], 'type'])
+  assert.deepEqual(shown('output', 'properties'), [['output'], 'properties'])
+  assert.deepEqual(shown('output', 'properties', 'a.b'), [['output', 'properties', 'a.b'], null])
+  assert.deepEqual(shown('fails_on'), [['fails_on'], null])
+  assert.deepEqual(shown('fails_on', 'outcome', 0), [['fails_on', 'outcome'], 0])
+  assert.deepEqual(shown('ask', 'when'), [['ask'], 'when'])
+  assert.deepEqual(shown('ask', 'when', 'outcome'), [['ask', 'when', 'outcome'], null])
+  assert.deepEqual(shown('ask', 'questions'), [['ask', 'questions'], null])
+})
+
+test('an error about no field of the panel is for the panel as a whole', () => {
+  assert.equal(shown(), null)
+  assert.equal(shown('id'), null)
+  assert.equal(shown('message'), null)
+  assert.equal(panelSlot(place([1, 1, 0], 'add', 0)), null)
+  assert.equal(panelSlot(place([2], 'message')), null)
+})
+
+test('the branches on the way to the Step are known to hold it', () => {
+  const { step } = place([1, 1, 1, 'otherwise', 0])
+  const route = tree.steps[1]
+  assert.equal(route.kind, 'condition')
+  if (route.kind !== 'condition') return
+  assert.deepEqual(
+    route.branches.map((branch) => branchHolds(branch, step!)),
+    [false, true, false],
+  )
+})

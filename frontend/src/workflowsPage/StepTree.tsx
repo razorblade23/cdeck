@@ -1,3 +1,4 @@
+import { branchHolds, type PlacedError } from '../workflows/errorPlace'
 import type { Branch, StepKind, StepList, TreeStep } from '../workflows/stepTree'
 import { AddStep } from './AddStep'
 import { StepCard } from './StepCard'
@@ -13,7 +14,15 @@ export type Opening = {
 }
 
 /** A list of Steps from top to bottom, a Condition's branches indented below its card. */
-export function StepTree({ list, opening }: { list: StepList; opening?: Opening }) {
+export function StepTree({
+  list,
+  placed,
+  opening,
+}: {
+  list: StepList
+  placed: PlacedError | null
+  opening?: Opening
+}) {
   return (
     <>
       {list.steps.length === 0 ? (
@@ -26,6 +35,7 @@ export function StepTree({ list, opening }: { list: StepList; opening?: Opening 
             <li key={list.steps.findIndex((s) => s.id === step.id) === index ? step.id : index}>
               <StepCard
                 step={step}
+                error={placed?.step === step ? placed.message : null}
                 open={opening?.open === step}
                 onOpen={opening && (() => opening.onOpen(step))}
               />
@@ -34,6 +44,7 @@ export function StepTree({ list, opening }: { list: StepList; opening?: Opening 
                   <StepBranch
                     key={`${branch.otherwise} ${branch.name}`}
                     branch={branch}
+                    placed={placed}
                     opening={opening}
                   />
                 ))}
@@ -53,11 +64,23 @@ export function StepTree({ list, opening }: { list: StepList; opening?: Opening 
 }
 
 /** One case of a Condition, or its `otherwise`, which can be folded away. */
-function StepBranch({ branch, opening }: { branch: Branch; opening?: Opening }) {
+function StepBranch({
+  branch,
+  placed,
+  opening,
+}: {
+  branch: Branch
+  placed: PlacedError | null
+  opening?: Opening
+}) {
+  const holdsError = placed?.step != null && branchHolds(branch, placed.step)
   return (
     <details className="step-branch" open>
-      <summary>{branch.otherwise ? <em>otherwise</em> : <code>{branch.name}</code>}</summary>
-      <StepTree list={branch} opening={opening} />
+      <summary>
+        {branch.otherwise ? <em>otherwise</em> : <code>{branch.name}</code>}
+        {holdsError && <span className="step-folded-problem"> (has the error)</span>}
+      </summary>
+      <StepTree list={branch} placed={placed} opening={opening} />
     </details>
   )
 }

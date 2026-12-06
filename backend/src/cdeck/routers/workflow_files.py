@@ -1,5 +1,6 @@
 """One Workflow file's text, read and written (ADR-0022). Listing the files is in `workflows`."""
 
+from dataclasses import asdict
 from typing import Literal
 
 from fastapi import APIRouter, Depends
@@ -55,8 +56,20 @@ class WorkflowSave(BaseModel):
     confirm_widening: bool = False  # save though it widens a Grant or a Trigger
 
 
+class ErrorLocationRead(BaseModel):
+    """What of the file an error is about."""
+
+    # The Step, as its index in `steps` and then, for each Condition on the way, the branch (the
+    # place of the case among `cases`, or "otherwise") and the index in it. None for no Step.
+    step: list[int | Literal["otherwise"]] | None
+    # The field, from the Step or else from the top of the file; empty for the whole of it. Under
+    # `cases`, a case is given as its place among them.
+    field: list[int | str]
+
+
 class WorkflowCheckRead(BaseModel):
     error: str | None  # what the listing would say of a file holding the text
+    location: ErrorLocationRead | None  # what the error is about, where that can be told
 
 
 @router.post("", response_model=WorkflowFileRead, status_code=201)
@@ -143,4 +156,6 @@ def validate_workflow_file(
 ):
     """Check unsaved text as the file with this id would be checked. Nothing is written."""
     names = workflow_listing.project_names(session)
-    return WorkflowCheckRead(error=editing.validate(file_id, body.text, names, read_paths))
+    checked = editing.validate(file_id, body.text, names, read_paths)
+    location = None if checked.location is None else asdict(checked.location)
+    return WorkflowCheckRead(error=checked.error, location=location)
