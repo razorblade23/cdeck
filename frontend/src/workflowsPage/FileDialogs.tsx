@@ -1,12 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { ApiError } from '../api/client'
 import { useDialogProps } from '../dialogProps'
 import { LAYERS } from '../layers'
 import { useBackToClose } from '../navigation'
 import { useProjects } from '../projects/api'
 import { createWorkflowFile, type WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal } from '../workflows/saveRefusal'
+import { FileRefusal, WideningList } from './Refusals'
 
 /** A small form over the page that makes, renames or copies a Workflow file. */
 function FileDialog({
@@ -175,13 +175,7 @@ export function NewWorkflowDialog({
           <span className="workflow-problem">
             {widening ? `Not created yet: ${refusal.message}` : create.error?.message}
           </span>
-          {widening && (
-            <ul className="workflow-widening">
-              {widening.changes?.map((change, i) => (
-                <li key={i}>{change}</li>
-              ))}
-            </ul>
-          )}
+          {widening && <WideningList changes={widening.changes} />}
         </div>
       )}
     </FileDialog>
@@ -221,7 +215,6 @@ export function FileNameDialog({
 }) {
   const [name, setName] = useState(initial)
   const send = useMutation({ mutationFn: run, onSuccess: (written) => onDone(written.id) })
-  const changed = send.error instanceof ApiError && send.error.reason === 'file_changed'
 
   return (
     <FileDialog
@@ -237,22 +230,13 @@ export function FileNameDialog({
       <p className="muted">{note}</p>
       <NameField value={name} extension={extension} onChange={setName} />
       {send.error && (
-        <div className="run-stack" role="alert">
-          <span className="workflow-problem">{send.error.message}</span>
-          {changed && (
-            <div className="run-row">
-              <button
-                type="button"
-                onClick={() => {
-                  onCancel()
-                  onReload()
-                }}
-              >
-                Reload
-              </button>
-            </div>
-          )}
-        </div>
+        <FileRefusal
+          error={send.error}
+          onReload={() => {
+            onCancel()
+            onReload()
+          }}
+        />
       )}
     </FileDialog>
   )

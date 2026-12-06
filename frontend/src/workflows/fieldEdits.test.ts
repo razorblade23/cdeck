@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { addItem, removeItem, setText, typed } from './fieldEdits.ts'
+import { parse } from 'yaml'
+import {
+  addItem,
+  removeItem,
+  setText,
+  typed,
+  typedName,
+  type Naming,
+  type Typing,
+} from './fieldEdits.ts'
+import { nameOutputField } from './agentStep.ts'
+import { grantNameProblem, renameGrant } from './settings.ts'
 import { readStepTree, stepAt } from './stepTree.ts'
-import { editYaml } from './yamlEdit.ts'
+import { type Edit, editYaml, type Path } from './yamlEdit.ts'
 
 const triage = readFileSync(
   new URL('../../../docs/workflows/triage.yaml', import.meta.url),
@@ -65,4 +76,128 @@ test('typing that is refused leaves the text and says why', () => {
   const held = typed(null, text, setText(['a'], '2', false))
   assert.equal(held.made, text)
   assert.match(held.reason!, /anchor/)
+})
+
+/** What typing `ins` at the end of the text at `path` leaves, checked at every keystroke. */
+function typedAtEnd(source: string, path: Path, ins: string) {
+  const valueIn = (text: string) =>
+    path.reduce<unknown>((node, key) => (node as Record<string, unknown>)[String(key)], parse(text))
+  let value = String(valueIn(source)).replace(/\n$/, '')
+  let held: Typing | null = null
+  let text = source
+  for (const character of ins) {
+    value += character
+    held = typed(held, text, setText(path, value, false))
+    assert.equal(held.reason, null, `at ${JSON.stringify(value.slice(-12))}`)
+    text = held.made
+    assert.equal(valueIn(text), value)
+  }
+  return text
+}
+
+test('paragraphs can be typed into a block that a blank line follows, which stays', () => {
+  // In a folded block each newline is an empty line.
+  for (const [style, gap] of [
+    ['|', '\n\n'],
+    ['>', '\n\n\n'],
+  ]) {
+    assert.equal(
+      typedAtEnd(`a:\n  - m: ${style}\n      one\n\n  - m: x\n`, ['a', 0, 'm'], '\n\ntwo'),
+      `a:\n  - m: ${style}-\n      one${gap}      two\n\n  - m: x\n`,
+    )
+  }
+  // A quoted text, which becomes a block at its first newline.
+  assert.equal(
+    typedAtEnd('a:\n  - m: "one"\n\n  - m: x\n', ['a', 0, 'm'], '\n\ntwo'),
+    'a:\n  - m: |-\n      one\n\n      two\n\n  - m: x\n',
+  )
+})
+
+test('a paragraph break at the end of a block is written once, whatever follows it', () => {
+  for (const [after, left] of [
+    ['\n  - m: x\n', '\n  - m: x\n'],
+    ['\n\n  - m: x\n', '\n  - m: x\n'],
+    ['  - m: x\n', '\n  - m: x\n'],
+    ['\n', '\n'],
+    ['', '\n'],
+  ]) {
+    const source = `a:\n  - m: |\n      one\n${after}`
+    const held = typed(null, source, setText(['a', 0, 'm'], 'one\n\n', false))
+    assert.equal(held.reason, null, JSON.stringify(after))
+    assert.equal(held.made, `a:\n  - m: |+\n      one\n${left}`)
+  }
+})
+
+test('every text of the reference file takes a new paragraph', () => {
+  const found: Path[] = []
+  const walk = (value: unknown, path: Path) => {
+    if (typeof value === 'object' && value !== null) {
+      for (const [key, item] of Object.entries(value)) {
+        walk(item, [...path, Array.isArray(value) ? Number(key) : key])
+      }
+    } else if (['prompt', 'message', 'comment'].includes(String(path.at(-1)))) found.push(path)
+  }
+  walk(parse(triage), [])
+  assert.ok(found.length > 5)
+  for (const path of found) typedAtEnd(triage, path, '\n\nNew paragraph.\n\nAnother.')
+})
+
+/** Type a name one value of the field after another, starting from the name the file has. */
+function named(
+  source: string,
+  from: string,
+  values: string[],
+  rename: (before: string, from: string, to: string) => Edit[] | string,
+) {
+  let held: Naming | null = null
+  let text = source
+  let name = from
+  const after: string[] = []
+  for (const value of values) {
+    held = typedName(held, text, name, value, rename)
+    text = held.made
+    name = held.name
+    after.push(name)
+  }
+  return { text, after, reason: held!.reason }
+}
+
+test('a Grant is renamed in the text as its name is typed, in its place', () => {
+  const source = 'grants:\n  web: {} # why\n  db: {}\n'
+  const rename = (_: string, from: string, to: string) =>
+    grantNameProblem(to, ['db']) ?? [renameGrant(from, to)]
+
+  const half = named(source, 'web', ['we', 'w', '', 'n', 'ne'], rename)
+  assert.equal(half.text, 'grants:\n  ne: {} # why\n  db: {}\n')
+  assert.deepEqual(half.after, ['we', 'w', 'web', 'n', 'ne'])
+  // Typed back to what it was, the file is as it was.
+  assert.equal(named(source, 'web', ['we', 'web'], rename).text, source)
+  // A name that can't be written leaves the file with the one it had, and says why.
+  const taken = named(source, 'web', ['d', 'db'], rename)
+  assert.equal(taken.text, source)
+  assert.match(taken.reason!, /already a Grant `db`/)
+  assert.equal(named(source, 'web', ['d', 'db', 'db2'], rename).text, source.replace('web:', 'db2:'))
+})
+
+test('an output field half typed as the name of another takes nothing from it', () => {
+  const source = `steps:
+  - id: a
+    type: agent
+    output:
+      type: object
+      required: [first, x]
+      properties:
+        first: {type: string}
+        x: {type: string}
+`
+  const rename = (before: string, from: string, to: string) =>
+    nameOutputField(before, ['steps', 0], from, to)
+
+  const made = named(source, 'first', ['', 'x', 'xy'], rename)
+
+  assert.deepEqual(made.after, ['first', 'first', 'xy'])
+  assert.equal(
+    made.text,
+    source.replace('[first, x]', '[xy, x]').replace('first: {', 'xy: {'),
+  )
 })

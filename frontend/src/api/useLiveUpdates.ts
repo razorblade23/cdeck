@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { SKILL_LISTING_KEY } from '../settings/api'
 import { COMMENTS_KEY } from '../tasks/api'
 import { SHEET_KEY } from '../workflows/api'
-import { FILE_KEY } from '../workflows/fileApi'
+import { readOnChange } from './liveQueries'
 
 // How long to wait before opening the stream anew after the browser has given up on it.
 const REOPEN_MS = 3_000
@@ -23,10 +23,7 @@ export function useLiveUpdates() {
     const refetch = () =>
       void queryClient.invalidateQueries({
         predicate: ({ queryKey }) =>
-          queryKey[0] !== COMMENTS_KEY &&
-          queryKey[0] !== SKILL_LISTING_KEY &&
-          queryKey[0] !== SHEET_KEY &&
-          queryKey[0] !== FILE_KEY,
+          readOnChange(queryKey, [COMMENTS_KEY, SKILL_LISTING_KEY, SHEET_KEY]),
       })
 
     function open() {

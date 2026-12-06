@@ -5,8 +5,9 @@
  * branch is not read after the Condition, and a Step reads nothing of itself. `issue` and
  * `task.title`, which are there for every Step, are not listed.
  */
-import { parseDocument } from 'yaml'
+// The `.ts` extension lets node's test runner load this file.
 import type { Path } from './stepTree'
+import { type Mapping, mapping, parseCore } from './yamlValues.ts'
 
 export type ReadableValue = {
   step: string
@@ -14,11 +15,6 @@ export type ReadableValue = {
   /** The values a Condition's cases may have, or null where no Condition may read this one. */
   choices: string[] | null
 }
-
-type Mapping = Record<string, unknown>
-
-const mapping = (value: unknown): Mapping =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Mapping) : {}
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
@@ -47,7 +43,7 @@ function made(step: Mapping): ReadableValue[] {
 
 function read(text: string): unknown {
   try {
-    return parseDocument(text, { schema: 'core' }).toJS()
+    return parseCore(text).toJS()
   } catch {
     // Text that can't be read, such as an alias with no anchor.
     return null

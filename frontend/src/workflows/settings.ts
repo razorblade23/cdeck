@@ -2,11 +2,11 @@
  * A Workflow's settings and Grants: reading them from its file's text, and the edits that the
  * fields of the editor's settings panel make.
  */
-import { parseDocument } from 'yaml'
 // The `.ts` extension lets node's test runner load this file.
 import { typedNumber } from './agentStep.ts'
 import { removeItem } from './fieldEdits.ts'
 import type { Edit, Path } from './yamlEdit.ts'
+import { isMapping, type Mapping, parseCore } from './yamlValues.ts'
 
 /** A part of the settings as the file has it, or why it can only be edited as YAML. */
 export type Section<T> = { value: T; reason: null } | { value: null; reason: string }
@@ -38,26 +38,22 @@ class Misshapen extends Error {
   }
 }
 
-type Mapping = Record<string, unknown>
-
-const text = (value: unknown, where: string): string | null => {
+const asText = (value: unknown, where: string): string | null => {
   if (value === null || value === undefined) return null
   if (typeof value === 'object') throw new Misshapen(where, 'is not a single value')
   return String(value)
 }
 
-const texts = (value: unknown, where: string): string[] => {
+const asTexts = (value: unknown, where: string): string[] => {
   if (value === null || value === undefined) return []
   if (!Array.isArray(value)) throw new Misshapen(where, 'is not a list')
-  return value.map((item, index) => text(item, `${where}[${index}]`) ?? '')
+  return value.map((item, index) => asText(item, `${where}[${index}]`) ?? '')
 }
 
-const mapping = (value: unknown, where: string): Mapping | null => {
+const asMapping = (value: unknown, where: string): Mapping | null => {
   if (value === null || value === undefined) return null
-  if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new Misshapen(where, 'is not a mapping')
-  }
-  return value as Mapping
+  if (!isMapping(value)) throw new Misshapen(where, 'is not a mapping')
+  return value
 }
 
 const flag = (value: unknown, where: string, standard: boolean): boolean => {
@@ -76,36 +72,36 @@ function section<T>(read: () => T): Section<T> {
 }
 
 const trigger = (value: unknown): Trigger | null => {
-  const found = mapping(value, 'trigger')
+  const found = asMapping(value, 'trigger')
   return (
     found && {
-      label: text(found.label, 'trigger.label'),
+      label: asText(found.label, 'trigger.label'),
       enabled: flag(found.enabled, 'trigger.enabled', true),
     }
   )
 }
 
 const grants = (value: unknown): Grant[] =>
-  Object.entries(mapping(value, 'grants') ?? {}).map(([name, written]) => {
+  Object.entries(asMapping(value, 'grants') ?? {}).map(([name, written]) => {
     const where = `grants.${name}`
-    const grant = mapping(written, where) ?? {}
+    const grant = asMapping(written, where) ?? {}
     return {
       name,
-      domains: texts(grant.domains, `${where}.domains`),
-      read: texts(grant.read, `${where}.read`),
+      domains: asTexts(grant.domains, `${where}.domains`),
+      read: asTexts(grant.read, `${where}.read`),
       webTools: flag(grant.web_tools, `${where}.web_tools`, false),
       unixSockets: flag(grant.unix_sockets, `${where}.unix_sockets`, false),
-      commandMinutes: text(grant.command_minutes, `${where}.command_minutes`),
+      commandMinutes: asText(grant.command_minutes, `${where}.command_minutes`),
     }
   })
 
 /** The file's own mapping, or why there is none to read. */
 function readFile(source: string): Section<Mapping> {
-  const document = parseDocument(source, { schema: 'core' })
+  const document = parseCore(source)
   return section(() => {
     if (document.errors.length === 0) {
       try {
-        const found = mapping(document.toJS() ?? {}, 'The file')
+        const found = asMapping(document.toJS() ?? {}, 'The file')
         if (found) return found
       } catch (error) {
         // Aliases that lead nowhere, or repeat too much.
@@ -121,24 +117,12 @@ export function readSettings(source: string): Settings {
   const part = <T>(read: (file: Mapping) => T): Section<T> =>
     file.value ? section(() => read(file.value)) : { value: null, reason: file.reason! }
   return {
-    name: part((f) => text(f.name, 'name')),
-    description: part((f) => text(f.description, 'description')),
-    projects: part((f) => texts(f.projects, 'projects')),
+    name: part((f) => asText(f.name, 'name')),
+    description: part((f) => asText(f.description, 'description')),
+    projects: part((f) => asTexts(f.projects, 'projects')),
     trigger: part((f) => trigger(f.trigger)),
     grants: part((f) => grants(f.grants)),
   }
-}
-
-/** Add `name` to the list at `path`, or take it from it. An `optional` list goes when empty. */
-export function choiceEdit(
-  path: Path,
-  chosen: string[],
-  name: string,
-  take: boolean,
-  optional = false,
-): Edit {
-  if (take) return { op: 'insert', path, value: name }
-  return removeItem(path, chosen.indexOf(name), chosen.length, optional)
 }
 
 /** Write a true-or-false field, which is left out of the file where it says what is `standard`. */

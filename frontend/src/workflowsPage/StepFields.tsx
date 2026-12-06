@@ -2,7 +2,7 @@
  * The fields of each kind of Step in the editor's panel.
  */
 import type { StepKind, TreeStep } from '../workflows/stepTree'
-import { ListField, type Source, TextField } from './fields'
+import { ListField, type Source, TextField } from './Fields'
 
 export type Props<K extends StepKind> = { source: Source; step: Extract<TreeStep, { kind: K }> }
 

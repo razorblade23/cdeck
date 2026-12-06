@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mayLeave, setLeaveGuard } from './leaveGuard.ts'
+import { departure, mayLeave, setLeaveGuard } from './leaveGuard.ts'
 
 test('with nothing unsaved one may leave', () => {
   assert.equal(mayLeave(), true)
@@ -27,4 +27,21 @@ test('releasing an earlier guard leaves a later one', () => {
   first()
   assert.equal(mayLeave(), false)
   second()
+})
+
+test('you are asked only where the address changes, and may stay', () => {
+  let asked = 0
+  let answer = false
+  const release = setLeaveGuard(() => {
+    asked++
+    return answer
+  })
+  // As going back from something open over the page does, or going to where you are.
+  assert.equal(departure('/workflows', '/workflows'), 'none')
+  assert.equal(asked, 0)
+  assert.equal(departure('/workflows', '/'), 'stay')
+  answer = true
+  assert.equal(departure('/workflows', '/'), 'leave')
+  assert.equal(asked, 2)
+  release()
 })

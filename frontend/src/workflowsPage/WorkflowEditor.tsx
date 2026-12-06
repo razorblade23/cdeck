@@ -9,6 +9,7 @@ import { addStep } from '../workflows/stepOps'
 import { isLast, type Path, readStepTree, stepAt } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
 import { FileActions } from './FileActions'
+import { WideningList } from './Refusals'
 import { SettingsPanel } from './SettingsPanel'
 import type { Reshape } from './StepActions'
 import { StepPanel } from './StepPanel'
@@ -266,13 +267,7 @@ function Draft({
               ? `Not saved: ${refusal.message}`
               : refusal.message}
           </span>
-          {refusal.changes && (
-            <ul className="workflow-widening">
-              {refusal.changes.map((change, i) => (
-                <li key={i}>{change}</li>
-              ))}
-            </ul>
-          )}
+          {refusal.changes && <WideningList changes={refusal.changes} />}
           <div className="run-row">
             {refusal.kind === 'changed' && <button onClick={reload}>Reload</button>}
             {refusal.retry && (

@@ -5,10 +5,11 @@
  */
 import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  holdsReferences,
+  caretAfterSelecting,
+  caretAfterTyping,
+  closesOffers,
   insertReference,
-  offeredReferences,
-  referenceAt,
+  offersAt,
 } from '../workflows/references'
 import type { Path } from '../workflows/stepTree'
 
@@ -27,21 +28,16 @@ export function ReferenceTextarea({ text, path, value, onChange, ...props }: Pro
   /** Where the caret stands, or null while nothing is to be offered. */
   const [caret, setCaret] = useState<number | null>(null)
   /** Where the caret belongs once a chosen reference is written. */
-  const [placed, setPlaced] = useState<{ caret: number } | null>(null)
+  const [moveTo, setMoveTo] = useState<{ caret: number } | null>(null)
 
-  const typed = caret === null || !holdsReferences(path) ? null : referenceAt(value, caret)
-  const offered = typed
-    ? offeredReferences(text, path.slice(0, -1)).filter((reference) =>
-        reference.toLowerCase().includes(typed.query.toLowerCase()),
-      )
-    : []
+  const offered = offersAt(text, path, value, caret)
   const open = offered.length > 0
 
   useLayoutEffect(() => {
-    if (!placed) return
+    if (!moveTo) return
     area.current?.focus()
-    area.current?.setSelectionRange(placed.caret, placed.caret)
-  }, [placed])
+    area.current?.setSelectionRange(moveTo.caret, moveTo.caret)
+  }, [moveTo])
   // In a phone's sheet, with its keyboard up, they may begin below what is in view.
   useEffect(() => {
     if (open) offers.current?.scrollIntoView({ block: 'nearest' })
@@ -50,7 +46,7 @@ export function ReferenceTextarea({ text, path, value, onChange, ...props }: Pro
   function choose(reference: string) {
     const made = insertReference(value, caret as number, reference)
     setCaret(null)
-    setPlaced({ caret: made.caret })
+    setMoveTo({ caret: made.caret })
     onChange({ target: { value: made.value } })
   }
 
@@ -61,7 +57,7 @@ export function ReferenceTextarea({ text, path, value, onChange, ...props }: Pro
         if (!e.currentTarget.contains(e.relatedTarget)) setCaret(null)
       }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || !open) return
+        if (!closesOffers(e.key, open)) return
         e.stopPropagation() // Escape closes these first, and only then the panel
         setCaret(null)
         area.current?.focus()
@@ -72,15 +68,12 @@ export function ReferenceTextarea({ text, path, value, onChange, ...props }: Pro
         ref={area}
         value={value}
         onChange={(e) => {
-          setCaret(e.target.readOnly ? null : e.target.selectionStart)
+          setCaret(caretAfterTyping(e.target.readOnly, e.target.selectionStart))
           onChange(e)
         }}
         onSelect={(e) => {
           const { selectionStart, selectionEnd } = e.currentTarget
-          // Moving the caret never opens the list: only typing does.
-          setCaret((was) =>
-            was === null || selectionStart !== selectionEnd ? null : selectionStart,
-          )
+          setCaret((was) => caretAfterSelecting(was, selectionStart, selectionEnd))
         }}
       />
       {open && (

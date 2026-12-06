@@ -233,3 +233,31 @@ test('every Step of the reference Workflow can be moved and deleted, comments ke
     }
   }
 })
+
+test('a Step is added after, or above one that follows, a block that ends in a `#` line', () => {
+  const file = `version: 1
+projects: [a]
+steps:
+  - id: a
+    type: agent
+    prompt: |
+      Do it.
+      # Output
+  - id: b
+    type: notify
+    message: hi
+`
+  assert.equal(
+    addStep(file, ['steps'], 1, 'notify').text,
+    file.replace('  - id: b\n', '  - id: notify-1\n    type: notify\n    message: ""\n  - id: b\n'),
+  )
+  // A comment about the Step below, at its indentation, stays with it.
+  const commented = file.replace('  - id: b\n', '  # About b.\n  - id: b\n')
+  assert.equal(
+    addStep(commented, ['steps'], 1, 'notify').text,
+    commented.replace(
+      '  # About b.\n',
+      '  - id: notify-1\n    type: notify\n    message: ""\n  # About b.\n',
+    ),
+  )
+})

@@ -12,11 +12,11 @@ import {
   removeTrigger,
   renameGrant,
 } from '../workflows/settings'
-import { type Path, whyNotEditable } from '../workflows/yamlEdit'
-import { ChoicesField, FlagField } from './choiceFields'
-import { ErrorAt, FieldProblem, ListField, type Source, TextField } from './fields'
+import { whyNotEditable } from '../workflows/yamlEdit'
+import { ChoicesField, FlagField } from './ChoiceFields'
+import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField } from './Fields'
 import { SidePanel } from './SidePanel'
-import { useFieldEdits } from './useFieldEdits'
+import { useFieldEdits, useNameField } from './useFieldEdits'
 
 export function SettingsPanel({ source, onClose }: { source: Source; onClose: () => void }) {
   const { name, description, projects, trigger, grants } = readSettings(source.text)
@@ -170,7 +170,7 @@ function GrantFields({
       <legend>
         <code>{grant.name}</code>
       </legend>
-      <GrantName key={grant.name} source={source} name={grant.name} names={names} />
+      <GrantName source={source} name={grant.name} names={names} />
       <ListField
         source={source}
         path={[...path, 'domains']}
@@ -201,11 +201,14 @@ function GrantFields({
         checked={grant.unixSockets}
         standard={false}
       />
-      <MinutesField
+      <NumberField
         source={source}
         path={[...path, 'command_minutes']}
         label="Command timeout (minutes)"
         value={grant.commandMinutes}
+        edit={(typed) => minutesEdit([...path, 'command_minutes'], typed)}
+        refusal="Not a number, so not in the file."
+        keep
       />
       <button
         type="button"
@@ -220,25 +223,19 @@ function GrantFields({
   )
 }
 
-/** A Grant is renamed once you leave the field or press Enter, not at every keystroke. */
+/** A Grant's name, which is written as you type it. */
 function GrantName({ source, name, names }: { source: Source; name: string; names: string[] }) {
   const id = useId()
-  const edits = useFieldEdits(source)
-  const [draft, setDraft] = useState(name)
-  const [problem, setProblem] = useState<string | null>(null)
+  const field = useNameField(
+    source,
+    name,
+    (_, from, to) =>
+      grantNameProblem(
+        to,
+        names.filter((other) => other !== name),
+      ) ?? [renameGrant(from, to)],
+  )
   const blocked = whyNotEditable(source.text, ['grants', name])
-
-  const rename = () => {
-    const found =
-      draft === name
-        ? null
-        : grantNameProblem(
-            draft,
-            names.filter((other) => other !== name),
-          )
-    setProblem(found)
-    if (found === null && draft !== name) edits.make(renameGrant(name, draft))
-  }
 
   return (
     <div className="run-stack">
@@ -248,62 +245,13 @@ function GrantName({ source, name, names }: { source: Source; name: string; name
         type="text"
         autoCapitalize="off"
         autoCorrect="off"
-        value={draft}
+        value={field.value}
         readOnly={source.readOnly || blocked !== null}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={rename}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') rename()
-        }}
+        onChange={(e) => field.type(e.target.value)}
+        onBlur={field.done}
       />
       <small className="muted">Steps that name it are not changed.</small>
-      <FieldProblem reason={blocked ?? problem ?? edits.reason} />
-    </div>
-  )
-}
-
-/** A number of the file. What isn't one yet stays in the field and out of the file. */
-function MinutesField({
-  source,
-  path,
-  label,
-  value,
-}: {
-  source: Source
-  path: Path
-  label: string
-  value: string | null
-}) {
-  const id = useId()
-  const edits = useFieldEdits(source)
-  // What you have typed, while it may differ from what the file says, as `1.` does.
-  const [draft, setDraft] = useState<string | null>(null)
-  const blocked = whyNotEditable(source.text, path)
-  const unwritten = draft !== null && minutesEdit(path, draft) === null
-
-  return (
-    <div className="run-stack">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type="text"
-        inputMode="decimal"
-        value={draft ?? value ?? ''}
-        readOnly={source.readOnly || blocked !== null}
-        onChange={(e) => {
-          setDraft(e.target.value)
-          const edit = minutesEdit(path, e.target.value)
-          if (edit) edits.type(edit)
-        }}
-        onBlur={() => {
-          if (!unwritten) setDraft(null)
-          edits.done()
-        }}
-      />
-      <ErrorAt source={source} path={path} />
-      <FieldProblem
-        reason={blocked ?? (unwritten ? 'Not a number, so not in the file.' : edits.reason)}
-      />
+      <FieldProblem reason={blocked ?? field.reason} />
     </div>
   )
 }

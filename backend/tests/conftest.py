@@ -38,6 +38,7 @@ from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from hook_events import Session
 from process_cleanup import end_processes
+from test_projects import make_project
 from test_sync import REPO, make_synced_project
 from tmux_server import STAND_IN, Tmux, project_dir
 from worktree_helpers import switched_on, updated
@@ -56,6 +57,12 @@ def ended_processes(request: pytest.FixtureRequest) -> Iterator[None]:
     tmp_path = request.getfixturevalue("tmp_path") if has_directory else None
     yield
     end_processes(tmp_path)
+
+
+@pytest.fixture
+def web_project(client: TestClient, tmp_path: Path) -> None:
+    """The Project `web`, which the Workflow files of a test may name."""
+    make_project(client, tmp_path, "web")
 
 
 @pytest.fixture

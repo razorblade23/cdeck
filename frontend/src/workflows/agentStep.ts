@@ -4,10 +4,11 @@
  * The output is a JSON Schema, of which only the fields' names, types, choices and whether they
  * are required are shown. Each edit changes just the keyword it is about, so that the others stay.
  */
-import { parseDocument } from 'yaml'
 
 // The `.ts` extension lets node's test runner load this file.
+import { chooseItem } from './fieldEdits.ts'
 import type { Edit, Path } from './yamlEdit.ts'
+import { type Mapping, mapping, parseCore, textOr, texts } from './yamlValues.ts'
 
 export type FieldType =
   | 'string'
@@ -50,24 +51,13 @@ export type AgentStep = {
   questions: string | null
 }
 
-type Mapping = Record<string, unknown>
-
-const mapping = (value: unknown): Mapping =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Mapping) : {}
-
-const texts = (value: unknown): string[] =>
-  Array.isArray(value) ? value.map((item) => textOr(item) ?? '') : []
-
-const textOr = (value: unknown): string | null =>
-  value === null || value === undefined || typeof value === 'object' ? null : String(value)
-
 /** What is at the keys, one inside the other. */
 const get = (value: unknown, keys: Path): unknown =>
   keys.reduce<unknown>((node, key) => (node as Mapping | null | undefined)?.[String(key)], value)
 
 /** The file and the Step at `path` of it, with aliases followed. */
 function read(text: string, path: Path): { file: Mapping; step: Mapping } {
-  const document = parseDocument(text, { schema: 'core' })
+  const document = parseCore(text)
   const file = mapping(document.toJS({ maxAliasCount: -1 }))
   return { file, step: mapping(get(file, path)) }
 }
@@ -135,7 +125,7 @@ export function chooseGrant(text: string, path: Path, name: string, chosen: bool
   return choose(step, path, ['grants'], name, chosen)
 }
 
-/** Put a value in the list at the keys, or take every one of it from there. */
+/** Put a value in the list at the keys, or take it from there. */
 function choose(
   step: Mapping,
   path: Path,
@@ -144,17 +134,7 @@ function choose(
   chosen: boolean,
 ): Edit[] {
   const values = texts(get(step, keys))
-  if (chosen) {
-    return values.includes(value) ? [] : [{ op: 'insert', path: [...path, ...keys], value }]
-  }
-  if (!values.includes(value)) return []
-  if (values.every((other) => other === value)) return [drop(step, path, keys)]
-  // From the last, so that the places of those still to go stay.
-  return values
-    .flatMap((other, index): Edit[] =>
-      other === value ? [{ op: 'remove', path: [...path, ...keys, index] }] : [],
-    )
-    .reverse()
+  return chooseItem([...path, ...keys], values, value, chosen, drop(step, path, keys))
 }
 
 /** The number typed, null where nothing is, or undefined where it is no plain number. */
@@ -196,6 +176,21 @@ export function addOutputField(text: string, path: Path): Edit[] {
     ...choose(step, path, ['output', 'required'], name, true),
   ]
 }
+
+/** Why an output field can't be called `name`, or null where it may be. */
+function outputNameProblem(name: string): string | null {
+  if (name === '') return 'An output field needs a name.'
+  // Such a key is listed before the others, so the field would move as it is typed.
+  return /^\d+$/.test(name) ? "An output field's name isn't only digits." : null
+}
+
+/** The edits that give a field the name as it stands in its box, or why it can't have it. */
+export const nameOutputField = (
+  text: string,
+  path: Path,
+  from: string,
+  to: string,
+): Edit[] | string => outputNameProblem(to) ?? renameOutputField(text, path, from, to)
 
 /** Rename a field, in `required`, `fails_on` and `ask` too. */
 export function renameOutputField(text: string, path: Path, from: string, to: string): Edit[] {

@@ -6,15 +6,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import {
+  FILE_KEY,
   getWorkflowFile,
   saveWorkflowFile,
   validateWorkflowText,
   type WorkflowFile,
 } from './fileRequests'
 import type { SaveConsent } from './saveRefusal'
-
-/** Queries under this key are not read again when the server says something changed. */
-export const FILE_KEY = 'workflow-file'
 
 // How long the text is left alone before it is checked.
 const SETTLE_MS = 400
