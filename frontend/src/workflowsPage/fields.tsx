@@ -6,6 +6,7 @@ import { Fragment, useId } from 'react'
 import { errorAt, type PlacedError } from '../workflows/errorPlace'
 import { addItem, removeItem, setText } from '../workflows/fieldEdits'
 import { type Edit, type Path, whyNotEditable } from '../workflows/yamlEdit'
+import { ReferenceTextarea } from './ReferenceTextarea'
 import { useFieldEdits } from './useFieldEdits'
 
 /** The file's text as you have it, the way to change it, and the error the open panel is about. */
@@ -47,7 +48,7 @@ export function TextField({ source, path, label, value, optional, multiline }: T
     <div className="run-stack">
       <label htmlFor={id}>{label}</label>
       {multiline ? (
-        <textarea rows={4} {...props} />
+        <ReferenceTextarea text={source.text} path={path} rows={4} {...props} />
       ) : (
         <input type="text" autoCapitalize="off" {...props} />
       )}

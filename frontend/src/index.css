@@ -1072,6 +1072,20 @@ button.step-card[aria-expanded='true'] {
   resize: vertical;
 }
 
+/* The references offered as `{{` is typed: they wrap, and scroll only up and down. */
+.reference-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+.reference-offers > button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 /* Where a Step can be added, and what can be done to the place of the open one. */
 .step-add {
   display: grid;

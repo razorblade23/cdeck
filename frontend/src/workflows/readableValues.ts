@@ -64,8 +64,7 @@ export function readableValues(text: string, path: Path): ReadableValue[] {
   for (let depth = 1; depth < path.length; ) {
     const index = path[depth] as number
     for (const step of steps.slice(0, index).map(mapping)) {
-      const values = made(step)
-      if (values.length) known.set(String(step.id), values)
+      if (step.type === 'agent' || step.type === 'gate') known.set(String(step.id), made(step))
     }
     const step = mapping(steps[index])
     const otherwise = path[depth + 1] === 'otherwise'
