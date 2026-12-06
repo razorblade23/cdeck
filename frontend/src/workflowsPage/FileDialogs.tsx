@@ -6,6 +6,7 @@ import { LAYERS } from '../layers'
 import { useBackToClose } from '../navigation'
 import { useProjects } from '../projects/api'
 import { createWorkflowFile, type WorkflowFile } from '../workflows/fileRequests'
+import { saveRefusal } from '../workflows/saveRefusal'
 
 /** A small form over the page that makes, renames or copies a Workflow file. */
 function FileDialog({
@@ -82,7 +83,16 @@ function NameField({
   )
 }
 
-/** A new file, with a minimal valid Workflow for the Projects chosen. */
+/** What a new file can start from; `null` is the minimal file. */
+const STARTS = [
+  { template: null, label: 'Minimal file' },
+  { template: 'triage', label: 'Reference triage Workflow' },
+] as const
+
+/**
+ * A new file for the Projects chosen, with a minimal valid Workflow or one from a template. One
+ * with a Grant or a Trigger is made only once you have confirmed what it lists.
+ */
 export function NewWorkflowDialog({
   onCreated,
   onCancel,
@@ -93,21 +103,54 @@ export function NewWorkflowDialog({
   const projects = useProjects()
   const [name, setName] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
+  const [template, setTemplate] = useState<(typeof STARTS)[number]['template']>(null)
   const create = useMutation({
     mutationFn: createWorkflowFile,
     onSuccess: (written) => onCreated(written.id),
   })
+  const refusal = create.error && saveRefusal(create.error, {})
+  const widening = refusal?.kind === 'widening' ? refusal : null
+  // What was listed to be confirmed, or refused, was for what had been filled in then.
+  const edited = () => {
+    if (!create.isPending) create.reset()
+  }
 
   return (
     <FileDialog
       title="New Workflow"
-      submitLabel="Create"
+      submitLabel={widening ? 'Confirm and create' : 'Create'}
       ready={name !== '' && chosen.length > 0}
       pending={create.isPending}
-      onSubmit={() => create.mutate({ id: name, projects: chosen })}
+      onSubmit={() =>
+        create.mutate({ id: name, projects: chosen, template, confirm_widening: !!widening })
+      }
       onCancel={onCancel}
     >
-      <NameField value={name} extension=".yaml" onChange={setName} />
+      <NameField
+        value={name}
+        extension=".yaml"
+        onChange={(value) => {
+          setName(value)
+          edited()
+        }}
+      />
+      <fieldset className="run-stack">
+        <legend>Start from</legend>
+        {STARTS.map((start) => (
+          <label key={start.label} className="file-choice">
+            <input
+              type="radio"
+              name="start"
+              checked={template === start.template}
+              onChange={() => {
+                setTemplate(start.template)
+                edited()
+              }}
+            />
+            {start.label}
+          </label>
+        ))}
+      </fieldset>
       <fieldset className="run-stack">
         <legend>Projects</legend>
         {projects.data?.length === 0 && <span className="muted">There are no Projects yet.</span>}
@@ -116,20 +159,30 @@ export function NewWorkflowDialog({
             <input
               type="checkbox"
               checked={chosen.includes(p.name)}
-              onChange={(e) =>
+              onChange={(e) => {
                 setChosen(
                   e.target.checked ? [...chosen, p.name] : chosen.filter((n) => n !== p.name),
                 )
-              }
+                edited()
+              }}
             />
             {p.name}
           </label>
         ))}
       </fieldset>
-      {create.error && (
-        <span role="alert" className="workflow-problem">
-          {create.error.message}
-        </span>
+      {refusal && (
+        <div className="run-stack" role="alert">
+          <span className="workflow-problem">
+            {widening ? `Not created yet: ${refusal.message}` : create.error?.message}
+          </span>
+          {widening && (
+            <ul className="workflow-widening">
+              {widening.changes?.map((change, i) => (
+                <li key={i}>{change}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </FileDialog>
   )

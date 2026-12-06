@@ -9,9 +9,10 @@ import hashlib
 import os
 import secrets
 import threading
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -24,6 +25,11 @@ NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
 # Held from looking at what a file holds until it has been changed, so that of two requests
 # made at once the second sees what the first did.
 _writing = threading.Lock()
+
+# A copy of the file of the same name in `docs/workflows/`, kept the same by a test.
+_TEMPLATES = Path(__file__).parent / "templates"
+# The line of a template that names its Projects, which are not yours.
+_TEMPLATE_PROJECTS = "\nprojects: [cdeck]\n"
 
 
 @dataclass(frozen=True)
@@ -98,12 +104,9 @@ def save(
                 if on_disk is None
                 else files.check(file_id, on_disk, project_names, read_paths).document
             )
-            if changes := widening.widenings(before, _with_plain_newlines(text)):
-                raise RuleViolation(
-                    "unconfirmed_widening",
-                    "The save widens a Grant or a Trigger.",
-                    changes=changes,
-                )
+            _refuse_widening(
+                before, _with_plain_newlines(text), "The save widens a Grant or a Trigger."
+            )
         if b"\r\n" in current:
             text = _with_plain_newlines(text).replace("\n", "\r\n")
         _write(path, text.encode("utf-8"))
@@ -113,15 +116,23 @@ def save(
 def create(
     file_id: str,
     projects: Sequence[str],
+    *,
+    template: str | None,
+    confirm_widening: bool,
     project_names: Collection[str],
     read_paths: ReadPathPolicy,
 ) -> FileContent:
-    """Make a new file with a minimal valid Workflow for these Projects."""
+    """Make a new file with a Workflow for these Projects: the minimal valid one, or that of the
+    `template` named. Refused where it has a Grant or a Trigger, unless told to
+    `confirm_widening`.
+    """
     with _writing:
         path = _new_path(file_id, files.EXTENSIONS[0])
-        text = _minimal(projects)
+        text = _minimal(projects) if template is None else _from_template(template, projects)
         if (error := validate(file_id, text, project_names, read_paths)) is not None:
             raise InvalidInput("invalid_workflow", error, error=error)
+        if not confirm_widening:
+            _refuse_widening(None, text, "The new file has a Grant or a Trigger.")
         _make(path, text.encode("utf-8"))
         return read(file_id, project_names, read_paths)
 
@@ -185,6 +196,11 @@ def delete(file_id: str, version: str) -> None:
         _check_unchanged(path, version)
         with _reporting_failure():
             path.unlink()
+
+
+def _refuse_widening(before: Mapping[str, Any] | None, text: str, message: str) -> None:
+    if changes := widening.widenings(before, text):
+        raise RuleViolation("unconfirmed_widening", message, changes=changes)
 
 
 def _check_unchanged(path: Path, version: str) -> None:
@@ -275,14 +291,24 @@ def _taken(path: Path) -> RuleViolation:
 
 def _minimal(projects: Sequence[str]) -> str:
     """The text of the smallest Workflow that does no harm, for these Projects."""
+    return (
+        f"version: 1\n{_projects_line(projects)}"
+        "steps:\n  - id: notify\n    type: notify\n    message: Done.\n"
+    )
+
+
+def _from_template(template: str, projects: Sequence[str]) -> str:
+    """The template's text as written, but for the Projects it names."""
+    text = (_TEMPLATES / f"{template}.yaml").read_text(encoding="utf-8")
+    return text.replace(_TEMPLATE_PROJECTS, f"\n{_projects_line(projects)}")
+
+
+def _projects_line(projects: Sequence[str]) -> str:
     # Written by PyYAML, which quotes whatever would not be read back as the same text.
     names = yaml.safe_dump(
         list(projects), default_flow_style=True, allow_unicode=True, width=float("inf")
     )
-    return (
-        f"version: 1\nprojects: {names}"
-        "steps:\n  - id: notify\n    type: notify\n    message: Done.\n"
-    )
+    return f"projects: {names}"
 
 
 def _text_of(data: bytes) -> str | None:
