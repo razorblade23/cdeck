@@ -26,7 +26,7 @@ import {
 } from '../workflows/agentStep'
 import { errorAt } from '../workflows/errorPlace'
 import { type Path, whyNotEditable } from '../workflows/yamlEdit'
-import { FieldError, FieldProblem, ListField, type Source, TextField } from './fields'
+import { ErrorAt, FieldError, FieldProblem, ListField, type Source, TextField } from './fields'
 import type { Props } from './stepFields'
 import { useFieldEdits } from './useFieldEdits'
 
@@ -77,7 +77,7 @@ export function AgentFields({ source, step }: Props<'agent'>) {
         {LIMITS.map((limit) => (
           <LimitField key={limit} {...part} limit={limit} />
         ))}
-        <ErrorHere source={source} path={[...path, 'limits']} />
+        <ErrorAt source={source} path={[...path, 'limits']} />
       </fieldset>
       <TextField
         source={source}
@@ -90,11 +90,6 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       <Ask {...part} />
     </>
   )
-}
-
-/** The file's error, where the field at `path` is the one to show it. */
-function ErrorHere({ source, path }: { source: Source; path: Path }) {
-  return errorAt(source.error, path) && <FieldError source={source} />
 }
 
 /** A field's edits, and whether what is at `path` can be changed here. */
@@ -123,7 +118,7 @@ function ChangesFiles({ source, path, agent }: Part) {
         />
         Changes files
       </label>
-      <ErrorHere source={source} path={[...path, 'changes_files']} />
+      <ErrorAt source={source} path={[...path, 'changes_files']} />
       <FieldProblem reason={problem} />
     </div>
   )
@@ -179,7 +174,7 @@ function Output({ source, path, agent }: Part) {
       >
         Add field
       </button>
-      <ErrorHere source={source} path={[...path, 'output']} />
+      <ErrorAt source={source} path={[...path, 'output']} />
       <FieldProblem reason={edits.reason} />
     </fieldset>
   )
@@ -270,7 +265,7 @@ function OutputFieldRow({
       >
         Remove field
       </button>
-      <ErrorHere source={source} path={at} />
+      <ErrorAt source={source} path={at} />
       <FieldProblem reason={problem} />
     </div>
   )
@@ -301,7 +296,7 @@ function LimitField({ source, path, agent, limit }: Part & { limit: Limit }) {
           edits.done()
         }}
       />
-      <ErrorHere source={source} path={[...path, 'limits', limit]} />
+      <ErrorAt source={source} path={[...path, 'limits', limit]} />
       <FieldProblem reason={refused ? 'Not a number, so the file is not changed.' : problem} />
     </div>
   )
@@ -352,7 +347,7 @@ function FailsOn({ source, path, agent }: Part) {
           />
         )
       })}
-      <ErrorHere source={source} path={[...path, 'fails_on']} />
+      <ErrorAt source={source} path={[...path, 'fails_on']} />
     </fieldset>
   )
 }
@@ -392,7 +387,7 @@ function Values({
           {value}
         </label>
       ))}
-      <ErrorHere source={source} path={valuesPath(path, list, field)} />
+      <ErrorAt source={source} path={valuesPath(path, list, field)} />
       <FieldProblem reason={problem} />
     </fieldset>
   )
@@ -427,7 +422,7 @@ function Ask({ source, path, agent }: Part) {
           </option>
         ))}
       </select>
-      <ErrorHere source={source} path={[...path, 'ask', 'questions']} />
+      <ErrorAt source={source} path={[...path, 'ask', 'questions']} />
       <FieldProblem reason={problem} />
       {when.length > 0 && <span>Asking when</span>}
       {when.map((name) => (
@@ -441,7 +436,7 @@ function Ask({ source, path, agent }: Part) {
           chosen={agent.askWhen[name] ?? []}
         />
       ))}
-      <ErrorHere source={source} path={[...path, 'ask']} />
+      <ErrorAt source={source} path={[...path, 'ask']} />
     </fieldset>
   )
 }

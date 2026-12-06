@@ -24,10 +24,18 @@ export type { Path }
 export type Value = string | number | boolean | Value[] | { [key: string]: Value }
 
 export type Edit =
-  /** Make what is at `path` be `value`, adding the keys that are missing on the way. */
-  | { op: 'set'; path: Path; value: Value }
-  /** Add an item to the list at `path`, at `index` or else last, making the list if absent. */
-  | { op: 'insert'; path: Path; value: Value; index?: number }
+  /**
+   * Make what is at `path` be `value`, adding the keys that are missing on the way. With `block`,
+   * a key added to an empty `{}` makes it a block mapping.
+   */
+  | { op: 'set'; path: Path; value: Value; block?: boolean }
+  /**
+   * Add an item to the list at `path`, at `index` or else last, making the list if absent. With
+   * `block`, an item added to an empty `[]` makes it a block list.
+   */
+  | { op: 'insert'; path: Path; value: Value; index?: number; block?: boolean }
+  /** Change places between the list item at `path` and the one before or after it. */
+  | { op: 'move'; path: Path; by: -1 | 1 }
   /** Take out the key or list item at `path`, if there is one. */
   | { op: 'remove'; path: Path }
   /** Give the mapping key at `path` another name. */
@@ -434,8 +442,37 @@ function overwrite(
   return splice(written, at, at, kept.map((c) => `\n${' '.repeat(indent)}${c}`).join(''))
 }
 
-/** Add an item, `key: value` or a value of a list, to a mapping or list that is written. */
-function add(text: string, holder: CollectionNode, index: number, key: string | null, value: Value) {
+/** The keys of a Workflow file, in the order the format has them. */
+const FILE_KEYS = ['version', 'name', 'description', 'projects', 'trigger', 'grants', 'steps']
+
+/**
+ * Where among the file's own keys a new one goes: after the last that comes before it in the
+ * format, or else before the first that comes after it.
+ */
+function filePlace(holder: CollectionNode, key: string): { index: number; follow: boolean } {
+  const rank = FILE_KEYS.indexOf(key)
+  const ranks = (holder.items as PairLike[]).map((pair) => FILE_KEYS.indexOf(String(keyOf(pair))))
+  if (rank >= 0) {
+    const before = ranks.findLastIndex((other) => other >= 0 && other < rank)
+    if (before >= 0) return { index: before + 1, follow: true }
+    const later = ranks.findIndex((other) => other > rank)
+    if (later >= 0) return { index: later, follow: false }
+  }
+  return { index: holder.items.length, follow: false }
+}
+
+/**
+ * Add an item, `key: value` or a value of a list, to a mapping or list that is written. It goes
+ * before the item at `index`, or with `follow` right after the one before that.
+ */
+function add(
+  text: string,
+  holder: CollectionNode,
+  index: number,
+  key: string | null,
+  value: Value,
+  follow = false,
+) {
   const count = holder.items.length
   if (holder.flow) {
     const written =
@@ -454,7 +491,7 @@ function add(text: string, holder: CollectionNode, index: number, key: string | 
   const indent = column(text, itemStart(holder, 0))
   const written =
     ' '.repeat(indent) + (key === null ? listItem(value, indent) : entry(key, value, indent))
-  if (index < count) {
+  if (index < count && !follow) {
     let at = lineStart(text, itemStart(holder, index))
     // Comment lines above an item are about it, so the new one goes above them.
     while (at > 0 && text.slice(lineStart(text, at - 1), at).trim().startsWith('#')) {
@@ -462,8 +499,40 @@ function add(text: string, holder: CollectionNode, index: number, key: string | 
     }
     return splice(text, at, at, `${written}\n`)
   }
-  const at = lineEnd(text, itemEnd(text, holder, count - 1))
+  const at = lineEnd(text, itemEnd(text, holder, (follow ? index : count) - 1))
   return splice(text, at, at, `\n${written}`)
+}
+
+/** Whether a collection is an empty `[]` or `{}` that can be written as a block where it is. */
+const canUnfold = (holder: CollectionNode, steps: Step[]) =>
+  holder.flow && holder.items.length === 0 && !steps.some((step) => step.holder.flow)
+
+/**
+ * Write an empty `[]` or `{}` as a block holding one entry, which `written` gives for the column it
+ * is to stand at. `steps` are the holders gone through to the collection.
+ */
+function unfold(
+  text: string,
+  steps: Step[],
+  holder: CollectionNode,
+  written: (indent: number) => string,
+): string {
+  const parent = steps.at(-1)
+  if (!parent) throw new Refused(UNSAFE)
+  const [open, close] = holder.range
+  const alone = beginsLine(text, open)
+  const indent = alone
+    ? column(text, open)
+    : column(text, itemStart(parent.holder, parent.index)) + 2
+  const lines = [...commentsIn(text, open, close), written(indent)]
+    .map((line) => `\n${' '.repeat(indent)}${line}`)
+    .join('')
+  if (alone) return splice(text, lineStart(text, open), close, lines.slice(1))
+  let from = open
+  while (text[from - 1] === ' ') from--
+  const cleared = splice(text, from, close, '')
+  const end = lineEnd(cleared, from)
+  return splice(cleared, end, end, lines)
 }
 
 /** Take an item out of its mapping or list, keeping the comments that were with it. */
@@ -519,6 +588,70 @@ function takeOut(text: string, steps: Step[]): string {
   )
 }
 
+/**
+ * The lines of an item of a block list, those of its comments included: the ones directly above
+ * it, and those indented under it after it.
+ */
+function itemLines(text: string, holder: CollectionNode, index: number): [number, number] {
+  const dash = itemStart(holder, index)
+  if (!beginsLine(text, dash)) throw new Refused(UNSAFE)
+  const indent = column(text, dash)
+  const isComment = (line: string) => line.trim().startsWith('#')
+  let from = lineStart(text, dash)
+  while (from > 0) {
+    const above = lineStart(text, from - 1)
+    const line = text.slice(above, from - 1)
+    if (!isComment(line) || line.indexOf('#') > indent) break
+    from = above
+  }
+  let to = lineEnd(text, itemEnd(text, holder, index))
+  for (let next = to; next < text.length; ) {
+    const end = lineEnd(text, next + 1)
+    const line = text.slice(next + 1, end)
+    if (line.trim() !== '') {
+      if (!isComment(line) || line.indexOf('#') <= indent) break
+      to = end
+    }
+    next = end
+  }
+  return [from, to]
+}
+
+/** Change places between two items next to one another, leaving what is between them. */
+function swap(text: string, holder: CollectionNode, first: number): string {
+  const [one, other] = [first, first + 1].map((index): [number, number] => {
+    if (!holder.flow) return itemLines(text, holder, index)
+    return [itemStart(holder, index), itemEnd(text, holder, index)]
+  })
+  // In `[]` there is no telling which item a comment is about.
+  const [open, close] = holder.range
+  if (holder.flow && commentsIn(text, open, close).length > 0) throw new Refused(UNSAFE)
+  if (one[1] > other[0]) throw new Refused(UNSAFE)
+  return (
+    text.slice(0, one[0]) +
+    text.slice(...other) +
+    text.slice(one[1], other[0]) +
+    text.slice(...one) +
+    text.slice(other[1])
+  )
+}
+
+function move(text: string, path: Path, by: -1 | 1): string {
+  const found = locate(read(text), path)
+  const last = found.steps.at(-1)
+  if (found.missing.length > 0 || !last || !isSeq(last.holder)) throw new Refused(UNSAFE)
+  const { holder, index } = last
+  const other = index + by
+  if (other < 0 || other >= holder.items.length) return text
+  if (found.anchored || [index, other].some((i) => holdsAnchor(holder.items[i]))) {
+    throw new Refused(ANCHORED)
+  }
+  return checked(text, swap(text, holder, Math.min(index, other)), (whole) => {
+    const list = at(whole, path.slice(0, -1)) as unknown as unknown[]
+    ;[list[index], list[other]] = [list[other], list[index]]
+  })
+}
+
 // Making the edits.
 
 /** The value as it is read, with nothing shared between its parts. */
@@ -572,9 +705,11 @@ const indentOf = (text: string, steps: Step[]) => {
 function apply(text: string, edit: Edit): string {
   switch (edit.op) {
     case 'set':
-      return set(text, edit.path, edit.value)
+      return set(text, edit.path, edit.value, edit.block)
     case 'insert':
-      return insert(text, edit.path, edit.value, edit.index)
+      return insert(text, edit.path, edit.value, edit.index, edit.block)
+    case 'move':
+      return move(text, edit.path, edit.by)
     case 'remove':
       return remove(text, edit.path)
     case 'rename':
@@ -582,7 +717,7 @@ function apply(text: string, edit: Edit): string {
   }
 }
 
-function set(text: string, path: Path, value: Value): string {
+function set(text: string, path: Path, value: Value, block?: boolean): string {
   if (path.length === 0) throw new Refused(UNSAFE)
   const document = read(text)
   const found = locate(document, path)
@@ -594,13 +729,17 @@ function set(text: string, path: Path, value: Value): string {
     const [key, ...rest] = missing
     const added = nest(rest, value)
     const holder = node as unknown as CollectionNode
-    return checked(
-      text,
-      add(text, holder, holder.items.length, String(key), added),
-      (whole) => {
-        at(whole, path.slice(0, steps.length))[String(key)] = added
-      },
-    )
+    const place =
+      steps.length === 0
+        ? filePlace(holder, String(key))
+        : { index: holder.items.length, follow: false }
+    const changed =
+      block && canUnfold(holder, steps)
+        ? unfold(text, steps, holder, (indent) => entry(String(key), added, indent))
+        : add(text, holder, place.index, String(key), added, place.follow)
+    return checked(text, changed, (whole) => {
+      at(whole, path.slice(0, steps.length))[String(key)] = added
+    })
   }
 
   const empty = isUnwritten(node) || (isScalar(node) && node.value === null)
@@ -692,7 +831,13 @@ function setMapping(
   return changed
 }
 
-function insert(text: string, path: Path, value: Value, index?: number): string {
+function insert(
+  text: string,
+  path: Path,
+  value: Value,
+  index?: number,
+  block?: boolean,
+): string {
   const found = locate(read(text), path)
   if (found.missing.length > 0 || !isSeq(found.node)) {
     const node = found.node
@@ -705,7 +850,11 @@ function insert(text: string, path: Path, value: Value, index?: number): string 
   const holder = found.node as unknown as CollectionNode
   const place = Math.min(index ?? holder.items.length, holder.items.length)
   // An empty list is always `[]`, so there is an item to take the style of otherwise.
-  return checked(text, add(text, holder, place, null, value), (whole) => {
+  const changed =
+    block && canUnfold(holder, found.steps)
+      ? unfold(text, found.steps, holder, (indent) => listItem(value, indent))
+      : add(text, holder, place, null, value)
+  return checked(text, changed, (whole) => {
     ;(at(whole, path) as unknown as unknown[]).splice(place, 0, value)
   })
 }

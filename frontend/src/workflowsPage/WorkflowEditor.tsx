@@ -5,9 +5,12 @@ import { placeError } from '../workflows/errorPlace'
 import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
-import { type Path, readStepTree, stepAt } from '../workflows/stepTree'
+import { addStep } from '../workflows/stepOps'
+import { isLast, type Path, readStepTree, stepAt } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
 import { FileActions } from './FileActions'
+import { SettingsPanel } from './SettingsPanel'
+import type { Reshape } from './StepActions'
 import { StepPanel } from './StepPanel'
 import { StepTree } from './StepTree'
 
@@ -88,6 +91,7 @@ function Draft({
   const [openPath, setOpenPath] = useState<Path | null>(null)
   const openStep =
     view === 'tree' && reading.tree && openPath ? stepAt(reading.tree, openPath) : null
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const dirty = text !== saved.text
   useLeaveGuard(dirty)
   const check = useWorkflowCheck(file.id, text, editable)
@@ -102,6 +106,16 @@ function Draft({
   const change = (changed: string) => {
     setText(changed)
     setRefusal(null)
+  }
+
+  /** A change to the Steps themselves, after which another Step may be the one to have open. */
+  const reshape: Reshape = (shaped) => {
+    if (shaped.text !== null) {
+      change(shaped.text)
+      setSettingsOpen(false)
+      setOpenPath(shaped.open)
+    }
+    return shaped.reason
   }
 
   const send = (consent: SaveConsent) => {
@@ -158,6 +172,7 @@ function Draft({
                 disabled={v.key === 'tree' && !reading.tree}
                 onClick={() => {
                   setOpenPath(null)
+                  setSettingsOpen(false)
                   setChosen(v.key)
                 }}
               >
@@ -168,15 +183,49 @@ function Draft({
           {reading.reason !== null && (
             <p className="workflow-check muted">No tree view: {reading.reason}</p>
           )}
+          {view === 'tree' && editable && (
+            <button
+              type="button"
+              className="workflow-settings"
+              aria-expanded={settingsOpen}
+              onClick={() => {
+                setOpenPath(null)
+                setSettingsOpen(true)
+              }}
+            >
+              Settings and Grants
+            </button>
+          )}
           {view === 'tree' && reading.tree && (
             <StepTree
               list={reading.tree}
               placed={placed}
               opening={
                 editable
-                  ? { open: openStep, onOpen: (step) => setOpenPath(step.path) }
+                  ? {
+                      open: openStep,
+                      onOpen: (step) => {
+                        setSettingsOpen(false)
+                        setOpenPath(step.path)
+                      },
+                      onAdd: (list, kind) =>
+                        reshape(addStep(text, list.path, list.steps.length, kind)),
+                      readOnly: save.isPending,
+                    }
                   : undefined
               }
+            />
+          )}
+          {view === 'tree' && settingsOpen && (
+            <SettingsPanel
+              source={{
+                text,
+                change,
+                readOnly: save.isPending,
+                // One about a Step is not about anything in the settings.
+                error: placed && !placed.step ? placed : null,
+              }}
+              onClose={() => setSettingsOpen(false)}
             />
           )}
           {openStep && (
@@ -188,6 +237,8 @@ function Draft({
                 readOnly: save.isPending,
                 error: placed?.step === openStep ? placed : null,
               }}
+              last={isLast(reading.tree!, openStep.path)}
+              reshape={reshape}
               onClose={() => setOpenPath(null)}
             />
           )}

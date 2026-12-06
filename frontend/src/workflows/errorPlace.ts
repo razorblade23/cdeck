@@ -1,5 +1,5 @@
 /**
- * Where in the Step tree and in the editor's panel the file's error is to be shown. The server
+ * Where in the Step tree and in the editor's panels the file's error is to be shown. The server
  * says what the error is about as it finds it; its message is never read for that.
  */
 import type { components } from '../api/schema'
@@ -11,7 +11,7 @@ export type ErrorLocation = components['schemas']['ErrorLocationRead']
 
 export type PlacedError = {
   message: string
-  /** The Step whose card shows the error, or null where it is shown at the top. */
+  /** The Step whose card shows the error, or null where it is shown at the page's top. */
   step: TreeStep | null
   /**
    * The field, from that Step or else from the top of the file; empty for the whole of it. Under
@@ -26,7 +26,9 @@ export function placeError(
   location: ErrorLocation | null | undefined,
 ): PlacedError {
   const step = location?.step ? stepAtLocation(tree, location.step) : null
-  return { message, step, field: location?.field ?? [] }
+  // The field of a Step that isn't found must not pass for one of the file's own.
+  const lost = location?.step != null && step === null
+  return { message, step, field: lost ? [] : (location?.field ?? []) }
 }
 
 /** The Step at a location's `step`: indexes of Steps with the branches between them. */
@@ -54,7 +56,7 @@ export function branchHolds(branch: Branch, step: TreeStep): boolean {
   )
 }
 
-/** The fields of each kind of Step that the editor's panel has: a new one is added here. */
+/** The fields of each kind of Step that its panel has: a new one is added here. */
 const PANEL_FIELDS: Partial<Record<StepKind, string[]>> = {
   agent: [
     'skill',
@@ -67,9 +69,21 @@ const PANEL_FIELDS: Partial<Record<StepKind, string[]>> = {
     'fails_on',
     'ask',
   ],
+  condition: ['value', 'cases'],
   notify: ['message'],
   gate: ['message', 'answers'],
   issue: ['add', 'remove', 'comment'],
+}
+
+/** The same for the panel of settings and Grants, whose fields are from the top of the file. */
+const SETTINGS_FIELDS = ['name', 'description', 'projects', 'trigger', 'grants']
+const GRANT_FIELDS = ['domains', 'read', 'web_tools', 'unix_sockets', 'command_minutes']
+
+/** How much of an error's field names a setting: a Grant and its fields are inside `grants`. */
+function settingLength([key, second, third]: (string | number)[]): number {
+  if (key === 'trigger') return second === 'label' || second === 'enabled' ? 2 : 1
+  if (key !== 'grants' || second === undefined) return 1
+  return GRANT_FIELDS.includes(String(third)) ? 3 : 2
 }
 
 /** How much of an error's field names a field of the panel, where some are inside others. */
@@ -96,11 +110,16 @@ export type PanelSlot = {
   item: string | number | null
 }
 
-/** Where in the Step's panel the error is shown, or null where it is at the panel's top. */
+/**
+ * Where the error is shown in the panel of its Step, or of the settings and Grants for one about
+ * no Step; null where no field there is the one.
+ */
 export function panelSlot({ step, field }: PlacedError): PanelSlot | null {
-  if (!step || !PANEL_FIELDS[step.kind]?.includes(String(field[0]))) return null
-  const length = slotLength(field)
-  return { path: [...step.path, ...field.slice(0, length)], item: field[length] ?? null }
+  const fields = step ? PANEL_FIELDS[step.kind] : SETTINGS_FIELDS
+  if (!fields?.includes(String(field[0]))) return null
+  const length = step ? slotLength(field) : settingLength(field)
+  const path = [...(step?.path ?? []), ...field.slice(0, length)]
+  return { path, item: field[length] ?? null }
 }
 
 /** What the error says of the field at `path` in the file, or null where it is shown elsewhere. */

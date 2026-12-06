@@ -1072,6 +1072,20 @@ button.step-card[aria-expanded='true'] {
   resize: vertical;
 }
 
+/* Where a Step can be added, and what can be done to the place of the open one. */
+.step-add {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.step-actions {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
 .side-panel-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1094,6 +1108,25 @@ button.step-card[aria-expanded='true'] {
 .side-panel-item {
   display: flex;
   gap: 0.5rem;
+}
+
+.side-panel-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+.side-panel-grant > button {
+  justify-self: start;
+}
+
+.workflow-settings {
+  justify-self: start;
 }
 
 .side-panel-check {
@@ -1170,6 +1203,10 @@ button.step-card[aria-expanded='true'] {
     border-left: none;
     border-top: 1px solid var(--line);
     border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  }
+
+  .side-panel button {
+    min-height: 2.75rem;
   }
 
   .side-panel :is(input:not([type='checkbox']), textarea, select) {

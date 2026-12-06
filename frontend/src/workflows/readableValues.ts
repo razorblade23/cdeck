@@ -1,0 +1,76 @@
+/**
+ * Which values the Steps of a Workflow have made by the time a Step of it runs, as cdeck's own
+ * check of the file works it out: only a Step certain to have run before it counts. Those are the
+ * Steps before it in its list, and the ones before each Condition around it. What is made inside a
+ * branch is not read after the Condition, and a Step reads nothing of itself. `issue` and
+ * `task.title`, which are there for every Step, are not listed.
+ */
+import { parseDocument } from 'yaml'
+import type { Path } from './stepTree'
+
+export type ReadableValue = {
+  step: string
+  field: string
+  /** The values a Condition's cases may have, or null where no Condition may read this one. */
+  choices: string[] | null
+}
+
+type Mapping = Record<string, unknown>
+
+const mapping = (value: unknown): Mapping =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Mapping) : {}
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+
+/** A choice as a Condition matches it, which is by its text. */
+const choices = (values: unknown): string[] | null =>
+  Array.isArray(values) ? [...new Set(values.filter((v) => v !== null).map(String))] : null
+
+/** What one Step makes for the Steps after it. */
+function made(step: Mapping): ReadableValue[] {
+  const id = String(step.id)
+  if (step.type === 'gate') {
+    return [
+      { step: id, field: 'answer', choices: choices(step.answers) },
+      { step: id, field: 'note', choices: null },
+    ]
+  }
+  if (step.type !== 'agent') return []
+  const output = mapping(step.output)
+  const required = list(output.required)
+  return Object.entries(mapping(output.properties)).map(([field, schema]) => ({
+    step: id,
+    field,
+    choices: required.includes(field) ? choices(mapping(schema).enum) : null,
+  }))
+}
+
+function read(text: string): unknown {
+  try {
+    return parseDocument(text, { schema: 'core' }).toJS()
+  } catch {
+    // Text that can't be read, such as an alias with no anchor.
+    return null
+  }
+}
+
+/** The values there are for the Step at `path`, in the order they are made. */
+export function readableValues(text: string, path: Path): ReadableValue[] {
+  /** By Step id: of two Steps with one id, the later is the one read. */
+  const known = new Map<string, ReadableValue[]>()
+  let steps = list(mapping(read(text)).steps)
+  // `steps`, an index, then for each branch gone into `cases` and a name, or `otherwise`, and
+  // an index.
+  for (let depth = 1; depth < path.length; ) {
+    const index = path[depth] as number
+    for (const step of steps.slice(0, index).map(mapping)) {
+      const values = made(step)
+      if (values.length) known.set(String(step.id), values)
+    }
+    const step = mapping(steps[index])
+    const otherwise = path[depth + 1] === 'otherwise'
+    steps = list(otherwise ? step.otherwise : mapping(step.cases)[String(path[depth + 2])])
+    depth += otherwise ? 2 : 3
+  }
+  return [...known.values()].flat()
+}

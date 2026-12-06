@@ -8,7 +8,7 @@ import { addItem, removeItem, setText } from '../workflows/fieldEdits'
 import { type Edit, type Path, whyNotEditable } from '../workflows/yamlEdit'
 import { useFieldEdits } from './useFieldEdits'
 
-/** The file's text as you have it, the way to change it, and the error of the open Step. */
+/** The file's text as you have it, the way to change it, and the error the open panel is about. */
 export type Source = {
   text: string
   change: (text: string) => void
@@ -132,6 +132,11 @@ export function FieldError({ id, source }: { id?: string; source: Source }) {
       {source.error?.message}
     </small>
   )
+}
+
+/** The file's error, where the field at `path` is the one to show it. */
+export function ErrorAt({ source, path }: { source: Source; path: Path }) {
+  return errorAt(source.error, path) && <FieldError source={source} />
 }
 
 export function FieldProblem({ reason }: { reason: string | null }) {
