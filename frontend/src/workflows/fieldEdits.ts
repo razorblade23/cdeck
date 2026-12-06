@@ -36,3 +36,29 @@ export function typed(held: Typing | null, text: string, edit: Edit): Typing {
     ? { before, made: result.text, reason: null }
     : { before, made: text, reason: result.reason }
 }
+
+/** Where a name stands while it is typed: as `Typing`, with the name it had and has now. */
+export type Naming = Typing & { from: string; name: string }
+
+/**
+ * What a keystroke in the field of the name of something, now `name`, makes of `text`: the name is
+ * written as it stands, so that none is lost by closing the field. Each keystroke renames from what
+ * was there before you began, so that a name that passes through another's takes nothing from it.
+ * Where it can't be written, the file keeps the name it had. `rename` gives the edits, or why the
+ * name won't do.
+ */
+export function typedName(
+  held: Naming | null,
+  text: string,
+  name: string,
+  draft: string,
+  rename: (before: string, from: string, to: string) => Edit[] | string,
+): Naming {
+  const { before, from } = held?.made === text ? held : { before: text, from: name }
+  const edits = draft === from ? [] : rename(before, from, draft)
+  const result =
+    typeof edits === 'string' ? { text: null, reason: edits } : editYaml(before, ...edits)
+  return result.reason === null
+    ? { before, from, made: result.text, name: draft, reason: null }
+    : { before, from, made: before, name: from, reason: result.reason }
+}

@@ -396,12 +396,22 @@ function listItem(value: Value, indent: number): string {
 
 // The changes.
 
+/**
+ * Splice in what has been written. The empty lines a `|+` block ends with are all those up to what
+ * follows it, so where `written` ends with some, they take the place of the ones that stood there.
+ */
+function spliceBlock(text: string, from: number, to: number, written: string): string {
+  let rest = text.slice(to)
+  if (written.endsWith('\n')) rest = rest.replace(/^([^\n]*)(?:\n[ \t]*(?=\n))+/, '$1')
+  return text.slice(0, from) + written + rest
+}
+
 /** Write a value where a key or `-` has none. */
 function fill(text: string, at: number, indent: number, value: Value, flow: boolean): string {
   if (flow) return splice(text, at + 1, at + 1, ` ${inline(value, true)}`)
   const { head, below } = after(value, indent)
   const end = lineEnd(text, at)
-  return splice(splice(text, end, end, below), at + 1, at + 1, head)
+  return splice(spliceBlock(text, end, end, below), at + 1, at + 1, head)
 }
 
 /** Write another value in the place of one that is written. */
@@ -429,11 +439,12 @@ function overwrite(
       type === Scalar.BLOCK_FOLDED,
     )
     const last = end === text.length && asText.endsWith('\n') ? '\n' : ''
-    return splice(text, start, end, header + rest + body + last)
+    return spliceBlock(text, start, end, header + rest + body + last)
   }
   if (!flow && asText?.includes('\n') && canBlock(asText) && !isMap(node) && !isSeq(node)) {
     const { header, body } = block(asText, indent + 2)
-    return splice(text, start, lineEnd(text, end), header + text.slice(end, lineEnd(text, end)) + body)
+    const line = header + text.slice(end, lineEnd(text, end))
+    return spliceBlock(text, start, lineEnd(text, end), line + body)
   }
   const kept = commentsIn(text, start, end)
   const written = splice(text, start, end, inline(value, flow, type))
@@ -460,6 +471,15 @@ function filePlace(holder: CollectionNode, key: string): { index: number; follow
   }
   return { index: holder.items.length, follow: false }
 }
+
+const isComment = (line: string) => line.trim().startsWith('#')
+
+/**
+ * Whether a line is a comment about an item that stands at `indent` below it. One indented further
+ * is not: it ends what is above, as the last line of a block does that begins with `#`.
+ */
+const isCommentAbove = (line: string, indent: number) =>
+  isComment(line) && line.indexOf('#') <= indent
 
 /**
  * Add an item, `key: value` or a value of a list, to a mapping or list that is written. It goes
@@ -494,13 +514,13 @@ function add(
   if (index < count && !follow) {
     let at = lineStart(text, itemStart(holder, index))
     // Comment lines above an item are about it, so the new one goes above them.
-    while (at > 0 && text.slice(lineStart(text, at - 1), at).trim().startsWith('#')) {
+    while (at > 0 && isCommentAbove(text.slice(lineStart(text, at - 1), at - 1), indent)) {
       at = lineStart(text, at - 1)
     }
     return splice(text, at, at, `${written}\n`)
   }
   const at = lineEnd(text, itemEnd(text, holder, (follow ? index : count) - 1))
-  return splice(text, at, at, `\n${written}`)
+  return spliceBlock(text, at, at, `\n${written}`)
 }
 
 /** Whether a collection is an empty `[]` or `{}` that can be written as a block where it is. */
@@ -527,12 +547,12 @@ function unfold(
   const lines = [...commentsIn(text, open, close), written(indent)]
     .map((line) => `\n${' '.repeat(indent)}${line}`)
     .join('')
-  if (alone) return splice(text, lineStart(text, open), close, lines.slice(1))
+  if (alone) return spliceBlock(text, lineStart(text, open), close, lines.slice(1))
   let from = open
   while (text[from - 1] === ' ') from--
   const cleared = splice(text, from, close, '')
   const end = lineEnd(cleared, from)
-  return splice(cleared, end, end, lines)
+  return spliceBlock(cleared, end, end, lines)
 }
 
 /** Take an item out of its mapping or list, keeping the comments that were with it. */
@@ -596,12 +616,10 @@ function itemLines(text: string, holder: CollectionNode, index: number): [number
   const dash = itemStart(holder, index)
   if (!beginsLine(text, dash)) throw new Refused(UNSAFE)
   const indent = column(text, dash)
-  const isComment = (line: string) => line.trim().startsWith('#')
   let from = lineStart(text, dash)
   while (from > 0) {
     const above = lineStart(text, from - 1)
-    const line = text.slice(above, from - 1)
-    if (!isComment(line) || line.indexOf('#') > indent) break
+    if (!isCommentAbove(text.slice(above, from - 1), indent)) break
     from = above
   }
   let to = lineEnd(text, itemEnd(text, holder, index))

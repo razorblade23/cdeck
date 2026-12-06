@@ -218,7 +218,7 @@ Typing `{{` in a prompt, a message or an Issue step's comment lists below the bo
 - **Grants** are ticked from those the file's `grants` defines. A Grant the Step names but the file doesn't define is marked, and can be unticked. Grants are defined in [Settings and Grants](#editing-settings-and-grants).
 - **Output fields** write the Step's `output`, a JSON Schema, for you. Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values. **Add field** adds a required text field to be renamed.
   - Anything else in the schema, such as a `description` or what a list holds, is kept as written. Changing a choice to another type removes its values (`enum`). A schema of a type not listed shows as **Other**.
-  - A new name is written when you leave the name box or press Enter. The Step's `fails_on` and `ask` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit.
+  - A name is written as you type it. The Step's `fails_on` and `ask` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit. While what is in the box can't be the name (empty, another field's, or only digits), the file keeps the name the field had, and the box says so.
   - Removing a field leaves `fails_on` and `ask` as they are, so untick what named it.
 - **Limits** are minutes, cost in USD and turns. Text that is not a number is not written.
 - **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step. For a field of another type you write the values.
@@ -255,7 +255,7 @@ Typing `{{` in a prompt, a message or an Issue step's comment lists below the bo
 - A key the file didn't have is put where the [format](spec.md#workflow-files-adr-0014) lists it, so a new name or Trigger doesn't land below the Steps.
 - Emptying the name or description removes the key, as does emptying the command timeout, removing a Grant's last domain or read path, or unticking web tools or Unix sockets. Enabling a Trigger removes `enabled: false`. Removing the last Grant removes `grants`.
 - A command timeout that isn't a number stays in its field and out of the file.
-- A Grant is renamed as you leave its name field or press Enter. A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
+- A Grant is renamed as you type its name. While what is in the box can't be the name, the file keeps the name the Grant had, and the box says so. A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
 - Renaming or removing a Grant leaves the Steps that name it as they are. The check then says the file is invalid until you change them: an Agent step's Grants are [ticked in the tree](#an-agent-steps-fields).
 - A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view. The same goes for what an anchor or alias has a part in.
 
@@ -283,10 +283,11 @@ The panels show it at the field too, down to the item of a list or the case of a
 cdeck compares the file on disk with what you save, and asks you to confirm a save that:
 
 - adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets or a longer command timeout (giving a command timeout where there was none counts);
+- takes from a Grant a command timeout of less than 10 minutes. Without one, Claude Code gives a command 2 minutes unless the Agent asks for longer, and lets it ask for up to 10;
 - makes an Agent step name a Grant it did not before, a Step with a new id included;
 - adds a Trigger, switched on or off, switches one on or gives it another label. A change of case only is not another label.
 
-Narrowing or removing is not asked about, and neither are changes to a Step's limits or to `changes_files`, or to anything else in the file.
+Other narrowing or removing is not asked about, and neither are changes to a Step's limits or to `changes_files`, or to anything else in the file.
 
 Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question. With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual. A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
 

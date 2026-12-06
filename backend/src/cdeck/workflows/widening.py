@@ -11,6 +11,10 @@ from cdeck.workflows import files, triggers
 
 _SWITCHES = (("web_tools", "web tools"), ("unix_sockets", "Unix sockets"))
 
+# How long Claude Code lets the Agent give a command where no Grant says: BASH_MAX_TIMEOUT_MS,
+# which its adapter sets, with the default timeout, only for a Grant's command timeout.
+_UNGRANTED_MINUTES = 10
+
 
 def widenings(before: Mapping[str, Any] | None, text: str) -> list[str]:
     """Each way the text widens `before`, in words for the user.
@@ -73,6 +77,11 @@ def _grant_changes(before: Mapping, after: Mapping) -> Iterator[str]:
         # Without one the Agent's own default holds, so giving one counts as a longer one.
         if new.minutes is not None and (old.minutes is None or new.minutes > old.minutes):
             yield f"Grant {name!r} gets a longer command timeout: {_minutes(new.minutes)}."
+        if new.minutes is None and old.minutes is not None and old.minutes < _UNGRANTED_MINUTES:
+            yield (
+                f"Grant {name!r} loses its command timeout of {_minutes(old.minutes)}, so a "
+                f"command may run longer: up to {_minutes(_UNGRANTED_MINUTES)}."
+            )
 
 
 def _minutes(minutes: float) -> str:

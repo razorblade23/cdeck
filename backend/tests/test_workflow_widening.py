@@ -126,6 +126,30 @@ def test_a_command_timeout_where_there_was_none_is_a_longer_one(
     ]
 
 
+# Without a command timeout Claude Code lets a command run for up to ten minutes.
+@pytest.mark.parametrize(("minutes", "said"), [(1, "1 minute"), (9.5, "9.5 minutes")])
+def test_removing_a_short_command_timeout_is_refused_until_confirmed(
+    client: TestClient, workflows: Path, minutes: float, said: str
+):
+    before = workflow(grants=f"{{g: {{command_minutes: {minutes}}}}}")
+    after = workflow(grants="{g: {}}")
+
+    assert asked(client, workflows, before, after) == [
+        f"Grant 'g' loses its command timeout of {said}, so a command may run longer: "
+        "up to 10 minutes."
+    ]
+    written_unasked(client, workflows, before, after, confirm_widening=True)
+
+
+@pytest.mark.parametrize("minutes", [10, 30])
+def test_removing_a_command_timeout_of_ten_minutes_or_more_is_not_asked_about(
+    client: TestClient, workflows: Path, minutes: int
+):
+    before = workflow(grants=f"{{g: {{command_minutes: {minutes}}}}}")
+
+    written_unasked(client, workflows, before, workflow(grants="{g: {}}"))
+
+
 GRANTS = "{g: {web_tools: true}, h: {unix_sockets: true}}"
 
 

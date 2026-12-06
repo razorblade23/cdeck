@@ -197,6 +197,21 @@ export function addOutputField(text: string, path: Path): Edit[] {
   ]
 }
 
+/** Why an output field can't be called `name`, or null where it may be. */
+function outputNameProblem(name: string): string | null {
+  if (name === '') return 'An output field needs a name.'
+  // Such a key is listed before the others, so the field would move as it is typed.
+  return /^\d+$/.test(name) ? "An output field's name isn't only digits." : null
+}
+
+/** The edits that give a field the name as it stands in its box, or why it can't have it. */
+export const nameOutputField = (
+  text: string,
+  path: Path,
+  from: string,
+  to: string,
+): Edit[] | string => outputNameProblem(to) ?? renameOutputField(text, path, from, to)
+
 /** Rename a field, in `required`, `fails_on` and `ask` too. */
 export function renameOutputField(text: string, path: Path, from: string, to: string): Edit[] {
   if (to === '' || to === from) return []

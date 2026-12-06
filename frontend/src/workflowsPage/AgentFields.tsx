@@ -10,11 +10,11 @@ import {
   type FieldType,
   type Limit,
   LIMITS,
+  nameOutputField,
   type OutputField,
   readAgent,
   removeOutputField,
   removeValue,
-  renameOutputField,
   setChangesFiles,
   setFieldType,
   setLimit,
@@ -28,7 +28,7 @@ import { errorAt } from '../workflows/errorPlace'
 import { type Path, whyNotEditable } from '../workflows/yamlEdit'
 import { ErrorAt, FieldError, FieldProblem, ListField, type Source, TextField } from './fields'
 import type { Props } from './stepFields'
-import { useFieldEdits } from './useFieldEdits'
+import { useFieldEdits, useNameField } from './useFieldEdits'
 
 const TYPE_NAMES: Record<FieldType, string> = {
   string: 'Text',
@@ -193,13 +193,9 @@ function OutputFieldRow({
 }) {
   const at = [...path, 'output', 'properties', field.name]
   const { edits, disabled, problem } = useControl(source, at)
-  // The name is written when you leave it: half typed, it could be another field's.
-  const [name, setName] = useState<string | null>(null)
-  const rename = () => {
-    if (name === null) return
-    edits.make(...renameOutputField(source.text, path, field.name, name))
-    setName(null)
-  }
+  const name = useNameField(source, field.name, (before, from, to) =>
+    nameOutputField(before, path, from, to),
+  )
   const label = `Field ${number}`
   return (
     <div className="run-stack side-panel-group">
@@ -208,14 +204,12 @@ function OutputFieldRow({
         aria-label={`${label} name`}
         autoCapitalize="off"
         autoComplete="off"
-        value={name ?? field.name}
+        value={name.value}
         readOnly={disabled}
-        onChange={(e) => setName(e.target.value)}
-        onBlur={rename}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') rename()
-        }}
+        onChange={(e) => name.type(e.target.value)}
+        onBlur={name.done}
       />
+      <FieldProblem reason={name.reason} />
       <select
         aria-label={`${label} type`}
         value={field.type ?? ''}

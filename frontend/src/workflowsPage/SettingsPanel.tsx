@@ -16,7 +16,7 @@ import { type Path, whyNotEditable } from '../workflows/yamlEdit'
 import { ChoicesField, FlagField } from './choiceFields'
 import { ErrorAt, FieldProblem, ListField, type Source, TextField } from './fields'
 import { SidePanel } from './SidePanel'
-import { useFieldEdits } from './useFieldEdits'
+import { useFieldEdits, useNameField } from './useFieldEdits'
 
 export function SettingsPanel({ source, onClose }: { source: Source; onClose: () => void }) {
   const { name, description, projects, trigger, grants } = readSettings(source.text)
@@ -170,7 +170,7 @@ function GrantFields({
       <legend>
         <code>{grant.name}</code>
       </legend>
-      <GrantName key={grant.name} source={source} name={grant.name} names={names} />
+      <GrantName source={source} name={grant.name} names={names} />
       <ListField
         source={source}
         path={[...path, 'domains']}
@@ -220,25 +220,19 @@ function GrantFields({
   )
 }
 
-/** A Grant is renamed once you leave the field or press Enter, not at every keystroke. */
+/** A Grant's name, which is written as you type it. */
 function GrantName({ source, name, names }: { source: Source; name: string; names: string[] }) {
   const id = useId()
-  const edits = useFieldEdits(source)
-  const [draft, setDraft] = useState(name)
-  const [problem, setProblem] = useState<string | null>(null)
+  const field = useNameField(
+    source,
+    name,
+    (_, from, to) =>
+      grantNameProblem(
+        to,
+        names.filter((other) => other !== name),
+      ) ?? [renameGrant(from, to)],
+  )
   const blocked = whyNotEditable(source.text, ['grants', name])
-
-  const rename = () => {
-    const found =
-      draft === name
-        ? null
-        : grantNameProblem(
-            draft,
-            names.filter((other) => other !== name),
-          )
-    setProblem(found)
-    if (found === null && draft !== name) edits.make(renameGrant(name, draft))
-  }
 
   return (
     <div className="run-stack">
@@ -248,16 +242,13 @@ function GrantName({ source, name, names }: { source: Source; name: string; name
         type="text"
         autoCapitalize="off"
         autoCorrect="off"
-        value={draft}
+        value={field.value}
         readOnly={source.readOnly || blocked !== null}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={rename}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') rename()
-        }}
+        onChange={(e) => field.type(e.target.value)}
+        onBlur={field.done}
       />
       <small className="muted">Steps that name it are not changed.</small>
-      <FieldProblem reason={blocked ?? problem ?? edits.reason} />
+      <FieldProblem reason={blocked ?? field.reason} />
     </div>
   )
 }
