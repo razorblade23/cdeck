@@ -9,6 +9,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,9 @@ FAILURE_TEXT = {
     "sub_issues_not_linked": (
         "A Sync did not show every Issue the step created as an open Linked Task."
     ),
+    "children_not_listed": "The step it hands over has no list of Tasks that were created.",
+    "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
+    "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
     "worktree_failed": "The Task's Worktree could not be made or used.",
     "refs_changed": "A branch or tag other than the Task's branch changed while the step ran.",
@@ -775,6 +779,8 @@ class Runs:
             if run is None:
                 return False
             if (pending := self._running_issue_step(db, run_id)) is not None:
+                if pending.type == "delegate":
+                    return self._carry_out_delegate_step(db, run, pending)
                 return self._carry_out_issue_step(db, run, pending)
             if attempt is None and (waiting := self._waiting_step(db, run)) is not None:
                 return self._start_waiting(db, run, waiting)
@@ -1013,7 +1019,9 @@ class Runs:
 
     def _running_issue_step(self, db: Session, run_id: int) -> Step | None:
         query = select(Step).where(
-            Step.run_id == run_id, Step.type == "issue", Step.state == "running"
+            Step.run_id == run_id,
+            col(Step.type).in_(("issue", "delegate")),
+            Step.state == "running",
         )
         return db.exec(query).first()
 
@@ -1050,8 +1058,8 @@ class Runs:
             else:
                 break
         db.flush()
-        if definition["type"] == "issue":
-            return  # written to GitHub when the Run is next looked at, with no transaction open
+        if definition["type"] in ("issue", "delegate"):
+            return  # carried out when the Run is next looked at, with no transaction open
         self._launch(db, run, task, step, definition, steps, 1, {}, continuing=continuing)
 
     def _launch(
@@ -1506,6 +1514,193 @@ class Runs:
             self._sync(project.id)
         return True
 
+    # --- Delegate steps (ADR-0024) -----------------------------------------------------------
+
+    def _carry_out_delegate_step(self, db: Session, run: Run, step: Step) -> bool:
+        """Begin a Child Run on each Task the creating step made, then carry the Run on, or fail
+        the step. Whether anything changed.
+
+        The Answer at the Gate the step names is the Approval of every Child Run. Nothing begins
+        unless every Child Run can, so a Retry of a failed step begins them all, once.
+        """
+        definition = _definition(run, step.key)
+        task = db.get(Task, run.task_id)
+        project = db.get(Project, task.project_id) if task else None
+        repo = project.github_repo if project else None
+        failure: tuple[str, str | None] | None = None
+        plan: _Delegation | None = None
+        issues: dict[int, Any] = {}
+        try:
+            plan = self._plan_delegation(db, run, definition)
+        except _BadDelegation as error:
+            failure = (error.reason, str(error))
+        if failure is None:
+            assert plan is not None
+            if repo is None or self._github is None:
+                failure = ("issue_not_writable", None)
+            else:
+                numbers = [child.issue_number for child in plan.children]
+                db.commit()  # no transaction stays open while GitHub is read
+                try:
+                    issues = {i.number: i for i in self._github.snapshot(repo, numbers).open_issues}
+                except GitHubError as error:
+                    failure = ("github_failed", str(error))
+        lock_out_other_changes(db)
+        self._forget_notifications()
+        db.refresh(run)
+        db.refresh(step)
+        if run.state not in ("queued", "running") or step.state != "running":
+            return False
+        if failure is None:
+            try:  # as the database is now, which a request may have changed meanwhile
+                plan = self._plan_delegation(db, run, definition)
+            except _BadDelegation as error:
+                failure = (error.reason, str(error))
+        child_ids: list[int] = []
+        if failure is None:
+            assert plan is not None
+            gone = [c.issue_number for c in plan.children if c.issue_number not in issues]
+            if gone:
+                failure = ("child_task_unavailable", f"Issue #{gone[0]} is not open.")
+        if failure is not None:
+            self._fail_step(run, step, *failure)
+        else:
+            assert plan is not None
+            child_ids = self._begin_child_runs(db, run, step, plan, issues)
+            step.state, step.finished_at = "succeeded", utcnow()
+            step.output = {
+                "runs": [
+                    {"index": c.index, "task_id": c.task_id, "run_id": child_ids[n]}
+                    for n, c in enumerate(plan.children)
+                ]
+            }
+            self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
+        for child_id in child_ids:  # one that waited only for its Worktree can start now
+            self._try_to_start(db, child_id)
+        return True
+
+    def _plan_delegation(self, db: Session, run: Run, definition: dict[str, Any]) -> "_Delegation":
+        """What the Delegate step is to begin, as the database has it now, with everything that
+        can be checked without GitHub checked. Raises `_BadDelegation` where a Child Run can't be
+        begun, naming why.
+        """
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+        )
+        by_key = {s.key: s for s in steps if s.state == "succeeded"}
+        creating, gate = by_key.get(definition["tasks"]), by_key.get(definition["approved_by"])
+        listed = (creating.output or {}).get("items") if creating else None
+        if creating is None or gate is None or not isinstance(listed, list):
+            raise _BadDelegation("children_not_listed", "No Task was created by that step.")
+        try:
+            items = _planned_items(_definition(run, creating.key)["create"], values_of(run, steps))
+        except _BadList as error:
+            raise _BadDelegation(error.reason, str(error)) from error
+        task = get_task(db, run.task_id)
+        project = get_project(db, task.project_id)
+        name = definition["workflow"]
+        workflow = files.read(name, project_names(db), self._read_paths)
+        if workflow is None:
+            raise _BadDelegation("child_workflow_unusable", f"There is no Workflow {name!r}.")
+        if workflow.error is not None:
+            raise _BadDelegation(
+                "child_workflow_unusable", f"Workflow {name!r} is not valid: {workflow.error}"
+            )
+        if not workflow.names_project(project.name):
+            raise _BadDelegation(
+                "child_workflow_unusable",
+                f"Workflow {name!r} does not name Project {project.name!r}.",
+            )
+        assert workflow.document is not None
+        if files.has_delegate_step(workflow.document):
+            raise _BadDelegation(
+                "child_workflow_unusable",
+                f"Workflow {name!r} has a Delegate step, and a Child Run may not delegate.",
+            )
+        busy = unfinished_task_ids(db)
+        marker = _comment_marker(run, creating.key)
+        children = []
+        for made in listed:
+            index, number = made["index"], made["issue_number"]
+            child_task = db.get(Task, made["task_id"])
+            if (
+                child_task is None
+                or child_task.project_id != project.id
+                or child_task.issue_number != number
+                or child_task.issue_state != "open"
+            ):
+                raise _BadDelegation(
+                    "child_task_unavailable", f"Issue #{number} is not an open Linked Task."
+                )
+            if child_task.column == "done" or child_task.id in busy:
+                raise _BadDelegation(
+                    "child_task_unavailable",
+                    f"Issue #{number} is in Done or already has an unfinished Run.",
+                )
+            if (reason := unusable_reason(workflow, child_task, project)) is not None:
+                raise _BadDelegation("child_workflow_unusable", f"For #{number}: {reason}")
+            title, text = items[index]
+            body = _sub_issue_body(
+                text, run.id, run.issue_number or 0, marker.replace(" -->", f" item={index} -->")
+            )
+            children.append(_ChildPlan(index, child_task.id, number, title, body))
+        return _Delegation(workflow, gate, children)
+
+    def _begin_child_runs(
+        self, db: Session, run: Run, step: Step, plan: "_Delegation", issues: dict[int, Any]
+    ) -> list[int]:
+        """Begin one Child Run for each child of the plan, in list order, each holding the text
+        cdeck wrote and the Answer at the Gate. A Child Run's Task whose Issue has been changed
+        since is left a note, and the Child Run begins all the same. Returns their ids.
+        """
+        assert plan.workflow.document is not None
+        answer = (plan.gate.output or {}).get("answer")
+        ids = []
+        for child in plan.children:
+            task = get_task(db, child.task_id)
+            issue = issues[child.issue_number]
+            started = Run(
+                task_id=task.id,
+                workflow_id=plan.workflow.id,
+                workflow_name=plan.workflow.name,
+                workflow=plan.workflow.document,
+                task_title=child.title,
+                issue_number=child.issue_number,
+                issue_url=issue.url,
+                issue_title=child.title,
+                issue_body=child.body,
+                issue_comments=[],
+                parent_run_id=run.id,
+                parent_step_key=step.key,
+                approved_by_gate=plan.gate.key,
+                approved_answer=answer,
+                approved_at=plan.gate.finished_at,
+            )
+            db.add(started)
+            db.flush()
+            assert started.id is not None
+            ids.append(started.id)
+            if (_plain(issue.title), _plain(issue.body)) != (
+                _plain(child.title),
+                _plain(child.body),
+            ):
+                db.add(
+                    TriggerNote(
+                        task_id=task.id,
+                        workflow_name=plan.workflow.name,
+                        label="",
+                        reason="issue_changed",
+                        message=(
+                            f"The Issue was changed after cdeck wrote it. The Run {started.id} "
+                            "holds the text cdeck wrote, not the Issue as it is now."
+                        ),
+                    )
+                )
+            self._begin_next(db, started, task)
+        return ids
+
     def _linked_results(self, project_id: int, numbers: list[int]) -> list[dict[str, int]]:
         """Each of these Issues that is the open Linked Task of the Project, as its place in the
         list, its Issue number and its Task, in the order of the list.
@@ -1645,6 +1840,78 @@ class _RunEnded(Exception):
     """The Run was ended (by a Cancel) while its Issue step was about to write."""
 
 
+class _BadDelegation(Exception):
+    """A Delegate step can't begin its Child Runs: `reason` is a code."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class _ChildPlan:
+    index: int  # in the list
+    task_id: int
+    issue_number: int
+    title: str  # as cdeck wrote it
+    body: str
+
+
+@dataclass(frozen=True)
+class _Delegation:
+    workflow: files.WorkflowFile
+    gate: Step  # the Gate whose Answer approves each Child Run
+    children: list[_ChildPlan]
+
+
+def _plain(text: str | None) -> str:
+    """Text as GitHub keeps it, whatever its line ends or trailing space, for telling whether an
+    Issue is still as cdeck wrote it.
+    """
+    return (text or "").replace("\r\n", "\n").strip()
+
+
+@dataclass(frozen=True)
+class Delegation:
+    """What a Gate that a Delegate step names shows besides its message (ADR-0024): the Workflow
+    the Child Runs will carry out, and the list as it will be written, or why it can't be.
+    """
+
+    workflow_id: str
+    workflow_name: str
+    items: list[tuple[str, str]]  # title and body of each Issue, as they will be written
+    problem: str | None
+
+
+def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
+    """What cdeck shows at the Gate of the Run with this id for each Delegate step that names it
+    in `approved_by`: none for any other Gate.
+    """
+    found = []
+    for definition in files.walk(run.workflow["steps"]):
+        if definition["type"] != "delegate" or definition["approved_by"] != gate_key:
+            continue
+        creating = _definition(run, definition["tasks"])
+        items: list[tuple[str, str]] = []
+        problem = None
+        try:
+            items = [
+                (title, safe_text(body))
+                for title, body in _planned_items(creating["create"], values_of(run, steps))
+            ]
+        except _BadList as error:
+            problem = str(error)
+        found.append(
+            Delegation(
+                workflow_id=definition["workflow"],
+                workflow_name=files.peek_name(definition["workflow"]),
+                items=items,
+                problem=problem,
+            )
+        )
+    return found
+
+
 def _joined(message: str | None, note: str) -> str | None:
     """The reason a Step failed for, followed by what the checks found, if anything."""
     return " ".join(part for part in (message, note) if part) or None
@@ -1690,12 +1957,19 @@ def _planned_items(create: dict[str, Any], values: dict[str, Any]) -> list[tuple
     return items
 
 
+def safe_text(text: str) -> str:
+    """Text as cdeck writes it to GitHub: without an HTML comment of its own, which could forge a
+    marker, and without an `@` that would notify anybody.
+    """
+    return rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
+
+
 def _sub_issue_body(text: str, run_id: int | None, parent: int, marker: str) -> str:
     """The body of a Sub-issue as created: the item's text with no HTML comment of its own (which
     could forge a marker) and no `@` that would notify anybody, then a visible line saying where
     it came from and the hidden marker.
     """
-    text = rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
+    text = safe_text(text)
     return f"{text}\n\n_Created by cdeck from the Run {run_id} on #{parent}._\n{marker}"
 
 

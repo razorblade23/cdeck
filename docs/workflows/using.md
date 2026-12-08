@@ -30,6 +30,8 @@ A Card shows its Task's latest Run, and pressing the line opens the drawer:
 | Failed | A banner, **Failed** |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
 
+A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's drawer, where they are listed.
+
 ### In the header
 
 **◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. It lists them, with an Asking Run as **Has questions**, and each opens its drawer. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
@@ -98,15 +100,28 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
 
+A Child Run's drawer starts with a link to its Parent Run and says which Answer approved it. A Parent Run's drawer lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
+
 What needs you is pinned at the bottom.
 
 ## Gates and Answers
 
 At a Gate, the bottom of the drawer shows the Gate's message, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
 
+At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, above the buttons, the Workflow the Child Runs will carry out and the Issues as they will be written, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
+
 A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue, or it has been closed.
 
 A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. You can only answer in cdeck, not on GitHub.
+
+## Child Runs
+
+A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks that its creating step made to another Workflow. At the Gate before the creating step you see the list, and your Answer begins one Child Run on each Sub-issue, in the order of the list. The Parent Run goes on once they are Queued.
+
+- The children run one after another, as any Runs do, behind the cap of one Agent step and the Plan threshold. Each shows as Queued, with what it waits for, until its turn.
+- A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
+- Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
+- A failed Child Run is [retried](#a-run-that-failed) like any Run. The Parent Run does not wait for it yet.
 
 ## Asking
 

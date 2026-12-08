@@ -70,14 +70,15 @@
       "required": ["id", "type"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["agent", "condition", "issue", "notify", "gate"] }
+        "type": { "enum": ["agent", "condition", "issue", "notify", "gate", "delegate"] }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
         { "if": { "properties": { "type": { "const": "condition" } } }, "then": { "$ref": "#/$defs/condition" } },
         { "if": { "properties": { "type": { "const": "issue" } } }, "then": { "$ref": "#/$defs/issue" } },
         { "if": { "properties": { "type": { "const": "notify" } } }, "then": { "$ref": "#/$defs/notify" } },
-        { "if": { "properties": { "type": { "const": "gate" } } }, "then": { "$ref": "#/$defs/gate" } }
+        { "if": { "properties": { "type": { "const": "gate" } } }, "then": { "$ref": "#/$defs/gate" } },
+        { "if": { "properties": { "type": { "const": "delegate" } } }, "then": { "$ref": "#/$defs/delegate" } }
       ]
     },
     "agent": {
@@ -204,6 +205,28 @@
       "additionalProperties": false,
       "required": ["message"],
       "properties": { "id": true, "type": true, "message": { "type": "string", "minLength": 1 } }
+    },
+    "delegate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tasks", "workflow", "approved_by"],
+      "properties": {
+        "id": true,
+        "type": true,
+        "tasks": {
+          "$ref": "#/$defs/name",
+          "description": "The id of an earlier Issue step that creates Sub-issues: each becomes a Task that a Child Run begins on."
+        },
+        "workflow": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Workflow each Child Run carries out: its file name without the extension. It may not contain a Delegate step."
+        },
+        "approved_by": {
+          "$ref": "#/$defs/name",
+          "description": "The id of the Gate whose Answer approves the Child Runs. It must lie on every path between the Agent step that makes the list and the creating step."
+        }
+      }
     },
     "gate": {
       "type": "object",

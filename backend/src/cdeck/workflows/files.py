@@ -172,7 +172,7 @@ def check(
     if name_problem:
         return _invalid(file_id, document, name_problem)
     if problem := _schema_problem(document) or _meaning_problem(
-        document, project_names, read_paths
+        file_id, document, project_names, read_paths
     ):
         return _invalid(file_id, document, problem.message, _locate(document, problem.path))
     return WorkflowFile(
@@ -310,7 +310,7 @@ def _where(path: Iterator | Any) -> str:
 
 
 def _meaning_problem(
-    document: dict, project_names: Collection[str], read_paths: ReadPathPolicy
+    file_id: str, document: dict, project_names: Collection[str], read_paths: ReadPathPolicy
 ) -> _Problem | None:
     """What is wrong with a file that the schema allows: names that don't resolve, and paths that
     no Step may be given.
@@ -375,6 +375,11 @@ def _meaning_problem(
         return problem
     for path, step in steps:
         if "create" in step and (problem := _gate_problem(document["steps"], step, path)):
+            return problem
+    for path, step in steps:
+        if step["type"] == "delegate" and (
+            problem := _delegate_problem(file_id, document["steps"], step, path)
+        ):
             return problem
     return None
 
@@ -473,24 +478,138 @@ def _gate_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None
     )
 
 
+def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with a Delegate step: it must name a creating Issue step certain to have run
+    before it, the Gate that approves that step's list, and a Workflow with no Delegate step.
+    """
+    certain = _certain_before(steps, step["id"], set()) or set()
+    by_id = {s["id"]: s for s in walk(steps)}
+    creating = by_id.get(step["tasks"])
+    if creating is None or "create" not in creating or creating["id"] not in certain:
+        return _Problem(
+            f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which must be an Issue step "
+            "with `create` that comes before it.",
+            (*path, "tasks"),
+        )
+    gate = by_id.get(step["approved_by"])
+    source = creating["create"]["from"].split(".", 1)[0]
+    arrivals: set[str] = set()
+    if gate is not None and gate["type"] == "gate" and gate["id"] in certain:
+        _follow(steps, {"before"}, source, creating["id"], arrivals, step["approved_by"])
+    if gate is None or gate["type"] != "gate" or gate["id"] not in certain or "open" in arrivals:
+        return _Problem(
+            f"Step {step['id']!r}: `approved_by` names {step['approved_by']!r}, which must be a "
+            f"Gate on every path from Step {source!r} to Step {creating['id']!r}, so that the "
+            "Answer approves the list it saw.",
+            (*path, "approved_by"),
+        )
+    if _delegates(file_id, step["workflow"]):
+        return _Problem(
+            f"Step {step['id']!r}: `workflow` names {step['workflow']!r}, which has a Delegate "
+            "step. A Child Run may not delegate.",
+            (*path, "workflow"),
+        )
+    return None
+
+
+def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str] | None:
+    """The ids of the Steps certain to have run before the `target` Step, or None if it is not
+    among `steps`. Nothing in the branches of a Condition is certain after it.
+    """
+    known = set(known)
+    for step in steps:
+        if step["id"] == target:
+            return known
+        if step["type"] == "condition":
+            for _, branch in _branches(step, ()):
+                if (found := _certain_before(branch, target, known | {step["id"]})) is not None:
+                    return found
+        known.add(step["id"])
+    return None
+
+
+def _delegates(file_id: str, workflow_id: str) -> bool:
+    """Whether the Workflow file with this id, as it is on disk, has a Delegate step. The file
+    being checked is the one with `file_id`, and it has one, which is what is being checked.
+    """
+    if workflow_id == file_id:
+        return True
+    if not _ID.fullmatch(workflow_id):
+        return False
+    for extension in EXTENSIONS:
+        path = workflows_directory() / f"{workflow_id}{extension}"
+        if path.is_file():
+            try:
+                document, problem = load(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                return False
+            return problem is None and has_delegate_step(document)
+    return False
+
+
+def peek_name(workflow_id: str) -> str:
+    """The name the Workflow file with this id gives itself, as it is on disk, without checking
+    the file; its id where it has none that can be read.
+    """
+    if _ID.fullmatch(workflow_id):
+        for extension in EXTENSIONS:
+            path = workflows_directory() / f"{workflow_id}{extension}"
+            if path.is_file():
+                try:
+                    document, problem = load(path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError):
+                    break
+                name = document.get("name") if isinstance(document, dict) else None
+                if problem is None and isinstance(name, str) and name:
+                    return name
+                break
+    return workflow_id
+
+
+def has_delegate_step(document: Any) -> bool:
+    """Whether a Workflow document, which may not be valid, has a Delegate step anywhere."""
+    return _any_delegate(document.get("steps") if isinstance(document, dict) else None)
+
+
+def _any_delegate(steps: Any) -> bool:
+    if not isinstance(steps, list):
+        return False
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        if step.get("type") == "delegate":
+            return True
+        cases = step.get("cases")
+        branches = [*cases.values()] if isinstance(cases, dict) else []
+        if any(_any_delegate(branch) for branch in (*branches, step.get("otherwise"))):
+            return True
+    return False
+
+
 def _follow(
-    steps: list[dict], states: set[str], source: str, target: str, arrivals: set[str]
+    steps: list[dict],
+    states: set[str],
+    source: str,
+    target: str,
+    arrivals: set[str],
+    gate: str | None = None,
 ) -> set[str]:
     """Follow the Steps in the order a Run reaches them, from the `states` ahead of them, each
     `before` the `source` Step, `open` after it with no Gate since, or `gated`. The states in which
-    the `target` Step is reached are added to `arrivals`. Returns the states after the Steps.
+    the `target` Step is reached are added to `arrivals`. Returns the states after the Steps. Any
+    Gate closes a path, or only the one with the id `gate` where that is given.
     """
     for step in steps:
         if step["id"] == target:
             arrivals |= states
         if step["id"] == source:
             states = {"open"}
-        elif step["type"] == "gate":
+        elif step["type"] == "gate" and gate in (None, step["id"]):
             states = {"gated" if state == "open" else state for state in states}
         elif step["type"] == "condition":
             after: set[str] = set()
             for branch in (*step["cases"].values(), step["otherwise"]):
-                after |= _follow(branch, set(states), source, target, arrivals)
+                after |= _follow(branch, set(states), source, target, arrivals, gate)
             states = after
     return states
 

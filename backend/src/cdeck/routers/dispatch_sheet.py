@@ -1,5 +1,6 @@
 """What the Dispatch sheet and the Card show of Runs, beyond what the Runs themselves hold."""
 
+from collections import Counter
 from datetime import datetime
 
 from fastapi import APIRouter
@@ -41,6 +42,9 @@ class RunSummary(BaseModel):
     queued_for: WaitingFor | None
     queued_reset: str | None
     finished_at: datetime | None
+    # Of a Child Run, the Run that began it; and how many Child Runs this Run began (ADR-0024).
+    parent_run_id: int | None
+    child_run_count: int
 
 
 @router.get("/tasks/{task_id}/workflows/{workflow_id}/sheet", response_model=SheetRead)
@@ -86,6 +90,13 @@ def read_run_summaries(project_id: int, session: SessionDep):
         .order_by(col(Run.id))
     )
     latest = {run.task_id: run for run in runs}  # the highest id of each Task wins
+    child_counts = Counter(
+        session.exec(
+            select(Run.parent_run_id).where(
+                col(Run.parent_run_id).in_([run.id for run in latest.values()])
+            )
+        )
+    )
     summaries = []
     for run in latest.values():
         step = session.exec(
@@ -101,6 +112,8 @@ def read_run_summaries(project_id: int, session: SessionDep):
                 queued_for=step.waiting_for if step and run.state == "queued" else None,
                 queued_reset=step.waiting_reset if step and run.state == "queued" else None,
                 finished_at=run.finished_at,
+                parent_run_id=run.parent_run_id,
+                child_run_count=child_counts[run.id],
             )
         )
     return summaries

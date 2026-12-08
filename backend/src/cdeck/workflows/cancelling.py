@@ -59,6 +59,13 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
     db.add(run)
     if by not in (USER, TASK_DELETED):  # a deleted Task has nothing a Notification could open
         db.info.setdefault(NOTIFY_KEY, []).append((run.id, run.task_id))
+    # A Parent Run takes its unfinished Child Runs with it (ADR-0024); a Child Run, cancelled,
+    # leaves its Parent Run as it is.
+    children = db.exec(
+        select(Run).where(Run.parent_run_id == run.id, col(Run.state).in_(UNFINISHED_RUN_STATES))
+    ).all()
+    for child in children:
+        cancel_run(db, child, by)
 
 
 def cancel_unfinished_runs(db: Session, task_id: int, by: str) -> None:
@@ -80,6 +87,12 @@ def delete_runs(db: Session, task_id: int) -> None:
     for run in runs:
         if run.state in UNFINISHED_RUN_STATES:
             cancel_run(db, run, TASK_DELETED)
+    # A Run's id is given out again, so a Child Run must not keep the id of a Parent Run gone.
+    for child in db.exec(
+        select(Run).where(col(Run.parent_run_id).in_([run.id for run in runs]))
+    ).all():
+        child.parent_run_id = None
+        db.add(child)
     for run in runs:
         steps = db.exec(select(Step.id).where(Step.run_id == run.id)).all()
         attempts = db.exec(select(Attempt).where(col(Attempt.step_id).in_(steps))).all()

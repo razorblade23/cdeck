@@ -33,7 +33,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 ### Steps
 
-A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`, `notify` or `gate`.
+A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`, `notify`, `gate` or `delegate`.
 
 - **agent:** optional `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits` of `minutes`, `usd` and `turns`, by default 30 minutes, 5 USD and no turn limit. A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself. It may declare [`ask`](#asking-adr-0021).
 - **condition:** `value:` names one earlier value, matched exactly against `cases:`, with a required `otherwise` (it may be empty). No expressions. After a branch the Run carries on with what follows the Condition. There are no jumps and no `end`.
@@ -41,6 +41,7 @@ A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`
   Instead of those, an issue step may **create** a list as Sub-issues (see [Creating Sub-issues](#creating-sub-issues-adr-0023)).
 - **notify:** sends its message, naming the Task.
 - **gate:** `message` and `answers` (at least one, no default), both required. Later Steps read `{{ <gate>.answer }}` and `{{ <gate>.note }}` (ADR-0016).
+- **delegate:** `tasks`, `workflow` and `approved_by`, all required. Begins a Child Run on each Task a creating Issue step made (see [Delegating](#delegating-adr-0024)).
 
 ### Creating Sub-issues (ADR-0023)
 
@@ -60,7 +61,30 @@ An Issue step may create the items of an approved list as Sub-issues of the Run'
 - The labels are recorded as cdeck's own before they are written, so they never fire a Trigger (ADR-0018).
 - After creating, cdeck runs a Sync. The step succeeds only when every Issue it created is an open Linked Task. Otherwise it fails (`sub_issues_not_linked`).
 - A failure part-way leaves what was created: nothing is undone. Retrying so as to create only what is missing, the check that the repo supports Sub-issues and dependencies, and a blocker between items are not built yet ([#331](https://github.com/razorblade23/cdeck/issues/331)).
-- The step's result lists the items in order, each with its place in the list (`index`), its `issue_number` and its Task (`task_id`). You Dispatch a Run on each Sub-issue's Task by hand.
+- The step's result lists the items in order, each with its place in the list (`index`), its `issue_number` and its Task (`task_id`). You Dispatch a Run on each Sub-issue's Task by hand, or a [Delegate step](#delegating-adr-0024) begins them from the same Answer.
+
+### Delegating (ADR-0024)
+
+A Delegate step begins a **Child Run** of another Workflow on each Task that a creating Issue step made. The Run that has the Delegate step is their **Parent Run**.
+
+```yaml
+- id: hand
+  type: delegate
+  tasks: make            # the id of the creating Issue step
+  workflow: implement    # a Workflow file's name without its extension
+  approved_by: ok        # the id of the Gate whose Answer approves it
+```
+
+- `tasks` must name an Issue step with `create` that comes before the Delegate step on every path.
+- `approved_by` must name a Gate that lies on every path from the Agent step that makes the list to the creating step, so that the Answer is to the list that was written. Any other Step, or a Gate before the list was made or after it was written, makes the file invalid.
+- The child Workflow may not contain a Delegate step: there is no nesting. A file whose `workflow` names a file that has one, or names itself, is invalid where the file can be read. It is checked again when the step runs, when the file may have changed.
+- **Approval.** Your Answer at the `approved_by` Gate is the Approval of every Child Run, as your Dispatch is for any Run (ADR-0013). Each Child Run records the Gate, the Answer and when it was given, and its Parent Run. Nothing else the Parent Run does begins a Run, and labels chain nothing.
+- **At that Gate cdeck itself shows** the child Workflow and the list as it will be written (titles and bodies without HTML comments, with no `@` that notifies). The Gate's message is not checked and needn't say it.
+- When the step runs it fails, with nothing begun, if the named Workflow can't be read, is invalid, doesn't name the Project or has a Delegate step (`child_workflow_unusable`), or if a Task it names is no longer an open Linked Task, is in Done or already has an unfinished Run (`child_task_unavailable`). Retry runs it again.
+- **Text.** A Child Run holds the title and body that cdeck wrote, in the same form the Issue was created with, and no Comments. If the Issue was edited since, the Child Run still begins, and a note on the child Task's Card (`GET /api/tasks/{id}/trigger-notes`, reason `issue_changed`) says so until you dismiss it.
+- **Order.** Child Runs begin in the order of the list, each as any Run does: behind the cap of one Agent step and the Plan threshold, so they run one after another and are Queued meanwhile.
+- The step succeeds once every Child Run has begun. Its result lists them as `runs`, each with its `index`, `task_id` and `run_id`. There is no Join yet: the Parent Run goes straight on, and with nothing after the step it Completes while its children are still Queued ([#338](https://github.com/razorblade23/cdeck/issues/338)). Blockers between items and a branch stacked on a blocker's are also not built yet ([#336](https://github.com/razorblade23/cdeck/issues/336)).
+- **Cancel.** Cancelling a Parent Run cancels its unfinished Child Runs, with the same reason. Cancelling a Child Run leaves its Parent Run going. Deleting the Parent Run's Task cancels the children and leaves them with no Parent Run.
 
 ### Asking (ADR-0021)
 

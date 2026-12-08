@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import assert from "node:assert/strict";
+import { test } from "node:test";
 import {
   acceptOffer,
   answerReply,
@@ -16,6 +16,8 @@ import {
   cardRunLine,
   describeEvent,
   cancelQuestion,
+  cardRunLinks,
+  runLinks,
   cancelledNote,
   isUnfinished,
   failureDock,
@@ -31,568 +33,847 @@ import {
   runStateLabel,
   totalCost,
   type OutlineSource,
-} from './runView.ts'
+} from "./runView.ts";
 
-const summary = (state: string, step_key: string | null = 'triage') => ({
+const summary = (state: string, step_key: string | null = "triage") => ({
   task_id: 1,
   run_id: 7,
-  workflow_name: 'Triage',
+  workflow_name: "Triage",
   state,
   step_key,
   finished_at: null,
-})
+});
 
-test('a Queued or Running Run puts the name of its Step on the Card', () => {
-  for (const state of ['queued', 'running']) {
+test("a Queued or Running Run puts the name of its Step on the Card", () => {
+  for (const state of ["queued", "running"]) {
     assert.deepEqual(cardRunLine(summary(state)), {
       runId: 7,
-      tone: 'active',
-      text: 'triage',
-    })
+      tone: "active",
+      text: "triage",
+    });
   }
-})
+});
 
-test('a Run that has not reached a Step says only that it is Queued', () => {
-  assert.equal(cardRunLine(summary('queued', null))?.text, 'Queued')
-})
+test("a Run that has not reached a Step says only that it is Queued", () => {
+  assert.equal(cardRunLine(summary("queued", null))?.text, "Queued");
+});
 
-test('a Run that ended is a quiet Last Run line', () => {
-  assert.deepEqual(cardRunLine(summary('completed')), {
+test("a Run that ended is a quiet Last Run line", () => {
+  assert.deepEqual(cardRunLine(summary("completed")), {
     runId: 7,
-    tone: 'quiet',
-    text: 'Last Run: Completed',
-  })
-  assert.equal(cardRunLine(summary('cancelled'))?.text, 'Last Run: Cancelled')
-})
+    tone: "quiet",
+    text: "Last Run: Completed",
+  });
+  assert.equal(cardRunLine(summary("cancelled"))?.text, "Last Run: Cancelled");
+});
 
-test('a Failed Run is a red banner and one At a Gate an amber one', () => {
-  assert.equal(cardRunLine(summary('failed'))?.tone, 'failed')
-  assert.equal(cardRunLine(summary('at_gate'))?.tone, 'gate')
-})
+test("a Failed Run is a red banner and one At a Gate an amber one", () => {
+  assert.equal(cardRunLine(summary("failed"))?.tone, "failed");
+  assert.equal(cardRunLine(summary("at_gate"))?.tone, "gate");
+});
 
-test('a Task that has had no Run has no line', () => {
-  assert.equal(cardRunLine(undefined), null)
-})
+test("a Task that has had no Run has no line", () => {
+  assert.equal(cardRunLine(undefined), null);
+});
 
-test('Run states are named as the glossary does', () => {
-  assert.equal(runStateLabel('at_gate'), 'At a Gate')
-  assert.equal(runStateLabel('running'), 'Running')
-})
+test("Run states are named as the glossary does", () => {
+  assert.equal(runStateLabel("at_gate"), "At a Gate");
+  assert.equal(runStateLabel("running"), "Running");
+});
 
-test('durations read in seconds, minutes and hours', () => {
-  assert.equal(formatDuration(1200), '1.2 s')
-  assert.equal(formatDuration(125_000), '2 min 5 s')
-  assert.equal(formatDuration(3_700_000), '1 h 1 min')
-  assert.equal(formatDuration(null), 'unknown')
-})
+test("durations read in seconds, minutes and hours", () => {
+  assert.equal(formatDuration(1200), "1.2 s");
+  assert.equal(formatDuration(125_000), "2 min 5 s");
+  assert.equal(formatDuration(3_700_000), "1 h 1 min");
+  assert.equal(formatDuration(null), "unknown");
+});
 
 const attempt = {
   cost_usd: 0.0123,
   turns: 3,
   duration_ms: 90_000,
   limits: { minutes: 30, usd: 5, turns: null },
-}
+};
 
-test('an Attempt shows its time and spend against its limits, the spend as an estimate', () => {
+test("an Attempt shows its time and spend against its limits, the spend as an estimate", () => {
   assert.deepEqual(attemptFigures(attempt), {
-    time: '1 min 30 s of 30 min',
-    spend: '$0.01 of $5.00 (estimate)',
-    turns: '3 turns',
-    tokens: 'tokens unknown',
-  })
-})
+    time: "1 min 30 s of 30 min",
+    spend: "$0.01 of $5.00 (estimate)",
+    turns: "3 turns",
+    tokens: "tokens unknown",
+  });
+});
 
-test('an Attempt that never reported its cost does not say it cost nothing', () => {
-  const figures = attemptFigures({ ...attempt, cost_usd: null, duration_ms: null })
-  assert.equal(figures.spend, 'unknown of $5.00')
-  assert.equal(figures.time, 'unknown of 30 min')
-})
+test("an Attempt that never reported its cost does not say it cost nothing", () => {
+  const figures = attemptFigures({
+    ...attempt,
+    cost_usd: null,
+    duration_ms: null,
+  });
+  assert.equal(figures.spend, "unknown of $5.00");
+  assert.equal(figures.time, "unknown of 30 min");
+});
 
-test('a turn limit, where there is one, is shown', () => {
-  const figures = attemptFigures({ ...attempt, limits: { ...attempt.limits, turns: 10 } })
-  assert.equal(figures.turns, '3 of 10 turns')
-})
+test("a turn limit, where there is one, is shown", () => {
+  const figures = attemptFigures({
+    ...attempt,
+    limits: { ...attempt.limits, turns: 10 },
+  });
+  assert.equal(figures.turns, "3 of 10 turns");
+});
 
 const steps = (...attempts: [number | null, string?][][]) =>
   attempts.map((of) => ({
-    attempts: of.map(([cost_usd, state = 'succeeded']) => ({ cost_usd, state })),
-  }))
+    attempts: of.map(([cost_usd, state = "succeeded"]) => ({
+      cost_usd,
+      state,
+    })),
+  }));
 
-test('a Run totals the cost of every Attempt of every Step, as an estimate', () => {
-  assert.equal(totalCost(steps([[1, 'failed'], [0.2]], [], [[0.03]])), 'Total cost $1.23 (estimate)')
-})
-
-test('costs are added unrounded and only the total is rounded', () => {
-  assert.equal(totalCost(steps([[0.004], [0.004]])), 'Total cost $0.01 (estimate)')
-})
-
-test('a total over Attempts of unknown cost is a minimum that says how many it leaves out', () => {
+test("a Run totals the cost of every Attempt of every Step, as an estimate", () => {
   assert.equal(
-    totalCost(steps([[1.23], [null, 'failed']])),
+    totalCost(steps([[1, "failed"], [0.2]], [], [[0.03]])),
+    "Total cost $1.23 (estimate)",
+  );
+});
+
+test("costs are added unrounded and only the total is rounded", () => {
+  assert.equal(
+    totalCost(steps([[0.004], [0.004]])),
+    "Total cost $0.01 (estimate)",
+  );
+});
+
+test("a total over Attempts of unknown cost is a minimum that says how many it leaves out", () => {
+  assert.equal(
+    totalCost(steps([[1.23], [null, "failed"]])),
     "At least $1.23 (estimate) · 1 Attempt's cost unknown",
-  )
+  );
   assert.equal(
-    totalCost(steps([[1.23], [null, 'failed'], [null, 'cancelled']])),
+    totalCost(steps([[1.23], [null, "failed"], [null, "cancelled"]])),
     "At least $1.23 (estimate) · 2 Attempts' costs unknown",
-  )
-})
+  );
+});
 
-test('a running Attempt is said to be running, not counted among the unknown costs', () => {
+test("a running Attempt is said to be running, not counted among the unknown costs", () => {
   assert.equal(
-    totalCost(steps([[1.23], [null, 'running']])),
-    'At least $1.23 (estimate) · 1 Attempt still running',
-  )
+    totalCost(steps([[1.23], [null, "running"]])),
+    "At least $1.23 (estimate) · 1 Attempt still running",
+  );
   assert.equal(
-    totalCost(steps([[1.23], [null, 'failed'], [null, 'running']])),
+    totalCost(steps([[1.23], [null, "failed"], [null, "running"]])),
     "At least $1.23 (estimate) · 1 Attempt's cost unknown · 1 Attempt still running",
-  )
-})
+  );
+});
 
-test('a total with no known cost is unknown, whether the Attempts ended or not', () => {
-  assert.equal(totalCost(steps([[null, 'failed']])), 'Total cost unknown')
-  assert.equal(totalCost(steps([[null, 'running']])), 'Total cost unknown')
-})
+test("a total with no known cost is unknown, whether the Attempts ended or not", () => {
+  assert.equal(totalCost(steps([[null, "failed"]])), "Total cost unknown");
+  assert.equal(totalCost(steps([[null, "running"]])), "Total cost unknown");
+});
 
-test('a reported cost of zero is a known cost', () => {
-  assert.equal(totalCost(steps([[0]])), 'Total cost $0.00 (estimate)')
-})
+test("a reported cost of zero is a known cost", () => {
+  assert.equal(totalCost(steps([[0]])), "Total cost $0.00 (estimate)");
+});
 
-test('a Run with no Attempts has no total', () => {
-  assert.equal(totalCost(steps([], [])), null)
-  assert.equal(totalCost([]), null)
-})
+test("a Run with no Attempts has no total", () => {
+  assert.equal(totalCost(steps([], [])), null);
+  assert.equal(totalCost([]), null);
+});
 
-test('log events read as one line each, saying what kind they are', () => {
-  assert.deepEqual(describeEvent({ kind: 'text', text: 'Looking.' }), {
-    kind: 'text',
-    text: 'Looking.',
-  })
-  assert.deepEqual(describeEvent({ kind: 'tool_use', summary: 'Bash ls' }), {
-    kind: 'tool_use',
-    text: 'Bash ls',
-  })
-  assert.deepEqual(describeEvent({ kind: 'tool_result', status: 'error' }), {
-    kind: 'tool_result',
-    text: 'The tool failed.',
-  })
-  assert.deepEqual(describeEvent({ kind: 'permission_denial', summary: 'Bash gh issue' }), {
-    kind: 'permission_denial',
-    text: 'Denied: Bash gh issue',
-  })
-  assert.equal(describeEvent({ kind: 'note', text: 'Claude Code started.' })?.text, 'Claude Code started.')
-})
+test("log events read as one line each, saying what kind they are", () => {
+  assert.deepEqual(describeEvent({ kind: "text", text: "Looking." }), {
+    kind: "text",
+    text: "Looking.",
+  });
+  assert.deepEqual(describeEvent({ kind: "tool_use", summary: "Bash ls" }), {
+    kind: "tool_use",
+    text: "Bash ls",
+  });
+  assert.deepEqual(describeEvent({ kind: "tool_result", status: "error" }), {
+    kind: "tool_result",
+    text: "The tool failed.",
+  });
+  assert.deepEqual(
+    describeEvent({ kind: "permission_denial", summary: "Bash gh issue" }),
+    {
+      kind: "permission_denial",
+      text: "Denied: Bash gh issue",
+    },
+  );
+  assert.equal(
+    describeEvent({ kind: "note", text: "Claude Code started." })?.text,
+    "Claude Code started.",
+  );
+});
 
-test('a usage reading and an event of a kind not known are left out of the log', () => {
-  assert.equal(describeEvent({ kind: 'usage', cost_usd: 1 }), null)
-  assert.equal(describeEvent({ kind: 'from_the_future' }), null)
-})
+test("a usage reading and an event of a kind not known are left out of the log", () => {
+  assert.equal(describeEvent({ kind: "usage", cost_usd: 1 }), null);
+  assert.equal(describeEvent({ kind: "from_the_future" }), null);
+});
 
 const PIPELINE: OutlineSource[] = [
-  { key: 'triage', type: 'agent', detail: null, branches: [] },
+  { key: "triage", type: "agent", detail: null, branches: [] },
   {
-    key: 'route',
-    type: 'condition',
-    detail: 'triage.outcome',
+    key: "route",
+    type: "condition",
+    detail: "triage.outcome",
     branches: [
-      { name: 'go', steps: [{ key: 'ask', type: 'gate', detail: null, branches: [] }] },
-      { name: 'otherwise', steps: [{ key: 'label', type: 'issue', detail: null, branches: [] }] },
+      {
+        name: "go",
+        steps: [{ key: "ask", type: "gate", detail: null, branches: [] }],
+      },
+      {
+        name: "otherwise",
+        steps: [{ key: "label", type: "issue", detail: null, branches: [] }],
+      },
     ],
   },
-  { key: 'after', type: 'agent', detail: null, branches: [] },
-]
+  { key: "after", type: "agent", detail: null, branches: [] },
+];
 
-test('only a Run that has not ended can be Cancelled', () => {
-  for (const state of ['queued', 'running', 'at_gate']) assert.equal(isUnfinished(state), true)
-  for (const state of ['completed', 'failed', 'cancelled']) assert.equal(isUnfinished(state), false)
-})
+test("only a Run that has not ended can be Cancelled", () => {
+  for (const state of ["queued", "running", "at_gate"])
+    assert.equal(isUnfinished(state), true);
+  for (const state of ["completed", "failed", "cancelled"])
+    assert.equal(isUnfinished(state), false);
+});
 
-test('the question before a Cancel names the Workflow and the Task', () => {
-  const question = cancelQuestion({ workflow_name: 'Triage', task_title: 'Fix it' })
-  assert.match(question, /Triage/)
-  assert.match(question, /Fix it/)
-})
+test("the question before a Cancel names the Workflow and the Task", () => {
+  const question = cancelQuestion({
+    workflow_name: "Triage",
+    task_title: "Fix it",
+  });
+  assert.match(question, /Triage/);
+  assert.match(question, /Fix it/);
+});
 
-test('a Cancelled Run says whether the user did it, and a Run not Cancelled says nothing', () => {
-  assert.equal(cancelledNote({ state: 'cancelled', cancelled_by: 'user' }), 'Cancelled by you.')
-  assert.match(cancelledNote({ state: 'cancelled', cancelled_by: 'task_done' }) ?? '', /Done/)
-  assert.equal(cancelledNote({ state: 'cancelled', cancelled_by: null }), 'Cancelled.')
-  assert.equal(cancelledNote({ state: 'failed', cancelled_by: null }), null)
-})
+test("a Cancelled Run says whether the user did it, and a Run not Cancelled says nothing", () => {
+  assert.equal(
+    cancelledNote({ state: "cancelled", cancelled_by: "user" }),
+    "Cancelled by you.",
+  );
+  assert.match(
+    cancelledNote({ state: "cancelled", cancelled_by: "task_done" }) ?? "",
+    /Done/,
+  );
+  assert.equal(
+    cancelledNote({ state: "cancelled", cancelled_by: null }),
+    "Cancelled.",
+  );
+  assert.equal(cancelledNote({ state: "failed", cancelled_by: null }), null);
+});
 
-test('a Step a Condition passed by is not a Step the Run reached', () => {
+test("a Step a Condition passed by is not a Step the Run reached", () => {
   const steps = [
-    { key: 'triage', state: 'succeeded' },
-    { key: 'route', state: 'succeeded' },
-    { key: 'label', state: 'skipped' },
-    { key: 'ask', state: 'running' },
-  ]
+    { key: "triage", state: "succeeded" },
+    { key: "route", state: "succeeded" },
+    { key: "label", state: "skipped" },
+    { key: "ask", state: "running" },
+  ];
   assert.deepEqual(
     reachedSteps(steps).map((s) => s.key),
-    ['triage', 'route', 'ask'],
-  )
-})
+    ["triage", "route", "ask"],
+  );
+});
 
-test('the Steps not reached are those skipped and those the Run never came to, in file order', () => {
+test("the Steps not reached are those skipped and those the Run never came to, in file order", () => {
   const steps = [
-    { key: 'triage', state: 'succeeded' },
-    { key: 'route', state: 'succeeded' },
-    { key: 'label', state: 'skipped' },
-    { key: 'ask', state: 'cancelled' },
-  ]
+    { key: "triage", state: "succeeded" },
+    { key: "route", state: "succeeded" },
+    { key: "label", state: "skipped" },
+    { key: "ask", state: "cancelled" },
+  ];
   assert.deepEqual(
     stepsNotReached(steps, PIPELINE).map((r) => r.key),
-    ['label', 'after'],
-  )
-  assert.deepEqual(stepsNotReached([], []), [])
-})
+    ["label", "after"],
+  );
+  assert.deepEqual(stepsNotReached([], []), []);
+});
 
-test('the outline lists Steps in order, a Condition followed by its branches one level deeper', () => {
+test("the outline lists Steps in order, a Condition followed by its branches one level deeper", () => {
   const steps: OutlineSource[] = [
-    { key: 'triage', type: 'agent', detail: 'skill', branches: [] },
+    { key: "triage", type: "agent", detail: "skill", branches: [] },
     {
-      key: 'route',
-      type: 'condition',
-      detail: 'triage.outcome',
+      key: "route",
+      type: "condition",
+      detail: "triage.outcome",
       branches: [
         {
-          name: 'go',
-          steps: [{ key: 'ask', type: 'gate', detail: 'Go?', branches: [] }],
+          name: "go",
+          steps: [{ key: "ask", type: "gate", detail: "Go?", branches: [] }],
         },
-        { name: 'otherwise', steps: [] },
+        { name: "otherwise", steps: [] },
       ],
     },
-  ]
+  ];
   assert.deepEqual(
     outlineRows(steps).map((r) => [r.depth, r.branch ?? r.key]),
     [
-      [0, 'triage'],
-      [0, 'route'],
-      [1, 'go'],
-      [2, 'ask'],
-      [1, 'otherwise'],
+      [0, "triage"],
+      [0, "route"],
+      [1, "go"],
+      [2, "ask"],
+      [1, "otherwise"],
     ],
-  )
-})
+  );
+});
 
 const failedRun = (
-  stepType = 'agent',
+  stepType = "agent",
   limits: { [key: string]: unknown } = { minutes: 30, usd: 5, turns: null },
 ) => ({
-  state: 'failed',
+  state: "failed",
   steps: [
-    { key: 'triage', type: 'agent', state: 'succeeded', failure_message: null, attempts: [] },
     {
-      key: 'implement',
+      key: "triage",
+      type: "agent",
+      state: "succeeded",
+      failure_message: null,
+      attempts: [],
+    },
+    {
+      key: "implement",
       type: stepType,
-      state: 'failed',
-      failure_reason: 'spend_limit',
-      failure_message: 'The step reached its spend limit.',
+      state: "failed",
+      failure_reason: "spend_limit",
+      failure_message: "The step reached its spend limit.",
       attempts: [
         { number: 1, limits },
         { number: 2, limits },
       ],
     },
   ],
-})
+});
 
-test('a Failed Run pins the reason, the Step to retry from and its limits', () => {
-  const dock = failureDock(failedRun())
-  assert.equal(dock?.stepKey, 'implement')
-  assert.equal(dock?.reason, 'The step reached its spend limit.')
-  assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '' })
-})
+test("a Failed Run pins the reason, the Step to retry from and its limits", () => {
+  const dock = failureDock(failedRun());
+  assert.equal(dock?.stepKey, "implement");
+  assert.equal(dock?.reason, "The step reached its spend limit.");
+  assert.deepEqual(dock?.fields, { minutes: "30", usd: "5", turns: "" });
+});
 
-test('a Run that did not fail has no dock, and a Step with no Attempt has no limits to raise', () => {
-  assert.equal(failureDock({ ...failedRun(), state: 'running' }), null)
-  const run = failedRun('issue')
-  run.steps[1].attempts = []
-  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
-})
+test("a Run that did not fail has no dock, and a Step with no Attempt has no limits to raise", () => {
+  assert.equal(failureDock({ ...failedRun(), state: "running" }), null);
+  const run = failedRun("issue");
+  run.steps[1].attempts = [];
+  assert.deepEqual(failureDock(run)?.fields, {
+    minutes: "",
+    usd: "",
+    turns: "",
+  });
+});
 
-test('limits left as they were are not sent, and raised ones are', () => {
-  const current = { minutes: 30, usd: 5, turns: null }
-  assert.deepEqual(limitsToSend({ minutes: '30', usd: '5', turns: '' }, current), { limits: {} })
-  assert.deepEqual(limitsToSend({ minutes: '60', usd: '7.5', turns: '40' }, current), {
-    limits: { minutes: 60, usd: 7.5, turns: 40 },
-  })
-})
+test("limits left as they were are not sent, and raised ones are", () => {
+  const current = { minutes: 30, usd: 5, turns: null };
+  assert.deepEqual(
+    limitsToSend({ minutes: "30", usd: "5", turns: "" }, current),
+    { limits: {} },
+  );
+  assert.deepEqual(
+    limitsToSend({ minutes: "60", usd: "7.5", turns: "40" }, current),
+    {
+      limits: { minutes: 60, usd: 7.5, turns: 40 },
+    },
+  );
+});
 
-test('a limit that is not a positive number, or turns that are not whole, are refused', () => {
-  const current = { minutes: 30, usd: 5, turns: null }
-  assert.match(String(limitsToSend({ minutes: '0', usd: '5', turns: '' }, current).error), /minutes/)
-  assert.match(String(limitsToSend({ minutes: '30', usd: 'lots', turns: '' }, current).error), /usd/i)
-  assert.match(String(limitsToSend({ minutes: '30', usd: '5', turns: '2.5' }, current).error), /turns/)
-})
+test("a limit that is not a positive number, or turns that are not whole, are refused", () => {
+  const current = { minutes: 30, usd: 5, turns: null };
+  assert.match(
+    String(limitsToSend({ minutes: "0", usd: "5", turns: "" }, current).error),
+    /minutes/,
+  );
+  assert.match(
+    String(
+      limitsToSend({ minutes: "30", usd: "lots", turns: "" }, current).error,
+    ),
+    /usd/i,
+  );
+  assert.match(
+    String(
+      limitsToSend({ minutes: "30", usd: "5", turns: "2.5" }, current).error,
+    ),
+    /turns/,
+  );
+});
 
-const reading = (five: number, seven: number, resets = '2027-01-15T08:00:00+00:00') => ({
+const reading = (
+  five: number,
+  seven: number,
+  resets = "2027-01-15T08:00:00+00:00",
+) => ({
   five_hour: { utilization: five, resets_at: resets },
   seven_day: { utilization: seven, resets_at: resets },
-})
+});
 
-test('tokens are shown as the Agent counted them, and none given are said to be unknown', () => {
-  const none = { cost_usd: null, turns: null, duration_ms: null, limits: {}, tokens: null }
-  const figures = attemptFigures({ ...none, tokens: { input: 1200, output: 30, cache_read: 5 } })
-  assert.equal(figures.tokens, '1,200 in · 30 out · 5 cache read')
-  assert.equal(attemptFigures(none).tokens, 'tokens unknown')
-})
+test("tokens are shown as the Agent counted them, and none given are said to be unknown", () => {
+  const none = {
+    cost_usd: null,
+    turns: null,
+    duration_ms: null,
+    limits: {},
+    tokens: null,
+  };
+  const figures = attemptFigures({
+    ...none,
+    tokens: { input: 1200, output: 30, cache_read: 5 },
+  });
+  assert.equal(figures.tokens, "1,200 in · 30 out · 5 cache read");
+  assert.equal(attemptFigures(none).tokens, "tokens unknown");
+});
 
-test('the Plan limit readings show the change over an Attempt, said not to be its own use', () => {
-  const lines = planLimitLines({ start: reading(0.4, 0.1), end: reading(0.45, 0.12) })
+test("the Plan limit readings show the change over an Attempt, said not to be its own use", () => {
+  const lines = planLimitLines({
+    start: reading(0.4, 0.1),
+    end: reading(0.45, 0.12),
+  });
   assert.deepEqual(lines, [
-    '5-hour limit: 40% at the start, 45% at the end',
-    'Weekly limit: 10% at the start, 12% at the end',
-    'Your Sessions draw on these limits too, so the change is not only this Attempt.',
-  ])
-})
+    "5-hour limit: 40% at the start, 45% at the end",
+    "Weekly limit: 10% at the start, 12% at the end",
+    "Your Sessions draw on these limits too, so the change is not only this Attempt.",
+  ]);
+});
 
-test('a Plan limit reading with only an end, or one in percent, or none, is told as it is', () => {
-  assert.deepEqual(planLimitLines({ start: null, end: reading(55, 3) }).slice(0, 2), [
-    '5-hour limit: 55% at the end',
-    'Weekly limit: 3% at the end',
-  ])
-  assert.deepEqual(planLimitLines(null), [])
-  assert.deepEqual(planLimitLines({ start: null, end: { status: 'rejected' } }), [])
-})
+test("a Plan limit reading with only an end, or one in percent, or none, is told as it is", () => {
+  assert.deepEqual(
+    planLimitLines({ start: null, end: reading(55, 3) }).slice(0, 2),
+    ["5-hour limit: 55% at the end", "Weekly limit: 3% at the end"],
+  );
+  assert.deepEqual(planLimitLines(null), []);
+  assert.deepEqual(
+    planLimitLines({ start: null, end: { status: "rejected" } }),
+    [],
+  );
+});
 
-test('a Run stopped by a Plan limit pins when the limit resets, and is retried like any other', () => {
-  const run = failedRun()
-  run.steps[1].failure_reason = 'stopped_by_plan_limit'
-  run.steps[1].failure_message = 'It resets at 2027-01-15T08:00:00+00:00.'
+test("a Run stopped by a Plan limit pins when the limit resets, and is retried like any other", () => {
+  const run = failedRun();
+  run.steps[1].failure_reason = "stopped_by_plan_limit";
+  run.steps[1].failure_message = "It resets at 2027-01-15T08:00:00+00:00.";
   run.steps[1].attempts = [
-    { number: 1, limits: { minutes: 30 }, reset: '2027-01-15T08:00:00+00:00' } as never,
-  ]
-  const dock = failureDock(run)
-  assert.match(String(dock?.reason), /^Stopped by Plan limit\. The limit resets /)
-  assert.equal(dock?.planLimitReset, '2027-01-15T08:00:00+00:00')
-  assert.equal(dock?.stepKey, 'implement')
-  assert.equal(failureDock(failedRun())?.planLimitReset, null)
-})
+    {
+      number: 1,
+      limits: { minutes: 30 },
+      reset: "2027-01-15T08:00:00+00:00",
+    } as never,
+  ];
+  const dock = failureDock(run);
+  assert.match(
+    String(dock?.reason),
+    /^Stopped by Plan limit\. The limit resets /,
+  );
+  assert.equal(dock?.planLimitReset, "2027-01-15T08:00:00+00:00");
+  assert.equal(dock?.stepKey, "implement");
+  assert.equal(failureDock(failedRun())?.planLimitReset, null);
+});
 
 const gated = {
-  state: 'at_gate',
-  gate: { step_key: 'ask', message: 'Post it?', answers: ['go', 'no'] },
-}
+  state: "at_gate",
+  gate: { step_key: "ask", message: "Post it?", answers: ["go", "no"] },
+};
 
-test('a Run At a Gate pins its message and answers, and no other Run pins a Gate', () => {
-  assert.deepEqual(gateDock(gated), { stepKey: 'ask', message: 'Post it?', answers: ['go', 'no'] })
-  assert.equal(gateDock({ state: 'running', gate: null }), null)
-  assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
-  assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
-})
+test("a Run At a Gate pins its message and answers, and no other Run pins a Gate", () => {
+  assert.deepEqual(gateDock(gated), {
+    stepKey: "ask",
+    message: "Post it?",
+    answers: ["go", "no"],
+    delegations: [],
+  });
+  assert.equal(gateDock({ state: "running", gate: null }), null);
+  assert.equal(gateDock({ state: "at_gate", gate: null }), null);
+  assert.equal(gateDock({ state: "completed", gate: gated.gate }), null);
+});
 
-test('an Answer is one of the Gate answers, and its note is optional and trimmed', () => {
-  const answers = ['go', 'no']
-  assert.deepEqual(answerToSend('go', '  with care ', answers), { answer: 'go', note: 'with care' })
-  assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
-  assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
-  assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
-})
+test("an Answer is one of the Gate answers, and its note is optional and trimmed", () => {
+  const answers = ["go", "no"];
+  assert.deepEqual(answerToSend("go", "  with care ", answers), {
+    answer: "go",
+    note: "with care",
+  });
+  assert.deepEqual(answerToSend("no", "   ", answers), {
+    answer: "no",
+    note: null,
+  });
+  assert.deepEqual(answerToSend("maybe", "", answers), {
+    error: "Pick one of the answers.",
+  });
+  assert.deepEqual(answerToSend(null, "", answers), {
+    error: "Pick one of the answers.",
+  });
+});
 
 const askingRun = {
-  state: 'asking',
-  asking: { step_key: 'triage', attempt_id: 4, questions: 'What version?\nWhich system?' },
-}
+  state: "asking",
+  asking: {
+    step_key: "triage",
+    attempt_id: 4,
+    questions: "What version?\nWhich system?",
+  },
+};
 
-test('an Asking Run pins its questions with their line breaks, and no other Run does', () => {
+test("an Asking Run pins its questions with their line breaks, and no other Run does", () => {
   assert.deepEqual(askingDock(askingRun), {
-    stepKey: 'triage',
+    stepKey: "triage",
     attemptId: 4,
-    questions: 'What version?\nWhich system?',
-  })
-  assert.equal(askingDock({ state: 'running', asking: null }), null)
-  assert.equal(askingDock({ state: 'asking', asking: null }), null)
-  assert.equal(askingDock({ state: 'completed', asking: askingRun.asking }), null)
-})
-
-test('an Answer to questions names their round, and there is none to send while empty', () => {
-  const dock = askingDock(askingRun)!
-  assert.deepEqual(answerReply(dock, '  Version 2.\nLinux. '), {
-    attempt_id: 4,
-    choice: 'answer',
-    text: 'Version 2.\nLinux.',
-  })
-  assert.equal(answerReply(dock, ''), null)
-  assert.equal(answerReply(dock, '  \n '), null)
-})
-
-test('an Attempt that asked has its round, with the Answer once there is one', () => {
-  assert.deepEqual(attemptRound({ questions: 'What version?', answer: 'Version 2.' }), {
-    questions: 'What version?',
-    answer: 'Version 2.',
-  })
-  assert.deepEqual(attemptRound({ questions: 'What version?', answer: null }), {
-    questions: 'What version?',
-    answer: null,
-  })
-  assert.equal(attemptRound({ questions: null, answer: null }), null)
-})
-
-test('a Step whose Answer began no Attempt has no limit fields: Retry takes the file’s', () => {
-  const run = failedRun()
-  run.steps[1].attempts = [
-    { number: 1, limits: { minutes: 30, usd: 9 }, answer: 'Version 2.' } as never,
-  ]
-  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
-})
-
-test('Go with recommended names the round, with whatever was typed and no need for any', () => {
-  const dock = askingDock(askingRun)!
-  assert.deepEqual(recommendedReply(dock, ''), { attempt_id: 4, choice: 'recommended' })
-  assert.deepEqual(recommendedReply(dock, '  \n '), { attempt_id: 4, choice: 'recommended' })
-  assert.deepEqual(recommendedReply(dock, ' Not on Windows. '), {
-    attempt_id: 4,
-    choice: 'recommended',
-    text: 'Not on Windows.',
-  })
-})
-
-test('Go with recommended takes less text than an Answer, as the phrase counts too', () => {
-  const dock = askingDock(askingRun)!
-  const room = 10_000 - 'Go with recommended\n\n'.length
-  assert.notEqual(recommendedReply(dock, 'a'.repeat(room)), null)
-  assert.equal(recommendedReply(dock, 'a'.repeat(room + 1)), null)
-})
-
-test('a disabled Go with recommended says why, and only when it is the length', () => {
-  const room = 10_000 - 'Go with recommended\n\n'.length
-  assert.equal(recommendedBlocked(askingDock(askingRun)!, ''), null)
-  assert.equal(recommendedBlocked(askingDock(askingRun)!, 'a'.repeat(room)), null)
+    questions: "What version?\nWhich system?",
+  });
+  assert.equal(askingDock({ state: "running", asking: null }), null);
+  assert.equal(askingDock({ state: "asking", asking: null }), null);
   assert.equal(
-    recommendedBlocked(askingDock(askingRun)!, 'a'.repeat(room + 1)),
-    `To go with recommended, your text can be at most ${room.toLocaleString('en-US')} characters, as the phrase counts too.`,
-  )
-})
+    askingDock({ state: "completed", asking: askingRun.asking }),
+    null,
+  );
+});
 
-const refusal = { message: 'These questions have been dealt with.' }
+test("an Answer to questions names their round, and there is none to send while empty", () => {
+  const dock = askingDock(askingRun)!;
+  assert.deepEqual(answerReply(dock, "  Version 2.\nLinux. "), {
+    attempt_id: 4,
+    choice: "answer",
+    text: "Version 2.\nLinux.",
+  });
+  assert.equal(answerReply(dock, ""), null);
+  assert.equal(answerReply(dock, "  \n "), null);
+});
 
-test('there is no refusal to show while no reply was refused', () => {
-  assert.equal(refusedReply(askingDock(askingRun), { error: null }, {}), null)
-  assert.equal(refusedReply(null, { error: null, variables: { attempt_id: 4 } }, {}), null)
-})
+test("an Attempt that asked has its round, with the Answer once there is one", () => {
+  assert.deepEqual(
+    attemptRound({ questions: "What version?", answer: "Version 2." }),
+    {
+      questions: "What version?",
+      answer: "Version 2.",
+    },
+  );
+  assert.deepEqual(attemptRound({ questions: "What version?", answer: null }), {
+    questions: "What version?",
+    answer: null,
+  });
+  assert.equal(attemptRound({ questions: null, answer: null }), null);
+});
 
-test('a refused reply whose round is still on screen leaves the text in its box', () => {
-  const reply = { error: refusal, variables: { attempt_id: 4 } }
-  assert.deepEqual(refusedReply(askingDock(askingRun), reply, { 4: 'Version 2.' }), {
+test("a Step whose Answer began no Attempt has no limit fields: Retry takes the file’s", () => {
+  const run = failedRun();
+  run.steps[1].attempts = [
+    {
+      number: 1,
+      limits: { minutes: 30, usd: 9 },
+      answer: "Version 2.",
+    } as never,
+  ];
+  assert.deepEqual(failureDock(run)?.fields, {
+    minutes: "",
+    usd: "",
+    turns: "",
+  });
+});
+
+test("Go with recommended names the round, with whatever was typed and no need for any", () => {
+  const dock = askingDock(askingRun)!;
+  assert.deepEqual(recommendedReply(dock, ""), {
+    attempt_id: 4,
+    choice: "recommended",
+  });
+  assert.deepEqual(recommendedReply(dock, "  \n "), {
+    attempt_id: 4,
+    choice: "recommended",
+  });
+  assert.deepEqual(recommendedReply(dock, " Not on Windows. "), {
+    attempt_id: 4,
+    choice: "recommended",
+    text: "Not on Windows.",
+  });
+});
+
+test("Go with recommended takes less text than an Answer, as the phrase counts too", () => {
+  const dock = askingDock(askingRun)!;
+  const room = 10_000 - "Go with recommended\n\n".length;
+  assert.notEqual(recommendedReply(dock, "a".repeat(room)), null);
+  assert.equal(recommendedReply(dock, "a".repeat(room + 1)), null);
+});
+
+test("a disabled Go with recommended says why, and only when it is the length", () => {
+  const room = 10_000 - "Go with recommended\n\n".length;
+  assert.equal(recommendedBlocked(askingDock(askingRun)!, ""), null);
+  assert.equal(
+    recommendedBlocked(askingDock(askingRun)!, "a".repeat(room)),
+    null,
+  );
+  assert.equal(
+    recommendedBlocked(askingDock(askingRun)!, "a".repeat(room + 1)),
+    `To go with recommended, your text can be at most ${room.toLocaleString("en-US")} characters, as the phrase counts too.`,
+  );
+});
+
+const refusal = { message: "These questions have been dealt with." };
+
+test("there is no refusal to show while no reply was refused", () => {
+  assert.equal(refusedReply(askingDock(askingRun), { error: null }, {}), null);
+  assert.equal(
+    refusedReply(null, { error: null, variables: { attempt_id: 4 } }, {}),
+    null,
+  );
+});
+
+test("a refused reply whose round is still on screen leaves the text in its box", () => {
+  const reply = { error: refusal, variables: { attempt_id: 4 } };
+  assert.deepEqual(
+    refusedReply(askingDock(askingRun), reply, { 4: "Version 2." }),
+    {
+      message: refusal.message,
+      kept: null,
+    },
+  );
+});
+
+test("a refused reply keeps what was typed once its round is gone from the screen", () => {
+  const reply = { error: refusal, variables: { attempt_id: 3 } };
+  const kept = { message: refusal.message, kept: "Version 2." };
+  // The Run is no longer Asking, or is Asking new questions.
+  assert.deepEqual(refusedReply(null, reply, { 3: "Version 2." }), kept);
+  assert.deepEqual(
+    refusedReply(askingDock(askingRun), reply, { 3: "Version 2." }),
+    kept,
+  );
+  assert.deepEqual(refusedReply(null, reply, { 3: "  " }), {
     message: refusal.message,
     kept: null,
-  })
-})
+  });
+  assert.deepEqual(refusedReply(null, reply, {}), {
+    message: refusal.message,
+    kept: null,
+  });
+});
 
-test('a refused reply keeps what was typed once its round is gone from the screen', () => {
-  const reply = { error: refusal, variables: { attempt_id: 3 } }
-  const kept = { message: refusal.message, kept: 'Version 2.' }
-  // The Run is no longer Asking, or is Asking new questions.
-  assert.deepEqual(refusedReply(null, reply, { 3: 'Version 2.' }), kept)
-  assert.deepEqual(refusedReply(askingDock(askingRun), reply, { 3: 'Version 2.' }), kept)
-  assert.deepEqual(refusedReply(null, reply, { 3: '  ' }), { message: refusal.message, kept: null })
-  assert.deepEqual(refusedReply(null, reply, {}), { message: refusal.message, kept: null })
-})
+test("carrying on without answering names the round and sends no text", () => {
+  assert.deepEqual(carryOnReply(askingDock(askingRun)!), {
+    attempt_id: 4,
+    choice: "carry_on",
+  });
+});
 
-test('carrying on without answering names the round and sends no text', () => {
-  assert.deepEqual(carryOnReply(askingDock(askingRun)!), { attempt_id: 4, choice: 'carry_on' })
-})
+test("an Asking Run is unfinished, named so, and not told of as the last Run", () => {
+  assert.equal(isUnfinished("asking"), true);
+  assert.equal(canResumeAttempt("asking"), false);
+  assert.equal(runStateLabel("asking"), "Asking");
+});
 
-test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {
-  assert.equal(isUnfinished('asking'), true)
-  assert.equal(canResumeAttempt('asking'), false)
-  assert.equal(runStateLabel('asking'), 'Asking')
-})
-
-test('an Asking Run is an amber banner reading Has questions', () => {
-  assert.deepEqual(cardRunLine(summary('asking')), {
+test("an Asking Run is an amber banner reading Has questions", () => {
+  assert.deepEqual(cardRunLine(summary("asking")), {
     runId: 7,
-    tone: 'gate',
-    text: 'Has questions',
-  })
-})
+    tone: "gate",
+    text: "Has questions",
+  });
+});
 
 const refsFailedRun = () => {
-  const run = failedRun()
-  const step = run.steps[1] as { [key: string]: unknown }
-  step.failure_reason = 'refs_changed'
+  const run = failedRun();
+  const step = run.steps[1] as { [key: string]: unknown };
+  step.failure_reason = "refs_changed";
   step.ref_changes = [
-    { ref: 'refs/heads/main', old: 'aaaaaaaa11112222', new: 'bbbbbbbb33334444' },
-    { ref: 'refs/tags/v2', old: null, new: 'cccccccc55556666' },
-    { ref: 'refs/heads/old', old: 'dddddddd77778888', new: null },
-  ]
-  return run
-}
+    {
+      ref: "refs/heads/main",
+      old: "aaaaaaaa11112222",
+      new: "bbbbbbbb33334444",
+    },
+    { ref: "refs/tags/v2", old: null, new: "cccccccc55556666" },
+    { ref: "refs/heads/old", old: "dddddddd77778888", new: null },
+  ];
+  return run;
+};
 
-test('Accept is offered for a Step that failed because branches or tags changed, listing each ref', () => {
-  const offer = acceptOffer(refsFailedRun())
-  assert.equal(offer?.stepKey, 'implement')
+test("Accept is offered for a Step that failed because branches or tags changed, listing each ref", () => {
+  const offer = acceptOffer(refsFailedRun());
+  assert.equal(offer?.stepKey, "implement");
   assert.deepEqual(
     offer?.changes.map((c) => [c.ref, c.kind, c.old, c.new]),
     [
-      ['refs/heads/main', 'moved', 'aaaaaaaa11112222', 'bbbbbbbb33334444'],
-      ['refs/tags/v2', 'created', null, 'cccccccc55556666'],
-      ['refs/heads/old', 'deleted', 'dddddddd77778888', null],
+      ["refs/heads/main", "moved", "aaaaaaaa11112222", "bbbbbbbb33334444"],
+      ["refs/tags/v2", "created", null, "cccccccc55556666"],
+      ["refs/heads/old", "deleted", "dddddddd77778888", null],
     ],
-  )
-})
+  );
+});
 
-test('Accept is not offered for any other failure, a Run that did not fail or an empty list', () => {
-  assert.equal(acceptOffer(failedRun()), null)
-  const nested = refsFailedRun()
-  ;(nested.steps[1] as { [key: string]: unknown }).failure_reason = 'nested_configuration_changed'
-  assert.equal(acceptOffer(nested), null)
-  assert.equal(acceptOffer({ ...refsFailedRun(), state: 'running' }), null)
-  const empty = refsFailedRun()
-  ;(empty.steps[1] as { [key: string]: unknown }).ref_changes = []
-  assert.equal(acceptOffer(empty), null)
-})
+test("Accept is not offered for any other failure, a Run that did not fail or an empty list", () => {
+  assert.equal(acceptOffer(failedRun()), null);
+  const nested = refsFailedRun();
+  (nested.steps[1] as { [key: string]: unknown }).failure_reason =
+    "nested_configuration_changed";
+  assert.equal(acceptOffer(nested), null);
+  assert.equal(acceptOffer({ ...refsFailedRun(), state: "running" }), null);
+  const empty = refsFailedRun();
+  (empty.steps[1] as { [key: string]: unknown }).ref_changes = [];
+  assert.equal(acceptOffer(empty), null);
+});
 
-test('the review notice is shown once a Run reached a step that changes files', () => {
-  assert.match(String(reviewNotice({ reached_file_changing_step: true })), /stranger's pull request/)
-  assert.equal(reviewNotice({ reached_file_changing_step: false }), null)
-})
-
-test('an Attempt can be Resumed only once its Run has ended', () => {
-  for (const state of ['queued', 'running', 'at_gate']) assert.equal(canResumeAttempt(state), false)
-  for (const state of ['completed', 'failed', 'cancelled']) {
-    assert.equal(canResumeAttempt(state), true)
-  }
-})
-
-test('the confirmation names the Task and the Attempt', () => {
-  const text = resumeConfirmation('Fix it', 2)
-  assert.match(text, /Attempt 2/)
-  assert.match(text, /"Fix it"/)
-})
-
-test('a Queued Run on the Card says what it waits for', () => {
-  for (const [queued_for, text] of [
-    ['stopping', 'triage · waiting for a cancelled step to stop'],
-    ['cap', 'triage · waiting for a free place'],
-    ['session', 'triage · waiting for its Session to end'],
-    ['worktree', 'triage · waiting for its Worktree'],
-    ['plan_limit', 'triage · waiting for the Plan limits'],
-  ]) {
-    assert.equal(cardRunLine({ ...summary('queued'), queued_for })?.text, text)
-  }
-})
-
-test('a Running Run says nothing of waiting, whatever the summary holds', () => {
-  assert.equal(cardRunLine({ ...summary('running'), queued_for: 'cap' })?.text, 'triage')
-})
-
-test('the drawer says why a Queued Run waits, and when a Plan limit resets', () => {
-  const at = (utc: string) => `at ${utc}`
+test("the review notice is shown once a Run reached a step that changes files", () => {
   assert.match(
-    queuedReason({ state: 'queued', queued_for: 'stopping' }, at) ?? '',
-    /cancelled Agent step on this Task is still stopping/,
-  )
-  assert.match(queuedReason({ state: 'queued', queued_for: 'cap' }, at) ?? '', /another Agent step/)
-  assert.match(queuedReason({ state: 'queued', queued_for: 'session' }, at) ?? '', /Session/)
-  const held = queuedReason(
-    { state: 'queued', queued_for: 'plan_limit', queued_reset: '2027-01-15T08:00:00+00:00' },
-    at,
-  )
-  assert.match(held ?? '', /Plan limit is at or above the threshold/)
-  assert.match(held ?? '', /resets at at 2027-01-15T08:00:00\+00:00/)
-})
+    String(reviewNotice({ reached_file_changing_step: true })),
+    /stranger's pull request/,
+  );
+  assert.equal(reviewNotice({ reached_file_changing_step: false }), null);
+});
 
-test('there is no reason for a Run that is not Queued or has none recorded', () => {
-  assert.equal(queuedReason({ state: 'running', queued_for: 'cap' }), null)
-  assert.equal(queuedReason({ state: 'queued', queued_for: null }), null)
-})
+test("an Attempt can be Resumed only once its Run has ended", () => {
+  for (const state of ["queued", "running", "at_gate"])
+    assert.equal(canResumeAttempt(state), false);
+  for (const state of ["completed", "failed", "cancelled"]) {
+    assert.equal(canResumeAttempt(state), true);
+  }
+});
+
+test("the confirmation names the Task and the Attempt", () => {
+  const text = resumeConfirmation("Fix it", 2);
+  assert.match(text, /Attempt 2/);
+  assert.match(text, /"Fix it"/);
+});
+
+test("a Queued Run on the Card says what it waits for", () => {
+  for (const [queued_for, text] of [
+    ["stopping", "triage · waiting for a cancelled step to stop"],
+    ["cap", "triage · waiting for a free place"],
+    ["session", "triage · waiting for its Session to end"],
+    ["worktree", "triage · waiting for its Worktree"],
+    ["plan_limit", "triage · waiting for the Plan limits"],
+  ]) {
+    assert.equal(cardRunLine({ ...summary("queued"), queued_for })?.text, text);
+  }
+});
+
+test("a Running Run says nothing of waiting, whatever the summary holds", () => {
+  assert.equal(
+    cardRunLine({ ...summary("running"), queued_for: "cap" })?.text,
+    "triage",
+  );
+});
+
+test("the drawer says why a Queued Run waits, and when a Plan limit resets", () => {
+  const at = (utc: string) => `at ${utc}`;
+  assert.match(
+    queuedReason({ state: "queued", queued_for: "stopping" }, at) ?? "",
+    /cancelled Agent step on this Task is still stopping/,
+  );
+  assert.match(
+    queuedReason({ state: "queued", queued_for: "cap" }, at) ?? "",
+    /another Agent step/,
+  );
+  assert.match(
+    queuedReason({ state: "queued", queued_for: "session" }, at) ?? "",
+    /Session/,
+  );
+  const held = queuedReason(
+    {
+      state: "queued",
+      queued_for: "plan_limit",
+      queued_reset: "2027-01-15T08:00:00+00:00",
+    },
+    at,
+  );
+  assert.match(held ?? "", /Plan limit is at or above the threshold/);
+  assert.match(held ?? "", /resets at at 2027-01-15T08:00:00\+00:00/);
+});
+
+test("there is no reason for a Run that is not Queued or has none recorded", () => {
+  assert.equal(queuedReason({ state: "running", queued_for: "cap" }), null);
+  assert.equal(queuedReason({ state: "queued", queued_for: null }), null);
+});
+
+test("a Gate that a Delegate step names shows the child Workflow and the list it begins on", () => {
+  const dock = gateDock({
+    state: "at_gate",
+    gate: {
+      step_key: "ok",
+      message: "Go?",
+      answers: ["go"],
+      delegations: [
+        {
+          workflow_name: "Implement",
+          items: [
+            { title: "One", body: "First." },
+            { title: "Two", body: "" },
+          ],
+          problem: null,
+        },
+      ],
+    },
+  });
+
+  assert.equal(dock?.delegations.length, 1);
+  assert.match(
+    dock?.delegations[0].heading ?? "",
+    /Child Run of Implement on each of the 2 Issues/,
+  );
+  assert.deepEqual(dock?.delegations[0].items[0], {
+    title: "One",
+    body: "First.",
+  });
+});
+
+const link = (run_id: number, state = "queued") => ({
+  run_id,
+  task_title: `Task ${run_id}`,
+  workflow_name: "Implement",
+  state,
+});
+
+test("a Child Run links to its Parent Run and says what approved it", () => {
+  const links = runLinks({
+    parent: link(3, "running"),
+    approval: { gate: "ok", answer: "go" },
+    children: [],
+  });
+
+  assert.deepEqual(links.parent, {
+    runId: 3,
+    text: "Child Run of Implement on “Task 3”",
+  });
+  assert.equal(links.approval, "Approved by your Answer “go” at Gate ok.");
+  assert.deepEqual(links.children, []);
+});
+
+test("a Parent Run links to each Child Run with its state", () => {
+  const links = runLinks({
+    parent: null,
+    approval: null,
+    children: [link(8), link(9, "failed")],
+  });
+
+  assert.equal(links.parent, null);
+  assert.deepEqual(links.children, [
+    { runId: 8, text: "Task 8 · Queued" },
+    { runId: 9, text: "Task 9 · Failed" },
+  ]);
+});
+
+test("cancelling a Parent Run says its unfinished Child Runs are cancelled too", () => {
+  const asked = cancelQuestion({
+    workflow_name: "Plan",
+    task_title: "Big",
+    children: [
+      { state: "running" },
+      { state: "completed" },
+      { state: "queued" },
+    ],
+  });
+  assert.match(asked, /2 unfinished Child Runs are cancelled too/);
+  assert.doesNotMatch(
+    cancelQuestion({ workflow_name: "Plan", task_title: "Big" }),
+    /Child/,
+  );
+});
+
+test("a Card links a Child Run to its Parent Run and a Parent Run to its Child Runs", () => {
+  const child = { ...summary("running"), parent_run_id: 4, child_run_count: 0 };
+  const parent = {
+    ...summary("completed"),
+    child_run_count: 3,
+    parent_run_id: null,
+  };
+
+  assert.deepEqual(cardRunLinks(child), [
+    { runId: 4, text: "Child Run · open the Parent Run" },
+  ]);
+  assert.deepEqual(cardRunLinks(parent), [{ runId: 7, text: "3 Child Runs" }]);
+  assert.deepEqual(cardRunLinks(summary("running")), []);
+  assert.deepEqual(cardRunLinks(undefined), []);
+});

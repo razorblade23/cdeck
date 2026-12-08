@@ -56,6 +56,15 @@ class Run(SQLModel, table=True):
     # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when Sync saw it.
     trigger_label: str | None = None
     trigger_detected_at: datetime | None = None
+    # Of a Child Run (ADR-0024): the Run whose Delegate step began it and that step's id, and its
+    # Approval, which is the user's Answer at the Gate the step names: the Gate's id, the Answer,
+    # and when it was given. None for any other Run. No foreign key: a Run's id is given out again,
+    # so a Parent Run that is deleted leaves its children with none.
+    parent_run_id: int | None = Field(default=None, index=True)
+    parent_step_key: str | None = None
+    approved_by_gate: str | None = None
+    approved_answer: str | None = None
+    approved_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None
