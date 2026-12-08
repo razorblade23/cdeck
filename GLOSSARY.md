@@ -163,8 +163,12 @@ _Avoid_: Kill, close
 A sequence of Steps, with branches, that you write in a file for cdeck to carry out on a Task. It names the Projects it applies to.
 _Avoid_: Pipeline, automation, definition
 
+**Breakdown**:
+The long path for an Issue too big for one step: a spec, a list of Sub-issues, and a Child Run on each.
+_Avoid_: Pipeline, decomposition
+
 **Step**:
-One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue, a Notify step sends a Notification, and a Gate waits for you.
+One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue or creates Sub-issues of it, a Delegate step begins Child Runs, a Join step waits for them, a Notify step sends a Notification, and a Gate waits for you.
 _Avoid_: Block, node, action
 
 **Grant**:
@@ -192,11 +196,11 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself. What cdeck or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself, or, for a Child Run, your Answer at the Gate where you saw the list it came from. What cdeck or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
-A Run that is Queued, Running, At a Gate or Asking. A Task has at most one.
+A Run that is Queued, Running, At a Gate, Asking or At a Join. A Task has at most one.
 _Avoid_: Active Run
 
 **Queued**:
@@ -210,6 +214,21 @@ _Avoid_: Backlog, task queue
 **At a Gate**:
 Said of a Run that has reached a Gate and awaits your Answer.
 _Avoid_: Waiting on you (which is about a Session), paused
+
+**At a Join**:
+Said of a Parent Run that has reached a Join step and awaits its Child Runs.
+_Avoid_: Waiting, blocked
+
+**Sub-issue**:
+An Issue that a Run created under its own Task's Issue, from a list you saw at a Gate. Like any Issue, it is backed onto the board as a Linked Task.
+_Avoid_: Child issue, subtask
+
+**Child Run**:
+A Run that another Run, its Parent Run, began on a Sub-issue's Task. It works from the text cdeck wrote, not from later edits, and may not begin Child Runs of its own.
+_Avoid_: Sub-run, nested run
+
+**Parent Run**:
+A Run that began Child Runs. It stays about its own Task, and waits for them only at a Join step.
 
 **Completed**:
 How a Run ends when it gets through its Workflow.
