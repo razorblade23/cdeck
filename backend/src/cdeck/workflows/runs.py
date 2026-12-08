@@ -104,6 +104,13 @@ FAILURE_TEXT = {
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
     "worktree_failed": "The Task's Worktree could not be made or used.",
+    "base_unavailable": (
+        "The Worktree could not be made from the branch of the Child Run this one builds on."
+    ),
+    "nothing_committed": (
+        "The Child Run finished with no commit ahead of the branch it began from. The Agent "
+        "step has to commit its work: cdeck never does."
+    ),
     "refs_changed": "A branch or tag other than the Task's branch changed while the step ran.",
     "nested_configuration_changed": (
         "The step changed Agent configuration below the top of its directory."
@@ -857,7 +864,7 @@ class Runs:
         assert run.id is not None and step.id is not None
         run_id, step_id, task_id = run.id, step.id, run.task_id
         definition = _definition(run, step.key)
-        failure: str | None = None
+        failure: tuple[str, str] | None = None
         task = get_task(db, task_id)
         project = get_project(db, task.project_id)
         if (
@@ -867,12 +874,15 @@ class Runs:
             and self._waits_for(db, run, task) is None
         ):
             try:
-                self._make_worktree(db, task)
+                self._make_worktree(db, task, run)
             except TurnTaken:
                 db.rollback()
                 return False  # whatever holds the Project's turn is through by the next look
             except RuleViolation as error:
-                failure = error.message
+                failure = (
+                    "base_unavailable" if error.reason == "base_unavailable" else "worktree_failed",
+                    error.message,
+                )
         lock_out_other_changes(db)
         self._forget_notifications()
         db.refresh(run)
@@ -886,7 +896,7 @@ class Runs:
             db.rollback()
             return False
         if failure is not None:
-            self._fail_step(run, step, "worktree_failed", failure)
+            self._fail_step(run, step, *failure)
         else:
             steps = list(
                 db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
@@ -914,13 +924,16 @@ class Runs:
     def _attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
         return list(db.exec(select(Attempt).where(Attempt.step_id == step_id)))
 
-    def _make_worktree(self, db: Session, task: Task) -> None:
-        """Make the Task a Worktree, as a Session would be given, and store it on the Task. It
-        takes the Project's turn without waiting, raising `TurnTaken` if that is taken, and holds
-        no write lock while git works. Raises RuleViolation if one can't be made.
+    def _make_worktree(self, db: Session, task: Task, run: Run) -> None:
+        """Make the Task a Worktree, as a Session would be given, and store it on the Task. One
+        for a Child Run that builds on another starts at the tip of the branch of that one, as it
+        is now, which is recorded on the Run. It takes the Project's turn without waiting, raising
+        `TurnTaken` if that is taken, and holds no write lock while git works. Raises
+        RuleViolation if one can't be made, as `base_unavailable` if that branch can't be built
+        on: there is no falling back to the default branch.
         """
-        task_id, project_id = task.id, task.project_id
-        assert task_id is not None
+        task_id, project_id, run_id = task.id, task.project_id, run.id
+        assert task_id is not None and run_id is not None
         db.rollback()
         with project_turn(project_id, wait=False), self._making_worktree(project_id):
             lock_out_other_changes(db)
@@ -936,8 +949,10 @@ class Runs:
                 task.worktree_branch,
                 task.worktree_path,
             )
+            blocker = self._blocker_branch(db, run_id)
             db.rollback()  # git is slow, so no write lock is held for it
-            made = add_worktree(self._git, task_id, *wanted)
+            base = self._stacked_base(project.working_dir, *blocker) if blocker else None
+            made = add_worktree(self._git, task_id, *wanted, base)
             try:
                 lock_out_other_changes(db)
                 task = get_same_task(db, task_id, identity)
@@ -945,11 +960,47 @@ class Runs:
                     raise RuleViolation("task_changed", "The Task's Worktree changed meanwhile.")
                 task.worktree_path, task.worktree_branch = made.path, made.branch
                 db.add(task)
+                if blocker and (stacked := db.get(Run, run_id)) is not None:
+                    stacked.base = made.base  # None where the Task's own branch was restored
+                    db.add(stacked)
                 db.commit()
             except BaseException:
                 db.rollback()
                 self._git.discard_worktree(made)
                 raise
+
+    def _blocker_branch(self, db: Session, run_id: int) -> tuple[str | None, str | None] | None:
+        """For a Run that builds on another Child Run, the branch of that Run's Task and the tip
+        of it when that Run Completed; None for any other Run.
+        """
+        run = db.get(Run, run_id)
+        if run is None or run.blocked_by_run_id is None:
+            return None
+        blocker = db.get(Run, run.blocked_by_run_id)
+        task = db.get(Task, blocker.task_id) if blocker is not None else None
+        return (task.worktree_branch if task else None), (blocker.end_commit if blocker else None)
+
+    def _stacked_base(self, directory: str, branch: str | None, tip: str | None) -> str:
+        """The commit a Worktree that builds on the branch starts at: its tip now. Raises
+        RuleViolation `base_unavailable` if that branch is gone or no longer holds `tip`, the
+        tip of the Run that Completed on it.
+        """
+        try:
+            current = self._git.refs(directory).get(f"refs/heads/{branch}") if branch else None
+            if current is None:
+                raise RuleViolation(
+                    "base_unavailable", f"The branch {branch or '(none)'} it builds on is gone."
+                )
+            if tip is None or not self._git.branch_contains(directory, branch or "", tip):
+                raise RuleViolation(
+                    "base_unavailable",
+                    f"The branch {branch} no longer holds the commit its Run Completed with.",
+                )
+        except GitError as error:
+            raise RuleViolation(
+                "base_unavailable", f"The branch {branch} could not be read: {error}"
+            ) from error
+        return current
 
     @contextmanager
     def _making_worktree(self, project_id: int) -> Iterator[None]:
@@ -967,7 +1018,7 @@ class Runs:
         could use is that Run's, so this one waits for the cap too, unless it is `continuing`
         straight on from its last Agent step.
         """
-        waiting = self._held_up_by(db, task)
+        waiting = self._held_up_by(db, run, task)
         if waiting is None and not continuing and self._older_run_could_start(db, run):
             return "cap", None
         return waiting
@@ -983,7 +1034,7 @@ class Runs:
         if step is None:
             return False
         task = get_task(db, run.task_id)
-        if self._held_up_by(db, task) is not None:
+        if self._held_up_by(db, run, task) is not None:
             return False
         if not _definition(run, step.key).get("changes_files", True):
             return True
@@ -998,10 +1049,18 @@ class Runs:
             and task.project_id not in self._making_worktrees
         )
 
-    def _held_up_by(self, db: Session, task: Task) -> tuple[WaitingFor, str | None] | None:
-        """What an Agent step of the Task waits for, `stopping`, `cap`, `session` or `plan_limit`,
-        and for the last when the limit resets (UTC text); None if nothing holds it.
+    def _held_up_by(
+        self, db: Session, run: Run, task: Task
+    ) -> tuple[WaitingFor, str | None] | None:
+        """What an Agent step of the Run waits for, `blocker` (the Child Run it builds on has not
+        Completed), `stopping`, `cap`, `session` or `plan_limit`, and for the last when the limit
+        resets (UTC text); None if nothing holds it. A Run held up by its blocker takes no place
+        and holds up no other.
         """
+        if run.blocked_by_run_id is not None:
+            blocker = db.get(Run, run.blocked_by_run_id)
+            if blocker is None or blocker.state != "completed":
+                return "blocker", None
         if occupancy.has_stopping_step(db, task.id):  # first: the cap may well have room
             return "stopping", None
         if occupancy.running_step_count(db) >= self._agent_step_limit:
@@ -1038,8 +1097,9 @@ class Runs:
         while True:
             definition = _next_definition(run.workflow["steps"], steps)
             if definition is None:
-                run.state = "completed"
-                run.finished_at = utcnow()
+                if run.parent_run_id is None or self._committed_something(db, run, task, steps):
+                    run.state = "completed"
+                    run.finished_at = utcnow()
                 return
             run.state = "running"
             step = Step(
@@ -1062,6 +1122,40 @@ class Runs:
         if definition["type"] in ("issue", "delegate"):
             return  # carried out when the Run is next looked at, with no transaction open
         self._launch(db, run, task, step, definition, steps, 1, {}, continuing=continuing)
+
+    def _committed_something(self, db: Session, run: Run, task: Task, steps: list[Step]) -> bool:
+        """Whether the Child Run that is about to Complete has a commit ahead of where its branch
+        began, which is then noted as its end. If not, or if that can't be told, the last Agent
+        step it carried out is failed, so that a Retry runs it again, and this is False.
+        """
+        tip: str | None = None
+        problem: tuple[str, str | None] | None = None
+        try:
+            if task.worktree_path is not None and task.worktree_branch is not None:
+                directory = get_project(db, task.project_id).working_dir
+                tip = self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
+                if tip is not None:
+                    if run.base is not None:
+                        ahead = tip != run.base
+                    else:
+                        ahead = (
+                            self._git.commits_ahead_of_default(
+                                task.worktree_path, task.worktree_branch
+                            )
+                            > 0
+                        )
+                    if not ahead:
+                        tip = None
+            if tip is None:
+                problem = ("nothing_committed", None)
+        except GitError as error:
+            problem = ("checks_unavailable", str(error))
+        if problem is None:
+            run.end_commit = tip
+            return True
+        agents = [s for s in steps if s.type == "agent" and s.state == "succeeded"]
+        self._fail_step(run, (agents or steps)[-1], *problem)
+        return False
 
     def _launch(
         self,
@@ -1648,7 +1742,14 @@ class Runs:
             body = _sub_issue_body(
                 text, run.id, run.issue_number or 0, marker.replace(" -->", f" item={index} -->")
             )
-            children.append(_ChildPlan(index, child_task.id, number, title, body))
+            children.append(_ChildPlan(index, child_task.id, number, title, body, items[index][2]))
+        placed = {child.index for child in children}
+        for child in children:
+            if child.blocker is not None and child.blocker not in placed:
+                raise _BadDelegation(
+                    "child_task_unavailable",
+                    f"Issue #{child.issue_number} builds on an item that was not made.",
+                )
         return _Delegation(workflow, gate, children)
 
     def _begin_child_runs(
@@ -1661,6 +1762,7 @@ class Runs:
         assert plan.workflow.document is not None
         answer = (plan.gate.output or {}).get("answer")
         ids = []
+        begun: dict[int, int] = {}  # each Child Run's id, by its place in the list
         for child in plan.children:
             task = get_task(db, child.task_id)
             issue = issues[child.issue_number]
@@ -1677,6 +1779,7 @@ class Runs:
                 issue_comments=[],
                 parent_run_id=run.id,
                 parent_step_key=step.key,
+                blocked_by_run_id=None if child.blocker is None else begun[child.blocker],
                 approved_by_gate=plan.gate.key,
                 approved_answer=answer,
                 approved_at=plan.gate.finished_at,
@@ -1685,6 +1788,7 @@ class Runs:
             db.flush()
             assert started.id is not None
             ids.append(started.id)
+            begun[child.index] = started.id
             if (_plain(issue.title), _plain(issue.body)) != (
                 _plain(child.title),
                 _plain(child.body),
@@ -1877,6 +1981,7 @@ class _ChildPlan:
     issue_number: int
     title: str  # as cdeck wrote it
     body: str
+    blocker: int | None  # the place in the list of the one it builds on
 
 
 @dataclass(frozen=True)

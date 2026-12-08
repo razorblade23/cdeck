@@ -13,7 +13,7 @@ from cdeck.board.models import utcnow
 RunState = Literal["queued", "running", "at_gate", "asking", "completed", "failed", "cancelled"]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
-WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit"]
+WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit", "blocker"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
@@ -65,6 +65,13 @@ class Run(SQLModel, table=True):
     approved_by_gate: str | None = None
     approved_answer: str | None = None
     approved_at: datetime | None = None
+    # Of a stacked Child Run (ADR-0024): the Child Run it waits to Complete and builds on, which
+    # is None for any other Run; the commit its Task's Worktree branch started from, recorded when
+    # that Worktree is made from the blocker's branch tip; and, of a Child Run that Completed, the
+    # tip of its Task's branch then, which a Child Run stacked on it must still find on that branch.
+    blocked_by_run_id: int | None = None
+    base: str | None = None
+    end_commit: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None

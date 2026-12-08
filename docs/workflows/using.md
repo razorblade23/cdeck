@@ -122,6 +122,7 @@ A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks t
 - A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
 - A failed Child Run is [retried](#a-run-that-failed) like any Run. The Parent Run does not wait for it yet.
+- A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
 
 ## Asking
 

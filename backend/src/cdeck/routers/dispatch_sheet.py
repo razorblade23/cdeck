@@ -37,8 +37,8 @@ class RunSummary(BaseModel):
     workflow_name: str
     state: str
     step_key: str | None  # the Step it has reached last
-    # Of a Queued Run: stopping, cap, session, worktree or plan_limit, and when a Plan limit
-    # resets.
+    # Of a Queued Run: stopping, cap, session, worktree, blocker or
+    # plan_limit, and when a Plan limit resets.
     queued_for: WaitingFor | None
     queued_reset: str | None
     finished_at: datetime | None

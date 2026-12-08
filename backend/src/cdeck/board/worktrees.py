@@ -61,17 +61,21 @@ def add_worktree(
     new_branch: str,
     branch: str | None,
     old_path: str | None,
+    base: str | None = None,
 ) -> NewWorktree:
     """Make a Worktree for the Task: with the `branch` it already has, or, if it has none or that
-    one is gone, with a new one named after `new_branch`. `old_path` is that of the Task's earlier
-    Worktree. This takes a while, so hold no lock meanwhile.
+    one is gone, with a new one named after `new_branch`, which starts at the `base` commit, or at
+    the default base if there is none. `old_path` is that of the Task's earlier Worktree.
+    This takes a while, so hold no lock meanwhile.
     """
     try:
         if branch is not None:
             restored = git.restore_worktree(working_dir, branch, old_path)
             if restored is not None:
                 return restored
-        return git.add_worktree(working_dir, new_branch, git.default_base(working_dir))
+        return git.add_worktree(
+            working_dir, new_branch, base if base is not None else git.default_base(working_dir)
+        )
     except GitError as error:
         raise RuleViolation(
             "worktree_failed",

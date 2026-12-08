@@ -58,6 +58,7 @@ const QUEUED_SHORT: Record<string, string> = {
   session: "waiting for its Session to end",
   worktree: "waiting for its Worktree",
   plan_limit: "waiting for the Plan limits",
+  blocker: "waiting for the Child Run it builds on",
 };
 
 /** A short reason a Queued Run waits, for the Card; null where none was recorded. */
@@ -86,6 +87,8 @@ export function queuedReason(
       return "Queued: the Task has a Session open. The step starts when it ends; it won't stop it.";
     case "worktree":
       return "Queued: waiting for the Task's Worktree to be made.";
+    case "blocker":
+      return "Queued: it builds on another Child Run, and starts once that one has Completed.";
     case "plan_limit": {
       const reset = run.queued_reset
         ? ` The limit resets at ${formatTime(run.queued_reset)}.`

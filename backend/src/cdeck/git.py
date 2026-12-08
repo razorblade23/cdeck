@@ -71,6 +71,12 @@ class Git(Protocol):
         """
         ...
 
+    def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
+        """Whether the local branch is there and the commit is on it, as its tip or in its
+        history. False for a branch that is gone or a commit the repository lacks.
+        """
+        ...
+
     def default_base(self, directory: str) -> str:
         """The commit a new Worktree starts at unless it builds on another: that of the default
         branch of the remote `origin`, which is fetched first, or, if that branch is unknown or
@@ -253,6 +259,16 @@ class GitCli:
             return not _same_path(_places(directory).repository, _places(other).repository)
         except GitError:
             return False
+
+    def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
+        if not _has_branch(directory, branch):
+            return False
+        try:
+            # Lists the branch only if the commit is on it; an unknown commit is an error.
+            listed = _query(directory, "branch", "--list", "--contains", commit, branch)
+        except GitError:
+            return False
+        return bool(listed.strip())
 
     def default_base(self, directory: str) -> str:
         return self._base(directory)

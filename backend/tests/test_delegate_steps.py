@@ -4,7 +4,9 @@ made (ADR-0024).
 
 from pathlib import Path
 
+import pytest
 import stand_in_claude
+from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished, get_run
@@ -15,6 +17,7 @@ from test_sync import REPO, sync
 from test_tasks import board
 from test_triggers import runs_of
 from workflow_helpers import write_workflow
+from worktree_helpers import updated
 
 PARENT = """\
 version: 1
@@ -55,7 +58,6 @@ name: Child flow
 steps:
   - id: build
     type: agent
-    changes_files: false
     prompt: |
       Build "{{ task.title }}".
 
@@ -67,6 +69,13 @@ steps:
         summary: {type: string}
 """
 SUMMARY = {"summary": "built"}
+
+
+@pytest.fixture(autouse=True)
+def children_commit(git: FakeGit, tmp_path: Path) -> None:
+    """The Project's working directory is a repository, and each Child Run's Agent commits."""
+    git.make_repository(tmp_path)
+    git.commits_on_add = True
 
 
 def plan_then(claude: Path, *children: dict, plan: list | None = None) -> None:
@@ -97,6 +106,7 @@ def delegating(
     """
     github.open_issue(REPO, 1, "the big one")
     project = make_project(client, tmp_path, "mine", github_repo=REPO)
+    project = updated(client, project["id"], parallel_sessions=True)
     sync(client, project["id"])
     [task] = board(client, project["id"])["later"]
     write_workflow(workflows, "child", CHILD)

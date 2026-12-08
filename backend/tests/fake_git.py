@@ -63,6 +63,11 @@ class FakeGit:
         self.pushed: list[tuple[str, str]] = []
         # Set to make every push fail with this message.
         self.push_failure: str | None = None
+        # Set to have every new Worktree's branch get a commit as the Worktree is made, as the
+        # Agent step that works in it would commit.
+        self.commits_on_add = False
+        # The commit each commit made on a Worktree's branch followed, by that commit.
+        self._parents: dict[str, str] = {}
 
     def make_repository(self, directory: Path) -> None:
         """Make the directory the main checkout of a repository with one commit."""
@@ -86,7 +91,18 @@ class FakeGit:
         if found is None:
             self._repositories[checkout.resolve()].head = self._new_commit()
         else:
-            self.branches[found] = self._new_commit()
+            self._commit_on_branch(found)
+
+    def _commit_on_branch(self, found: tuple[Path, str]) -> None:
+        old = self.branches[found]
+        self.branches[found] = self._new_commit()
+        self._parents[self.branches[found]] = old
+
+    def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
+        tip = self.branches.get((self._shared(directory), branch))
+        while tip is not None and tip != commit:
+            tip = self._parents.get(tip)
+        return tip is not None
 
     def make_branch(self, repository: Path, branch: str) -> None:
         root = repository.resolve()
@@ -170,6 +186,8 @@ class FakeGit:
             head = self.branches.get((repository, base), base)
         self.branches[repository, name] = head
         self._began_at[repository, name] = head
+        if self.commits_on_add:
+            self._commit_on_branch((repository, name))
         return self._check_out(repository, directory, name, head)
 
     def restore_worktree(

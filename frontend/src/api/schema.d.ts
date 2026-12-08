@@ -1586,7 +1586,7 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit") | null;
+            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Queue Position */
@@ -1784,7 +1784,7 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit") | null;
+            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Cancelled By */
@@ -1795,6 +1795,10 @@ export interface components {
             asking: components["schemas"]["AskingRead"] | null;
             parent: components["schemas"]["RunLinkRead"] | null;
             approval: components["schemas"]["ApprovalRead"] | null;
+            /** Blocked By Run Id */
+            blocked_by_run_id: number | null;
+            /** Base */
+            base: string | null;
             /** Children */
             children: components["schemas"]["RunLinkRead"][];
             /** Reached File Changing Step */
@@ -1824,7 +1828,7 @@ export interface components {
             /** Step Key */
             step_key: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit") | null;
+            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Finished At */

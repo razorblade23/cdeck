@@ -240,8 +240,8 @@ class RunRead(BaseModel):
     trigger_detected_at: datetime | None
     created_at: datetime
     finished_at: datetime | None
-    # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree or
-    # plan_limit, and for plan_limit when the limit resets; None otherwise.
+    # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
+    # or plan_limit, and for plan_limit when the limit resets; None otherwise.
     queued_for: WaitingFor | None
     queued_reset: str | None
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
@@ -252,6 +252,10 @@ class RunRead(BaseModel):
     # Of a Child Run, the Run that began it and the Answer that approved it; None for any other.
     parent: RunLinkRead | None
     approval: ApprovalRead | None
+    # Of a Child Run that builds on another: that Child Run, and the commit its branch started
+    # from, once its Worktree has been made from the branch of that one; None otherwise.
+    blocked_by_run_id: int | None
+    base: str | None
     # The Child Runs a Delegate step of this Run began, in the order of its list.
     children: list[RunLinkRead]
     # Whether the Run reached a step that may change files: the drawer then tells the user to
