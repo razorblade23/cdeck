@@ -44,9 +44,15 @@ class FakeGitHub:
         self.during_write: Callable[[], object] | None = None
         # Labels a repo has beyond those on its Issues.
         self._labels: dict[str, set[str]] = {}
-        # Every write made, in order: ("add_labels" | "remove_labels", repo, number, labels) or
-        # ("post_comment", repo, number, body).
+        # Every write made, in order: ("add_labels" | "remove_labels", repo, number, labels),
+        # ("post_comment", repo, number, body), ("create_issue", repo, number, title, body) or
+        # ("add_sub_issue", repo, parent, child).
         self.writes: list[tuple] = []
+        # The Sub-issues of each Issue, as the numbers in the order they were added.
+        self._sub_issues: dict[tuple[str, int], list[int]] = {}
+        # Set to make creating the Issue after this many have been created fail.
+        self.creation_failure_after: int | None = None
+        self._created = 0
         # The open Pull requests, as the URL of each by (repo, branch).
         self._pull_requests: dict[tuple[str, str], str] = {}
         # Set to make creating a Pull request fail with this message.
@@ -202,6 +208,33 @@ class FakeGitHub:
         self._issue(repo, number)
         self.writes.append(("post_comment", repo, number, body))
         self.comment(repo, number, body, author="me")
+
+    def create_issue(self, repo: str, title: str, body: str) -> int:
+        self._fail_if_asked(repo)
+        if self.creation_failure_after is not None and self._created >= self.creation_failure_after:
+            raise GitHubError("GitHub could not create the Issue.")
+        numbers = [*self._open.get(repo, {}), *self._closed.get(repo, {})]
+        number = max(numbers, default=0) + 1
+        self.open_issue(repo, number, title, body)
+        self._created += 1
+        self.writes.append(("create_issue", repo, number, title, body))
+        return number
+
+    def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
+        self._fail_if_asked(repo)
+        self._issue(repo, parent)
+        self._issue(repo, child)
+        self.writes.append(("add_sub_issue", repo, parent, child))
+        self._sub_issues.setdefault((repo, parent), []).append(child)
+
+    def sub_issues_of(self, repo: str, parent: int) -> list[int]:
+        return list(self._sub_issues.get((repo, parent), []))
+
+    def body_of(self, repo: str, number: int) -> str:
+        return self._issue(repo, number).body
+
+    def title_of(self, repo: str, number: int) -> str:
+        return self._issue(repo, number).title
 
     def open_pull_request_on(self, repo: str, branch: str, number: int = 900) -> str:
         """Have a Pull request from the branch be open, as one made by hand is."""
