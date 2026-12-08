@@ -71,7 +71,7 @@ def add_worktree(
             restored = git.restore_worktree(working_dir, branch, old_path)
             if restored is not None:
                 return restored
-        return git.add_worktree(working_dir, new_branch)
+        return git.add_worktree(working_dir, new_branch, git.default_base(working_dir))
     except GitError as error:
         raise RuleViolation(
             "worktree_failed",
