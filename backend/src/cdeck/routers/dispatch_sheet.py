@@ -1,5 +1,6 @@
 """What the Dispatch sheet and the Card show of Runs, beyond what the Runs themselves hold."""
 
+from collections import Counter
 from datetime import datetime
 
 from fastapi import APIRouter
@@ -36,11 +37,16 @@ class RunSummary(BaseModel):
     workflow_name: str
     state: str
     step_key: str | None  # the Step it has reached last
-    # Of a Queued Run: stopping, cap, session, worktree or plan_limit, and when a Plan limit
-    # resets.
+    # Of a Queued Run: stopping, cap, session, worktree, blocker or
+    # plan_limit, and when a Plan limit resets.
     queued_for: WaitingFor | None
     queued_reset: str | None
     finished_at: datetime | None
+    # Of a Child Run, the Run that began it; and how many Child Runs this Run began (ADR-0024).
+    parent_run_id: int | None
+    child_run_count: int
+    # Of a Child Run whose Issue was edited after cdeck wrote it, a note saying so; else None.
+    issue_edit_note: str | None
 
 
 @router.get("/tasks/{task_id}/workflows/{workflow_id}/sheet", response_model=SheetRead)
@@ -86,6 +92,13 @@ def read_run_summaries(project_id: int, session: SessionDep):
         .order_by(col(Run.id))
     )
     latest = {run.task_id: run for run in runs}  # the highest id of each Task wins
+    child_counts = Counter(
+        session.exec(
+            select(Run.parent_run_id).where(
+                col(Run.parent_run_id).in_([run.id for run in latest.values()])
+            )
+        )
+    )
     summaries = []
     for run in latest.values():
         step = session.exec(
@@ -101,6 +114,9 @@ def read_run_summaries(project_id: int, session: SessionDep):
                 queued_for=step.waiting_for if step and run.state == "queued" else None,
                 queued_reset=step.waiting_reset if step and run.state == "queued" else None,
                 finished_at=run.finished_at,
+                parent_run_id=run.parent_run_id,
+                child_run_count=child_counts[run.id],
+                issue_edit_note=run.issue_edit_note,
             )
         )
     return summaries
@@ -118,11 +134,12 @@ class RunNeedingYou(BaseModel):
 
 
 def needs_you(run: Run) -> bool:
-    """Whether a Run is At a Gate, Asking, Failed, or Cancelled by something other than you. The
+    """Whether a Run is At a Gate, Asking, Failed, or Cancelled by something other than you
+    (a Child Run cancelled for its blocker's sake is no news beside the blocker). The
     one place that decides; the frontend only shows the list.
     """
     if run.state == "cancelled":
-        return run.cancelled_by != cancelling.USER
+        return run.cancelled_by not in (cancelling.USER, cancelling.BLOCKER_CANCELLED)
     return run.state in ("at_gate", "asking", "failed")
 
 

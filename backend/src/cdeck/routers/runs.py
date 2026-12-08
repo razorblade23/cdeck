@@ -24,7 +24,12 @@ from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
-from cdeck.workflows.runs import asking_attempt, reached_file_changing_step, waiting_gate
+from cdeck.workflows.runs import (
+    asking_attempt,
+    delegations_at,
+    reached_file_changing_step,
+    waiting_gate,
+)
 
 router = APIRouter(tags=["runs"])
 
@@ -122,12 +127,50 @@ class StepRead(BaseModel):
     attempts: list[AttemptRead]
 
 
+class IssueItemRead(BaseModel):
+    """One Issue a creating step will write, as it will be written."""
+
+    title: str
+    body: str
+
+
+class DelegationRead(BaseModel):
+    """What cdeck itself shows at a Gate that a Delegate step names in `approved_by`, whatever the
+    Gate's message says: the Workflow the Child Runs will carry out and the Issues they work on.
+    """
+
+    workflow_id: str
+    workflow_name: str
+    items: list[IssueItemRead]
+    problem: str | None  # why the list can't be written, where it can't
+
+
 class GateRead(BaseModel):
     """The Gate a Run At a Gate waits at: what the pinned dock asks."""
 
     step_key: str
     message: str  # with its references filled
     answers: list[str]
+    # Empty unless a Delegate step names this Gate as the one whose Answer approves its Child Runs.
+    delegations: list[DelegationRead]
+
+
+class RunLinkRead(BaseModel):
+    """A Run as a link from another: a Parent Run or a Child Run."""
+
+    run_id: int
+    task_id: int
+    task_title: str
+    workflow_name: str
+    state: str
+
+
+class ApprovalRead(BaseModel):
+    """What approved a Child Run: the user's Answer at a Gate of its Parent Run."""
+
+    gate: str
+    answer: str | None
+    at: datetime | None
 
 
 class AskingRead(BaseModel):
@@ -197,8 +240,8 @@ class RunRead(BaseModel):
     trigger_detected_at: datetime | None
     created_at: datetime
     finished_at: datetime | None
-    # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree or
-    # plan_limit, and for plan_limit when the limit resets; None otherwise.
+    # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
+    # or plan_limit, and for plan_limit when the limit resets; None otherwise.
     queued_for: WaitingFor | None
     queued_reset: str | None
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
@@ -206,6 +249,17 @@ class RunRead(BaseModel):
     steps: list[StepRead]
     gate: GateRead | None
     asking: AskingRead | None
+    # Of a Child Run, the Run that began it and the Answer that approved it; None for any other.
+    parent: RunLinkRead | None
+    approval: ApprovalRead | None
+    # Of a Child Run that builds on another: that Child Run, and the commit its branch started
+    # from, once its Worktree has been made from the branch of that one; None otherwise.
+    blocked_by_run_id: int | None
+    base: str | None
+    # Of a Child Run whose Issue was edited after cdeck wrote it, a note saying so; else None.
+    issue_edit_note: str | None
+    # The Child Runs a Delegate step of this Run began, in the order of its list.
+    children: list[RunLinkRead]
     # Whether the Run reached a step that may change files: the drawer then tells the user to
     # review the code like a stranger's pull request (ADR-0013).
     reached_file_changing_step: bool
@@ -236,14 +290,36 @@ def read_run(db: Session, run: Run) -> RunRead:
     gate = None
     if (found := waiting_gate(db, run)) is not None:
         step, definition, message = found
-        gate = GateRead(step_key=step.key, message=message, answers=definition["answers"])
+        gate = GateRead(
+            step_key=step.key,
+            message=message,
+            answers=definition["answers"],
+            delegations=[
+                DelegationRead(
+                    workflow_id=d.workflow_id,
+                    workflow_name=d.workflow_name,
+                    items=[IssueItemRead(title=t, body=b) for t, b in d.items],
+                    problem=d.problem,
+                )
+                for d in delegations_at(run, steps, step.key)
+            ],
+        )
     asking = None
     if (asked := asking_attempt(db, run)) is not None:
         step, attempt = asked
         asking = AskingRead(step_key=step.key, attempt_id=attempt.id, questions=attempt.questions)
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
+    parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
+    children = db.exec(select(Run).where(Run.parent_run_id == run.id).order_by(col(Run.id)))
     return RunRead(
         **run.model_dump(),
+        parent=_link(parent) if parent else None,
+        approval=(
+            ApprovalRead(gate=run.approved_by_gate, answer=run.approved_answer, at=run.approved_at)
+            if run.approved_by_gate
+            else None
+        ),
+        children=[_link(child) for child in children],
         queued_for=waiting[-1].waiting_for if waiting else None,
         queued_reset=waiting[-1].waiting_reset if waiting else None,
         steps=reads,
@@ -251,6 +327,16 @@ def read_run(db: Session, run: Run) -> RunRead:
         asking=asking,
         outline=outline(run.workflow["steps"]),
         reached_file_changing_step=reached_file_changing_step(run, steps),
+    )
+
+
+def _link(run: Run) -> RunLinkRead:
+    return RunLinkRead(
+        run_id=run.id,
+        task_id=run.task_id,
+        task_title=run.task_title,
+        workflow_name=run.workflow_name,
+        state=run.state,
     )
 
 

@@ -743,7 +743,7 @@ header:has(.phone-sessions-menu) {
   border-left-color: var(--danger);
 }
 
-.run-state[data-state='running'] {
+.run-state:is([data-state='running'], [data-state='at_join']) {
   color: var(--state-working);
 }
 

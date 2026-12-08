@@ -33,13 +33,79 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 ### Steps
 
-A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`, `notify` or `gate`.
+A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`, `notify`, `gate`, `delegate` or `join`.
 
 - **agent:** optional `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits` of `minutes`, `usd` and `turns`, by default 30 minutes, 5 USD and no turn limit. A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself. It may declare [`ask`](#asking-adr-0021).
 - **condition:** `value:` names one earlier value, matched exactly against `cases:`, with a required `otherwise` (it may be empty). No expressions. After a branch the Run carries on with what follows the Condition. There are no jumps and no `end`.
 - **issue:** adds or removes labels and posts a comment on the Task's Issue, at least one of the three, literal labels only, and nothing else (ADR-0010).
+  Instead of those, an issue step may **create** a list as Sub-issues (see [Creating Sub-issues](#creating-sub-issues-adr-0023)).
 - **notify:** sends its message, naming the Task.
 - **gate:** `message` and `answers` (at least one, no default), both required. Later Steps read `{{ <gate>.answer }}` and `{{ <gate>.note }}` (ADR-0016).
+- **delegate:** `tasks`, `workflow` and `approved_by`, all required. Begins a Child Run on each Task a creating Issue step made (see [Delegating](#delegating-adr-0024)).
+- **join:** `delegate`, required: the id of a Delegate step that comes before it on every path. The Run waits for that step's Child Runs (see [Joining](#joining-adr-0024)). Later Steps and Conditions read `{{ <join>.outcome }}` and `{{ <join>.summaries }}`.
+
+### Creating Sub-issues (ADR-0023)
+
+An Issue step may create the items of an approved list as Sub-issues of the Run's Issue. It does nothing else: it may not also add or remove labels or comment.
+
+```yaml
+- id: make
+  type: issue
+  create: { from: decompose.subtasks, add: [spec-child], max: 8 }
+```
+
+- `from:` is `<step>.<field>`, which must be a required `array` field of the `output` of an earlier Agent step. Each item is an object with a text `title`, a text `body` (it may be empty) and optionally `blocked_by`, the index (from 0) of one earlier item in the list. Other keys of an item are ignored.
+- `add:` are labels written on every Issue created, literal like all labels. They come only from the file, never from the list. `max:` is how many items the list may hold, 8 unless said.
+- **A Gate must lie on every path** from that Agent step to the creating step, so that a list nobody saw never reaches GitHub. A file where some path has none, such as a Gate before the Agent step, or a Gate in only one branch of a Condition, is refused.
+- Before anything is written, the step fails if the list is longer than `max`, if an item has no title or body of text, if an item has more than one blocker or a `blocked_by` that is not the index of an earlier item (`list_invalid`), if the repo lacks a label in `add`, or if the repo supports no Sub-issues or no issue dependencies (`github_unsupported`, which says which).
+- It then creates the items in the order of the list, through `gh`, and makes each a Sub-issue of the Run's Issue. Each title and body has no `@` that notifies anybody, and the body has no HTML comment of its own. Each body ends with a visible line saying that cdeck created it from the Run, then a hidden marker naming the Run, the Step, the time the Run was created and the item's place in the list.
+- The labels are recorded as cdeck's own before they are written, so they never fire a Trigger (ADR-0018).
+- After creating, cdeck runs a Sync. The step succeeds only when every Issue it created is an open Linked Task. Otherwise it fails (`sub_issues_not_linked`).
+- Each item with a `blocked_by` gets a native "blocked by" link to the Issue created for that earlier item.
+- A failure part-way leaves what was created: nothing is undone. **Retry** carries the step out again within the same Run and creates only what is missing: before creating an item, cdeck looks among the Run's Issue's Sub-issues for one whose body holds that item's marker and reuses it, writing only the blocking link it lacks. The result of the retried step lists every item, reused or new. An Issue created but not yet made a Sub-issue when the failure struck is not found by the marker and is created again.
+- The step's result lists the items in order, each with its place in the list (`index`), its `issue_number` and its Task (`task_id`). You Dispatch a Run on each Sub-issue's Task by hand, or a [Delegate step](#delegating-adr-0024) begins them from the same Answer.
+
+### Delegating (ADR-0024)
+
+A Delegate step begins a **Child Run** of another Workflow on each Task that a creating Issue step made. The Run that has the Delegate step is their **Parent Run**.
+
+```yaml
+- id: hand
+  type: delegate
+  tasks: make            # the id of the creating Issue step
+  workflow: implement    # a Workflow file's name without its extension
+  approved_by: ok        # the id of the Gate whose Answer approves it
+```
+
+- `tasks` must name an Issue step with `create` that comes before the Delegate step on every path.
+- `approved_by` must name a Gate that lies on every path from the Agent step that makes the list to the creating step, so that the Answer is to the list that was written. Any other Step, or a Gate before the list was made or after it was written, makes the file invalid.
+- The child Workflow may not contain a Delegate step: there is no nesting. A file whose `workflow` names a file that has one, or names itself, is invalid where the file can be read. It is checked again when the step runs, when the file may have changed.
+- **Approval.** Your Answer at the `approved_by` Gate is the Approval of every Child Run, as your Dispatch is for any Run (ADR-0013). Each Child Run records the Gate, the Answer and when it was given, and its Parent Run. Nothing else the Parent Run does begins a Run, and labels chain nothing.
+- **At that Gate cdeck itself shows** the child Workflow and the list as it will be written (titles and bodies without HTML comments, with no `@` that notifies). The Gate's message is not checked and needn't say it.
+- When the step runs it fails, with nothing begun, if the named Workflow can't be read, is invalid, doesn't name the Project or has a Delegate step (`child_workflow_unusable`), or if a Task it names is no longer an open Linked Task, is in Done or already has an unfinished Run (`child_task_unavailable`). Retry runs it again.
+- **Text.** A Child Run holds the title and body that cdeck wrote, in the same form the Issue was created with, and no Comments. If the Issue was edited since, the Child Run still begins, and says so: its `issue_edit_note` (on the Run and on its Card summary) shows as a line on the Card and in the Run drawer. It is checked when the Child Run's first step begins, so a stacked child that waited for its blocker notices an edit made meanwhile.
+- **Order.** Child Runs begin in the order of the list, each as any Run does: behind the cap of one Agent step and the Plan threshold, so they run one after another and are Queued meanwhile.
+- The step succeeds once every Child Run has begun. Its result lists them as `runs`, each with its `index`, `task_id` and `run_id`. Without a [Join step](#joining-adr-0024) the Parent Run goes straight on, and with nothing after the step it Completes while its children are still Queued.
+- **Stacking.** A Child Run whose item had a `blocked_by` waits in the Queue, with `queued_for` `blocker`, until the Child Run of that earlier item is Completed (a Failed blocker keeps it waiting until you Retry it). If that Child Run is Cancelled, by you, by cdeck or by its Task being deleted, the waiting child is Cancelled too, with `cancelled_by` `blocker_cancelled`, and so is any child stacked on that one, down the chain; the Join then counts them as Cancelled. It takes no place under the cap and holds up no other Run. When its Task's Worktree is made, which is at its first step that changes files, the branch starts at the tip of the blocker's branch as it is then, and that commit is recorded on the Run as `base`. If that branch is gone, or no longer holds the commit the blocker's Run Completed with, the step fails with `base_unavailable`: there is no fallback to the default branch. A Child Run without a blocker starts from the default branch.
+- **Commits.** cdeck never commits: the child Workflow's Agent step does. A Child Run that would Complete with no commit ahead of its base (the default branch, or `base`) is Failed instead, with `nothing_committed` on its last Agent step, and a Retry runs that step again.
+- **Cancel.** Cancelling a Parent Run cancels its unfinished Child Runs, with the same reason. Cancelling a Child Run leaves its Parent Run going. Deleting the Parent Run's Task cancels the children and leaves them with no Parent Run.
+
+### Joining (ADR-0024)
+
+A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so that a Step after it, such as a review, can run over the whole stack.
+
+```yaml
+- id: wait
+  type: join
+  delegate: hand         # the id of the Delegate step
+```
+
+- `delegate` must name a Delegate step that comes before the Join on every path.
+- While it waits the Run is **At a Join**. That is an unfinished state, so the Task still has no other Run. It runs nothing, so it takes no place under the cap of one Agent step and holds up no Run, its children included.
+- The Join completes when every Child Run is Completed or Cancelled. A **Failed** Child Run holds it until that Run is Retried (it can't be skipped), and an **Asking** one keeps it waiting like any Run that has not ended.
+- The step's result has `outcome` and `summaries`. `outcome` is `completed` when every Child Run Completed, and `some_cancelled` when any was Cancelled, by you or by cdeck (for instance because its Task reached Done, or was deleted). `summaries` lists the `summary` that the last Agent step of each Child Run gave, in the order of the list, leaving out a Child Run that has none. A template writes the list one item to a line.
+- A Condition may read `<join>.outcome`; its cases are `completed` and `some_cancelled`.
+- **Cancel.** Cancelling a Run At a Join cancels its unfinished Child Runs, as for any Parent Run.
 
 ### Asking (ADR-0021)
 
@@ -88,7 +154,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - **Approval** is your Dispatch or, for a Trigger, a label you added yourself (ADR-0013). A Dispatched Run gets the Issue's title, body and visible Comments as you were shown them, is refused if they changed before cdeck read them, and keeps that copy. A triggered Run gets the title and body as Sync read them and the Comments as they are when it begins. cdeck does not yet check who added a label ([#270](https://github.com/razorblade23/cdeck/issues/270)).
 - In a Run, only Issue steps write to GitHub, and a Sync follows each (ADR-0010, ADR-0003). The one other write to GitHub is the draft Pull request that only you open, by hand (ADR-0020; see [Opening a Pull request](../worktrees.md#opening-a-pull-request)).
 - An Issue step's comment ends with a hidden marker naming its Run's id, the Step and the time the Run was created. A Step run again after a restart posts no comment if that marker is already on the Issue. The time keeps a deleted Run's comment from counting for a later Run given the same id.
-- A Run is Queued, Running, At a Gate, Asking, Completed, Failed or Cancelled. The first four are unfinished. An Asking Run waits as long as you leave it, survives a restart, and can be Cancelled. A failed Step fails the Run, with no "continue on error". Retry carries on a Failed or Cancelled Run, though only a Failed one can be retried so far ([#272](https://github.com/razorblade23/cdeck/issues/272)). Accept is offered only where a Step failed solely because branches or tags changed. Both are by hand and count as Approval. Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).
+- A Run is Queued, Running, At a Gate, At a Join, Asking, Completed, Failed or Cancelled. The first five are unfinished. An Asking Run waits as long as you leave it, survives a restart, and can be Cancelled. A failed Step fails the Run, with no "continue on error". Retry carries on a Failed or Cancelled Run, though only a Failed one can be retried so far ([#272](https://github.com/razorblade23/cdeck/issues/272)). Accept is offered only where a Step failed solely because branches or tags changed. Both are by hand and count as Approval. Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).
 - cdeck notifies you when a Run reaches a Gate, each time it starts Asking, when it fails or is Cancelled by something other than you, and when a Notify step runs. A Task reaching Done counts as that, even when you moved it; deleting or Dismissing one does not. Following one opens that Run's drawer. The Notification for Asking names the Task and does not carry the questions.
 - A Task reaching Done, or being deleted or Dismissed, Cancels its Run, whether you or Sync did it. A deleted or Dismissed Task's Runs and their logs are removed with it, except a log the supervisor is still writing. A Project with an unfinished Run, or a cancelled Agent step that is still stopping, can't be archived or have its working directory changed.
 
@@ -115,8 +181,8 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - **Dispatch:** a `▷ Workflow` button on the Card, hidden while the Task has an unfinished Run or is in Done. It lists the Workflows for the Task's Project, and an unusable one stays, disabled, with its reason. Picking one opens a sheet of the Step outline and, for a Linked Task, the text you approve, then **Dispatch**.
 - **Run drawer:** over the board, full screen on a phone. Header with the Task, Workflow and Run state, Cancel Run (after a confirmation) and a picker of earlier Runs. A timeline in order, a Condition as "took *branch*", Steps not reached hidden unless asked for. An Agent step has a fold per attempt with time and spend against its limits, the read-only log and the reason it failed, and for an attempt that asked, its questions and your Answer. A notice to review the code of a Run that reached a file-changing Step like a stranger's pull request, with **Open Pull request** (ADR-0020). Each Attempt can be Resumed in a Session once the Run has ended.
 - **Pinned at the bottom** is what needs you: a Gate (message, answers, optional note, a warning that is not blocking if the Issue changed), an Asking Run (the questions as plain text, a box for your Answer, **Answer**, **Go with recommended** and **Carry on without answering**, and the same Issue warning), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value). A Cancelled Run has no such dock yet ([#272](https://github.com/razorblade23/cdeck/issues/272)).
-- **Card:** an amber banner At a Gate or, reading "Has questions", Asking, a red one when Failed, the Step's name while Queued or Running, a quiet "Last Run" line otherwise. **Header:** `◆ n`, only while Runs need you. Its **More** menu (**Menu** on a phone) has **Workflows**, with the number of Runs At a Gate or Asking.
-- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Has questions (Asking), Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first, which is the [order they start in](using.md#queued-runs)) and **Workflows** (every file, with its error and its Trigger as Live, Disabled or Clashing; each opens, whatever Project it names, as a [Step tree](using.md#the-step-tree), where Steps can be [added, moved and deleted](using.md#adding-moving-and-deleting-steps) and [edited](using.md#editing-a-step), as can the [settings and Grants](using.md#editing-settings-and-grants), or as [editable YAML](using.md#editing-a-workflow-file), with one switch between them, and files can be [created, renamed, duplicated and deleted](using.md#creating-renaming-duplicating-and-deleting)).
+- **Card:** an amber banner At a Gate or, reading "Has questions", Asking, a red one when Failed, the Step's name while Queued or Running (and **At a Join** while it waits for its Child Runs), a quiet "Last Run" line otherwise. **Header:** `◆ n`, only while Runs need you. Its **More** menu (**Menu** on a phone) has **Workflows**, with the number of Runs At a Gate or Asking.
+- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Has questions (Asking), At a Join, Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first, which is the [order they start in](using.md#queued-runs)) and **Workflows** (every file, with its error and its Trigger as Live, Disabled or Clashing; each opens, whatever Project it names, as a [Step tree](using.md#the-step-tree), where Steps can be [added, moved and deleted](using.md#adding-moving-and-deleting-steps) and [edited](using.md#editing-a-step), as can the [settings and Grants](using.md#editing-settings-and-grants), or as [editable YAML](using.md#editing-a-workflow-file), with one switch between them, and files can be [created, renamed, duplicated and deleted](using.md#creating-renaming-duplicating-and-deleting)).
 
 ## The reference pipeline
 

@@ -10,14 +10,22 @@ from sqlmodel import Field, SQLModel, col
 
 from cdeck.board.models import utcnow
 
-RunState = Literal["queued", "running", "at_gate", "asking", "completed", "failed", "cancelled"]
+RunState = Literal[
+    "queued", "running", "at_gate", "at_join", "asking", "completed", "failed", "cancelled"
+]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
-WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit"]
+WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit", "blocker"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
-UNFINISHED_RUN_STATES: tuple[RunState, ...] = ("queued", "running", "at_gate", "asking")
+UNFINISHED_RUN_STATES: tuple[RunState, ...] = (
+    "queued",
+    "running",
+    "at_gate",
+    "at_join",
+    "asking",
+)
 
 
 class Run(SQLModel, table=True):
@@ -31,7 +39,7 @@ class Run(SQLModel, table=True):
             "ix_run_one_unfinished_per_task",
             "task_id",
             unique=True,
-            sqlite_where=text("state IN ('queued', 'running', 'at_gate', 'asking')"),
+            sqlite_where=text("state IN ('queued', 'running', 'at_gate', 'at_join', 'asking')"),
         ),
     )
 
@@ -56,6 +64,25 @@ class Run(SQLModel, table=True):
     # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when Sync saw it.
     trigger_label: str | None = None
     trigger_detected_at: datetime | None = None
+    # Of a Child Run (ADR-0024): the Run whose Delegate step began it and that step's id, and its
+    # Approval, which is the user's Answer at the Gate the step names: the Gate's id, the Answer,
+    # and when it was given. None for any other Run. No foreign key: a Run's id is given out again,
+    # so a Parent Run that is deleted leaves its children with none.
+    parent_run_id: int | None = Field(default=None, index=True)
+    parent_step_key: str | None = None
+    approved_by_gate: str | None = None
+    approved_answer: str | None = None
+    approved_at: datetime | None = None
+    # Of a stacked Child Run (ADR-0024): the Child Run it waits to Complete and builds on, which
+    # is None for any other Run; the commit its Task's Worktree branch started from, recorded when
+    # that Worktree is made from the blocker's branch tip; and, of a Child Run that Completed, the
+    # tip of its Task's branch then, which a Child Run stacked on it must still find on that branch.
+    blocked_by_run_id: int | None = None
+    base: str | None = None
+    end_commit: str | None = None
+    # Of a Child Run: what the user is told if its Issue was edited after cdeck wrote it, found
+    # when its first step began; None if it was not (ADR-0024).
+    issue_edit_note: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None

@@ -4,6 +4,7 @@ const STATE_LABEL: Record<string, string> = {
   queued: 'Queued',
   running: 'Running',
   at_gate: 'At a Gate',
+  at_join: 'At a Join',
   asking: 'Asking',
   completed: 'Completed',
   failed: 'Failed',
@@ -26,6 +27,34 @@ type SummarySource = {
   step_key: string | null
   queued_for?: string | null
   queued_reset?: string | null
+  parent_run_id?: number | null
+  child_run_count?: number
+  issue_edit_note?: string | null
+}
+
+/** What a Card says of the Runs its Task's latest Run is linked to, each opening that Run. */
+export function cardRunLinks(
+  run: SummarySource | undefined,
+): { runId: number; text: string }[] {
+  if (!run) return []
+  const links = []
+  if (run.parent_run_id != null) {
+    links.push({
+      runId: run.parent_run_id,
+      text: 'Child Run · open the Parent Run',
+    })
+  }
+  if (run.child_run_count) {
+    const n = run.child_run_count
+    links.push({
+      runId: run.run_id,
+      text: `${n} Child ${n === 1 ? 'Run' : 'Runs'}`,
+    })
+  }
+  if (run.issue_edit_note) {
+    links.push({ runId: run.run_id, text: 'Issue was edited after cdeck wrote it' })
+  }
+  return links
 }
 
 const QUEUED_SHORT: Record<string, string> = {
@@ -34,6 +63,7 @@ const QUEUED_SHORT: Record<string, string> = {
   session: 'waiting for its Session to end',
   worktree: 'waiting for its Worktree',
   plan_limit: 'waiting for the Plan limits',
+  blocker: 'waiting for the Child Run it builds on',
 }
 
 /** A short reason a Queued Run waits, for the Card; null where none was recorded. */
@@ -58,6 +88,8 @@ export function queuedReason(
       return "Queued: the Task has a Session open. The step starts when it ends; it won't stop it."
     case 'worktree':
       return "Queued: waiting for the Task's Worktree to be made."
+    case 'blocker':
+      return 'Queued: it builds on another Child Run, and starts once that one has Completed. If that one is Cancelled, this is Cancelled too; if it Fails, this waits for its Retry.'
     case 'plan_limit': {
       const reset = run.queued_reset ? ` The limit resets at ${formatTime(run.queued_reset)}.` : ''
       return `Queued: a Plan limit is at or above the threshold you set. It starts once the limits fall below it.${reset}`
@@ -70,8 +102,8 @@ export function queuedReason(
 export type CardRunLine = {
   runId: number
   /**
-   * `active` while Queued or Running; `gate` (At a Gate or Asking) and `failed` are banners;
-   * `quiet` is Last Run.
+   * `active` while Queued, Running or At a Join; `gate` (At a Gate or Asking) and `failed` are
+   * banners; `quiet` is Last Run.
    */
   tone: 'active' | 'gate' | 'failed' | 'quiet'
   text: string
@@ -95,6 +127,8 @@ export function cardRunLine(run: SummarySource | undefined): CardRunLine | null 
     case 'asking':
     case 'at_gate':
       return { runId, tone: 'gate', text: runListLabel(run.state) }
+    case 'at_join':
+      return { runId, tone: 'active', text: runStateLabel(run.state) }
     case 'failed':
       return { runId, tone: 'failed', text: runStateLabel(run.state) }
     default:
@@ -275,20 +309,33 @@ export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
   ])
 }
 
-const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate', 'asking']
+const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate', 'at_join', 'asking']
 
-/** Whether a Run is Queued, Running, At a Gate or Asking, which is what can be Cancelled. */
+/** Whether a Run is Queued, Running, At a Gate, At a Join or Asking, which is what can be Cancelled. */
 export const isUnfinished = (state: string) => UNFINISHED_RUN_STATES.includes(state)
 
 /** What the user is asked before a Run is Cancelled. */
-export const cancelQuestion = (run: { workflow_name: string; task_title: string }) =>
-  `Cancel the Run of ${run.workflow_name} on “${run.task_title}”? Its Agent step is stopped, ` +
-  'and what it had done stays as it is.'
+export function cancelQuestion(run: {
+  workflow_name: string
+  task_title: string
+  children?: { state: string }[]
+}): string {
+  const unfinished = (run.children ?? []).filter((c) => isUnfinished(c.state)).length
+  const also =
+    unfinished > 0
+      ? ` Its ${unfinished} unfinished Child ${unfinished === 1 ? 'Run is' : 'Runs are'} cancelled too.`
+      : ''
+  return (
+    `Cancel the Run of ${run.workflow_name} on “${run.task_title}”? Its Agent step is stopped, ` +
+    `and what it had done stays as it is.${also}`
+  )
+}
 
 const CANCELLED_BY: Record<string, string> = {
   user: 'Cancelled by you.',
   task_done: 'Cancelled because its Task went to Done.',
   task_deleted: 'Cancelled because its Task was deleted.',
+  blocker_cancelled: 'Cancelled because the Child Run it builds on was Cancelled.',
 }
 
 /** Who Cancelled a Run, in words, or null for a Run that was not Cancelled. */
@@ -408,16 +455,88 @@ export function limitsToSend(
   return { limits }
 }
 
+/** What cdeck itself shows at a Gate that a Delegate step names, besides the Gate's message. */
+export type DelegationSource = {
+  workflow_name: string
+  items: { title: string; body: string }[]
+  problem: string | null
+}
+
+export type DelegationView = {
+  /** Said whatever the Gate's message says: your Answer begins these Runs. */
+  heading: string
+  items: { title: string; body: string }[]
+  problem: string | null
+}
+
 /** What is pinned at the bottom of the drawer of a Run At a Gate. */
-export type GateDock = { stepKey: string; message: string; answers: string[] }
+export type GateDock = {
+  stepKey: string
+  message: string
+  answers: string[]
+  delegations: DelegationView[]
+}
 
 /** The Gate a Run waits at, to ask, or null for a Run that is not At a Gate. */
 export function gateDock(run: {
   state: string
-  gate: { step_key: string; message: string; answers: string[] } | null
+  gate: {
+    step_key: string
+    message: string
+    answers: string[]
+    delegations?: DelegationSource[]
+  } | null
 }): GateDock | null {
   if (run.state !== 'at_gate' || !run.gate) return null
-  return { stepKey: run.gate.step_key, message: run.gate.message, answers: run.gate.answers }
+  return {
+    stepKey: run.gate.step_key,
+    message: run.gate.message,
+    answers: run.gate.answers,
+    delegations: (run.gate.delegations ?? []).map((d) => ({
+      heading:
+        `Your Answer begins a Child Run of ${d.workflow_name} on each of the ` +
+        `${d.items.length} Issues below, which cdeck writes as follows.`,
+      items: d.items,
+      problem: d.problem,
+    })),
+  }
+}
+
+type LinkSource = {
+  run_id: number
+  task_title: string
+  workflow_name: string
+  state: string
+}
+
+/** What a Run says of the Runs it is linked to: its Parent Run, its Approval and its Child Runs. */
+export type RunLinks = {
+  parent: { runId: number; text: string } | null
+  approval: string | null
+  children: { runId: number; text: string }[]
+}
+
+export function runLinks(run: {
+  parent?: LinkSource | null
+  approval?: { gate: string; answer: string | null } | null
+  children?: LinkSource[]
+}): RunLinks {
+  const answer = run.approval?.answer ? ` “${run.approval.answer}”` : ''
+  return {
+    parent: run.parent
+      ? {
+          runId: run.parent.run_id,
+          text: `Child Run of ${run.parent.workflow_name} on “${run.parent.task_title}”`,
+        }
+      : null,
+    approval: run.approval
+      ? `Approved by your Answer${answer} at Gate ${run.approval.gate}.`
+      : null,
+    children: (run.children ?? []).map((c) => ({
+      runId: c.run_id,
+      text: `${c.task_title} · ${runStateLabel(c.state)}`,
+    })),
+  }
 }
 
 /**

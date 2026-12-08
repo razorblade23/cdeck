@@ -31,7 +31,7 @@ export type RunRow = {
 }
 
 export type RunGroup = {
-  key: 'at_gate' | 'asking' | 'running' | 'queued' | 'finished'
+  key: 'at_gate' | 'asking' | 'at_join' | 'running' | 'queued' | 'finished'
   title: string
   rows: RunRow[]
 }
@@ -39,6 +39,7 @@ export type RunGroup = {
 const GROUPS: { key: RunGroup['key']; title: string; states: string[] }[] = [
   { key: 'at_gate', title: 'At a Gate', states: ['at_gate'] },
   { key: 'asking', title: 'Has questions', states: ['asking'] },
+  { key: 'at_join', title: 'At a Join', states: ['at_join'] },
   { key: 'running', title: 'Running', states: ['running'] },
   { key: 'queued', title: 'Queued', states: ['queued'] },
   { key: 'finished', title: 'Finished', states: ['completed', 'failed', 'cancelled'] },
@@ -97,8 +98,8 @@ export function runRow(
 }
 
 /**
- * The Runs in groups, in the order of the tab: At a Gate, Has questions (Asking), Running,
- * Queued, then finished. A group with none is left out. The server's order holds within a group,
+ * The Runs in groups, in the order of the tab: At a Gate, Has questions (Asking), At a Join,
+ * Running, Queued, then finished. A group with none is left out. The server's order holds within a group,
  * which for the Queued is the order they will run; here it is kept by position, in case the list
  * comes in another.
  */

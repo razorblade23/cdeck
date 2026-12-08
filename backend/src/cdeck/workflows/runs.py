@@ -9,6 +9,8 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +38,7 @@ from cdeck.board.worktrees import (
 )
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError
-from cdeck.github import GitHub, GitHubError
+from cdeck.github import GitHub, GitHubError, GitHubFeatureUnavailable
 from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     approval,
@@ -67,6 +69,10 @@ logger = logging.getLogger(__name__)
 
 # What an Agent step is held to when its file names no limit: the time and spend limit can never
 # be dropped (ADR-0013).
+# How many Issues a creating Issue step may write when its file names no `max`.
+DEFAULT_CREATE_MAX = 8
+_Item = tuple[str, str, int | None]  # title, body, the index of the item that blocks it
+
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
 
 # Why a Step failed, in words for the user, by the code of its reason.
@@ -88,8 +94,23 @@ FAILURE_TEXT = {
     "issue_not_writable": "The Task is no longer Linked to the open Issue the Run began with.",
     "label_missing": "A label the step names does not exist in the repo.",
     "github_failed": "GitHub could not be written to. What was written is not undone.",
+    "list_invalid": "The list the step creates Issues from is not a list of titles and bodies.",
+    "list_too_long": "The list is longer than the step allows, so nothing was written.",
+    "sub_issues_not_linked": (
+        "A Sync did not show every Issue the step created as an open Linked Task."
+    ),
+    "children_not_listed": "The step it hands over has no list of Tasks that were created.",
+    "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
+    "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
     "worktree_failed": "The Task's Worktree could not be made or used.",
+    "base_unavailable": (
+        "The Worktree could not be made from the branch of the Child Run this one builds on."
+    ),
+    "nothing_committed": (
+        "The Child Run finished with no commit ahead of the branch it began from. The Agent "
+        "step has to commit its work: cdeck never does."
+    ),
     "refs_changed": "A branch or tag other than the Task's branch changed while the step ran.",
     "nested_configuration_changed": (
         "The step changed Agent configuration below the top of its directory."
@@ -731,7 +752,9 @@ class Runs:
         with Session(self._engine) as db:
             run_ids = list(
                 db.exec(
-                    in_start_order(select(Run.id).where(col(Run.state).in_(("queued", "running"))))
+                    in_start_order(
+                        select(Run.id).where(col(Run.state).in_(("queued", "running", "at_join")))
+                    )
                 )
             )
         for run_id in run_ids:
@@ -765,7 +788,11 @@ class Runs:
             attempt = self._running_attempt(db, run_id)
             if run is None:
                 return False
+            if run.state == "at_join":
+                return self._carry_out_join_step(db, run)
             if (pending := self._running_issue_step(db, run_id)) is not None:
+                if pending.type == "delegate":
+                    return self._carry_out_delegate_step(db, run, pending)
                 return self._carry_out_issue_step(db, run, pending)
             if attempt is None and (waiting := self._waiting_step(db, run)) is not None:
                 return self._start_waiting(db, run, waiting)
@@ -841,7 +868,7 @@ class Runs:
         assert run.id is not None and step.id is not None
         run_id, step_id, task_id = run.id, step.id, run.task_id
         definition = _definition(run, step.key)
-        failure: str | None = None
+        failure: tuple[str, str] | None = None
         task = get_task(db, task_id)
         project = get_project(db, task.project_id)
         if (
@@ -851,12 +878,16 @@ class Runs:
             and self._waits_for(db, run, task) is None
         ):
             try:
-                self._make_worktree(db, task)
+                self._make_worktree(db, task, run)
             except TurnTaken:
                 db.rollback()
                 return False  # whatever holds the Project's turn is through by the next look
             except RuleViolation as error:
-                failure = error.message
+                failure = (
+                    "base_unavailable" if error.reason == "base_unavailable" else "worktree_failed",
+                    error.message,
+                )
+        edit = self._issue_edit_at_first_step(db, run, step, task)
         lock_out_other_changes(db)
         self._forget_notifications()
         db.refresh(run)
@@ -869,8 +900,10 @@ class Runs:
         ):
             db.rollback()
             return False
+        if edit is not None:
+            run.issue_edit_note = edit[0]
         if failure is not None:
-            self._fail_step(run, step, "worktree_failed", failure)
+            self._fail_step(run, step, *failure)
         else:
             steps = list(
                 db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
@@ -886,7 +919,7 @@ class Runs:
                 step.waiting_limits or {},
             )
         if run.state == "queued":  # still held up
-            if db.is_modified(step):  # for something else now
+            if db.is_modified(step) or db.is_modified(run):  # for something else now
                 db.commit()
                 return True
             db.rollback()
@@ -895,16 +928,52 @@ class Runs:
         self._send_notifications()
         return True
 
+    def _issue_edit_at_first_step(
+        self, db: Session, run: Run, step: Step, task: Task
+    ) -> tuple[str | None] | None:
+        """For a Child Run about to begin its first step, whether its Issue has been edited since
+        cdeck wrote it, as it is now: a one-tuple of the note, which is None if it has not. None
+        for any other step, or where the Issue can't be read (the note then stays as it is).
+        Reads GitHub, so it is asked only once nothing else holds the step up, and holds no
+        transaction.
+        """
+        if (
+            run.parent_run_id is None
+            or run.issue_number is None
+            or step.position != 0
+            or self._github is None
+            or self._waits_for(db, run, task) is not None
+            or self._attempts_of(db, step.id) != []
+        ):
+            return None
+        project = get_project(db, task.project_id)
+        repo, number = project.github_repo, run.issue_number
+        if repo is None or task.issue_number != number:
+            return None
+        held = (run.issue_title, run.issue_body)
+        db.rollback()  # no transaction stays open while GitHub is read
+        try:
+            issues = self._github.snapshot(repo, [number]).open_issues
+        except GitHubError:
+            return None
+        found = next((i for i in issues if i.number == number), None)
+        if found is None:
+            return None
+        return (_edit_note(*held, found.title, found.body),)
+
     def _attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
         return list(db.exec(select(Attempt).where(Attempt.step_id == step_id)))
 
-    def _make_worktree(self, db: Session, task: Task) -> None:
-        """Make the Task a Worktree, as a Session would be given, and store it on the Task. It
-        takes the Project's turn without waiting, raising `TurnTaken` if that is taken, and holds
-        no write lock while git works. Raises RuleViolation if one can't be made.
+    def _make_worktree(self, db: Session, task: Task, run: Run) -> None:
+        """Make the Task a Worktree, as a Session would be given, and store it on the Task. One
+        for a Child Run that builds on another starts at the tip of the branch of that one, as it
+        is now, which is recorded on the Run. It takes the Project's turn without waiting, raising
+        `TurnTaken` if that is taken, and holds no write lock while git works. Raises
+        RuleViolation if one can't be made, as `base_unavailable` if that branch can't be built
+        on: there is no falling back to the default branch.
         """
-        task_id, project_id = task.id, task.project_id
-        assert task_id is not None
+        task_id, project_id, run_id = task.id, task.project_id, run.id
+        assert task_id is not None and run_id is not None
         db.rollback()
         with project_turn(project_id, wait=False), self._making_worktree(project_id):
             lock_out_other_changes(db)
@@ -920,8 +989,10 @@ class Runs:
                 task.worktree_branch,
                 task.worktree_path,
             )
+            blocker = self._blocker_branch(db, run_id)
             db.rollback()  # git is slow, so no write lock is held for it
-            made = add_worktree(self._git, task_id, *wanted)
+            base = self._stacked_base(project.working_dir, *blocker) if blocker else None
+            made = add_worktree(self._git, task_id, *wanted, base)
             try:
                 lock_out_other_changes(db)
                 task = get_same_task(db, task_id, identity)
@@ -929,11 +1000,47 @@ class Runs:
                     raise RuleViolation("task_changed", "The Task's Worktree changed meanwhile.")
                 task.worktree_path, task.worktree_branch = made.path, made.branch
                 db.add(task)
+                if blocker and (stacked := db.get(Run, run_id)) is not None:
+                    stacked.base = made.base  # None where the Task's own branch was restored
+                    db.add(stacked)
                 db.commit()
             except BaseException:
                 db.rollback()
                 self._git.discard_worktree(made)
                 raise
+
+    def _blocker_branch(self, db: Session, run_id: int) -> tuple[str | None, str | None] | None:
+        """For a Run that builds on another Child Run, the branch of that Run's Task and the tip
+        of it when that Run Completed; None for any other Run.
+        """
+        run = db.get(Run, run_id)
+        if run is None or run.blocked_by_run_id is None:
+            return None
+        blocker = db.get(Run, run.blocked_by_run_id)
+        task = db.get(Task, blocker.task_id) if blocker is not None else None
+        return (task.worktree_branch if task else None), (blocker.end_commit if blocker else None)
+
+    def _stacked_base(self, directory: str, branch: str | None, tip: str | None) -> str:
+        """The commit a Worktree that builds on the branch starts at: its tip now. Raises
+        RuleViolation `base_unavailable` if that branch is gone or no longer holds `tip`, the
+        tip of the Run that Completed on it.
+        """
+        try:
+            current = self._git.refs(directory).get(f"refs/heads/{branch}") if branch else None
+            if current is None:
+                raise RuleViolation(
+                    "base_unavailable", f"The branch {branch or '(none)'} it builds on is gone."
+                )
+            if tip is None or not self._git.branch_contains(directory, branch or "", tip):
+                raise RuleViolation(
+                    "base_unavailable",
+                    f"The branch {branch} no longer holds the commit its Run Completed with.",
+                )
+        except GitError as error:
+            raise RuleViolation(
+                "base_unavailable", f"The branch {branch} could not be read: {error}"
+            ) from error
+        return current
 
     @contextmanager
     def _making_worktree(self, project_id: int) -> Iterator[None]:
@@ -951,7 +1058,7 @@ class Runs:
         could use is that Run's, so this one waits for the cap too, unless it is `continuing`
         straight on from its last Agent step.
         """
-        waiting = self._held_up_by(db, task)
+        waiting = self._held_up_by(db, run, task)
         if waiting is None and not continuing and self._older_run_could_start(db, run):
             return "cap", None
         return waiting
@@ -967,7 +1074,7 @@ class Runs:
         if step is None:
             return False
         task = get_task(db, run.task_id)
-        if self._held_up_by(db, task) is not None:
+        if self._held_up_by(db, run, task) is not None:
             return False
         if not _definition(run, step.key).get("changes_files", True):
             return True
@@ -982,10 +1089,18 @@ class Runs:
             and task.project_id not in self._making_worktrees
         )
 
-    def _held_up_by(self, db: Session, task: Task) -> tuple[WaitingFor, str | None] | None:
-        """What an Agent step of the Task waits for, `stopping`, `cap`, `session` or `plan_limit`,
-        and for the last when the limit resets (UTC text); None if nothing holds it.
+    def _held_up_by(
+        self, db: Session, run: Run, task: Task
+    ) -> tuple[WaitingFor, str | None] | None:
+        """What an Agent step of the Run waits for, `blocker` (the Child Run it builds on has not
+        Completed), `stopping`, `cap`, `session` or `plan_limit`, and for the last when the limit
+        resets (UTC text); None if nothing holds it. A Run held up by its blocker takes no place
+        and holds up no other.
         """
+        if run.blocked_by_run_id is not None:
+            blocker = db.get(Run, run.blocked_by_run_id)
+            if blocker is None or blocker.state != "completed":
+                return "blocker", None
         if occupancy.has_stopping_step(db, task.id):  # first: the cap may well have room
             return "stopping", None
         if occupancy.running_step_count(db) >= self._agent_step_limit:
@@ -1004,7 +1119,9 @@ class Runs:
 
     def _running_issue_step(self, db: Session, run_id: int) -> Step | None:
         query = select(Step).where(
-            Step.run_id == run_id, Step.type == "issue", Step.state == "running"
+            Step.run_id == run_id,
+            col(Step.type).in_(("issue", "delegate")),
+            Step.state == "running",
         )
         return db.exec(query).first()
 
@@ -1020,8 +1137,9 @@ class Runs:
         while True:
             definition = _next_definition(run.workflow["steps"], steps)
             if definition is None:
-                run.state = "completed"
-                run.finished_at = utcnow()
+                if run.parent_run_id is None or self._committed_something(db, run, task, steps):
+                    run.state = "completed"
+                    run.finished_at = utcnow()
                 return
             run.state = "running"
             step = Step(
@@ -1038,12 +1156,49 @@ class Runs:
             elif definition["type"] == "gate":
                 self._wait_at_gate(db, run, step)
                 return
+            elif definition["type"] == "join":
+                run.state = "at_join"  # carried on when the Run is next looked at
+                return
             else:
                 break
         db.flush()
-        if definition["type"] == "issue":
-            return  # written to GitHub when the Run is next looked at, with no transaction open
+        if definition["type"] in ("issue", "delegate"):
+            return  # carried out when the Run is next looked at, with no transaction open
         self._launch(db, run, task, step, definition, steps, 1, {}, continuing=continuing)
+
+    def _committed_something(self, db: Session, run: Run, task: Task, steps: list[Step]) -> bool:
+        """Whether the Child Run that is about to Complete has a commit ahead of where its branch
+        began, which is then noted as its end. If not, or if that can't be told, the last Agent
+        step it carried out is failed, so that a Retry runs it again, and this is False.
+        """
+        tip: str | None = None
+        problem: tuple[str, str | None] | None = None
+        try:
+            if task.worktree_path is not None and task.worktree_branch is not None:
+                directory = get_project(db, task.project_id).working_dir
+                tip = self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
+                if tip is not None:
+                    if run.base is not None:
+                        ahead = tip != run.base
+                    else:
+                        ahead = (
+                            self._git.commits_ahead_of_default(
+                                task.worktree_path, task.worktree_branch
+                            )
+                            > 0
+                        )
+                    if not ahead:
+                        tip = None
+            if tip is None:
+                problem = ("nothing_committed", None)
+        except GitError as error:
+            problem = ("checks_unavailable", str(error))
+        if problem is None:
+            run.end_commit = tip
+            return True
+        agents = [s for s in steps if s.type == "agent" and s.state == "succeeded"]
+        self._fail_step(run, (agents or steps)[-1], *problem)
+        return False
 
     def _launch(
         self,
@@ -1280,6 +1435,7 @@ class Runs:
             else:
                 run.cancelled_by = cancelling.OTHER
                 self._notify("cancelled", run, "The Run was cancelled.")
+            cancelling.cancel_dependants(db, run)
         else:
             reason = (
                 "stopped_by_plan_limit"
@@ -1419,11 +1575,16 @@ class Runs:
         repo = project.github_repo if project else None
         failure: tuple[str, str | None] | None = None
         comment = None
+        items: list[_Item] = []
         try:
             if "comment" in definition:
                 comment = rendering.render(definition["comment"], values_of(run, steps))
+            if "create" in definition:
+                items = _planned_items(definition["create"], values_of(run, steps))
         except rendering.RenderError as error:
             failure = ("prompt_not_rendered", str(error))
+        except _BadList as error:
+            failure = (error.reason, str(error))
         if failure is None and (
             task is None
             or repo is None
@@ -1434,6 +1595,7 @@ class Runs:
         ):
             failure = ("issue_not_writable", None)
         wrote = False
+        created: list[int] = []
         if failure is None:
             assert project is not None and repo is not None and run.issue_number is not None
             assert self._github is not None
@@ -1441,15 +1603,39 @@ class Runs:
             db.commit()  # no transaction stays open while GitHub is written to
             try:
                 wrote = True
-                self._write_to_issue(
-                    project.id, repo, number, run_id, step.key, definition, comment, marker
-                )
+                if "create" in definition:
+                    self._create_sub_issues(
+                        project.id,
+                        repo,
+                        number,
+                        run_id,
+                        definition["create"],
+                        items,
+                        marker,
+                        created,
+                    )
+                else:
+                    self._write_to_issue(
+                        project.id, repo, number, run_id, step.key, definition, comment, marker
+                    )
             except _RunEnded:  # cancelled meanwhile: nothing further is written
                 pass
             except _LabelMissing as error:
                 wrote, failure = False, ("label_missing", str(error))
+            except _Unsupported as error:
+                wrote, failure = False, ("github_unsupported", str(error))
             except GitHubError as error:
                 failure = ("github_failed", str(error))
+        creating = "create" in definition
+        results: list[dict[str, int]] = []
+        if creating and wrote and project is not None:
+            # What was created is looked at now, whether or not the step went on to the end: the
+            # step succeeds only once each Issue is an open Linked Task.
+            if self._sync is not None:
+                self._sync(project.id)
+            results = self._linked_results(project.id, created)
+            if failure is None and len(results) != len(items):
+                failure = ("sub_issues_not_linked", None)
         lock_out_other_changes(db)
         self._forget_notifications()
         db.refresh(run)
@@ -1460,12 +1646,346 @@ class Runs:
             self._fail_step(run, step, *failure)
         else:
             step.state, step.finished_at = "succeeded", utcnow()
+            if creating:
+                step.output = {"items": results}
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
         self._send_notifications()
-        if wrote and self._sync is not None and project is not None:
+        if wrote and not creating and self._sync is not None and project is not None:
             self._sync(project.id)
         return True
+
+    # --- Delegate steps (ADR-0024) -----------------------------------------------------------
+
+    def _carry_out_delegate_step(self, db: Session, run: Run, step: Step) -> bool:
+        """Begin a Child Run on each Task the creating step made, then carry the Run on, or fail
+        the step. Whether anything changed.
+
+        The Answer at the Gate the step names is the Approval of every Child Run. Nothing begins
+        unless every Child Run can, so a Retry of a failed step begins them all, once.
+        """
+        definition = _definition(run, step.key)
+        task = db.get(Task, run.task_id)
+        project = db.get(Project, task.project_id) if task else None
+        repo = project.github_repo if project else None
+        failure: tuple[str, str | None] | None = None
+        plan: _Delegation | None = None
+        issues: dict[int, Any] = {}
+        try:
+            plan = self._plan_delegation(db, run, definition)
+        except _BadDelegation as error:
+            failure = (error.reason, str(error))
+        if failure is None:
+            assert plan is not None
+            if repo is None or self._github is None:
+                failure = ("issue_not_writable", None)
+            else:
+                numbers = [child.issue_number for child in plan.children]
+                db.commit()  # no transaction stays open while GitHub is read
+                try:
+                    issues = {i.number: i for i in self._github.snapshot(repo, numbers).open_issues}
+                except GitHubError as error:
+                    failure = ("github_failed", str(error))
+        lock_out_other_changes(db)
+        self._forget_notifications()
+        db.refresh(run)
+        db.refresh(step)
+        if run.state not in ("queued", "running") or step.state != "running":
+            return False
+        if failure is None:
+            try:  # as the database is now, which a request may have changed meanwhile
+                plan = self._plan_delegation(db, run, definition)
+            except _BadDelegation as error:
+                failure = (error.reason, str(error))
+        child_ids: list[int] = []
+        if failure is None:
+            assert plan is not None
+            gone = [c.issue_number for c in plan.children if c.issue_number not in issues]
+            if gone:
+                failure = ("child_task_unavailable", f"Issue #{gone[0]} is not open.")
+        if failure is not None:
+            self._fail_step(run, step, *failure)
+        else:
+            assert plan is not None
+            child_ids = self._begin_child_runs(db, run, step, plan, issues)
+            step.state, step.finished_at = "succeeded", utcnow()
+            step.output = {
+                "runs": [
+                    {"index": c.index, "task_id": c.task_id, "run_id": child_ids[n]}
+                    for n, c in enumerate(plan.children)
+                ]
+            }
+            self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
+        for child_id in child_ids:  # one that waited only for its Worktree can start now
+            self._try_to_start(db, child_id)
+        return True
+
+    # --- Join steps (ADR-0024) ----------------------------------------------------------------
+
+    def _carry_out_join_step(self, db: Session, run: Run) -> bool:
+        """Carry on a Run At a Join once every Child Run of the Delegate step it names is
+        Completed or Cancelled. Whether anything changed.
+
+        A Failed Child Run holds the Join until it is Retried, and an Asking one keeps it waiting.
+        """
+        step = db.exec(
+            select(Step).where(Step.run_id == run.id, Step.type == "join", Step.state == "running")
+        ).first()
+        if step is None or not self._children_have_ended(db, run, step):
+            return False
+        lock_out_other_changes(db)
+        self._forget_notifications()
+        db.refresh(run)
+        db.refresh(step)
+        # As the database is now: a Retry may have begun a Child Run again meanwhile.
+        if run.state != "at_join" or step.state != "running":
+            return False
+        children = self._children_of(db, run, _definition(run, step.key)["delegate"])
+        if any(c is not None and c.state not in _ENDED_RUN_STATES for c in children):
+            return False
+        # A Child Run whose Task was deleted is gone, and counts as Cancelled.
+        cancelled = any(c is None or c.state == "cancelled" for c in children)
+        step.output = {
+            "outcome": "some_cancelled" if cancelled else "completed",
+            "summaries": [
+                summary for c in children if c is not None and (summary := _summary_of(db, c))
+            ],
+        }
+        step.state, step.finished_at = "succeeded", utcnow()
+        run.state = "running"
+        self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
+        return True
+
+    def _children_have_ended(self, db: Session, run: Run, step: Step) -> bool:
+        children = self._children_of(db, run, _definition(run, step.key)["delegate"])
+        return all(c is None or c.state in _ENDED_RUN_STATES for c in children)
+
+    def _children_of(self, db: Session, run: Run, delegate_key: str) -> list[Run | None]:
+        """The Child Runs a Delegate step began, in the order of its list; None for one that is
+        gone, as the Run's id is given out again and may now be another's.
+        """
+        step = db.exec(select(Step).where(Step.run_id == run.id, Step.key == delegate_key)).one()
+        found: list[Run | None] = []
+        for began in (step.output or {}).get("runs", []):
+            child = db.get(Run, began["run_id"])
+            ours = (
+                child is not None
+                and child.parent_run_id == run.id
+                and child.parent_step_key == delegate_key
+            )
+            found.append(child if ours else None)
+        return found
+
+    def _plan_delegation(self, db: Session, run: Run, definition: dict[str, Any]) -> "_Delegation":
+        """What the Delegate step is to begin, as the database has it now, with everything that
+        can be checked without GitHub checked. Raises `_BadDelegation` where a Child Run can't be
+        begun, naming why.
+        """
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+        )
+        by_key = {s.key: s for s in steps if s.state == "succeeded"}
+        creating, gate = by_key.get(definition["tasks"]), by_key.get(definition["approved_by"])
+        listed = (creating.output or {}).get("items") if creating else None
+        if creating is None or gate is None or not isinstance(listed, list):
+            raise _BadDelegation("children_not_listed", "No Task was created by that step.")
+        try:
+            items = _planned_items(_definition(run, creating.key)["create"], values_of(run, steps))
+        except _BadList as error:
+            raise _BadDelegation(error.reason, str(error)) from error
+        task = get_task(db, run.task_id)
+        project = get_project(db, task.project_id)
+        name = definition["workflow"]
+        workflow = files.read(name, project_names(db), self._read_paths)
+        if workflow is None:
+            raise _BadDelegation("child_workflow_unusable", f"There is no Workflow {name!r}.")
+        if workflow.error is not None:
+            raise _BadDelegation(
+                "child_workflow_unusable", f"Workflow {name!r} is not valid: {workflow.error}"
+            )
+        if not workflow.names_project(project.name):
+            raise _BadDelegation(
+                "child_workflow_unusable",
+                f"Workflow {name!r} does not name Project {project.name!r}.",
+            )
+        assert workflow.document is not None
+        if files.has_delegate_step(workflow.document):
+            raise _BadDelegation(
+                "child_workflow_unusable",
+                f"Workflow {name!r} has a Delegate step, and a Child Run may not delegate.",
+            )
+        busy = unfinished_task_ids(db)
+        marker = _comment_marker(run, creating.key)
+        children = []
+        for made in listed:
+            index, number = made["index"], made["issue_number"]
+            child_task = db.get(Task, made["task_id"])
+            if (
+                child_task is None
+                or child_task.project_id != project.id
+                or child_task.issue_number != number
+                or child_task.issue_state != "open"
+            ):
+                raise _BadDelegation(
+                    "child_task_unavailable", f"Issue #{number} is not an open Linked Task."
+                )
+            if child_task.column == "done" or child_task.id in busy:
+                raise _BadDelegation(
+                    "child_task_unavailable",
+                    f"Issue #{number} is in Done or already has an unfinished Run.",
+                )
+            if (reason := unusable_reason(workflow, child_task, project)) is not None:
+                raise _BadDelegation("child_workflow_unusable", f"For #{number}: {reason}")
+            title, text, _ = items[index]
+            body = _sub_issue_body(
+                text, run.id, run.issue_number or 0, marker.replace(" -->", f" item={index} -->")
+            )
+            children.append(_ChildPlan(index, child_task.id, number, title, body, items[index][2]))
+        placed = {child.index for child in children}
+        for child in children:
+            if child.blocker is not None and child.blocker not in placed:
+                raise _BadDelegation(
+                    "child_task_unavailable",
+                    f"Issue #{child.issue_number} builds on an item that was not made.",
+                )
+        return _Delegation(workflow, gate, children)
+
+    def _begin_child_runs(
+        self, db: Session, run: Run, step: Step, plan: "_Delegation", issues: dict[int, Any]
+    ) -> list[int]:
+        """Begin one Child Run for each child of the plan, in list order, each holding the text
+        cdeck wrote and the Answer at the Gate. A Child Run whose Issue has been changed
+        since is left a note, and begins all the same. Returns their ids.
+        """
+        assert plan.workflow.document is not None
+        answer = (plan.gate.output or {}).get("answer")
+        ids = []
+        begun: dict[int, int] = {}  # each Child Run's id, by its place in the list
+        for child in plan.children:
+            task = get_task(db, child.task_id)
+            issue = issues[child.issue_number]
+            started = Run(
+                task_id=task.id,
+                workflow_id=plan.workflow.id,
+                workflow_name=plan.workflow.name,
+                workflow=plan.workflow.document,
+                task_title=child.title,
+                issue_number=child.issue_number,
+                issue_url=issue.url,
+                issue_title=child.title,
+                issue_body=child.body,
+                issue_comments=[],
+                parent_run_id=run.id,
+                parent_step_key=step.key,
+                blocked_by_run_id=None if child.blocker is None else begun[child.blocker],
+                approved_by_gate=plan.gate.key,
+                approved_answer=answer,
+                approved_at=plan.gate.finished_at,
+            )
+            db.add(started)
+            db.flush()
+            assert started.id is not None
+            ids.append(started.id)
+            begun[child.index] = started.id
+            started.issue_edit_note = _edit_note(
+                started.issue_title, started.issue_body, issue.title, issue.body
+            )
+            self._begin_next(db, started, task)
+        return ids
+
+    def _linked_results(self, project_id: int, numbers: list[int]) -> list[dict[str, int]]:
+        """Each of these Issues that is the open Linked Task of the Project, as its place in the
+        list, its Issue number and its Task, in the order of the list.
+        """
+        with Session(self._engine) as fresh:
+            tasks = fresh.exec(
+                select(Task).where(
+                    Task.project_id == project_id,
+                    col(Task.issue_number).in_(numbers),
+                    Task.issue_state == "open",
+                )
+            )
+            by_number = {task.issue_number: task.id for task in tasks}
+        return [
+            {"index": index, "issue_number": number, "task_id": by_number[number]}
+            for index, number in enumerate(numbers)
+            if number in by_number
+        ]
+
+    def _still_unfinished(self, run_id: int | None) -> None:
+        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel."""
+        with Session(self._engine) as fresh:
+            state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
+        if state not in ("queued", "running"):
+            raise _RunEnded
+
+    def _put_own_labels(self, project_id: int, repo: str, number: int, labels: list[str]) -> None:
+        """Put labels on the Issue as cdeck's own, which never fire a Trigger (ADR-0018)."""
+        github = self._github
+        assert github is not None
+        # Noted first, so that a Sync that follows never takes the labels for your own act; taken
+        # back if GitHub did not write them.
+        with Session(self._engine) as own:
+            noted = triggers.record_own_labels(own, project_id, number, labels)
+        try:
+            github.add_labels(repo, number, labels)
+        except Exception:
+            with Session(self._engine) as own:
+                triggers.forget_own_labels(own, noted)
+            raise
+        with Session(self._engine) as own:
+            triggers.mark_own_labels_written(own, noted)
+
+    def _create_sub_issues(
+        self,
+        project_id: int,
+        repo: str,
+        parent: int,
+        run_id: int | None,
+        create: dict[str, Any],
+        items: list[_Item],
+        marker: str,
+        created: list[int],
+    ) -> None:
+        """Create each item as an Issue, in the order of the list, and make it a Sub-issue of the
+        Run's Issue, and a blocker of another where the item has one. The labels of the file and the
+        features the repo needs are checked before anything is written. The number of each Issue
+        made is added to `created` as it is, so that it is known if a write fails.
+
+        An item whose marker is on a Sub-issue already, from an earlier try of this step, is not
+        created again; what it lacks of the rest is written.
+        """
+        github = self._github
+        assert github is not None
+        labels = create.get("add", [])
+        missing = [name for name in labels if name not in github.repo_labels(repo)]
+        if missing:
+            raise _LabelMissing(f"The repo has no label {', '.join(map(repr, missing))}.")
+        try:
+            have = {sub.number: sub.body for sub in github.sub_issues(repo, parent)}
+            github.blocked_by(repo, parent)
+        except GitHubFeatureUnavailable as error:
+            raise _Unsupported(f"The repo does not support {error.feature}.") from error
+        for index, (title, body, blocker) in enumerate(items):
+            self._still_unfinished(run_id)
+            item_marker = marker.replace(" -->", f" item={index} -->")
+            number = next((n for n, text in have.items() if item_marker in text), None)
+            if number is None:
+                number = github.create_issue(
+                    repo, title, _sub_issue_body(body, run_id, parent, item_marker)
+                )
+                created.append(number)
+                if labels:
+                    self._put_own_labels(project_id, repo, number, labels)
+                github.add_sub_issue(repo, parent, number)
+            else:
+                created.append(number)
+            if blocker is not None and created[blocker] not in github.blocked_by(repo, number):
+                github.add_blocked_by(repo, number, created[blocker])
 
     def _write_to_issue(
         self,
@@ -1485,12 +2005,7 @@ class Runs:
         """
         github = self._github
         assert github is not None
-
-        def still_unfinished() -> None:
-            with Session(self._engine) as fresh:
-                state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
-            if state not in ("queued", "running"):
-                raise _RunEnded
+        still_unfinished = partial(self._still_unfinished, run_id)
 
         add, remove = definition.get("add", []), definition.get("remove", [])
         if add or remove:
@@ -1498,19 +2013,8 @@ class Runs:
             if missing:
                 raise _LabelMissing(f"The repo has no label {', '.join(map(repr, missing))}.")
         if add:
-            # Noted first, so that a Sync that follows never takes the labels for your own act
-            # (ADR-0018); taken back if GitHub did not write them.
             still_unfinished()
-            with Session(self._engine) as own:
-                noted = triggers.record_own_labels(own, project_id, number, add)
-            try:
-                github.add_labels(repo, number, add)
-            except Exception:
-                with Session(self._engine) as own:
-                    triggers.forget_own_labels(own, noted)
-                raise
-            with Session(self._engine) as own:
-                triggers.mark_own_labels_written(own, noted)
+            self._put_own_labels(project_id, repo, number, add)
         if remove:
             still_unfinished()
             github.remove_labels(repo, number, remove)
@@ -1531,12 +2035,127 @@ class Runs:
         self._notify("failed", run, step.failure_message or "The Run failed.")
 
 
+# What a Child Run has come to when a Join stops waiting for it.
+_ENDED_RUN_STATES = ("completed", "cancelled")
+
+
+def _summary_of(db: Session, run: Run) -> str | None:
+    """The `summary` the last Agent step of the Run gave, or None where it gave none."""
+    query = (
+        select(Step)
+        .where(Step.run_id == run.id, Step.type == "agent", Step.state == "succeeded")
+        .order_by(col(Step.position).desc())
+    )
+    step = db.exec(query).first()
+    summary = (step.output or {}).get("summary") if step else None
+    return summary if isinstance(summary, str) and summary else None
+
+
 class _LabelMissing(Exception):
     pass
 
 
+class _Unsupported(Exception):
+    """The repo lacks a GitHub feature a creating Issue step needs."""
+
+
+class _BadList(Exception):
+    """The list a creating Issue step is to write is not one it may write: `reason` is a code."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 class _RunEnded(Exception):
     """The Run was ended (by a Cancel) while its Issue step was about to write."""
+
+
+class _BadDelegation(Exception):
+    """A Delegate step can't begin its Child Runs: `reason` is a code."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class _ChildPlan:
+    index: int  # in the list
+    task_id: int
+    issue_number: int
+    title: str  # as cdeck wrote it
+    body: str
+    blocker: int | None  # the place in the list of the one it builds on
+
+
+@dataclass(frozen=True)
+class _Delegation:
+    workflow: files.WorkflowFile
+    gate: Step  # the Gate whose Answer approves each Child Run
+    children: list[_ChildPlan]
+
+
+def _plain(text: str | None) -> str:
+    """Text as GitHub keeps it, whatever its line ends or trailing space, for telling whether an
+    Issue is still as cdeck wrote it.
+    """
+    return (text or "").replace("\r\n", "\n").strip()
+
+
+def _edit_note(
+    held_title: str | None, held_body: str | None, title: str, body: str | None
+) -> str | None:
+    """What a Child Run says if the Issue, as it is now, is not the text cdeck wrote and the Run
+    holds; None if it is.
+    """
+    if (_plain(title), _plain(body)) == (_plain(held_title), _plain(held_body)):
+        return None
+    return (
+        "The Issue was edited after cdeck wrote it. This Run holds the text cdeck wrote, "
+        "not the Issue as it is now."
+    )
+
+
+@dataclass(frozen=True)
+class Delegation:
+    """What a Gate that a Delegate step names shows besides its message (ADR-0024): the Workflow
+    the Child Runs will carry out, and the list as it will be written, or why it can't be.
+    """
+
+    workflow_id: str
+    workflow_name: str
+    items: list[tuple[str, str]]  # title and body of each Issue, as they will be written
+    problem: str | None
+
+
+def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
+    """What cdeck shows at the Gate of the Run with this id for each Delegate step that names it
+    in `approved_by`: none for any other Gate.
+    """
+    found = []
+    for definition in files.walk(run.workflow["steps"]):
+        if definition["type"] != "delegate" or definition["approved_by"] != gate_key:
+            continue
+        creating = _definition(run, definition["tasks"])
+        items: list[tuple[str, str]] = []
+        problem = None
+        try:
+            items = [
+                (title, safe_text(body))
+                for title, body, _ in _planned_items(creating["create"], values_of(run, steps))
+            ]
+        except _BadList as error:
+            problem = str(error)
+        found.append(
+            Delegation(
+                workflow_id=definition["workflow"],
+                workflow_name=files.peek_name(definition["workflow"]),
+                items=items,
+                problem=problem,
+            )
+        )
+    return found
 
 
 def _joined(message: str | None, note: str) -> str | None:
@@ -1559,6 +2178,64 @@ def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:
     """
     text = rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
     return f"{text}\n\n_Posted by cdeck (Run {run_id}, step {key})._\n{marker}"
+
+
+def _blocker_of(item: Any, position: int) -> int | None:
+    """The index of the one earlier item the item says blocks it, if any. Raises `_BadList` for
+    more than one, or for one that is not the index of an earlier item.
+    """
+    given = item.get("blocked_by") if isinstance(item, dict) else None
+    if isinstance(given, list):
+        if len(given) > 1:
+            raise _BadList("list_invalid", f"Item {position} has more than one blocker.")
+        given = given[0] if given else None
+    if given is None:
+        return None
+    if not isinstance(given, int) or isinstance(given, bool) or not 0 <= given < position - 1:
+        raise _BadList(
+            "list_invalid", f"Item {position} is blocked by something other than an earlier item."
+        )
+    return given
+
+
+def _planned_items(create: dict[str, Any], values: dict[str, Any]) -> list[_Item]:
+    """The title, body and blocker of each item of the list a creating Issue step writes from,
+    checked before anything is written: it must be no longer than `max`, each item must hold a
+    title and have at most one blocker, which is an earlier item.
+    """
+    listed = values.get(create["from"])
+    if not isinstance(listed, list):
+        raise _BadList("list_invalid", f"{create['from']!r} is not a list.")
+    limit = create.get("max", DEFAULT_CREATE_MAX)
+    if len(listed) > limit:
+        raise _BadList("list_too_long", f"It has {len(listed)} items and the limit is {limit}.")
+    items: list[_Item] = []
+    for position, item in enumerate(listed, 1):
+        title = item.get("title") if isinstance(item, dict) else None
+        body = item.get("body", "") if isinstance(item, dict) else None
+        if not isinstance(title, str) or not isinstance(body, str):
+            raise _BadList("list_invalid", f"Item {position} has no text `title` and `body`.")
+        title = " ".join(rendering.HTML_COMMENT.sub("", title).replace("@", "@\u200b").split())
+        if not title:
+            raise _BadList("list_invalid", f"Item {position} has no title.")
+        items.append((title, body, _blocker_of(item, position)))
+    return items
+
+
+def safe_text(text: str) -> str:
+    """Text as cdeck writes it to GitHub: without an HTML comment of its own, which could forge a
+    marker, and without an `@` that would notify anybody.
+    """
+    return rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
+
+
+def _sub_issue_body(text: str, run_id: int | None, parent: int, marker: str) -> str:
+    """The body of a Sub-issue as created: the item's text with no HTML comment of its own (which
+    could forge a marker) and no `@` that would notify anybody, then a visible line saying where
+    it came from and the hidden marker.
+    """
+    text = safe_text(text)
+    return f"{text}\n\n_Created by cdeck from the Run {run_id} on #{parent}._\n{marker}"
 
 
 def _forget_cancels(db: SASession) -> None:

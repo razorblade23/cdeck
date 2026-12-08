@@ -2,7 +2,7 @@
 
 A **Workflow** is a file of Steps that cdeck carries out on a Task, and a **Run** is one carrying out of it. This page is about using them in cdeck. To write one, see the [file format](spec.md#workflow-files-adr-0014) and the [example](README.md); the terms are those of the [glossary](../../GLOSSARY.md#workflows).
 
-A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running, At a Gate or [Asking](#asking)), and no Run begins on a Task in Done.
+A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running, At a Gate, [At a Join](#child-runs) or [Asking](#asking)), and no Run begins on a Task in Done.
 
 ## Dispatch
 
@@ -25,10 +25,13 @@ A Card shows its Task's latest Run, and pressing the line opens the drawer:
 | Run | The Card shows |
 | --- | --- |
 | Queued or Running | The Step it is on, and for a Queued Run what it waits for |
+| [At a Join](#child-runs) | **At a Join** |
 | [Asking](#asking) | A banner, **Has questions** |
 | At a Gate | A banner, **At a Gate** |
 | Failed | A banner, **Failed** |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
+
+A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's drawer, where they are listed.
 
 ### In the header
 
@@ -98,15 +101,33 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
 
+A Child Run's drawer starts with a link to its Parent Run and says which Answer approved it. A Parent Run's drawer lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
+
 What needs you is pinned at the bottom.
 
 ## Gates and Answers
 
 At a Gate, the bottom of the drawer shows the Gate's message, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
 
+At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, above the buttons, the Workflow the Child Runs will carry out and the Issues as they will be written, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
+
 A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue, or it has been closed.
 
 A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. You can only answer in cdeck, not on GitHub.
+
+## Child Runs
+
+A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks that its creating step made to another Workflow. At the Gate before the creating step you see the list, and your Answer begins one Child Run on each Sub-issue, in the order of the list. The Parent Run goes on once they are Queued.
+
+- The children run one after another, as any Runs do, behind the cap of one Agent step and the Plan threshold. Each shows as Queued, with what it waits for, until its turn.
+- A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
+- Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
+- A failed Child Run is [retried](#a-run-that-failed) like any Run.
+- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, in its drawer and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to **◆ n**, and it holds no place under the cap, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
+- The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
+- A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
+
+The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Sub-issues, runs the `implement` Workflow on each as a stack, waits At a Join, and has a read-only Agent step review the stack against the spec, which stays a Comment on the Issue, before it Notifies you. Nothing opens Pull requests: that stays yours.
 
 ## Asking
 
@@ -148,7 +169,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 | Tab | What it lists |
 | --- | --- |
-| **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
+| **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), At a Join, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 

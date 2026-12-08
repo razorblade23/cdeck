@@ -161,6 +161,32 @@ def test_a_new_worktree_is_outside_the_repository_on_a_new_branch_from_head(worl
     assert (world.repository / "uncommitted.txt").read_text() == "stays here"
 
 
+def test_a_new_worktree_starts_at_the_base_it_is_given(world: World) -> None:
+    world.repositories.make_branch(world.repository, "cdeck/1-blocker")
+    blocker = world.repositories.head_of(world.repository)
+    world.repositories.commit(world.repository)
+    assert world.repositories.head_of(world.repository) != blocker
+
+    made = world.adapter.add_worktree(str(world.repository), "cdeck/2-child", "cdeck/1-blocker")
+
+    assert made.base == blocker
+    assert world.repositories.head_of(Path(made.path)) == blocker
+    assert world.branches()["cdeck/2-child"] == blocker
+
+
+def test_the_default_base_is_the_commit_a_new_worktree_starts_at_without_one(
+    world: World,
+) -> None:
+    world.repositories.commit(world.repository)
+    head = world.repositories.head_of(world.repository)
+
+    assert world.adapter.default_base(str(world.repository)) == head
+    made = world.adapter.add_worktree(
+        str(world.repository), "cdeck/1", world.adapter.default_base(str(world.repository))
+    )
+    assert made.base == head
+
+
 def test_a_taken_branch_name_gets_a_number_and_what_had_it_is_left(world: World) -> None:
     world.repositories.make_branch(world.repository, "cdeck/1-title")
     old = world.repositories.head_of(world.repository)

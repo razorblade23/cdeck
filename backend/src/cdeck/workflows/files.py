@@ -30,6 +30,8 @@ NAME_RULE = (  # the same in words
 
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
+# What a Join step's `outcome` is: every Child Run Completed, or any of them Cancelled.
+JOIN_OUTCOMES = ("completed", "some_cancelled")
 # The text of a Step a `{{ ... }}` may stand in; Labels are literal and `output` is a schema.
 _TEXT_FIELDS = ("prompt", "message", "comment")
 
@@ -172,7 +174,7 @@ def check(
     if name_problem:
         return _invalid(file_id, document, name_problem)
     if problem := _schema_problem(document) or _meaning_problem(
-        document, project_names, read_paths
+        file_id, document, project_names, read_paths
     ):
         return _invalid(file_id, document, problem.message, _locate(document, problem.path))
     return WorkflowFile(
@@ -310,7 +312,7 @@ def _where(path: Iterator | Any) -> str:
 
 
 def _meaning_problem(
-    document: dict, project_names: Collection[str], read_paths: ReadPathPolicy
+    file_id: str, document: dict, project_names: Collection[str], read_paths: ReadPathPolicy
 ) -> _Problem | None:
     """What is wrong with a file that the schema allows: names that don't resolve, and paths that
     no Step may be given.
@@ -348,6 +350,12 @@ def _meaning_problem(
                         f"Step {step['id']!r} names the label {label!r}: labels are literal.",
                         (*path, key, index),
                     )
+        for index, label in enumerate(step.get("create", {}).get("add", [])):
+            if REFERENCE.search(label):
+                return _Problem(
+                    f"Step {step['id']!r} names the label {label!r}: labels are literal.",
+                    (*path, "create", "add", index),
+                )
     # The schema says nothing of these two, which what follows reads.
     for path, step in steps:
         output = step.get("output", {})
@@ -364,7 +372,20 @@ def _meaning_problem(
     for path, step in steps:
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
-    return _reference_problem(document["steps"], ("steps",), {})
+    agents = frozenset(step["id"] for _, step in steps if step["type"] == "agent")
+    if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
+        return problem
+    for path, step in steps:
+        if "create" in step and (problem := _gate_problem(document["steps"], step, path)):
+            return problem
+    for path, step in steps:
+        if step["type"] == "delegate" and (
+            problem := _delegate_problem(file_id, document["steps"], step, path)
+        ):
+            return problem
+        if step["type"] == "join" and (problem := _join_problem(document["steps"], step, path)):
+            return problem
+    return None
 
 
 def walk(steps: list[dict]) -> Iterator[dict]:
@@ -390,17 +411,19 @@ def _branches(step: dict, path: _Path) -> Iterator[tuple[_Path, list[dict]]]:
 
 
 def _reference_problem(
-    steps: list[dict], at: _Path, known: dict[str, dict[str, Any]]
+    steps: list[dict], at: _Path, known: dict[str, dict[str, Any]], agents: frozenset[str]
 ) -> _Problem | None:
     """What is wrong with how Steps name values: a value may be named only once a Step certain to
     have run has made it.
 
     `known` maps a Step id to its fields, each to the schema of the field or None where it has
-    none to give.
+    none to give. `agents` are the ids of the Agent steps of the file.
     """
     known = dict(known)
     for index, step in enumerate(steps):
         path = (*at, index)
+        if "create" in step and (problem := _create_problem(step, path, known, agents)):
+            return problem
         for name, text in _texts(step):
             for match in REFERENCE.finditer(text):
                 if (
@@ -411,13 +434,205 @@ def _reference_problem(
             if problem := _check_condition(step, path, known):
                 return problem
             for inside, branch in _branches(step, path):
-                if problem := _reference_problem(branch, inside, known):
+                if problem := _reference_problem(branch, inside, known, agents):
                     return problem
         elif step["type"] == "agent":
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
             known[step["id"]] = {"answer": {"enum": step["answers"]}, "note": {}}
+        elif step["type"] == "join":
+            known[step["id"]] = {"outcome": {"enum": list(JOIN_OUTCOMES)}, "summaries": {}}
     return None
+
+
+def _create_problem(
+    step: dict, path: _Path, known: dict[str, dict[str, Any]], agents: frozenset[str]
+) -> _Problem | None:
+    """What is wrong with the `from` of a creating Issue step: it must name a required array field
+    of an Agent step certain to have run before it.
+    """
+    source = step["create"]["from"]
+    step_id, field_name = source.split(".", 1)
+    schema_of_field = known.get(step_id, {}).get(field_name, {})
+    if (
+        step_id not in agents
+        or not schema_of_field.get("_required")
+        or schema_of_field.get("type") != "array"
+    ):
+        return _Problem(
+            f"Step {step['id']!r}: `create.from` names {source!r}, which must be a required "
+            "array field (`type: array`) of the `output` of an Agent step before it.",
+            (*path, "create", "from"),
+        )
+    return None
+
+
+def _gate_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with the Gates before a creating step: one must lie on every path from the
+    Agent step its list comes from, so that a list nobody saw never reaches GitHub.
+    """
+    source = step["create"]["from"].split(".", 1)[0]
+    arrivals: set[str] = set()
+    _follow(steps, {"before"}, source, step["id"], arrivals)
+    if "open" not in arrivals:
+        return None
+    return _Problem(
+        f"Step {step['id']!r} creates Issues from {step['create']['from']!r}, but a path from "
+        f"Step {source!r} reaches it with no Gate in between. A Gate must lie on every path, so "
+        "that the list is seen before it is written.",
+        (*path, "create", "from"),
+    )
+
+
+def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with a Delegate step: it must name a creating Issue step certain to have run
+    before it, the Gate that approves that step's list, and a Workflow with no Delegate step.
+    """
+    certain = _certain_before(steps, step["id"], set()) or set()
+    by_id = {s["id"]: s for s in walk(steps)}
+    creating = by_id.get(step["tasks"])
+    if creating is None or "create" not in creating or creating["id"] not in certain:
+        return _Problem(
+            f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which must be an Issue step "
+            "with `create` that comes before it.",
+            (*path, "tasks"),
+        )
+    gate = by_id.get(step["approved_by"])
+    source = creating["create"]["from"].split(".", 1)[0]
+    arrivals: set[str] = set()
+    if gate is not None and gate["type"] == "gate" and gate["id"] in certain:
+        _follow(steps, {"before"}, source, creating["id"], arrivals, step["approved_by"])
+    if gate is None or gate["type"] != "gate" or gate["id"] not in certain or "open" in arrivals:
+        return _Problem(
+            f"Step {step['id']!r}: `approved_by` names {step['approved_by']!r}, which must be a "
+            f"Gate on every path from Step {source!r} to Step {creating['id']!r}, so that the "
+            "Answer approves the list it saw.",
+            (*path, "approved_by"),
+        )
+    if _delegates(file_id, step["workflow"]):
+        return _Problem(
+            f"Step {step['id']!r}: `workflow` names {step['workflow']!r}, which has a Delegate "
+            "step. A Child Run may not delegate.",
+            (*path, "workflow"),
+        )
+    return None
+
+
+def _join_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with a Join step: it must name a Delegate step certain to have run before it,
+    so that there are Child Runs to wait for.
+    """
+    certain = _certain_before(steps, step["id"], set()) or set()
+    named = next((s for s in walk(steps) if s["id"] == step["delegate"]), None)
+    if named is None or named["type"] != "delegate" or named["id"] not in certain:
+        return _Problem(
+            f"Step {step['id']!r}: `delegate` names {step['delegate']!r}, which must be a "
+            "Delegate step that comes before it.",
+            (*path, "delegate"),
+        )
+    return None
+
+
+def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str] | None:
+    """The ids of the Steps certain to have run before the `target` Step, or None if it is not
+    among `steps`. Nothing in the branches of a Condition is certain after it.
+    """
+    known = set(known)
+    for step in steps:
+        if step["id"] == target:
+            return known
+        if step["type"] == "condition":
+            for _, branch in _branches(step, ()):
+                if (found := _certain_before(branch, target, known | {step["id"]})) is not None:
+                    return found
+        known.add(step["id"])
+    return None
+
+
+def _delegates(file_id: str, workflow_id: str) -> bool:
+    """Whether the Workflow file with this id, as it is on disk, has a Delegate step. The file
+    being checked is the one with `file_id`, and it has one, which is what is being checked.
+    """
+    if workflow_id == file_id:
+        return True
+    if not _ID.fullmatch(workflow_id):
+        return False
+    for extension in EXTENSIONS:
+        path = workflows_directory() / f"{workflow_id}{extension}"
+        if path.is_file():
+            try:
+                document, problem = load(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                return False
+            return problem is None and has_delegate_step(document)
+    return False
+
+
+def peek_name(workflow_id: str) -> str:
+    """The name the Workflow file with this id gives itself, as it is on disk, without checking
+    the file; its id where it has none that can be read.
+    """
+    if _ID.fullmatch(workflow_id):
+        for extension in EXTENSIONS:
+            path = workflows_directory() / f"{workflow_id}{extension}"
+            if path.is_file():
+                try:
+                    document, problem = load(path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError):
+                    break
+                name = document.get("name") if isinstance(document, dict) else None
+                if problem is None and isinstance(name, str) and name:
+                    return name
+                break
+    return workflow_id
+
+
+def has_delegate_step(document: Any) -> bool:
+    """Whether a Workflow document, which may not be valid, has a Delegate step anywhere."""
+    return _any_delegate(document.get("steps") if isinstance(document, dict) else None)
+
+
+def _any_delegate(steps: Any) -> bool:
+    if not isinstance(steps, list):
+        return False
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        if step.get("type") == "delegate":
+            return True
+        cases = step.get("cases")
+        branches = [*cases.values()] if isinstance(cases, dict) else []
+        if any(_any_delegate(branch) for branch in (*branches, step.get("otherwise"))):
+            return True
+    return False
+
+
+def _follow(
+    steps: list[dict],
+    states: set[str],
+    source: str,
+    target: str,
+    arrivals: set[str],
+    gate: str | None = None,
+) -> set[str]:
+    """Follow the Steps in the order a Run reaches them, from the `states` ahead of them, each
+    `before` the `source` Step, `open` after it with no Gate since, or `gated`. The states in which
+    the `target` Step is reached are added to `arrivals`. Returns the states after the Steps. Any
+    Gate closes a path, or only the one with the id `gate` where that is given.
+    """
+    for step in steps:
+        if step["id"] == target:
+            arrivals |= states
+        if step["id"] == source:
+            states = {"open"}
+        elif step["type"] == "gate" and gate in (None, step["id"]):
+            states = {"gated" if state == "open" else state for state in states}
+        elif step["type"] == "condition":
+            after: set[str] = set()
+            for branch in (*step["cases"].values(), step["otherwise"]):
+                after |= _follow(branch, set(states), source, target, arrivals, gate)
+            states = after
+    return states
 
 
 def _output_fields(step: dict) -> dict[str, Any]:

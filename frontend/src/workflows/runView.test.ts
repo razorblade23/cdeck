@@ -16,6 +16,8 @@ import {
   cardRunLine,
   describeEvent,
   cancelQuestion,
+  cardRunLinks,
+  runLinks,
   cancelledNote,
   isUnfinished,
   failureDock,
@@ -77,6 +79,13 @@ test('a Task that has had no Run has no line', () => {
 test('Run states are named as the glossary does', () => {
   assert.equal(runStateLabel('at_gate'), 'At a Gate')
   assert.equal(runStateLabel('running'), 'Running')
+  assert.equal(runStateLabel('at_join'), 'At a Join')
+})
+
+test('a Run At a Join is an active line, not a banner, as it waits on no one', () => {
+  const line = cardRunLine(summary('at_join'))
+  assert.equal(line?.tone, 'active')
+  assert.equal(line?.text, 'At a Join')
 })
 
 test('durations read in seconds, minutes and hours', () => {
@@ -374,7 +383,12 @@ const gated = {
 }
 
 test('a Run At a Gate pins its message and answers, and no other Run pins a Gate', () => {
-  assert.deepEqual(gateDock(gated), { stepKey: 'ask', message: 'Post it?', answers: ['go', 'no'] })
+  assert.deepEqual(gateDock(gated), {
+    stepKey: 'ask',
+    message: 'Post it?',
+    answers: ['go', 'no'],
+    delegations: [],
+  })
   assert.equal(gateDock({ state: 'running', gate: null }), null)
   assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
   assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
@@ -595,4 +609,127 @@ test('the drawer says why a Queued Run waits, and when a Plan limit resets', () 
 test('there is no reason for a Run that is not Queued or has none recorded', () => {
   assert.equal(queuedReason({ state: 'running', queued_for: 'cap' }), null)
   assert.equal(queuedReason({ state: 'queued', queued_for: null }), null)
+})
+
+test('a Gate that a Delegate step names shows the child Workflow and the list it begins on', () => {
+  const dock = gateDock({
+    state: 'at_gate',
+    gate: {
+      step_key: 'ok',
+      message: 'Go?',
+      answers: ['go'],
+      delegations: [
+        {
+          workflow_name: 'Implement',
+          items: [
+            { title: 'One', body: 'First.' },
+            { title: 'Two', body: '' },
+          ],
+          problem: null,
+        },
+      ],
+    },
+  })
+
+  assert.equal(dock?.delegations.length, 1)
+  assert.match(
+    dock?.delegations[0].heading ?? '',
+    /Child Run of Implement on each of the 2 Issues/,
+  )
+  assert.deepEqual(dock?.delegations[0].items[0], {
+    title: 'One',
+    body: 'First.',
+  })
+})
+
+const link = (run_id: number, state = 'queued') => ({
+  run_id,
+  task_title: `Task ${run_id}`,
+  workflow_name: 'Implement',
+  state,
+})
+
+test('a Child Run links to its Parent Run and says what approved it', () => {
+  const links = runLinks({
+    parent: link(3, 'running'),
+    approval: { gate: 'ok', answer: 'go' },
+    children: [],
+  })
+
+  assert.deepEqual(links.parent, {
+    runId: 3,
+    text: 'Child Run of Implement on “Task 3”',
+  })
+  assert.equal(links.approval, 'Approved by your Answer “go” at Gate ok.')
+  assert.deepEqual(links.children, [])
+})
+
+test('a Parent Run links to each Child Run with its state', () => {
+  const links = runLinks({
+    parent: null,
+    approval: null,
+    children: [link(8), link(9, 'failed')],
+  })
+
+  assert.equal(links.parent, null)
+  assert.deepEqual(links.children, [
+    { runId: 8, text: 'Task 8 · Queued' },
+    { runId: 9, text: 'Task 9 · Failed' },
+  ])
+})
+
+test('cancelling a Parent Run says its unfinished Child Runs are cancelled too', () => {
+  const asked = cancelQuestion({
+    workflow_name: 'Plan',
+    task_title: 'Big',
+    children: [
+      { state: 'running' },
+      { state: 'completed' },
+      { state: 'queued' },
+    ],
+  })
+  assert.match(asked, /2 unfinished Child Runs are cancelled too/)
+  assert.doesNotMatch(
+    cancelQuestion({ workflow_name: 'Plan', task_title: 'Big' }),
+    /Child/,
+  )
+})
+
+test('a Card links a Child Run to its Parent Run and a Parent Run to its Child Runs', () => {
+  const child = { ...summary('running'), parent_run_id: 4, child_run_count: 0 }
+  const parent = {
+    ...summary('completed'),
+    child_run_count: 3,
+    parent_run_id: null,
+  }
+
+  assert.deepEqual(cardRunLinks(child), [
+    { runId: 4, text: 'Child Run · open the Parent Run' },
+  ])
+  assert.deepEqual(cardRunLinks(parent), [{ runId: 7, text: '3 Child Runs' }])
+  assert.deepEqual(cardRunLinks(summary('running')), [])
+  assert.deepEqual(cardRunLinks(undefined), [])
+})
+
+test('a Card says that a Child Run whose Issue was edited holds the text cdeck wrote', () => {
+  const edited = { ...summary('queued'), parent_run_id: 4, issue_edit_note: 'The Issue was edited.' }
+
+  assert.deepEqual(cardRunLinks(edited).at(-1), {
+    runId: 7,
+    text: 'Issue was edited after cdeck wrote it',
+  })
+  assert.equal(
+    cardRunLinks({ ...edited, issue_edit_note: null }).some((l) => /edited/.test(l.text)),
+    false,
+  )
+})
+
+test('a Child Run cancelled for its blocker says so, and a waiting one says what ends its wait', () => {
+  assert.match(
+    cancelledNote({ state: 'cancelled', cancelled_by: 'blocker_cancelled' }) ?? '',
+    /Child Run it builds on was Cancelled/,
+  )
+  const waiting = queuedReason({ state: 'queued', queued_for: 'blocker' }) ?? ''
+  assert.match(waiting, /Cancelled too/)
+  assert.match(waiting, /Fails, this waits for its Retry/)
 })

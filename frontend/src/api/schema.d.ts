@@ -1109,6 +1109,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ApprovalRead
+         * @description What approved a Child Run: the user's Answer at a Gate of its Parent Run.
+         */
+        ApprovalRead: {
+            /** Gate */
+            gate: string;
+            /** Answer */
+            answer: string | null;
+            /** At */
+            at: string | null;
+        };
         /** ApprovedComment */
         ApprovedComment: {
             /** Author */
@@ -1239,6 +1251,21 @@ export interface components {
             hidden_count: number;
         };
         /**
+         * DelegationRead
+         * @description What cdeck itself shows at a Gate that a Delegate step names in `approved_by`, whatever the
+         *     Gate's message says: the Workflow the Child Runs will carry out and the Issues they work on.
+         */
+        DelegationRead: {
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** Items */
+            items: components["schemas"]["IssueItemRead"][];
+            /** Problem */
+            problem: string | null;
+        };
+        /**
          * ErrorLocationRead
          * @description What of the file an error is about.
          */
@@ -1269,6 +1296,8 @@ export interface components {
             message: string;
             /** Answers */
             answers: string[];
+            /** Delegations */
+            delegations: components["schemas"]["DelegationRead"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1354,6 +1383,16 @@ export interface components {
         IssueChangeRead: {
             /** Changed */
             changed: boolean | null;
+        };
+        /**
+         * IssueItemRead
+         * @description One Issue a creating step will write, as it will be written.
+         */
+        IssueItemRead: {
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
         };
         /** LimitUseRead */
         LimitUseRead: {
@@ -1547,7 +1586,7 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit") | null;
+            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Queue Position */
@@ -1682,6 +1721,22 @@ export interface components {
             approved?: components["schemas"]["ApprovedIssue"] | null;
         };
         /**
+         * RunLinkRead
+         * @description A Run as a link from another: a Parent Run or a Child Run.
+         */
+        RunLinkRead: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** State */
+            state: string;
+        };
+        /**
          * RunNeedingYou
          * @description A Run that needs you, for the header's `◆ n` and the list it opens.
          */
@@ -1729,7 +1784,7 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit") | null;
+            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Cancelled By */
@@ -1738,6 +1793,16 @@ export interface components {
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;
             asking: components["schemas"]["AskingRead"] | null;
+            parent: components["schemas"]["RunLinkRead"] | null;
+            approval: components["schemas"]["ApprovalRead"] | null;
+            /** Blocked By Run Id */
+            blocked_by_run_id: number | null;
+            /** Base */
+            base: string | null;
+            /** Issue Edit Note */
+            issue_edit_note: string | null;
+            /** Children */
+            children: components["schemas"]["RunLinkRead"][];
             /** Reached File Changing Step */
             reached_file_changing_step: boolean;
             /** Outline */
@@ -1765,11 +1830,17 @@ export interface components {
             /** Step Key */
             step_key: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit") | null;
+            queued_for: ("stopping" | "cap" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Finished At */
             finished_at: string | null;
+            /** Parent Run Id */
+            parent_run_id: number | null;
+            /** Child Run Count */
+            child_run_count: number;
+            /** Issue Edit Note */
+            issue_edit_note: string | null;
         };
         /** SheetRead */
         SheetRead: {

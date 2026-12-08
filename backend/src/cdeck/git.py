@@ -71,12 +71,27 @@ class Git(Protocol):
         """
         ...
 
-    def add_worktree(self, directory: str, branch: str) -> NewWorktree:
+    def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
+        """Whether the local branch is there and the commit is on it, as its tip or in its
+        history. False for a branch that is gone or a commit the repository lacks.
+        """
+        ...
+
+    def default_base(self, directory: str) -> str:
+        """The commit a new Worktree starts at unless it builds on another: that of the default
+        branch of the remote `origin`, which is fetched first, or, if that branch is unknown or
+        the fetch fails, the HEAD of the checkout holding the directory. This takes a while.
+
+        Raises GitError if there is no commit to start at.
+        """
+        ...
+
+    def add_worktree(self, directory: str, branch: str, base: str | None = None) -> NewWorktree:
         """Make a new branch, and a Worktree of the repository of the checkout holding the
         directory with it checked out, in a new directory outside the repository. The branch is
-        named `branch`, with a number added if that name is taken. It starts at the default
-        branch of the remote `origin`, which is fetched first, or, if that branch is unknown or
-        the fetch fails, at the HEAD of the checkout. The Worktree gets copies of the files git
+        named `branch`, with a number added if that name is taken. It starts at the commit
+        that the ref or commit `base` leads to, or, if `base` is None, at `default_base`. The
+        Worktree gets copies of the files git
         ignores in the checkout that the `.worktreeinclude` at its top matches. No branch,
         directory or Worktree that was there before is used or changed. This takes a while.
 
@@ -245,10 +260,23 @@ class GitCli:
         except GitError:
             return False
 
-    def add_worktree(self, directory: str, branch: str) -> NewWorktree:
-        base = self._base(directory)
-        name = _make_branch(directory, branch, base, self._ref_timeout_seconds)
-        return self._check_out(directory, name, base)
+    def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
+        if not _has_branch(directory, branch):
+            return False
+        try:
+            # Lists the branch only if the commit is on it; an unknown commit is an error.
+            listed = _query(directory, "branch", "--list", "--contains", commit, branch)
+        except GitError:
+            return False
+        return bool(listed.strip())
+
+    def default_base(self, directory: str) -> str:
+        return self._base(directory)
+
+    def add_worktree(self, directory: str, branch: str, base: str | None = None) -> NewWorktree:
+        commit = self._base(directory) if base is None else _commit(directory, base)
+        name = _make_branch(directory, branch, commit, self._ref_timeout_seconds)
+        return self._check_out(directory, name, commit)
 
     def restore_worktree(
         self, directory: str, branch: str, old_path: str | None

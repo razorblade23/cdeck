@@ -48,6 +48,7 @@ import {
   reachedSteps,
   planLimitLines,
   queuedReason,
+  runLinks,
   runStateLabel,
   stepsNotReached,
   totalCost,
@@ -144,6 +145,8 @@ function RunView({ run }: { run: Run }) {
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
         {note && <p className="muted">{note}</p>}
         {waiting && <p className="muted">{waiting}</p>}
+        {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
+        <RunLinksSection run={run} />
         {earlier.length > 1 && (
           <select
             aria-label="Earlier Runs"
@@ -152,7 +155,8 @@ function RunView({ run }: { run: Run }) {
           >
             {earlier.map((r) => (
               <option key={r.id} value={r.id}>
-                {runStateLabel(r.state)} · {new Date(r.created_at + 'Z').toLocaleString()}
+                {runStateLabel(r.state)} ·{' '}
+                {new Date(r.created_at + 'Z').toLocaleString()}
               </option>
             ))}
           </select>
@@ -189,6 +193,42 @@ function RunView({ run }: { run: Run }) {
       <GateDock run={run} />
       <AskingDockHost run={run} />
     </>
+  )
+}
+
+/** The Parent Run and Approval of a Child Run, and the Child Runs of a Parent Run. */
+function RunLinksSection({ run }: { run: Run }) {
+  const links = runLinks(run)
+  const parent = links.parent
+  if (!parent && links.children.length === 0) return null
+  return (
+    <section aria-label="Linked Runs" className="run-stack">
+      {parent && (
+        <p>
+          <button type="button" onClick={() => openRunDrawer(parent.runId)}>
+            {parent.text}
+          </button>
+          {links.approval && <small className="muted"> {links.approval}</small>}
+        </p>
+      )}
+      {links.children.length > 0 && (
+        <>
+          <strong>Child Runs</strong>
+          <ol>
+            {links.children.map((child) => (
+              <li key={child.runId}>
+                <button
+                  type="button"
+                  onClick={() => openRunDrawer(child.runId)}
+                >
+                  {child.text}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </section>
   )
 }
 
@@ -288,8 +328,8 @@ function AcceptOffer({
       <ul className="run-plain">
         {offer.changes.map((change) => (
           <li key={change.ref}>
-            <code>{change.ref}</code> {change.kind}: {change.old ?? 'did not exist'} →{' '}
-            {change.new ?? 'deleted'}
+            <code>{change.ref}</code> {change.kind}:{' '}
+            {change.old ?? 'did not exist'} → {change.new ?? 'deleted'}
           </li>
         ))}
       </ul>
@@ -330,6 +370,20 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
   return (
     <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
       <p className="run-gate-message">{dock.message}</p>
+      {dock.delegations.map((delegation) => (
+        <div key={delegation.heading} className="run-delegation">
+          <p>{delegation.heading}</p>
+          {delegation.problem && <p role="alert">{delegation.problem}</p>}
+          <ol>
+            {delegation.items.map((item, index) => (
+              <li key={index}>
+                <strong>{item.title}</strong>
+                {item.body && <pre>{item.body}</pre>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
       {change.data?.changed && (
         <p className="run-warning" role="status">
           The Issue has changed since you approved it. You can still answer.
@@ -511,8 +565,8 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        Attempt {attempt.number} · {attempt.state.replaceAll('_', ' ')} · {figures.time} ·{' '}
-        {figures.spend}
+        Attempt {attempt.number} · {attempt.state.replaceAll('_', ' ')} ·{' '}
+        {figures.time} · {figures.spend}
       </summary>
       <p className="muted">
         {figures.turns} · {figures.tokens}

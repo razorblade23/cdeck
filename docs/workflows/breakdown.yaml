@@ -1,0 +1,270 @@
+# The Breakdown Workflow. Copy it and implement.yaml to ~/.config/cdeck/workflows/ (the file name is
+# the id). See docs/workflows/breakdown.md for what it does.
+#
+# It is triage.yaml plus a needs_spec outcome: spec, spec Gate, post the spec, decompose, and a plan
+# Gate whose "go" creates the Sub-issues, runs implement.yaml on each in order, waits for them and
+# reviews the stack against the spec. Like triage.yaml it is unusable where Parallel Sessions are
+# off, because /implement changes files.
+version: 1
+name: breakdown
+description: >-
+  Triage the Issue with /triage, which only proposes what it would write. A small Issue ready for an
+  agent goes straight to /implement behind a Gate, as in triage.yaml. A big one (needs_spec) gets a
+  spec, which you approve at a Gate and which is posted as a Comment, then a list of Sub-issues,
+  which you approve at a plan Gate. Its go creates them as Sub-issues, builds each on its own
+  branch with the implement Workflow, reviews the stack against the spec and notifies you.
+  Questions are asked of you in cdeck.
+# Projects are named, never "all". Change this to the name of your Project.
+projects: [cdeck]
+
+grants:
+  python:
+    domains: [pypi.org, files.pythonhosted.org]
+    read: [~/.local/bin, ~/.local/share/uv/python]
+  # Machine-specific: point these at what /implement needs on your machine.
+  node:
+    domains: [registry.npmjs.org]
+    read: [~/.nvm/versions/node/v24.11.0]
+  tests:
+    unix_sockets: true
+    command_minutes: 15
+
+steps:
+  - id: triage
+    type: agent
+    skill: mattpocock-skills:triage
+    changes_files: false
+    grants: [python]
+    prompt: |
+      Triage the Issue below. Nobody can answer you while you work.
+      Change nothing on GitHub: return what you would have written.
+      If the Issue is too big for one /implement step, return needs_spec.
+      If you need information, return needs_info with your questions in `comment`, and give a
+      recommended answer with every question.
+
+      {{ issue }}
+    output:
+      type: object
+      required: [outcome, category, comment]
+      properties:
+        outcome:
+          type: string
+          enum: [ready_for_agent, needs_spec, needs_info, ready_for_human, wontfix, blocked]
+        category:
+          type: string
+          enum: [bug, enhancement]
+        comment:
+          type: string
+          description: Questions, an agent brief or triage notes, ready to post
+    # Questions come to you first. The needs_info case below runs only if you carry on without
+    # answering them.
+    ask: { when: { outcome: [needs_info] }, questions: comment }
+
+  - id: route
+    type: condition
+    value: triage.outcome
+    cases:
+      needs_info:
+        - id: category-info
+          type: condition
+          value: triage.category
+          cases:
+            bug:
+              - { id: label-bug-info, type: issue, add: [bug] }
+            enhancement:
+              - { id: label-enhancement-info, type: issue, add: [enhancement] }
+          otherwise: []
+        - id: ask
+          type: issue
+          comment: "{{ triage.comment }}"
+          remove: [needs-triage]
+          add: [needs-info]
+        - id: tell-questions
+          type: notify
+          message: "{{ task.title }}: triage has questions"
+
+      needs_spec:
+        - id: spec
+          type: agent
+          changes_files: false
+          grants: [python]
+          prompt: |
+            Write a spec for the Issue below: the goal, acceptance criteria, the files you expect
+            to change, and a test plan. Change nothing. Nobody can answer you while you work.
+            Ask only what you cannot decide yourself: return needs_info with your questions in
+            `spec`, and give a recommended answer with every question. Otherwise return done with
+            the spec in `spec`.
+
+            {{ issue }}
+          output:
+            type: object
+            required: [outcome, spec]
+            properties:
+              outcome: { type: string, enum: [done, needs_info] }
+              spec: { type: string, description: "The spec, or your questions" }
+          ask: { when: { outcome: [needs_info] }, questions: spec }
+
+        - id: spec-gate
+          type: gate
+          message: "{{ task.title }}: the spec is ready. Post it on the Issue and plan the work?"
+          answers: [go, no]
+        # "no" writes nothing to GitHub and the Run is Completed.
+        - id: spec-decided
+          type: condition
+          value: spec-gate.answer
+          cases:
+            go:
+              # The spec lives only on the Issue and in this Run's `spec` output.
+              - id: post-spec
+                type: issue
+                comment: "{{ spec.spec }}"
+              - id: decompose
+                type: agent
+                changes_files: false
+                grants: [python]
+                prompt: |
+                  Split the spec below into Sub-issues that an Agent can each finish and test
+                  alone, in the order they should be built. Change nothing. Nobody can answer you
+                  while you work.
+                  Give each one a title, a body, and `blocked_by`: the index (from 0) of the one
+                  earlier Sub-issue it builds on, if any.
+                  Each body must stand alone, because the Agent that works on it sees only its own
+                  Issue: put in it the acceptance criteria and the context that Agent needs.
+
+                  {{ spec.spec }}
+                output:
+                  type: object
+                  required: [subtasks]
+                  properties:
+                    subtasks:
+                      type: array
+                      items:
+                        type: object
+                        required: [title, body]
+                        properties:
+                          title: { type: string }
+                          body: { type: string, description: "Stands alone, with acceptance criteria and context" }
+                          blocked_by: { type: integer, minimum: 0, description: "Index of one earlier item" }
+              - id: plan-gate
+                type: gate
+                message: "{{ task.title }}: the Sub-issues are in this Run's decompose step. Approve the plan? Go creates them and runs the implement Workflow on each, in order."
+                answers: [go, no]
+              - id: plan-decided
+                type: condition
+                value: plan-gate.answer
+                cases:
+                  go:
+                    - id: create-subtasks
+                      type: issue
+                      create: { from: decompose.subtasks, add: [ready-for-agent], max: 8 }
+                    # Your "go" at plan-gate is the Approval of every Child Run.
+                    - id: build
+                      type: delegate
+                      tasks: create-subtasks
+                      workflow: implement
+                      approved_by: plan-gate
+                    - id: wait
+                      type: join
+                      delegate: build
+                    - id: review
+                      type: agent
+                      changes_files: false
+                      grants: [python]
+                      prompt: |
+                        Review the stack of branches the Child Runs built against the spec below.
+                        Report gaps against the spec, not style. Change nothing. Nobody can answer
+                        you while you work.
+
+                        ## Spec
+                        {{ spec.spec }}
+
+                        ## What each Child Run reported
+                        {{ wait.summaries }}
+                      output:
+                        type: object
+                        required: [verdict, findings]
+                        properties:
+                          verdict: { type: string, enum: [matches, gaps] }
+                          findings: { type: string, description: "The gaps, or that there are none" }
+                    - id: tell-done
+                      type: notify
+                      message: "{{ task.title }}: the children are {{ wait.outcome }}, review says {{ review.verdict }}. {{ review.findings }}"
+                  no: []
+                otherwise: []
+            no: []
+          otherwise: []
+
+      ready_for_agent:
+        - id: approve
+          type: gate
+          message: "{{ task.title }}: triage says it is ready for an agent. Post the brief and implement it?"
+          answers: [go, no]
+        # "no" writes nothing to GitHub and the Run is Completed.
+        - id: decide
+          type: condition
+          value: approve.answer
+          cases:
+            go:
+              - id: category-ready
+                type: condition
+                value: triage.category
+                cases:
+                  bug:
+                    - { id: label-bug-ready, type: issue, add: [bug] }
+                  enhancement:
+                    - { id: label-enhancement-ready, type: issue, add: [enhancement] }
+                otherwise: []
+              - id: post-brief
+                type: issue
+                comment: "{{ triage.comment }}"
+                remove: [needs-triage]
+                add: [ready-for-agent]
+              - id: implement
+                type: agent
+                skill: mattpocock-skills:implement
+                grants: [python, node, tests]
+                limits: { minutes: 60, usd: 10 }
+                prompt: |
+                  Implement the Issue below, following the agent brief.
+                  Run one `cd` per command and do not override UV_CACHE_DIR.
+                  Nobody can answer you while you work. If you need a decision from the user,
+                  return needs_info with your questions in `summary`, and give a recommended
+                  answer with every question.
+
+                  {{ issue }}
+
+                  ## Agent brief
+                  {{ triage.comment }}
+                output:
+                  type: object
+                  required: [outcome, summary]
+                  properties:
+                    outcome: { type: string, enum: [done, needs_info, blocked] }
+                    summary: { type: string, description: "What was done, or your questions" }
+                # Carrying on without answering only reaches the Notify step below.
+                ask: { when: { outcome: [needs_info] }, questions: summary }
+              - id: report
+                type: notify
+                message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }}"
+            no: []
+          otherwise: []
+
+      ready_for_human:
+        - id: tell-human
+          type: notify
+          message: "{{ task.title }}: triage says ready for a human, your call"
+
+      wontfix:
+        - id: tell-wontfix
+          type: notify
+          message: "{{ task.title }}: triage says wontfix, your call"
+
+      blocked:
+        - id: tell-blocked
+          type: notify
+          message: "{{ task.title }}: triage says blocked, your call"
+
+    otherwise:
+      - id: tell-other
+        type: notify
+        message: "{{ task.title }}: triage says {{ triage.outcome }}, your call"

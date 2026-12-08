@@ -70,14 +70,16 @@
       "required": ["id", "type"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["agent", "condition", "issue", "notify", "gate"] }
+        "type": { "enum": ["agent", "condition", "issue", "notify", "gate", "delegate", "join"] }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
         { "if": { "properties": { "type": { "const": "condition" } } }, "then": { "$ref": "#/$defs/condition" } },
         { "if": { "properties": { "type": { "const": "issue" } } }, "then": { "$ref": "#/$defs/issue" } },
         { "if": { "properties": { "type": { "const": "notify" } } }, "then": { "$ref": "#/$defs/notify" } },
-        { "if": { "properties": { "type": { "const": "gate" } } }, "then": { "$ref": "#/$defs/gate" } }
+        { "if": { "properties": { "type": { "const": "gate" } } }, "then": { "$ref": "#/$defs/gate" } },
+        { "if": { "properties": { "type": { "const": "delegate" } } }, "then": { "$ref": "#/$defs/delegate" } },
+        { "if": { "properties": { "type": { "const": "join" } } }, "then": { "$ref": "#/$defs/join" } }
       ]
     },
     "agent": {
@@ -161,15 +163,84 @@
         "type": true,
         "add": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
         "remove": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-        "comment": { "type": "string", "minLength": 1 }
+        "comment": { "type": "string", "minLength": 1 },
+        "create": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from"],
+          "properties": {
+            "from": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+              "description": "An array field, `<agent step>.<field>`, that an earlier Agent step requires in its `output`. Each item is {title, body, blocked_by?}, where blocked_by is the index of one earlier item."
+            },
+            "add": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Labels cdeck puts on every Issue it creates. They are literal, and never fire a Trigger."
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The most items the list may hold, 8 unless said. A longer list fails the step before anything is written."
+            }
+          },
+          "description": "Creates each item of an approved list as a Sub-issue of the Run's Issue. A Gate must lie on every path from the Agent step to this one."
+        }
       },
-      "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }, { "required": ["comment"] }]
+      "anyOf": [
+        { "required": ["add"] },
+        { "required": ["remove"] },
+        { "required": ["comment"] },
+        { "required": ["create"] }
+      ],
+      "if": { "required": ["create"] },
+      "then": {
+        "properties": { "add": false, "remove": false, "comment": false },
+        "description": "A creating step does nothing else."
+      }
     },
     "notify": {
       "type": "object",
       "additionalProperties": false,
       "required": ["message"],
       "properties": { "id": true, "type": true, "message": { "type": "string", "minLength": 1 } }
+    },
+    "delegate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tasks", "workflow", "approved_by"],
+      "properties": {
+        "id": true,
+        "type": true,
+        "tasks": {
+          "$ref": "#/$defs/name",
+          "description": "The id of an earlier Issue step that creates Sub-issues: each becomes a Task that a Child Run begins on."
+        },
+        "workflow": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Workflow each Child Run carries out: its file name without the extension. It may not contain a Delegate step."
+        },
+        "approved_by": {
+          "$ref": "#/$defs/name",
+          "description": "The id of the Gate whose Answer approves the Child Runs. It must lie on every path between the Agent step that makes the list and the creating step."
+        }
+      }
+    },
+    "join": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["delegate"],
+      "properties": {
+        "id": true,
+        "type": true,
+        "delegate": {
+          "$ref": "#/$defs/name",
+          "description": "The id of an earlier Delegate step. The Run waits, At a Join, until each of its Child Runs is Completed or Cancelled."
+        }
+      }
     },
     "gate": {
       "type": "object",
