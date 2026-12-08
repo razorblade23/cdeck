@@ -9,6 +9,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,9 @@ logger = logging.getLogger(__name__)
 
 # What an Agent step is held to when its file names no limit: the time and spend limit can never
 # be dropped (ADR-0013).
+# How many Issues a creating Issue step may write when its file names no `max`.
+DEFAULT_CREATE_MAX = 8
+
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
 
 # Why a Step failed, in words for the user, by the code of its reason.
@@ -88,6 +92,11 @@ FAILURE_TEXT = {
     "issue_not_writable": "The Task is no longer Linked to the open Issue the Run began with.",
     "label_missing": "A label the step names does not exist in the repo.",
     "github_failed": "GitHub could not be written to. What was written is not undone.",
+    "list_invalid": "The list the step creates Issues from is not a list of titles and bodies.",
+    "list_too_long": "The list is longer than the step allows, so nothing was written.",
+    "sub_issues_not_linked": (
+        "A Sync did not show every Issue the step created as an open Linked Task."
+    ),
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
     "worktree_failed": "The Task's Worktree could not be made or used.",
     "refs_changed": "A branch or tag other than the Task's branch changed while the step ran.",
@@ -1419,11 +1428,16 @@ class Runs:
         repo = project.github_repo if project else None
         failure: tuple[str, str | None] | None = None
         comment = None
+        items: list[tuple[str, str]] = []
         try:
             if "comment" in definition:
                 comment = rendering.render(definition["comment"], values_of(run, steps))
+            if "create" in definition:
+                items = _planned_items(definition["create"], values_of(run, steps))
         except rendering.RenderError as error:
             failure = ("prompt_not_rendered", str(error))
+        except _BadList as error:
+            failure = (error.reason, str(error))
         if failure is None and (
             task is None
             or repo is None
@@ -1434,6 +1448,7 @@ class Runs:
         ):
             failure = ("issue_not_writable", None)
         wrote = False
+        created: list[int] = []
         if failure is None:
             assert project is not None and repo is not None and run.issue_number is not None
             assert self._github is not None
@@ -1441,15 +1456,37 @@ class Runs:
             db.commit()  # no transaction stays open while GitHub is written to
             try:
                 wrote = True
-                self._write_to_issue(
-                    project.id, repo, number, run_id, step.key, definition, comment, marker
-                )
+                if "create" in definition:
+                    self._create_sub_issues(
+                        project.id,
+                        repo,
+                        number,
+                        run_id,
+                        definition["create"],
+                        items,
+                        marker,
+                        created,
+                    )
+                else:
+                    self._write_to_issue(
+                        project.id, repo, number, run_id, step.key, definition, comment, marker
+                    )
             except _RunEnded:  # cancelled meanwhile: nothing further is written
                 pass
             except _LabelMissing as error:
                 wrote, failure = False, ("label_missing", str(error))
             except GitHubError as error:
                 failure = ("github_failed", str(error))
+        creating = "create" in definition
+        results: list[dict[str, int]] = []
+        if creating and wrote and project is not None:
+            # What was created is looked at now, whether or not the step went on to the end: the
+            # step succeeds only once each Issue is an open Linked Task.
+            if self._sync is not None:
+                self._sync(project.id)
+            results = self._linked_results(project.id, created)
+            if failure is None and len(results) != len(items):
+                failure = ("sub_issues_not_linked", None)
         lock_out_other_changes(db)
         self._forget_notifications()
         db.refresh(run)
@@ -1460,12 +1497,89 @@ class Runs:
             self._fail_step(run, step, *failure)
         else:
             step.state, step.finished_at = "succeeded", utcnow()
+            if creating:
+                step.output = {"items": results}
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
         self._send_notifications()
-        if wrote and self._sync is not None and project is not None:
+        if wrote and not creating and self._sync is not None and project is not None:
             self._sync(project.id)
         return True
+
+    def _linked_results(self, project_id: int, numbers: list[int]) -> list[dict[str, int]]:
+        """Each of these Issues that is the open Linked Task of the Project, as its place in the
+        list, its Issue number and its Task, in the order of the list.
+        """
+        with Session(self._engine) as fresh:
+            tasks = fresh.exec(
+                select(Task).where(
+                    Task.project_id == project_id,
+                    col(Task.issue_number).in_(numbers),
+                    Task.issue_state == "open",
+                )
+            )
+            by_number = {task.issue_number: task.id for task in tasks}
+        return [
+            {"index": index, "issue_number": number, "task_id": by_number[number]}
+            for index, number in enumerate(numbers)
+            if number in by_number
+        ]
+
+    def _still_unfinished(self, run_id: int | None) -> None:
+        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel."""
+        with Session(self._engine) as fresh:
+            state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
+        if state not in ("queued", "running"):
+            raise _RunEnded
+
+    def _put_own_labels(self, project_id: int, repo: str, number: int, labels: list[str]) -> None:
+        """Put labels on the Issue as cdeck's own, which never fire a Trigger (ADR-0018)."""
+        github = self._github
+        assert github is not None
+        # Noted first, so that a Sync that follows never takes the labels for your own act; taken
+        # back if GitHub did not write them.
+        with Session(self._engine) as own:
+            noted = triggers.record_own_labels(own, project_id, number, labels)
+        try:
+            github.add_labels(repo, number, labels)
+        except Exception:
+            with Session(self._engine) as own:
+                triggers.forget_own_labels(own, noted)
+            raise
+        with Session(self._engine) as own:
+            triggers.mark_own_labels_written(own, noted)
+
+    def _create_sub_issues(
+        self,
+        project_id: int,
+        repo: str,
+        parent: int,
+        run_id: int | None,
+        create: dict[str, Any],
+        items: list[tuple[str, str]],
+        marker: str,
+        created: list[int],
+    ) -> None:
+        """Create each item as an Issue, in the order of the list, and make it a Sub-issue of the
+        Run's Issue. The labels of the file are checked before anything is written. The number of
+        each Issue made is added to `created` as it is, so that it is known if a write fails.
+        """
+        github = self._github
+        assert github is not None
+        labels = create.get("add", [])
+        missing = [name for name in labels if name not in github.repo_labels(repo)]
+        if missing:
+            raise _LabelMissing(f"The repo has no label {', '.join(map(repr, missing))}.")
+        for index, (title, body) in enumerate(items):
+            self._still_unfinished(run_id)
+            item_marker = marker.replace(" -->", f" item={index} -->")
+            number = github.create_issue(
+                repo, title, _sub_issue_body(body, run_id, parent, item_marker)
+            )
+            created.append(number)
+            if labels:
+                self._put_own_labels(project_id, repo, number, labels)
+            github.add_sub_issue(repo, parent, number)
 
     def _write_to_issue(
         self,
@@ -1485,12 +1599,7 @@ class Runs:
         """
         github = self._github
         assert github is not None
-
-        def still_unfinished() -> None:
-            with Session(self._engine) as fresh:
-                state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
-            if state not in ("queued", "running"):
-                raise _RunEnded
+        still_unfinished = partial(self._still_unfinished, run_id)
 
         add, remove = definition.get("add", []), definition.get("remove", [])
         if add or remove:
@@ -1498,19 +1607,8 @@ class Runs:
             if missing:
                 raise _LabelMissing(f"The repo has no label {', '.join(map(repr, missing))}.")
         if add:
-            # Noted first, so that a Sync that follows never takes the labels for your own act
-            # (ADR-0018); taken back if GitHub did not write them.
             still_unfinished()
-            with Session(self._engine) as own:
-                noted = triggers.record_own_labels(own, project_id, number, add)
-            try:
-                github.add_labels(repo, number, add)
-            except Exception:
-                with Session(self._engine) as own:
-                    triggers.forget_own_labels(own, noted)
-                raise
-            with Session(self._engine) as own:
-                triggers.mark_own_labels_written(own, noted)
+            self._put_own_labels(project_id, repo, number, add)
         if remove:
             still_unfinished()
             github.remove_labels(repo, number, remove)
@@ -1533,6 +1631,14 @@ class Runs:
 
 class _LabelMissing(Exception):
     pass
+
+
+class _BadList(Exception):
+    """The list a creating Issue step is to write is not one it may write: `reason` is a code."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class _RunEnded(Exception):
@@ -1559,6 +1665,38 @@ def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:
     """
     text = rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
     return f"{text}\n\n_Posted by cdeck (Run {run_id}, step {key})._\n{marker}"
+
+
+def _planned_items(create: dict[str, Any], values: dict[str, Any]) -> list[tuple[str, str]]:
+    """The title and body of each item of the list a creating Issue step writes from, checked
+    before anything is written: it must be no longer than `max` and each item must hold a title.
+    """
+    listed = values.get(create["from"])
+    if not isinstance(listed, list):
+        raise _BadList("list_invalid", f"{create['from']!r} is not a list.")
+    limit = create.get("max", DEFAULT_CREATE_MAX)
+    if len(listed) > limit:
+        raise _BadList("list_too_long", f"It has {len(listed)} items and the limit is {limit}.")
+    items: list[tuple[str, str]] = []
+    for position, item in enumerate(listed, 1):
+        title = item.get("title") if isinstance(item, dict) else None
+        body = item.get("body", "") if isinstance(item, dict) else None
+        if not isinstance(title, str) or not isinstance(body, str):
+            raise _BadList("list_invalid", f"Item {position} has no text `title` and `body`.")
+        title = " ".join(rendering.HTML_COMMENT.sub("", title).replace("@", "@\u200b").split())
+        if not title:
+            raise _BadList("list_invalid", f"Item {position} has no title.")
+        items.append((title, body))
+    return items
+
+
+def _sub_issue_body(text: str, run_id: int | None, parent: int, marker: str) -> str:
+    """The body of a Sub-issue as created: the item's text with no HTML comment of its own (which
+    could forge a marker) and no `@` that would notify anybody, then a visible line saying where
+    it came from and the hidden marker.
+    """
+    text = rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
+    return f"{text}\n\n_Created by cdeck from the Run {run_id} on #{parent}._\n{marker}"
 
 
 def _forget_cancels(db: SASession) -> None:

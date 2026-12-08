@@ -1,6 +1,6 @@
 """The GitHub adapter: the only code that talks to GitHub. It reads, and writes only what an Issue
-step does (ADR-0010): labels and a comment on an Issue, and what the user does by hand: opening a
-draft Pull request (ADR-0020)."""
+step does (ADR-0010): labels and a comment on an Issue, creating Issues as Sub-issues (ADR-0023),
+and what the user does by hand: opening a draft Pull request (ADR-0020)."""
 
 import json
 import os
@@ -99,6 +99,18 @@ class GitHub(Protocol):
     def post_comment(self, repo: str, number: int, body: str) -> None:
         """Add a Comment to the Issue, as the user `gh` is logged in as. Raises GitHubError if
         GitHub refuses.
+        """
+        ...
+
+    def create_issue(self, repo: str, title: str, body: str) -> int:
+        """Open a new Issue in the `owner/name` repo, as the user `gh` is logged in as, and return
+        its number. Raises GitHubError if GitHub refuses.
+        """
+        ...
+
+    def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
+        """Make the Issue `child` a Sub-issue of the Issue `parent`, both of the `owner/name` repo.
+        Raises GitHubError if GitHub refuses.
         """
         ...
 
@@ -260,6 +272,26 @@ class GhCli:
 
     def post_comment(self, repo: str, number: int, body: str) -> None:
         self._rest("POST", f"repos/{repo}/issues/{number:d}/comments", ["-f", f"body={body}"])
+
+    def create_issue(self, repo: str, title: str, body: str) -> int:
+        created = self._rest(
+            "POST", f"repos/{repo}/issues", ["-f", f"title={title}", "-f", f"body={body}"]
+        )
+        try:
+            return int(created["number"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
+        # GitHub takes the child by its id, which is not its number.
+        found = self._rest("GET", f"repos/{repo}/issues/{child:d}")
+        try:
+            child_id = int(found["id"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+        self._rest(
+            "POST", f"repos/{repo}/issues/{parent:d}/sub_issues", ["-F", f"sub_issue_id={child_id}"]
+        )
 
     def open_pull_request(self, repo: str, branch: str) -> str | None:
         output = self._gh(

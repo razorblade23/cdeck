@@ -1,6 +1,6 @@
-# The full pipeline (proposed)
+# Breaking down big Issues
 
-Where Workflows are heading: from one Issue to a reviewed stack of branches, with you answering a few questions and approving at two Gates, and Agents doing the rest. Today's [`triage.yaml`](triage.yaml) is the first part of it. The new parts are proposed in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md) and [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md), and nothing below them is built yet.
+How a Breakdown takes one big Issue to a reviewed stack of branches, with you answering a few questions and approving at two Gates, and Agents doing the rest. Today's [`triage.yaml`](triage.yaml) is the first part of it. The new parts are decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md) and [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md), and are built in the phases below.
 
 ## The idea
 
@@ -10,7 +10,7 @@ Your attention goes to three places only:
 
 1. **Questions.** Any Agent step that can't decide something asks you in cdeck, with a recommended answer (ADR-0021). One press on "Go with recommended" is the usual reply.
 2. **The spec Gate.** You read what will be built before anything is planned on it.
-3. **The plan Gate.** You read the list of sub-issues before any of them is created or worked on. Your `go` here is the Approval for every Child Run (ADR-0024).
+3. **The plan Gate.** You read the list of Sub-issues before any of them is created or worked on. Your `go` here is the Approval for every Child Run (ADR-0024).
 
 Everything else, including labelling, posting, creating Issues, running the children in order and waiting for them, happens without you. What doesn't change is the safety model. Agent steps stay sandboxed with no GitHub access (ADR-0013), only Issue steps write to GitHub (ADR-0010, widened by ADR-0023), only you open Pull requests (ADR-0020), and the Plan limits cap the volume (ADR-0017).
 
@@ -33,11 +33,11 @@ Small Issues skip the middle: triage's `ready_for_agent` still goes straight to 
 
 ## A sketch of the files
 
-Two files. `implement.yaml` is what each Child Run carries out on its sub-issue: one `/implement` Agent step and a Notify, much like the tail of `triage.yaml`. `pipeline.yaml` is the parent:
+Two files. `implement.yaml` is what each Child Run carries out on its Sub-issue: one `/implement` Agent step that commits its work, and a Notify, much like the tail of `triage.yaml`. `breakdown.yaml` is the parent:
 
 ```yaml
 version: 1
-name: pipeline
+name: breakdown
 projects: [cdeck]
 trigger: { label: agent }
 
@@ -83,13 +83,14 @@ steps:
                 prompt: |
                   Split the spec into sub-issues an Agent can each finish and test alone.
                   Give each a title, a body with its acceptance criteria, and `blocked_by`
-                  (indexes of earlier items it builds on, at most one).
+                  (the index of one earlier item it builds on, if any).
+                  Each body must stand alone: its acceptance criteria and the context it needs.
                   {{ spec.spec }}
                 output: { ... required: [subtasks] ... }
 
               - id: plan-gate
                 type: gate
-                message: "{{ task.title }}: {{ decompose.subtasks | length }} sub-issues, each to run implement. Create and run them?"
+                message: "{{ task.title }}: the Sub-issues are listed above. Create and run them?"
                 answers: [go, no]
 
               - id: plan-decided
@@ -130,17 +131,17 @@ steps:
     otherwise: []
 ```
 
-The `{{ x | length }}` filter and `wait.summaries` are illustrations. Whether templates get filters is open.
+Templates have no filters, so the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. In phase 1, before Delegate exists, name the Workflow in the message by hand. `wait.summaries` is an illustration of the Join's output.
 
 ## Building it, in order
 
-1. **`pipeline.yaml` up to the plan Gate.** Triage, spec, post the spec, decompose, and a plan Gate that only notifies. This needs no engine changes, and it shows whether the specs and splits are good enough to automate behind.
-2. **Creating sub-issues** (ADR-0023). Now the plan Gate's `go` writes the list, and you Dispatch the children yourself.
-3. **Delegate and Join** (ADR-0024), with stacked branches. Now one `go` runs everything, one child at a time.
+1. **`breakdown.yaml` up to the plan Gate.** Triage, spec, post the spec, decompose, and a plan Gate that only notifies. This needs no engine changes, and it shows whether the specs and splits are good enough to automate behind. Shipped: see [`breakdown.yaml`](breakdown.yaml) and [its description](README.md#breakdownyaml).
+2. **Creating Sub-issues** (ADR-0023). Now the plan Gate's `go` writes the list, and you Dispatch the children yourself.
+3. **Delegate and Join** (ADR-0024), with stacked branches. Now one `go` runs everything, one child at a time. A Parent Run waiting on its children is At a Join.
 4. **Later, each its own decision.** Children with several blockers, which needs merging branches. Running children side by side, which needs lifting ADR-0012's cap of one Agent step. A review step allowed to fix what it finds.
 
-## Open questions
+## Decisions on the open questions
 
-- Should the spec live only as an Issue Comment, or also as a file on the Parent Task's branch that children can read?
-- Is one blocker per item enough for real Issues, or do most splits need a graph?
-- Should the Join step also wait on a Child Run that is Asking, or tell you and carry on?
+- **The spec stays a Comment only.** It lives as a Comment on the Issue and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch, and each Sub-issue body stands alone, so a Child Run never needs the spec.
+- **One blocker per item for now.** An item names at most one earlier item it builds on. Splits that need a graph wait for merging branches, which needs its own ADR.
+- **The Join waits on an Asking child.** The child's own Notification is how you are asked. Only a Failed child holds the Join, and any Cancelled child counts toward `some_cancelled`.

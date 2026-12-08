@@ -38,8 +38,29 @@ A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`
 - **agent:** optional `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits` of `minutes`, `usd` and `turns`, by default 30 minutes, 5 USD and no turn limit. A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself. It may declare [`ask`](#asking-adr-0021).
 - **condition:** `value:` names one earlier value, matched exactly against `cases:`, with a required `otherwise` (it may be empty). No expressions. After a branch the Run carries on with what follows the Condition. There are no jumps and no `end`.
 - **issue:** adds or removes labels and posts a comment on the Task's Issue, at least one of the three, literal labels only, and nothing else (ADR-0010).
+  Instead of those, an issue step may **create** a list as Sub-issues (see [Creating Sub-issues](#creating-sub-issues-adr-0023)).
 - **notify:** sends its message, naming the Task.
 - **gate:** `message` and `answers` (at least one, no default), both required. Later Steps read `{{ <gate>.answer }}` and `{{ <gate>.note }}` (ADR-0016).
+
+### Creating Sub-issues (ADR-0023)
+
+An Issue step may create the items of an approved list as Sub-issues of the Run's Issue. It does nothing else: it may not also add or remove labels or comment.
+
+```yaml
+- id: make
+  type: issue
+  create: { from: decompose.subtasks, add: [spec-child], max: 8 }
+```
+
+- `from:` is `<step>.<field>`, which must be a required `array` field of the `output` of an earlier Agent step. Each item is an object with a text `title` and a text `body` (it may be empty). Other keys of an item are ignored.
+- `add:` are labels written on every Issue created, literal like all labels. They come only from the file, never from the list. `max:` is how many items the list may hold, 8 unless said.
+- **A Gate must lie on every path** from that Agent step to the creating step, so that a list nobody saw never reaches GitHub. A file where some path has none, such as a Gate before the Agent step, or a Gate in only one branch of a Condition, is refused.
+- Before anything is written, the step fails if the list is longer than `max`, if an item has no title or body of text, or if the repo lacks a label in `add`.
+- It then creates the items in the order of the list, through `gh`, and makes each a Sub-issue of the Run's Issue. Each title and body has no `@` that notifies anybody, and the body has no HTML comment of its own. Each body ends with a visible line saying that cdeck created it from the Run, then a hidden marker naming the Run, the Step, the time the Run was created and the item's place in the list.
+- The labels are recorded as cdeck's own before they are written, so they never fire a Trigger (ADR-0018).
+- After creating, cdeck runs a Sync. The step succeeds only when every Issue it created is an open Linked Task. Otherwise it fails (`sub_issues_not_linked`).
+- A failure part-way leaves what was created: nothing is undone. Retrying so as to create only what is missing, the check that the repo supports Sub-issues and dependencies, and a blocker between items are not built yet ([#331](https://github.com/razorblade23/cdeck/issues/331)).
+- The step's result lists the items in order, each with its place in the list (`index`), its `issue_number` and its Task (`task_id`). You Dispatch a Run on each Sub-issue's Task by hand.
 
 ### Asking (ADR-0021)
 

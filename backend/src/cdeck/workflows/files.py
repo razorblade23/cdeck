@@ -348,6 +348,12 @@ def _meaning_problem(
                         f"Step {step['id']!r} names the label {label!r}: labels are literal.",
                         (*path, key, index),
                     )
+        for index, label in enumerate(step.get("create", {}).get("add", [])):
+            if REFERENCE.search(label):
+                return _Problem(
+                    f"Step {step['id']!r} names the label {label!r}: labels are literal.",
+                    (*path, "create", "add", index),
+                )
     # The schema says nothing of these two, which what follows reads.
     for path, step in steps:
         output = step.get("output", {})
@@ -364,7 +370,13 @@ def _meaning_problem(
     for path, step in steps:
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
-    return _reference_problem(document["steps"], ("steps",), {})
+    agents = frozenset(step["id"] for _, step in steps if step["type"] == "agent")
+    if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
+        return problem
+    for path, step in steps:
+        if "create" in step and (problem := _gate_problem(document["steps"], step, path)):
+            return problem
+    return None
 
 
 def walk(steps: list[dict]) -> Iterator[dict]:
@@ -390,17 +402,19 @@ def _branches(step: dict, path: _Path) -> Iterator[tuple[_Path, list[dict]]]:
 
 
 def _reference_problem(
-    steps: list[dict], at: _Path, known: dict[str, dict[str, Any]]
+    steps: list[dict], at: _Path, known: dict[str, dict[str, Any]], agents: frozenset[str]
 ) -> _Problem | None:
     """What is wrong with how Steps name values: a value may be named only once a Step certain to
     have run has made it.
 
     `known` maps a Step id to its fields, each to the schema of the field or None where it has
-    none to give.
+    none to give. `agents` are the ids of the Agent steps of the file.
     """
     known = dict(known)
     for index, step in enumerate(steps):
         path = (*at, index)
+        if "create" in step and (problem := _create_problem(step, path, known, agents)):
+            return problem
         for name, text in _texts(step):
             for match in REFERENCE.finditer(text):
                 if (
@@ -411,13 +425,74 @@ def _reference_problem(
             if problem := _check_condition(step, path, known):
                 return problem
             for inside, branch in _branches(step, path):
-                if problem := _reference_problem(branch, inside, known):
+                if problem := _reference_problem(branch, inside, known, agents):
                     return problem
         elif step["type"] == "agent":
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
             known[step["id"]] = {"answer": {"enum": step["answers"]}, "note": {}}
     return None
+
+
+def _create_problem(
+    step: dict, path: _Path, known: dict[str, dict[str, Any]], agents: frozenset[str]
+) -> _Problem | None:
+    """What is wrong with the `from` of a creating Issue step: it must name a required array field
+    of an Agent step certain to have run before it.
+    """
+    source = step["create"]["from"]
+    step_id, field_name = source.split(".", 1)
+    schema_of_field = known.get(step_id, {}).get(field_name, {})
+    if (
+        step_id not in agents
+        or not schema_of_field.get("_required")
+        or schema_of_field.get("type") != "array"
+    ):
+        return _Problem(
+            f"Step {step['id']!r}: `create.from` names {source!r}, which must be a required "
+            "array field (`type: array`) of the `output` of an Agent step before it.",
+            (*path, "create", "from"),
+        )
+    return None
+
+
+def _gate_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with the Gates before a creating step: one must lie on every path from the
+    Agent step its list comes from, so that a list nobody saw never reaches GitHub.
+    """
+    source = step["create"]["from"].split(".", 1)[0]
+    arrivals: set[str] = set()
+    _follow(steps, {"before"}, source, step["id"], arrivals)
+    if "open" not in arrivals:
+        return None
+    return _Problem(
+        f"Step {step['id']!r} creates Issues from {step['create']['from']!r}, but a path from "
+        f"Step {source!r} reaches it with no Gate in between. A Gate must lie on every path, so "
+        "that the list is seen before it is written.",
+        (*path, "create", "from"),
+    )
+
+
+def _follow(
+    steps: list[dict], states: set[str], source: str, target: str, arrivals: set[str]
+) -> set[str]:
+    """Follow the Steps in the order a Run reaches them, from the `states` ahead of them, each
+    `before` the `source` Step, `open` after it with no Gate since, or `gated`. The states in which
+    the `target` Step is reached are added to `arrivals`. Returns the states after the Steps.
+    """
+    for step in steps:
+        if step["id"] == target:
+            arrivals |= states
+        if step["id"] == source:
+            states = {"open"}
+        elif step["type"] == "gate":
+            states = {"gated" if state == "open" else state for state in states}
+        elif step["type"] == "condition":
+            after: set[str] = set()
+            for branch in (*step["cases"].values(), step["otherwise"]):
+                after |= _follow(branch, set(states), source, target, arrivals)
+            states = after
+    return states
 
 
 def _output_fields(step: dict) -> dict[str, Any]:
