@@ -1,0 +1,50 @@
+# The implement Workflow: what each Child Run of breakdown.yaml carries out on its Sub-issue. Copy it
+# to ~/.config/cdeck/workflows/implement.yaml (the file name is its id). It has no Delegate step.
+#
+# The Agent step must commit its work: a Child Run whose Agent commits nothing Fails with
+# nothing_committed, and a later Sub-issue builds on the branch this one ends with.
+version: 1
+name: implement
+description: >-
+  Implement one Sub-issue with /implement and commit it. Run by the Breakdown Workflow, one Child
+  Run per Sub-issue.
+# Projects are named, never "all". Change this to the name of your Project.
+projects: [cdeck]
+
+grants:
+  python:
+    domains: [pypi.org, files.pythonhosted.org]
+    read: [~/.local/bin, ~/.local/share/uv/python]
+  # Machine-specific: point these at what /implement needs on your machine.
+  node:
+    domains: [registry.npmjs.org]
+    read: [~/.nvm/versions/node/v24.11.0]
+  tests:
+    unix_sockets: true
+    command_minutes: 15
+
+steps:
+  - id: build
+    type: agent
+    skill: mattpocock-skills:implement
+    grants: [python, node, tests]
+    limits: { minutes: 60, usd: 10 }
+    prompt: |
+      Implement "{{ task.title }}", the Issue below. Its body has the acceptance criteria.
+      Commit your work to the branch you are on when it is done: a run that commits nothing
+      counts as failed. Run one `cd` per command and do not override UV_CACHE_DIR.
+      Nobody can answer you while you work. If you need a decision from the user, return
+      needs_info with your questions in `summary`, and give a recommended answer with every
+      question.
+
+      {{ issue }}
+    output:
+      type: object
+      required: [outcome, summary]
+      properties:
+        outcome: { type: string, enum: [done, needs_info, blocked] }
+        summary: { type: string, description: "What was done, or your questions" }
+    ask: { when: { outcome: [needs_info] }, questions: summary }
+  - id: report
+    type: notify
+    message: "{{ task.title }}: implement {{ build.outcome }}. {{ build.summary }}"

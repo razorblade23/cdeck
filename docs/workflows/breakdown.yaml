@@ -1,16 +1,19 @@
-# The Breakdown Workflow, phase 1. Copy it to ~/.config/cdeck/workflows/breakdown.yaml (the file
-# name is its id). See docs/workflows/breakdown.md for what it does and where it is going.
+# The Breakdown Workflow. Copy it and implement.yaml to ~/.config/cdeck/workflows/ (the file name is
+# the id). See docs/workflows/breakdown.md for what it does.
 #
 # It is triage.yaml plus a needs_spec outcome: spec, spec Gate, post the spec, decompose, and a plan
-# Gate whose "go" only notifies. Nothing creates Sub-issues or runs them yet. Like triage.yaml it
-# is unusable where Parallel Sessions are off, because /implement changes files.
+# Gate whose "go" creates the Sub-issues, runs implement.yaml on each in order, waits for them and
+# reviews the stack against the spec. Like triage.yaml it is unusable where Parallel Sessions are
+# off, because /implement changes files.
 version: 1
 name: breakdown
 description: >-
   Triage the Issue with /triage, which only proposes what it would write. A small Issue ready for an
   agent goes straight to /implement behind a Gate, as in triage.yaml. A big one (needs_spec) gets a
   spec, which you approve at a Gate and which is posted as a Comment, then a list of Sub-issues,
-  which you approve at a plan Gate that only notifies you. Questions are asked of you in cdeck.
+  which you approve at a plan Gate. Its go creates them as Sub-issues, builds each on its own
+  branch with the implement Workflow, reviews the stack against the spec and notifies you.
+  Questions are asked of you in cdeck.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
@@ -144,17 +147,48 @@ steps:
                           blocked_by: { type: integer, minimum: 0, description: "Index of one earlier item" }
               - id: plan-gate
                 type: gate
-                message: "{{ task.title }}: the Sub-issues are in this Run's decompose step. Approve the plan? Nothing is created or run yet."
+                message: "{{ task.title }}: the Sub-issues are in this Run's decompose step. Approve the plan? Go creates them and runs the implement Workflow on each, in order."
                 answers: [go, no]
-              # Phase 1: "go" only notifies. Creating Sub-issues and running them come later.
               - id: plan-decided
                 type: condition
                 value: plan-gate.answer
                 cases:
                   go:
-                    - id: tell-plan
+                    - id: create-subtasks
+                      type: issue
+                      create: { from: decompose.subtasks, add: [ready-for-agent], max: 8 }
+                    # Your "go" at plan-gate is the Approval of every Child Run.
+                    - id: build
+                      type: delegate
+                      tasks: create-subtasks
+                      workflow: implement
+                      approved_by: plan-gate
+                    - id: wait
+                      type: join
+                      delegate: build
+                    - id: review
+                      type: agent
+                      changes_files: false
+                      grants: [python]
+                      prompt: |
+                        Review the stack of branches the Child Runs built against the spec below.
+                        Report gaps against the spec, not style. Change nothing. Nobody can answer
+                        you while you work.
+
+                        ## Spec
+                        {{ spec.spec }}
+
+                        ## What each Child Run reported
+                        {{ wait.summaries }}
+                      output:
+                        type: object
+                        required: [verdict, findings]
+                        properties:
+                          verdict: { type: string, enum: [matches, gaps] }
+                          findings: { type: string, description: "The gaps, or that there are none" }
+                    - id: tell-done
                       type: notify
-                      message: "{{ task.title }}: plan approved. Create the Sub-issues and Dispatch them yourself"
+                      message: "{{ task.title }}: the children are {{ wait.outcome }}, review says {{ review.verdict }}. {{ review.findings }}"
                   no: []
                 otherwise: []
             no: []

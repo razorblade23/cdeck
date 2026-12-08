@@ -1,6 +1,6 @@
 # Breaking down big Issues
 
-How a Breakdown takes one big Issue to a reviewed stack of branches, with you answering a few questions and approving at two Gates, and Agents doing the rest. Today's [`triage.yaml`](triage.yaml) is the first part of it. The new parts are decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md) and [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md), and are built in the phases below.
+How a Breakdown takes one big Issue to a reviewed stack of branches, with you answering a few questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml) is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
 
 ## The idea
 
@@ -16,24 +16,24 @@ Everything else, including labelling, posting, creating Issues, running the chil
 
 ## The stages
 
-| Stage | Step kind | Exists today? |
+| Stage | Step kind | In `breakdown.yaml`? |
 | --- | --- | --- |
 | Triage: is this worth doing, and by whom? | Agent, read-only, `ask:` | Yes |
-| Spec: goal, acceptance criteria, what changes, test plan | Agent, read-only, `ask:` | Yes, as a new template |
+| Spec: goal, acceptance criteria, what changes, test plan | Agent, read-only, `ask:` | Yes |
 | Spec Gate, then post the spec on the Issue | Gate, Issue | Yes |
 | Decompose: the spec as small, testable sub-issues with blockers | Agent, read-only | Yes |
 | Plan Gate | Gate | Yes |
-| Create the sub-issues | Issue with `create:` | ADR-0023 |
-| Implement each sub-issue in its own Worktree | Delegate | ADR-0024 |
-| Wait for all of them | Join | ADR-0024 |
+| Create the sub-issues | Issue with `create:` | Yes |
+| Implement each sub-issue in its own Worktree | Delegate | Yes |
+| Wait for all of them | Join | Yes |
 | Review the whole stack against the spec | Agent, read-only | Yes |
 | Tell you it's ready | Notify | Yes |
 
 Small Issues skip the middle: triage's `ready_for_agent` still goes straight to `/implement`, as now. Only an Issue triage marks as too big for one step (a new outcome, `needs_spec`) takes the long path.
 
-## A sketch of the files
+## The files
 
-Two files. `implement.yaml` is what each Child Run carries out on its Sub-issue: one `/implement` Agent step that commits its work, and a Notify, much like the tail of `triage.yaml`. `breakdown.yaml` is the parent:
+Two files, both in `~/.config/cdeck/workflows/`. `implement.yaml` is what each Child Run carries out on its Sub-issue: one `/implement` Agent step whose prompt tells it to commit its work (a Child Run that commits nothing Fails with `nothing_committed`), and a Notify. It has no Delegate step. `breakdown.yaml` is the parent, shown here shortened (the file has the full prompts and outputs):
 
 ```yaml
 version: 1
@@ -112,14 +112,15 @@ steps:
                     - id: review
                       type: agent
                       changes_files: false
+                      grants: [python]
                       prompt: |
                         Review the stack of branches against the spec. Report gaps, not style.
                         {{ spec.spec }}
                         {{ wait.summaries }}
-                      output: { ... }
-                    - id: done
+                      output: { ... required: [verdict, findings] ... }
+                    - id: tell-done
                       type: notify
-                      message: "{{ task.title }}: {{ wait.outcome }}, review says {{ review.verdict }}"
+                      message: "{{ task.title }}: the children are {{ wait.outcome }}, review says {{ review.verdict }}. {{ review.findings }}"
                   no: []
                 otherwise: []
             no: []
@@ -131,14 +132,17 @@ steps:
     otherwise: []
 ```
 
-Templates have no filters, so the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. In phase 1, before Delegate exists, name the Workflow in the message by hand. `wait.summaries` is the Join's `summaries` (see the [spec](spec.md#joining-adr-0024)).
+Templates have no filters, so the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. `wait.summaries` is the Join's `summaries` (see the [spec](spec.md#joining-adr-0024)).
 
-## Building it, in order
+## What is built, and what is not
 
-1. **`breakdown.yaml` up to the plan Gate.** Triage, spec, post the spec, decompose, and a plan Gate that only notifies. This needs no engine changes, and it shows whether the specs and splits are good enough to automate behind. Shipped: see [`breakdown.yaml`](breakdown.yaml) and [its description](README.md#breakdownyaml).
-2. **Creating Sub-issues** (ADR-0023). Now the plan Gate's `go` writes the list, and you Dispatch the children yourself.
-3. **Delegate and Join** (ADR-0024), with stacked branches. Now one `go` runs everything, one child at a time. A Parent Run waiting on its children is At a Join.
-4. **Later, each its own decision.** Children with several blockers, which needs merging branches. Running children side by side, which needs lifting ADR-0012's cap of one Agent step. A review step allowed to fix what it finds.
+All of the stages above are built: one `go` at the plan Gate creates the Sub-issues, runs each in its own Worktree, one child at a time, waits for them, reviews the stack read-only against the spec and notifies you. A Parent Run waiting on its children is At a Join.
+
+Each is its own decision, for later:
+
+- Children with several blockers, which needs merging branches.
+- Running children side by side, which needs lifting ADR-0012's cap of one Agent step.
+- A review step allowed to fix what it finds.
 
 ## Decisions on the open questions
 
