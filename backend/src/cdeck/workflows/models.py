@@ -80,6 +80,9 @@ class Run(SQLModel, table=True):
     blocked_by_run_id: int | None = None
     base: str | None = None
     end_commit: str | None = None
+    # Of a Child Run: what the user is told if its Issue was edited after cdeck wrote it, found
+    # when its first step began; None if it was not (ADR-0024).
+    issue_edit_note: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None

@@ -45,6 +45,8 @@ class RunSummary(BaseModel):
     # Of a Child Run, the Run that began it; and how many Child Runs this Run began (ADR-0024).
     parent_run_id: int | None
     child_run_count: int
+    # Of a Child Run whose Issue was edited after cdeck wrote it, a note saying so; else None.
+    issue_edit_note: str | None
 
 
 @router.get("/tasks/{task_id}/workflows/{workflow_id}/sheet", response_model=SheetRead)
@@ -114,6 +116,7 @@ def read_run_summaries(project_id: int, session: SessionDep):
                 finished_at=run.finished_at,
                 parent_run_id=run.parent_run_id,
                 child_run_count=child_counts[run.id],
+                issue_edit_note=run.issue_edit_note,
             )
         )
     return summaries
@@ -131,11 +134,12 @@ class RunNeedingYou(BaseModel):
 
 
 def needs_you(run: Run) -> bool:
-    """Whether a Run is At a Gate, Asking, Failed, or Cancelled by something other than you. The
+    """Whether a Run is At a Gate, Asking, Failed, or Cancelled by something other than you
+    (a Child Run cancelled for its blocker's sake is no news beside the blocker). The
     one place that decides; the frontend only shows the list.
     """
     if run.state == "cancelled":
-        return run.cancelled_by != cancelling.USER
+        return run.cancelled_by not in (cancelling.USER, cancelling.BLOCKER_CANCELLED)
     return run.state in ("at_gate", "asking", "failed")
 
 

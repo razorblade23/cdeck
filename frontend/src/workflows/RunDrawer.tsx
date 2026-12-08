@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
-import { PullRequestSection } from "../tasks/PullRequestSection";
-import { useBackToClose } from "../navigation";
-import { useNarrowScreen } from "../layout";
-import { LAYERS } from "../layers";
+import { useState, type ReactNode } from 'react'
+import { PullRequestSection } from '../tasks/PullRequestSection'
+import { useBackToClose } from '../navigation'
+import { useNarrowScreen } from '../layout'
+import { LAYERS } from '../layers'
 import {
   useAccept,
   useAnswer,
@@ -19,9 +19,9 @@ import {
   type Run,
   type RunAttempt,
   type RunStep,
-} from "./api";
-import { closeRunDrawer, openRunDrawer, useOpenRunId } from "./overlays";
-import { ApprovedText } from "./DispatchSheet";
+} from './api'
+import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
+import { ApprovedText } from './DispatchSheet'
 import {
   acceptOffer,
   attemptFigures,
@@ -53,13 +53,13 @@ import {
   stepsNotReached,
   totalCost,
   type LimitFields,
-} from "./runView";
+} from './runView'
 
 /** The drawer of the Run that is open, if one is. */
 export function RunDrawerHost() {
-  const runId = useOpenRunId();
-  if (runId === null) return null;
-  return <RunDrawer key={runId} runId={runId} />;
+  const runId = useOpenRunId()
+  if (runId === null) return null
+  return <RunDrawer key={runId} runId={runId} />
 }
 
 /**
@@ -68,13 +68,13 @@ export function RunDrawerHost() {
  * tickets that build those controls.
  */
 function RunDrawer({ runId }: { runId: number }) {
-  useBackToClose(closeRunDrawer);
-  const narrow = useNarrowScreen();
-  const run = useRun(runId);
+  useBackToClose(closeRunDrawer)
+  const narrow = useNarrowScreen()
+  const run = useRun(runId)
   return (
     <aside
       aria-label="Run"
-      className={narrow ? "run-drawer fits-phone" : "run-drawer"}
+      className={narrow ? 'run-drawer fits-phone' : 'run-drawer'}
       style={{ zIndex: LAYERS.runDrawer }}
     >
       {run.isPending && <p className="run-pad">Reading…</p>}
@@ -88,19 +88,19 @@ function RunDrawer({ runId }: { runId: number }) {
       )}
       {run.data && <RunView run={run.data} />}
     </aside>
-  );
+  )
 }
 
 function RunView({ run }: { run: Run }) {
-  const earlier = useTaskRuns(run.task_id).data ?? [];
-  const notice = reviewNotice(run);
-  const cancel = useCancelRun(run.id);
-  const [showUnreached, setShowUnreached] = useState(false);
-  const reached = reachedSteps(run.steps);
-  const unreached = stepsNotReached(run.steps, run.outline);
-  const note = cancelledNote(run);
-  const waiting = queuedReason(run);
-  const total = totalCost(run.steps);
+  const earlier = useTaskRuns(run.task_id).data ?? []
+  const notice = reviewNotice(run)
+  const cancel = useCancelRun(run.id)
+  const [showUnreached, setShowUnreached] = useState(false)
+  const reached = reachedSteps(run.steps)
+  const unreached = stepsNotReached(run.steps, run.outline)
+  const note = cancelledNote(run)
+  const waiting = queuedReason(run)
+  const total = totalCost(run.steps)
   return (
     <>
       <header className="run-bar">
@@ -108,7 +108,7 @@ function RunView({ run }: { run: Run }) {
           <strong>{run.task_title}</strong>
           <br />
           <small>
-            {run.workflow_name} ·{" "}
+            {run.workflow_name} ·{' '}
             <span className="run-state" data-state={run.state}>
               {runStateLabel(run.state)}
             </span>
@@ -119,7 +119,7 @@ function RunView({ run }: { run: Run }) {
             type="button"
             disabled={cancel.isPending}
             onClick={() => {
-              if (window.confirm(cancelQuestion(run))) cancel.mutate();
+              if (window.confirm(cancelQuestion(run))) cancel.mutate()
             }}
           >
             Cancel Run
@@ -145,6 +145,7 @@ function RunView({ run }: { run: Run }) {
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
         {note && <p className="muted">{note}</p>}
         {waiting && <p className="muted">{waiting}</p>}
+        {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
         <RunLinksSection run={run} />
         {earlier.length > 1 && (
           <select
@@ -154,8 +155,8 @@ function RunView({ run }: { run: Run }) {
           >
             {earlier.map((r) => (
               <option key={r.id} value={r.id}>
-                {runStateLabel(r.state)} ·{" "}
-                {new Date(r.created_at + "Z").toLocaleString()}
+                {runStateLabel(r.state)} ·{' '}
+                {new Date(r.created_at + 'Z').toLocaleString()}
               </option>
             ))}
           </select>
@@ -166,16 +167,14 @@ function RunView({ run }: { run: Run }) {
             <StepEntry key={step.id} run={run} step={step} />
           ))}
         </ol>
-        {reached.length === 0 && (
-          <p className="muted">Nothing has begun yet.</p>
-        )}
+        {reached.length === 0 && <p className="muted">Nothing has begun yet.</p>}
         {unreached.length > 0 && (
           <label>
             <input
               type="checkbox"
               checked={showUnreached}
               onChange={(e) => setShowUnreached(e.target.checked)}
-            />{" "}
+            />{' '}
             Show Steps not reached
           </label>
         )}
@@ -194,14 +193,14 @@ function RunView({ run }: { run: Run }) {
       <GateDock run={run} />
       <AskingDockHost run={run} />
     </>
-  );
+  )
 }
 
 /** The Parent Run and Approval of a Child Run, and the Child Runs of a Parent Run. */
 function RunLinksSection({ run }: { run: Run }) {
-  const links = runLinks(run);
-  const parent = links.parent;
-  if (!parent && links.children.length === 0) return null;
+  const links = runLinks(run)
+  const parent = links.parent
+  if (!parent && links.children.length === 0) return null
   return (
     <section aria-label="Linked Runs" className="run-stack">
       {parent && (
@@ -230,7 +229,7 @@ function RunLinksSection({ run }: { run: Run }) {
         </>
       )}
     </section>
-  );
+  )
 }
 
 /**
@@ -239,32 +238,26 @@ function RunLinksSection({ run }: { run: Run }) {
  * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
  */
 function FailureDock({ run }: { run: Run }) {
-  const dock = failureDock(run);
-  return dock ? <FailureDockBody run={run} dock={dock} /> : null;
+  const dock = failureDock(run)
+  return dock ? <FailureDockBody run={run} dock={dock} /> : null
 }
 
-function FailureDockBody({
-  run,
-  dock,
-}: {
-  run: Run;
-  dock: NonNullable<ReturnType<typeof failureDock>>;
-}) {
-  const retry = useRetry(run.id);
-  const [edited, setEdited] = useState<Partial<LimitFields>>({});
-  const [problem, setProblem] = useState<string | null>(null);
-  const linked = run.issue_number !== null;
-  const issue = useRunIssue(run.id, linked);
-  const fields = { ...dock.fields, ...edited };
-  const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey));
-  const waiting = linked && (!issue.data || issue.isError);
-  const approved = issue.data ?? null;
+function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof failureDock>> }) {
+  const retry = useRetry(run.id)
+  const [edited, setEdited] = useState<Partial<LimitFields>>({})
+  const [problem, setProblem] = useState<string | null>(null)
+  const linked = run.issue_number !== null
+  const issue = useRunIssue(run.id, linked)
+  const fields = { ...dock.fields, ...edited }
+  const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey))
+  const waiting = linked && (!issue.data || issue.isError)
+  const approved = issue.data ?? null
 
   function submit() {
-    const sending = limitsToSend(fields, last);
-    if (sending.error !== undefined) return setProblem(sending.error);
-    setProblem(null);
-    retry.mutate({ limits: sending.limits, approved });
+    const sending = limitsToSend(fields, last)
+    if (sending.error !== undefined) return setProblem(sending.error)
+    setProblem(null)
+    retry.mutate({ limits: sending.limits, approved })
   }
 
   return (
@@ -283,29 +276,23 @@ function FailureDockBody({
       <form
         className="run-row"
         onSubmit={(e) => {
-          e.preventDefault();
-          submit();
+          e.preventDefault()
+          submit()
         }}
       >
-        {dock.fields.minutes + dock.fields.usd + dock.fields.turns !== "" &&
-          (["minutes", "usd", "turns"] as const).map((name) => (
+        {dock.fields.minutes + dock.fields.usd + dock.fields.turns !== '' &&
+          (['minutes', 'usd', 'turns'] as const).map((name) => (
             <label key={name} className="run-limit">
               {name}
               <input
                 inputMode="decimal"
                 value={fields[name]}
-                placeholder={name === "turns" ? "no limit" : ""}
-                onChange={(e) =>
-                  setEdited({ ...edited, [name]: e.target.value })
-                }
+                placeholder={name === 'turns' ? 'no limit' : ''}
+                onChange={(e) => setEdited({ ...edited, [name]: e.target.value })}
               />
             </label>
           ))}
-        <button
-          type="submit"
-          data-variant="primary"
-          disabled={waiting || retry.isPending}
-        >
+        <button type="submit" data-variant="primary" disabled={waiting || retry.isPending}>
           Retry from {dock.stepKey}
         </button>
       </form>
@@ -313,7 +300,7 @@ function FailureDockBody({
       {retry.error && <p role="alert">{retry.error.message}</p>}
       <AcceptOffer run={run} waiting={waiting} approved={approved} />
     </footer>
-  );
+  )
 }
 
 /**
@@ -326,24 +313,23 @@ function AcceptOffer({
   waiting,
   approved,
 }: {
-  run: Run;
-  waiting: boolean;
-  approved: ApprovedIssue | null;
+  run: Run
+  waiting: boolean
+  approved: ApprovedIssue | null
 }) {
-  const offer = acceptOffer(run);
-  const accept = useAccept(run.id);
-  if (!offer) return null;
+  const offer = acceptOffer(run)
+  const accept = useAccept(run.id)
+  if (!offer) return null
   return (
     <section aria-label="Accept">
       <p className="run-warning" role="status">
-        These branches or tags changed while {offer.stepKey} ran. cdeck restores
-        nothing.
+        These branches or tags changed while {offer.stepKey} ran. cdeck restores nothing.
       </p>
       <ul className="run-plain">
         {offer.changes.map((change) => (
           <li key={change.ref}>
-            <code>{change.ref}</code> {change.kind}:{" "}
-            {change.old ?? "did not exist"} → {change.new ?? "deleted"}
+            <code>{change.ref}</code> {change.kind}:{' '}
+            {change.old ?? 'did not exist'} → {change.new ?? 'deleted'}
           </li>
         ))}
       </ul>
@@ -356,7 +342,7 @@ function AcceptOffer({
       </button>
       {accept.error && <p role="alert">{accept.error.message}</p>}
     </section>
-  );
+  )
 }
 
 /**
@@ -364,27 +350,21 @@ function AcceptOffer({
  * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
  */
 function GateDock({ run }: { run: Run }) {
-  const dock = gateDock(run);
-  return dock ? <GateDockBody run={run} dock={dock} /> : null;
+  const dock = gateDock(run)
+  return dock ? <GateDockBody run={run} dock={dock} /> : null
 }
 
-function GateDockBody({
-  run,
-  dock,
-}: {
-  run: Run;
-  dock: NonNullable<ReturnType<typeof gateDock>>;
-}) {
-  const answer = useAnswer(run.id);
-  const change = useIssueChange(run.id, run.issue_number !== null);
-  const [note, setNote] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof gateDock>> }) {
+  const answer = useAnswer(run.id)
+  const change = useIssueChange(run.id, run.issue_number !== null)
+  const [note, setNote] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
 
   function submit(picked: string) {
-    const sending = answerToSend(picked, note, dock.answers);
-    if (sending.error !== undefined) return setProblem(sending.error);
-    setProblem(null);
-    answer.mutate({ answer: sending.answer, note: sending.note });
+    const sending = answerToSend(picked, note, dock.answers)
+    if (sending.error !== undefined) return setProblem(sending.error)
+    setProblem(null)
+    answer.mutate({ answer: sending.answer, note: sending.note })
   }
 
   return (
@@ -411,20 +391,11 @@ function GateDockBody({
       )}
       <label className="run-limit">
         Note (optional)
-        <textarea
-          rows={2}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
+        <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       <div className="run-row">
         {dock.answers.map((text) => (
-          <button
-            key={text}
-            type="button"
-            disabled={answer.isPending}
-            onClick={() => submit(text)}
-          >
+          <button key={text} type="button" disabled={answer.isPending} onClick={() => submit(text)}>
             {text}
           </button>
         ))}
@@ -433,7 +404,7 @@ function GateDockBody({
       {problem && <p role="alert">{problem}</p>}
       {answer.error && <p role="alert">{answer.error.message}</p>}
     </footer>
-  );
+  )
 }
 
 /**
@@ -443,12 +414,12 @@ function GateDockBody({
  * Issue changed since you approved it, a warning says so and does not stop you.
  */
 function AskingDockHost({ run }: { run: Run }) {
-  const dock = askingDock(run);
+  const dock = askingDock(run)
   // Held here, as a refused reply reads the Run afresh, which may replace or remove the dock.
-  const reply = useReplyToAsking(run.id);
+  const reply = useReplyToAsking(run.id)
   // By round, so that what was typed for one is never sent for the next.
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const refused = refusedReply(dock, reply, drafts);
+  const [drafts, setDrafts] = useState<Record<number, string>>({})
+  const refused = refusedReply(dock, reply, drafts)
   const refusal = refused && (
     <>
       <p role="alert">{refused.message}</p>
@@ -459,7 +430,7 @@ function AskingDockHost({ run }: { run: Run }) {
         </label>
       )}
     </>
-  );
+  )
   if (dock) {
     return (
       <AskingDockBody
@@ -467,23 +438,19 @@ function AskingDockHost({ run }: { run: Run }) {
         run={run}
         dock={dock}
         reply={reply}
-        text={drafts[dock.attemptId] ?? ""}
+        text={drafts[dock.attemptId] ?? ''}
         setText={(text) => setDrafts({ ...drafts, [dock.attemptId]: text })}
         refusal={refusal}
       />
-    );
+    )
   }
   return (
     refusal && (
-      <footer
-        className="run-dock"
-        data-kind="asking"
-        aria-label="Reply refused"
-      >
+      <footer className="run-dock" data-kind="asking" aria-label="Reply refused">
         {refusal}
       </footer>
     )
-  );
+  )
 }
 
 function AskingDockBody({
@@ -494,22 +461,18 @@ function AskingDockBody({
   setText,
   refusal,
 }: {
-  run: Run;
-  dock: NonNullable<ReturnType<typeof askingDock>>;
-  reply: ReturnType<typeof useReplyToAsking>;
-  text: string;
-  setText: (text: string) => void;
-  refusal: ReactNode;
+  run: Run
+  dock: NonNullable<ReturnType<typeof askingDock>>
+  reply: ReturnType<typeof useReplyToAsking>
+  text: string
+  setText: (text: string) => void
+  refusal: ReactNode
 }) {
   // Read afresh for each round.
-  const change = useIssueChange(
-    run.id,
-    run.issue_number !== null,
-    dock.attemptId,
-  );
-  const sending = answerReply(dock, text);
-  const recommended = recommendedReply(dock, text);
-  const blocked = recommendedBlocked(dock, text);
+  const change = useIssueChange(run.id, run.issue_number !== null, dock.attemptId)
+  const sending = answerReply(dock, text)
+  const recommended = recommendedReply(dock, text)
+  const blocked = recommendedBlocked(dock, text)
   return (
     <footer className="run-dock" data-kind="asking" aria-label="Asking">
       <p className="run-gate-message">{dock.questions}</p>
@@ -521,8 +484,8 @@ function AskingDockBody({
       <form
         className="run-stack"
         onSubmit={(e) => {
-          e.preventDefault();
-          if (sending) reply.mutate(sending);
+          e.preventDefault()
+          if (sending) reply.mutate(sending)
         }}
       >
         <label className="run-limit">
@@ -535,11 +498,7 @@ function AskingDockBody({
           />
         </label>
         <div className="run-row">
-          <button
-            type="submit"
-            data-variant="primary"
-            disabled={!sending || reply.isPending}
-          >
+          <button type="submit" data-variant="primary" disabled={!sending || reply.isPending}>
             Answer
           </button>
           <button
@@ -562,26 +521,24 @@ function AskingDockBody({
       <p className="muted">Your choice is final.</p>
       {refusal}
     </footer>
-  );
+  )
 }
 
 function StepEntry({ run, step }: { run: Run; step: RunStep }) {
   return (
     <li data-state={step.state}>
       <div>
-        <strong>{step.key}</strong> <small className="muted">{step.type}</small>{" "}
+        <strong>{step.key}</strong> <small className="muted">{step.type}</small>{' '}
         <span className="run-state" data-state={step.state}>
           {step.state}
         </span>
       </div>
-      {step.type === "condition" && step.branch && (
+      {step.type === 'condition' && step.branch && (
         <p className="muted">
           took <strong>{step.branch}</strong>
         </p>
       )}
-      {step.failure_message && (
-        <p className="run-failure">{step.failure_message}</p>
-      )}
+      {step.failure_message &&<p className="run-failure">{step.failure_message}</p>}
       {step.output && (
         <details>
           <summary>Result</summary>
@@ -594,50 +551,41 @@ function StepEntry({ run, step }: { run: Run; step: RunStep }) {
         <AttemptFold key={attempt.id} run={run} attempt={attempt} />
       ))}
     </li>
-  );
+  )
 }
 
 function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
-  const runId = run.id;
-  const resume = useResumeAttempt(runId);
-  const [open, setOpen] = useState(attempt.state === "running");
-  const log = useAttemptLog(runId, attempt.id, open);
-  const figures = attemptFigures(attempt);
-  const round = attemptRound(attempt);
-  const lines = (log.data?.events ?? []).flatMap(
-    (event) => describeEvent(event) ?? [],
-  );
+  const runId = run.id
+  const resume = useResumeAttempt(runId)
+  const [open, setOpen] = useState(attempt.state === 'running')
+  const log = useAttemptLog(runId, attempt.id, open)
+  const figures = attemptFigures(attempt)
+  const round = attemptRound(attempt)
+  const lines = (log.data?.events ?? []).flatMap((event) => describeEvent(event) ?? [])
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        Attempt {attempt.number} · {attempt.state.replaceAll("_", " ")} ·{" "}
+        Attempt {attempt.number} · {attempt.state.replaceAll('_', ' ')} ·{' '}
         {figures.time} · {figures.spend}
       </summary>
       <p className="muted">
         {figures.turns} · {figures.tokens}
-        {attempt.reset &&
-          ` · the Plan limit resets ${new Date(attempt.reset).toLocaleString()}`}
+        {attempt.reset && ` · the Plan limit resets ${new Date(attempt.reset).toLocaleString()}`}
       </p>
       {planLimitLines(attempt.plan_limits).map((line) => (
         <p key={line} className="muted">
           {line}
         </p>
       ))}
-      {attempt.reason && (
-        <p className="muted">Ended by: {attempt.reason.replaceAll("_", " ")}</p>
-      )}
+      {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
       {canResumeAttempt(run.state) && (
         <p>
           <button
             type="button"
             disabled={resume.isPending}
             onClick={() => {
-              if (
-                window.confirm(
-                  resumeConfirmation(run.task_title, attempt.number),
-                )
-              ) {
-                resume.mutate(attempt.id, { onSuccess: closeRunDrawer });
+              if (window.confirm(resumeConfirmation(run.task_title, attempt.number))) {
+                resume.mutate(attempt.id, { onSuccess: closeRunDrawer })
               }
             }}
           >
@@ -664,10 +612,8 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
             {line.text}
           </li>
         ))}
-        {open && log.isSuccess && lines.length === 0 && (
-          <li className="muted">Nothing yet.</li>
-        )}
+        {open && log.isSuccess && lines.length === 0 && <li className="muted">Nothing yet.</li>}
       </ol>
     </details>
-  );
+  )
 }

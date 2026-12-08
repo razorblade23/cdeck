@@ -887,6 +887,7 @@ class Runs:
                     "base_unavailable" if error.reason == "base_unavailable" else "worktree_failed",
                     error.message,
                 )
+        edit = self._issue_edit_at_first_step(db, run, step, task)
         lock_out_other_changes(db)
         self._forget_notifications()
         db.refresh(run)
@@ -899,6 +900,8 @@ class Runs:
         ):
             db.rollback()
             return False
+        if edit is not None:
+            run.issue_edit_note = edit[0]
         if failure is not None:
             self._fail_step(run, step, *failure)
         else:
@@ -916,7 +919,7 @@ class Runs:
                 step.waiting_limits or {},
             )
         if run.state == "queued":  # still held up
-            if db.is_modified(step):  # for something else now
+            if db.is_modified(step) or db.is_modified(run):  # for something else now
                 db.commit()
                 return True
             db.rollback()
@@ -924,6 +927,39 @@ class Runs:
         db.commit()
         self._send_notifications()
         return True
+
+    def _issue_edit_at_first_step(
+        self, db: Session, run: Run, step: Step, task: Task
+    ) -> tuple[str | None] | None:
+        """For a Child Run about to begin its first step, whether its Issue has been edited since
+        cdeck wrote it, as it is now: a one-tuple of the note, which is None if it has not. None
+        for any other step, or where the Issue can't be read (the note then stays as it is).
+        Reads GitHub, so it is asked only once nothing else holds the step up, and holds no
+        transaction.
+        """
+        if (
+            run.parent_run_id is None
+            or run.issue_number is None
+            or step.position != 0
+            or self._github is None
+            or self._waits_for(db, run, task) is not None
+            or self._attempts_of(db, step.id) != []
+        ):
+            return None
+        project = get_project(db, task.project_id)
+        repo, number = project.github_repo, run.issue_number
+        if repo is None or task.issue_number != number:
+            return None
+        held = (run.issue_title, run.issue_body)
+        db.rollback()  # no transaction stays open while GitHub is read
+        try:
+            issues = self._github.snapshot(repo, [number]).open_issues
+        except GitHubError:
+            return None
+        found = next((i for i in issues if i.number == number), None)
+        if found is None:
+            return None
+        return (_edit_note(*held, found.title, found.body),)
 
     def _attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
         return list(db.exec(select(Attempt).where(Attempt.step_id == step_id)))
@@ -1399,6 +1435,7 @@ class Runs:
             else:
                 run.cancelled_by = cancelling.OTHER
                 self._notify("cancelled", run, "The Run was cancelled.")
+            cancelling.cancel_dependants(db, run)
         else:
             reason = (
                 "stopped_by_plan_limit"
@@ -1821,8 +1858,8 @@ class Runs:
         self, db: Session, run: Run, step: Step, plan: "_Delegation", issues: dict[int, Any]
     ) -> list[int]:
         """Begin one Child Run for each child of the plan, in list order, each holding the text
-        cdeck wrote and the Answer at the Gate. A Child Run's Task whose Issue has been changed
-        since is left a note, and the Child Run begins all the same. Returns their ids.
+        cdeck wrote and the Answer at the Gate. A Child Run whose Issue has been changed
+        since is left a note, and begins all the same. Returns their ids.
         """
         assert plan.workflow.document is not None
         answer = (plan.gate.output or {}).get("answer")
@@ -1854,22 +1891,9 @@ class Runs:
             assert started.id is not None
             ids.append(started.id)
             begun[child.index] = started.id
-            if (_plain(issue.title), _plain(issue.body)) != (
-                _plain(child.title),
-                _plain(child.body),
-            ):
-                db.add(
-                    TriggerNote(
-                        task_id=task.id,
-                        workflow_name=plan.workflow.name,
-                        label="",
-                        reason="issue_changed",
-                        message=(
-                            f"The Issue was changed after cdeck wrote it. The Run {started.id} "
-                            "holds the text cdeck wrote, not the Issue as it is now."
-                        ),
-                    )
-                )
+            started.issue_edit_note = _edit_note(
+                started.issue_title, started.issue_body, issue.title, issue.body
+            )
             self._begin_next(db, started, task)
         return ids
 
@@ -2077,6 +2101,20 @@ def _plain(text: str | None) -> str:
     Issue is still as cdeck wrote it.
     """
     return (text or "").replace("\r\n", "\n").strip()
+
+
+def _edit_note(
+    held_title: str | None, held_body: str | None, title: str, body: str | None
+) -> str | None:
+    """What a Child Run says if the Issue, as it is now, is not the text cdeck wrote and the Run
+    holds; None if it is.
+    """
+    if (_plain(title), _plain(body)) == (_plain(held_title), _plain(held_body)):
+        return None
+    return (
+        "The Issue was edited after cdeck wrote it. This Run holds the text cdeck wrote, "
+        "not the Issue as it is now."
+    )
 
 
 @dataclass(frozen=True)

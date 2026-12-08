@@ -256,6 +256,8 @@ class RunRead(BaseModel):
     # from, once its Worktree has been made from the branch of that one; None otherwise.
     blocked_by_run_id: int | None
     base: str | None
+    # Of a Child Run whose Issue was edited after cdeck wrote it, a note saying so; else None.
+    issue_edit_note: str | None
     # The Child Runs a Delegate step of this Run began, in the order of its list.
     children: list[RunLinkRead]
     # Whether the Run reached a step that may change files: the drawer then tells the user to

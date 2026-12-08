@@ -21,7 +21,7 @@ A Child Run may not contain a Delegate step. The named Workflow must be valid an
 
 ## Order and branches
 
-Child Runs are Queued in list order behind the cap of one Agent step (ADR-0012) and the Plan threshold (ADR-0017), as any Run is. A Child Run whose item had `blocked_by` waits in the Queue until the Child Runs of its blockers are Completed. It holds up no other.
+Child Runs are Queued in list order behind the cap of one Agent step (ADR-0012) and the Plan threshold (ADR-0017), as any Run is. A Child Run whose item had `blocked_by` waits in the Queue until the Child Runs of its blockers are Completed. It holds up no other. If a blocker is Cancelled the child can never build on it, so it is Cancelled too, and so are those stacked on it; a Failed blocker holds its child until you Retry it.
 
 A Child Task's Worktree branch starts from its blocker's branch tip where it has a blocker, read when the child's Worktree is created and recorded on the Run as its base. If that branch is gone, or no longer contains the tip of the blocker's Completed Run, the child's step fails: there is no fallback to the default branch, so a child never silently loses the code it builds on. A child without a blocker branches from the default branch, as every Task does, because the Parent Task has no branch. So a chain of Children is a stack of branches, each building on the one before. An item with more than one blocker is refused by the creating Issue step until merging branches is decided.
 
@@ -41,7 +41,7 @@ cdeck never commits for you. The child Workflow's implementing Agent commits its
 ## Consequences
 
 - A Parent Run can stay At a Join for hours, holding its Task's one unfinished Run.
-- Cancelling a Parent Run cancels its unfinished Child Runs. Cancelling a child doesn't cancel the parent: its Join then has `some_cancelled`, and so it does when cdeck cancels a child. Only a Failed child holds the Join.
+- Cancelling a Parent Run cancels its unfinished Child Runs. Cancelling a child doesn't cancel the parent: its Join then has `some_cancelled`, and so it does when cdeck cancels a child. A Child Run stacked on a Cancelled one is cancelled with it, so the Join is never held by a child that waits for a blocker that will not Complete. Only a Failed child holds the Join.
 - Agent steps still run one at a time, so children run one after another however independent they are. Running them side by side would mean lifting ADR-0012's cap, which is a separate decision.
 - A stacked child's draft Pull request (ADR-0020) targets the default branch, so it shows its blocker's commits too until the blocker is merged. You retarget it on GitHub.
 - Every Child Run's code still deserves a stranger's-pull-request review (ADR-0013). Approving a list is not approving the code written from it.

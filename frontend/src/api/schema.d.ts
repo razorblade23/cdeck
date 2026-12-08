@@ -1799,6 +1799,8 @@ export interface components {
             blocked_by_run_id: number | null;
             /** Base */
             base: string | null;
+            /** Issue Edit Note */
+            issue_edit_note: string | null;
             /** Children */
             children: components["schemas"]["RunLinkRead"][];
             /** Reached File Changing Step */
@@ -1837,6 +1839,8 @@ export interface components {
             parent_run_id: number | null;
             /** Child Run Count */
             child_run_count: number;
+            /** Issue Edit Note */
+            issue_edit_note: string | null;
         };
         /** SheetRead */
         SheetRead: {

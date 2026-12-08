@@ -258,12 +258,15 @@ def test_an_issue_edited_before_its_child_begins_still_begins_it_and_leaves_a_no
     children = children_of(client, parent)
     assert len(children) == 3
     tasks = tasks_by_number(client, project)
-    notes = [
-        client.get(f"/api/tasks/{tasks[n]['id']}/trigger-notes").json() for n in (first, second)
-    ]
-    assert [n["reason"] for n in notes[0]] == ["issue_changed"]
-    assert "cdeck wrote" in notes[0][0]["message"]
-    assert notes[1] == []
+    # The note is on the Child Run, which the Card's summary carries too, not a Trigger note.
+    assert "cdeck wrote" in children[0]["issue_edit_note"]
+    assert [c["issue_edit_note"] for c in children[1:]] == [None, None]
+    listed = client.get(f"/api/projects/{project['id']}/run-summaries").json()
+    summaries = {s["task_id"]: s for s in listed}
+    assert "cdeck wrote" in summaries[children[0]["task_id"]]["issue_edit_note"]
+    assert summaries[children[1]["task_id"]]["issue_edit_note"] is None
+    for n in (first, second):
+        assert client.get(f"/api/tasks/{tasks[n]['id']}/trigger-notes").json() == []
     finished(client, children[0]["id"], timeout=60)
     prompt = stand_in_claude.calls(claude)[1]["stdin"]
     assert 'Build "First piece"' in prompt and "Something else." not in prompt
