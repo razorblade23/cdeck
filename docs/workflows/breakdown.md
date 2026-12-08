@@ -135,7 +135,7 @@ Templates have no filters, so the plan Gate's message can't count the list. At a
 
 ## Building it, in order
 
-1. **`breakdown.yaml` up to the plan Gate.** Triage, spec, post the spec, decompose, and a plan Gate that only notifies. This needs no engine changes, and it shows whether the specs and splits are good enough to automate behind.
+1. **`breakdown.yaml` up to the plan Gate.** Triage, spec, post the spec, decompose, and a plan Gate that only notifies. This needs no engine changes, and it shows whether the specs and splits are good enough to automate behind. Shipped: see [`breakdown.yaml`](breakdown.yaml) and [its description](README.md#breakdownyaml).
 2. **Creating Sub-issues** (ADR-0023). Now the plan Gate's `go` writes the list, and you Dispatch the children yourself.
 3. **Delegate and Join** (ADR-0024), with stacked branches. Now one `go` runs everything, one child at a time. A Parent Run waiting on its children is At a Join.
 4. **Later, each its own decision.** Children with several blockers, which needs merging branches. Running children side by side, which needs lifting ADR-0012's cap of one Agent step. A review step allowed to fix what it finds.

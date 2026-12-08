@@ -2,7 +2,8 @@
 
 `install(directory)` puts an executable `claude` in the directory, which a test puts on PATH. The
 stand-in notes how it was called in `calls.jsonl` beside it, then does what `scenario.json` beside
-it says: print the lines, and end as asked. `script(...)` writes that scenario.
+it says: print the lines, and end as asked. `script(...)` writes that scenario. A scenario with a
+`sequence` of scenarios plays the nth for the nth call, and the last for any after it.
 """
 
 import json
@@ -27,6 +28,9 @@ with open(os.path.join(here, "calls.jsonl"), "a") as f:
     f.write(json.dumps({{"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
                          "stdin": stdin, "settings": settings}}) + "\\n")
 scenario = json.load(open(os.path.join(here, "scenario.json")))
+if "sequence" in scenario:
+    made = sum(1 for _ in open(os.path.join(here, "calls.jsonl")))
+    scenario = scenario["sequence"][min(made, len(scenario["sequence"])) - 1]
 if scenario.get("ignore_sigint"):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 if scenario.get("ignore_sigterm"):
