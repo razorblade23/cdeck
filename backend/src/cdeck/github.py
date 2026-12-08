@@ -17,6 +17,20 @@ class GitHubError(Exception):
     """GitHub could not give a complete answer. The message is meant for the user."""
 
 
+class GitHubFeatureUnavailable(GitHubError):
+    """The repo does not have a GitHub feature cdeck needs; `feature` names it."""
+
+    def __init__(self, feature: str, message: str) -> None:
+        super().__init__(message)
+        self.feature = feature
+
+
+@dataclass(frozen=True)
+class SubIssue:
+    number: int
+    body: str
+
+
 @dataclass(frozen=True)
 class Issue:
     number: int
@@ -110,6 +124,26 @@ class GitHub(Protocol):
 
     def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
         """Make the Issue `child` a Sub-issue of the Issue `parent`, both of the `owner/name` repo.
+        Raises GitHubError if GitHub refuses.
+        """
+        ...
+
+    def sub_issues(self, repo: str, parent: int) -> list[SubIssue]:
+        """The Sub-issues of the Issue `parent` of the `owner/name` repo, with their bodies, up to
+        100. Raises GitHubFeatureUnavailable if the repo has no Sub-issues, else GitHubError if
+        GitHub refuses.
+        """
+        ...
+
+    def blocked_by(self, repo: str, number: int) -> list[int]:
+        """The numbers of the Issues that block the Issue, up to 100. Raises
+        GitHubFeatureUnavailable if the repo has no Issue dependencies, else GitHubError if GitHub
+        refuses.
+        """
+        ...
+
+    def add_blocked_by(self, repo: str, number: int, blocker: int) -> None:
+        """Make the Issue `blocker` block the Issue `number`, both of the `owner/name` repo.
         Raises GitHubError if GitHub refuses.
         """
         ...
@@ -291,6 +325,49 @@ class GhCli:
             raise GitHubError(NOT_UNDERSTOOD) from error
         self._rest(
             "POST", f"repos/{repo}/issues/{parent:d}/sub_issues", ["-F", f"sub_issue_id={child_id}"]
+        )
+
+    def sub_issues(self, repo: str, parent: int) -> list[SubIssue]:
+        found = self._rest(
+            "GET",
+            f"repos/{repo}/issues/{parent:d}/sub_issues",
+            ["-F", "per_page=100"],
+            ignore="404",
+        )
+        if found is None:
+            raise GitHubFeatureUnavailable("sub-issues", "The repo does not support sub-issues.")
+        try:
+            return [SubIssue(int(i["number"]), str(i.get("body") or "")) for i in found]
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def blocked_by(self, repo: str, number: int) -> list[int]:
+        found = self._rest(
+            "GET",
+            f"repos/{repo}/issues/{number:d}/dependencies/blocked_by",
+            ["-F", "per_page=100"],
+            ignore="404",
+        )
+        if found is None:
+            raise GitHubFeatureUnavailable(
+                "issue dependencies", "The repo does not support issue dependencies."
+            )
+        try:
+            return [int(i["number"]) for i in found]
+        except (KeyError, TypeError, ValueError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def add_blocked_by(self, repo: str, number: int, blocker: int) -> None:
+        # GitHub takes the blocker by its id, which is not its number.
+        found = self._rest("GET", f"repos/{repo}/issues/{blocker:d}")
+        try:
+            blocker_id = int(found["id"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+        self._rest(
+            "POST",
+            f"repos/{repo}/issues/{number:d}/dependencies/blocked_by",
+            ["-F", f"issue_id={blocker_id}"],
         )
 
     def open_pull_request(self, repo: str, branch: str) -> str | None:

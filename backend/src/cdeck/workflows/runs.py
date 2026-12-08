@@ -38,7 +38,7 @@ from cdeck.board.worktrees import (
 )
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError
-from cdeck.github import GitHub, GitHubError
+from cdeck.github import GitHub, GitHubError, GitHubFeatureUnavailable
 from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     approval,
@@ -71,6 +71,7 @@ logger = logging.getLogger(__name__)
 # be dropped (ADR-0013).
 # How many Issues a creating Issue step may write when its file names no `max`.
 DEFAULT_CREATE_MAX = 8
+_Item = tuple[str, str, int | None]  # title, body, the index of the item that blocks it
 
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
 
@@ -1436,7 +1437,7 @@ class Runs:
         repo = project.github_repo if project else None
         failure: tuple[str, str | None] | None = None
         comment = None
-        items: list[tuple[str, str]] = []
+        items: list[_Item] = []
         try:
             if "comment" in definition:
                 comment = rendering.render(definition["comment"], values_of(run, steps))
@@ -1483,6 +1484,8 @@ class Runs:
                 pass
             except _LabelMissing as error:
                 wrote, failure = False, ("label_missing", str(error))
+            except _Unsupported as error:
+                wrote, failure = False, ("github_unsupported", str(error))
             except GitHubError as error:
                 failure = ("github_failed", str(error))
         creating = "create" in definition
@@ -1641,7 +1644,7 @@ class Runs:
                 )
             if (reason := unusable_reason(workflow, child_task, project)) is not None:
                 raise _BadDelegation("child_workflow_unusable", f"For #{number}: {reason}")
-            title, text = items[index]
+            title, text, _ = items[index]
             body = _sub_issue_body(
                 text, run.id, run.issue_number or 0, marker.replace(" -->", f" item={index} -->")
             )
@@ -1751,13 +1754,17 @@ class Runs:
         parent: int,
         run_id: int | None,
         create: dict[str, Any],
-        items: list[tuple[str, str]],
+        items: list[_Item],
         marker: str,
         created: list[int],
     ) -> None:
         """Create each item as an Issue, in the order of the list, and make it a Sub-issue of the
-        Run's Issue. The labels of the file are checked before anything is written. The number of
-        each Issue made is added to `created` as it is, so that it is known if a write fails.
+        Run's Issue, and a blocker of another where the item has one. The labels of the file and the
+        features the repo needs are checked before anything is written. The number of each Issue
+        made is added to `created` as it is, so that it is known if a write fails.
+
+        An item whose marker is on a Sub-issue already, from an earlier try of this step, is not
+        created again; what it lacks of the rest is written.
         """
         github = self._github
         assert github is not None
@@ -1765,16 +1772,27 @@ class Runs:
         missing = [name for name in labels if name not in github.repo_labels(repo)]
         if missing:
             raise _LabelMissing(f"The repo has no label {', '.join(map(repr, missing))}.")
-        for index, (title, body) in enumerate(items):
+        try:
+            have = {sub.number: sub.body for sub in github.sub_issues(repo, parent)}
+            github.blocked_by(repo, parent)
+        except GitHubFeatureUnavailable as error:
+            raise _Unsupported(f"The repo does not support {error.feature}.") from error
+        for index, (title, body, blocker) in enumerate(items):
             self._still_unfinished(run_id)
             item_marker = marker.replace(" -->", f" item={index} -->")
-            number = github.create_issue(
-                repo, title, _sub_issue_body(body, run_id, parent, item_marker)
-            )
-            created.append(number)
-            if labels:
-                self._put_own_labels(project_id, repo, number, labels)
-            github.add_sub_issue(repo, parent, number)
+            number = next((n for n, text in have.items() if item_marker in text), None)
+            if number is None:
+                number = github.create_issue(
+                    repo, title, _sub_issue_body(body, run_id, parent, item_marker)
+                )
+                created.append(number)
+                if labels:
+                    self._put_own_labels(project_id, repo, number, labels)
+                github.add_sub_issue(repo, parent, number)
+            else:
+                created.append(number)
+            if blocker is not None and created[blocker] not in github.blocked_by(repo, number):
+                github.add_blocked_by(repo, number, created[blocker])
 
     def _write_to_issue(
         self,
@@ -1826,6 +1844,10 @@ class Runs:
 
 class _LabelMissing(Exception):
     pass
+
+
+class _Unsupported(Exception):
+    """The repo lacks a GitHub feature a creating Issue step needs."""
 
 
 class _BadList(Exception):
@@ -1897,7 +1919,7 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
         try:
             items = [
                 (title, safe_text(body))
-                for title, body in _planned_items(creating["create"], values_of(run, steps))
+                for title, body, _ in _planned_items(creating["create"], values_of(run, steps))
             ]
         except _BadList as error:
             problem = str(error)
@@ -1934,9 +1956,28 @@ def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:
     return f"{text}\n\n_Posted by cdeck (Run {run_id}, step {key})._\n{marker}"
 
 
-def _planned_items(create: dict[str, Any], values: dict[str, Any]) -> list[tuple[str, str]]:
-    """The title and body of each item of the list a creating Issue step writes from, checked
-    before anything is written: it must be no longer than `max` and each item must hold a title.
+def _blocker_of(item: Any, position: int) -> int | None:
+    """The index of the one earlier item the item says blocks it, if any. Raises `_BadList` for
+    more than one, or for one that is not the index of an earlier item.
+    """
+    given = item.get("blocked_by") if isinstance(item, dict) else None
+    if isinstance(given, list):
+        if len(given) > 1:
+            raise _BadList("list_invalid", f"Item {position} has more than one blocker.")
+        given = given[0] if given else None
+    if given is None:
+        return None
+    if not isinstance(given, int) or isinstance(given, bool) or not 0 <= given < position - 1:
+        raise _BadList(
+            "list_invalid", f"Item {position} is blocked by something other than an earlier item."
+        )
+    return given
+
+
+def _planned_items(create: dict[str, Any], values: dict[str, Any]) -> list[_Item]:
+    """The title, body and blocker of each item of the list a creating Issue step writes from,
+    checked before anything is written: it must be no longer than `max`, each item must hold a
+    title and have at most one blocker, which is an earlier item.
     """
     listed = values.get(create["from"])
     if not isinstance(listed, list):
@@ -1944,7 +1985,7 @@ def _planned_items(create: dict[str, Any], values: dict[str, Any]) -> list[tuple
     limit = create.get("max", DEFAULT_CREATE_MAX)
     if len(listed) > limit:
         raise _BadList("list_too_long", f"It has {len(listed)} items and the limit is {limit}.")
-    items: list[tuple[str, str]] = []
+    items: list[_Item] = []
     for position, item in enumerate(listed, 1):
         title = item.get("title") if isinstance(item, dict) else None
         body = item.get("body", "") if isinstance(item, dict) else None
@@ -1953,7 +1994,7 @@ def _planned_items(create: dict[str, Any], values: dict[str, Any]) -> list[tuple
         title = " ".join(rendering.HTML_COMMENT.sub("", title).replace("@", "@\u200b").split())
         if not title:
             raise _BadList("list_invalid", f"Item {position} has no title.")
-        items.append((title, body))
+        items.append((title, body, _blocker_of(item, position)))
     return items
 
 

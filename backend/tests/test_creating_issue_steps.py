@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+import pytest
 import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
@@ -324,3 +325,164 @@ def test_a_creating_step_inside_a_branch_the_answer_takes_writes_the_list(
 
     assert done["state"] == "completed"
     assert len(github.sub_issues_of(REPO, 1)) == 3
+
+
+def blocked_flow_items(*blockers: object) -> list[dict]:
+    """ITEMS, each with the given `blocked_by` unless it is None."""
+    return [
+        {**item, **({} if b is None else {"blocked_by": b})}
+        for item, b in zip(ITEMS, blockers, strict=True)
+    ]
+
+
+def retry(client: TestClient, run: dict) -> dict:
+    body = {"approved": approved_text("the big one")}
+    response = client.post(f"/api/runs/{run['id']}/retry", json=body)
+    assert response.status_code == 200, response.text
+    return finished(client, run["id"])
+
+
+def test_an_items_blocked_by_becomes_a_native_blocked_by_link_between_the_created_issues(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    items = blocked_flow_items(None, 0, 1)
+    _, run = creating(client, github, tmp_path, workflows, claude, items=items)
+
+    done = approve(client, run)
+
+    assert done["state"] == "completed"
+    first, second, third = github.sub_issues_of(REPO, 1)
+    assert github.blocked_by(REPO, first) == []
+    assert github.blocked_by(REPO, second) == [first]
+    assert github.blocked_by(REPO, third) == [second]
+
+
+def test_a_blocked_by_listed_once_is_one_blocker(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    items = blocked_flow_items(None, [0], None)
+    _, run = creating(client, github, tmp_path, workflows, claude, items=items)
+
+    done = approve(client, run)
+
+    assert done["state"] == "completed"
+    first, second, _ = github.sub_issues_of(REPO, 1)
+    assert github.blocked_by(REPO, second) == [first]
+
+
+@pytest.mark.parametrize("blocker", [[0, 1], 2, 5, -1, "0", True, 1.5, {"a": 0}])
+def test_an_item_with_more_than_one_blocker_or_a_bad_one_is_refused_before_anything_is_written(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    blocker: object,
+) -> None:
+    # Item 2 may only be blocked by an item before it, and by one.
+    items = blocked_flow_items(None, None, blocker)
+    _, run = creating(client, github, tmp_path, workflows, claude, items=items)
+    writes_before = list(github.writes)
+
+    done = approve(client, run)
+
+    assert done["state"] == "failed"
+    assert done["steps"][-1]["failure_reason"] == "list_invalid"
+    assert github.writes == writes_before
+    assert github.sub_issues_of(REPO, 1) == []
+
+
+@pytest.mark.parametrize(
+    ("missing", "named"), [("sub-issues", "sub-issues"), ("dependencies", "issue dependencies")]
+)
+def test_a_repo_without_a_feature_fails_the_step_before_writing_and_says_which(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    missing: str,
+    named: str,
+) -> None:
+    _, run = creating(client, github, tmp_path, workflows, claude)
+    github.unavailable = {missing}
+    writes_before = list(github.writes)
+
+    done = approve(client, run)
+
+    assert done["state"] == "failed"
+    failed = done["steps"][-1]
+    assert failed["failure_reason"] == "github_unsupported"
+    assert named in failed["failure_message"]
+    assert github.writes == writes_before
+
+
+def test_each_body_carries_a_marker_naming_the_run_the_step_and_the_items_index(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, run = creating(client, github, tmp_path, workflows, claude)
+
+    approve(client, run)
+
+    for index, number in enumerate(github.sub_issues_of(REPO, 1)):
+        body = github.body_of(REPO, number)
+        pattern = rf"<!-- cdeck run={run['id']} step=make created=\S+ item={index} -->"
+        assert re.search(pattern, body)
+
+
+def test_a_retry_after_a_failure_part_way_creates_only_the_missing_sub_issues(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    items = blocked_flow_items(None, 0, 1)
+    project, run = creating(client, github, tmp_path, workflows, claude, items=items)
+    github.creation_failure_after = 1
+    failed = approve(client, run)
+    assert failed["state"] == "failed"
+    [first] = github.sub_issues_of(REPO, 1)
+    github.creation_failure_after = None
+
+    done = retry(client, run)
+
+    assert done["state"] == "completed"
+    numbers = github.sub_issues_of(REPO, 1)
+    assert len(numbers) == 3 and numbers[0] == first
+    assert [github.title_of(REPO, n) for n in numbers] == [i["title"] for i in ITEMS]
+    assert len([w for w in github.writes if w[0] == "create_issue"]) == 3
+    assert github.blocked_by(REPO, numbers[1]) == [first]
+    assert github.blocked_by(REPO, numbers[2]) == [numbers[1]]
+    [make] = [s for s in done["steps"] if s["key"] == "make"]
+    assert [i["issue_number"] for i in make["output"]["items"]] == numbers
+    assert set(numbers) <= set(tasks_by_number(client, project))
+
+
+def test_a_retry_after_a_failed_blocking_link_adds_the_link_and_nothing_twice(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    items = blocked_flow_items(None, 0, 1)
+    _, run = creating(client, github, tmp_path, workflows, claude, items=items)
+    github.blocking_failure_after = 1
+    assert approve(client, run)["state"] == "failed"
+    github.blocking_failure_after = None
+
+    done = retry(client, run)
+
+    assert done["state"] == "completed"
+    first, second, third = github.sub_issues_of(REPO, 1)
+    assert github.blocked_by(REPO, second) == [first]
+    assert github.blocked_by(REPO, third) == [second]
+    assert len([w for w in github.writes if w[0] == "create_issue"]) == 3
+    assert len([w for w in github.writes if w[0] == "add_blocked_by"]) == 2
+
+
+def test_a_partial_failure_undoes_nothing_even_when_the_blocking_link_fails(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    items = blocked_flow_items(None, 0, None)
+    _, run = creating(client, github, tmp_path, workflows, claude, items=items)
+    github.blocking_failure_after = 0
+
+    done = approve(client, run)
+
+    assert done["steps"][-1]["failure_reason"] == "github_failed"
+    first, second = github.sub_issues_of(REPO, 1)
+    assert github.is_open(REPO, first) and github.is_open(REPO, second)

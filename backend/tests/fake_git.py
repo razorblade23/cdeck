@@ -154,13 +154,20 @@ class FakeGit:
         except GitError:
             return False
 
-    def add_worktree(self, directory: str, branch: str) -> NewWorktree:
+    def default_base(self, directory: str) -> str:
+        return self._repositories[self._repository(directory)].head
+
+    def add_worktree(self, directory: str, branch: str, base: str | None = None) -> NewWorktree:
         repository = self._begin_adding(directory)
         name, number = branch, 1
         while (repository, name) in self.branches or self._is_checked_out(repository, name):
             number += 1
             name = f"{branch}-{number}"
-        head = self._repositories[repository].head
+        if base is None:
+            head = self._repositories[repository].head
+        else:
+            # A branch's name leads to its commit; anything else is taken as a commit.
+            head = self.branches.get((repository, base), base)
         self.branches[repository, name] = head
         self._began_at[repository, name] = head
         return self._check_out(repository, directory, name, head)
