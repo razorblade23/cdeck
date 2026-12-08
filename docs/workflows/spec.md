@@ -52,14 +52,15 @@ An Issue step may create the items of an approved list as Sub-issues of the Run'
   create: { from: decompose.subtasks, add: [spec-child], max: 8 }
 ```
 
-- `from:` is `<step>.<field>`, which must be a required `array` field of the `output` of an earlier Agent step. Each item is an object with a text `title` and a text `body` (it may be empty). Other keys of an item are ignored.
+- `from:` is `<step>.<field>`, which must be a required `array` field of the `output` of an earlier Agent step. Each item is an object with a text `title`, a text `body` (it may be empty) and optionally `blocked_by`, the index (from 0) of one earlier item in the list. Other keys of an item are ignored.
 - `add:` are labels written on every Issue created, literal like all labels. They come only from the file, never from the list. `max:` is how many items the list may hold, 8 unless said.
 - **A Gate must lie on every path** from that Agent step to the creating step, so that a list nobody saw never reaches GitHub. A file where some path has none, such as a Gate before the Agent step, or a Gate in only one branch of a Condition, is refused.
-- Before anything is written, the step fails if the list is longer than `max`, if an item has no title or body of text, or if the repo lacks a label in `add`.
+- Before anything is written, the step fails if the list is longer than `max`, if an item has no title or body of text, if an item has more than one blocker or a `blocked_by` that is not the index of an earlier item (`list_invalid`), if the repo lacks a label in `add`, or if the repo supports no Sub-issues or no issue dependencies (`github_unsupported`, which says which).
 - It then creates the items in the order of the list, through `gh`, and makes each a Sub-issue of the Run's Issue. Each title and body has no `@` that notifies anybody, and the body has no HTML comment of its own. Each body ends with a visible line saying that cdeck created it from the Run, then a hidden marker naming the Run, the Step, the time the Run was created and the item's place in the list.
 - The labels are recorded as cdeck's own before they are written, so they never fire a Trigger (ADR-0018).
 - After creating, cdeck runs a Sync. The step succeeds only when every Issue it created is an open Linked Task. Otherwise it fails (`sub_issues_not_linked`).
-- A failure part-way leaves what was created: nothing is undone. Retrying so as to create only what is missing, the check that the repo supports Sub-issues and dependencies, and a blocker between items are not built yet ([#331](https://github.com/razorblade23/cdeck/issues/331)).
+- Each item with a `blocked_by` gets a native "blocked by" link to the Issue created for that earlier item.
+- A failure part-way leaves what was created: nothing is undone. **Retry** carries the step out again within the same Run and creates only what is missing: before creating an item, cdeck looks among the Run's Issue's Sub-issues for one whose body holds that item's marker and reuses it, writing only the blocking link it lacks. The result of the retried step lists every item, reused or new. An Issue created but not yet made a Sub-issue when the failure struck is not found by the marker and is created again.
 - The step's result lists the items in order, each with its place in the list (`index`), its `issue_number` and its Task (`task_id`). You Dispatch a Run on each Sub-issue's Task by hand.
 
 ### Asking (ADR-0021)

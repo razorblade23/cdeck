@@ -3,7 +3,16 @@ from dataclasses import asdict, fields, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from cdeck.github import ClosedIssue, Comment, Comments, GitHubError, Issue, Snapshot
+from cdeck.github import (
+    ClosedIssue,
+    Comment,
+    Comments,
+    GitHubError,
+    GitHubFeatureUnavailable,
+    Issue,
+    Snapshot,
+    SubIssue,
+)
 
 
 class _WatchedIssue:
@@ -46,13 +55,20 @@ class FakeGitHub:
         self._labels: dict[str, set[str]] = {}
         # Every write made, in order: ("add_labels" | "remove_labels", repo, number, labels),
         # ("post_comment", repo, number, body), ("create_issue", repo, number, title, body) or
-        # ("add_sub_issue", repo, parent, child).
+        # ("add_sub_issue", repo, parent, child) or ("add_blocked_by", repo, number, blocker).
         self.writes: list[tuple] = []
         # The Sub-issues of each Issue, as the numbers in the order they were added.
         self._sub_issues: dict[tuple[str, int], list[int]] = {}
         # Set to make creating the Issue after this many have been created fail.
         self.creation_failure_after: int | None = None
         self._created = 0
+        # The Issues that block each Issue, as the numbers in the order they were added.
+        self._blockers: dict[tuple[str, int], list[int]] = {}
+        # Set to make adding the blocking link after this many have been added fail.
+        self.blocking_failure_after: int | None = None
+        self._blocked = 0
+        # Features the repos lack: "sub-issues" and "dependencies".
+        self.unavailable: set[str] = set()
         # The open Pull requests, as the URL of each by (repo, branch).
         self._pull_requests: dict[tuple[str, str], str] = {}
         # Set to make creating a Pull request fail with this message.
@@ -226,6 +242,34 @@ class FakeGitHub:
         self._issue(repo, child)
         self.writes.append(("add_sub_issue", repo, parent, child))
         self._sub_issues.setdefault((repo, parent), []).append(child)
+
+    def sub_issues(self, repo: str, parent: int) -> list[SubIssue]:
+        self._fail_if_asked(repo)
+        if "sub-issues" in self.unavailable:
+            raise GitHubFeatureUnavailable("sub-issues", "The repo does not support sub-issues.")
+        self._issue(repo, parent)
+        return [SubIssue(n, self._issue(repo, n).body) for n in self.sub_issues_of(repo, parent)]
+
+    def blocked_by(self, repo: str, number: int) -> list[int]:
+        self._fail_if_asked(repo)
+        if "dependencies" in self.unavailable:
+            raise GitHubFeatureUnavailable(
+                "issue dependencies", "The repo does not support issue dependencies."
+            )
+        self._issue(repo, number)
+        return list(self._blockers.get((repo, number), []))
+
+    def add_blocked_by(self, repo: str, number: int, blocker: int) -> None:
+        self._fail_if_asked(repo)
+        self._issue(repo, number)
+        self._issue(repo, blocker)
+        if self.blocking_failure_after is not None and (
+            self._blocked >= self.blocking_failure_after
+        ):
+            raise GitHubError("GitHub could not add the blocking link.")
+        self._blocked += 1
+        self.writes.append(("add_blocked_by", repo, number, blocker))
+        self._blockers.setdefault((repo, number), []).append(blocker)
 
     def sub_issues_of(self, repo: str, parent: int) -> list[int]:
         return list(self._sub_issues.get((repo, parent), []))

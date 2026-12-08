@@ -170,7 +170,7 @@
             "from": {
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$",
-              "description": "An array field, `<agent step>.<field>`, that an earlier Agent step requires in its `output`. Each item is {title, body}."
+              "description": "An array field, `<agent step>.<field>`, that an earlier Agent step requires in its `output`. Each item is {title, body, blocked_by?}, where blocked_by is the index of one earlier item."
             },
             "add": {
               "type": "array",
