@@ -131,7 +131,7 @@ steps:
     otherwise: []
 ```
 
-Templates have no filters, so the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. In phase 1, before Delegate exists, name the Workflow in the message by hand. `wait.summaries` is an illustration of the Join's output.
+Templates have no filters, so the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. In phase 1, before Delegate exists, name the Workflow in the message by hand. `wait.summaries` is the Join's `summaries` (see the [spec](spec.md#joining-adr-0024)).
 
 ## Building it, in order
 

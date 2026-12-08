@@ -2,7 +2,7 @@
 
 A **Workflow** is a file of Steps that cdeck carries out on a Task, and a **Run** is one carrying out of it. This page is about using them in cdeck. To write one, see the [file format](spec.md#workflow-files-adr-0014) and the [example](README.md); the terms are those of the [glossary](../../GLOSSARY.md#workflows).
 
-A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running, At a Gate or [Asking](#asking)), and no Run begins on a Task in Done.
+A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running, At a Gate, [At a Join](#child-runs) or [Asking](#asking)), and no Run begins on a Task in Done.
 
 ## Dispatch
 
@@ -25,6 +25,7 @@ A Card shows its Task's latest Run, and pressing the line opens the drawer:
 | Run | The Card shows |
 | --- | --- |
 | Queued or Running | The Step it is on, and for a Queued Run what it waits for |
+| [At a Join](#child-runs) | **At a Join** |
 | [Asking](#asking) | A banner, **Has questions** |
 | At a Gate | A banner, **At a Gate** |
 | Failed | A banner, **Failed** |
@@ -121,7 +122,9 @@ A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks t
 - The children run one after another, as any Runs do, behind the cap of one Agent step and the Plan threshold. Each shows as Queued, with what it waits for, until its turn.
 - A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
-- A failed Child Run is [retried](#a-run-that-failed) like any Run. The Parent Run does not wait for it yet.
+- A failed Child Run is [retried](#a-run-that-failed) like any Run.
+- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, in its drawer and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to **◆ n**, and it holds no place under the cap, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
+- The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
 
 ## Asking
 
@@ -163,7 +166,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 | Tab | What it lists |
 | --- | --- |
-| **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
+| **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), At a Join, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 

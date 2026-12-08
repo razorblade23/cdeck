@@ -30,6 +30,8 @@ NAME_RULE = (  # the same in words
 
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
+# What a Join step's `outcome` is: every Child Run Completed, or any of them Cancelled.
+JOIN_OUTCOMES = ("completed", "some_cancelled")
 # The text of a Step a `{{ ... }}` may stand in; Labels are literal and `output` is a schema.
 _TEXT_FIELDS = ("prompt", "message", "comment")
 
@@ -381,6 +383,8 @@ def _meaning_problem(
             problem := _delegate_problem(file_id, document["steps"], step, path)
         ):
             return problem
+        if step["type"] == "join" and (problem := _join_problem(document["steps"], step, path)):
+            return problem
     return None
 
 
@@ -436,6 +440,8 @@ def _reference_problem(
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
             known[step["id"]] = {"answer": {"enum": step["answers"]}, "note": {}}
+        elif step["type"] == "join":
+            known[step["id"]] = {"outcome": {"enum": list(JOIN_OUTCOMES)}, "summaries": {}}
     return None
 
 
@@ -508,6 +514,21 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
             f"Step {step['id']!r}: `workflow` names {step['workflow']!r}, which has a Delegate "
             "step. A Child Run may not delegate.",
             (*path, "workflow"),
+        )
+    return None
+
+
+def _join_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with a Join step: it must name a Delegate step certain to have run before it,
+    so that there are Child Runs to wait for.
+    """
+    certain = _certain_before(steps, step["id"], set()) or set()
+    named = next((s for s in walk(steps) if s["id"] == step["delegate"]), None)
+    if named is None or named["type"] != "delegate" or named["id"] not in certain:
+        return _Problem(
+            f"Step {step['id']!r}: `delegate` names {step['delegate']!r}, which must be a "
+            "Delegate step that comes before it.",
+            (*path, "delegate"),
         )
     return None
 

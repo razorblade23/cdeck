@@ -70,7 +70,7 @@
       "required": ["id", "type"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["agent", "condition", "issue", "notify", "gate", "delegate"] }
+        "type": { "enum": ["agent", "condition", "issue", "notify", "gate", "delegate", "join"] }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
@@ -78,7 +78,8 @@
         { "if": { "properties": { "type": { "const": "issue" } } }, "then": { "$ref": "#/$defs/issue" } },
         { "if": { "properties": { "type": { "const": "notify" } } }, "then": { "$ref": "#/$defs/notify" } },
         { "if": { "properties": { "type": { "const": "gate" } } }, "then": { "$ref": "#/$defs/gate" } },
-        { "if": { "properties": { "type": { "const": "delegate" } } }, "then": { "$ref": "#/$defs/delegate" } }
+        { "if": { "properties": { "type": { "const": "delegate" } } }, "then": { "$ref": "#/$defs/delegate" } },
+        { "if": { "properties": { "type": { "const": "join" } } }, "then": { "$ref": "#/$defs/join" } }
       ]
     },
     "agent": {
@@ -225,6 +226,19 @@
         "approved_by": {
           "$ref": "#/$defs/name",
           "description": "The id of the Gate whose Answer approves the Child Runs. It must lie on every path between the Agent step that makes the list and the creating step."
+        }
+      }
+    },
+    "join": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["delegate"],
+      "properties": {
+        "id": true,
+        "type": true,
+        "delegate": {
+          "$ref": "#/$defs/name",
+          "description": "The id of an earlier Delegate step. The Run waits, At a Join, until each of its Child Runs is Completed or Cancelled."
         }
       }
     },

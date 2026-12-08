@@ -4,6 +4,7 @@ const STATE_LABEL: Record<string, string> = {
   queued: "Queued",
   running: "Running",
   at_gate: "At a Gate",
+  at_join: "At a Join",
   asking: "Asking",
   completed: "Completed",
   failed: "Failed",
@@ -100,8 +101,8 @@ export function queuedReason(
 export type CardRunLine = {
   runId: number;
   /**
-   * `active` while Queued or Running; `gate` (At a Gate or Asking) and `failed` are banners;
-   * `quiet` is Last Run.
+   * `active` while Queued, Running or At a Join; `gate` (At a Gate or Asking) and `failed` are
+   * banners; `quiet` is Last Run.
    */
   tone: "active" | "gate" | "failed" | "quiet";
   text: string;
@@ -127,6 +128,8 @@ export function cardRunLine(
     case "asking":
     case "at_gate":
       return { runId, tone: "gate", text: runListLabel(run.state) };
+    case "at_join":
+      return { runId, tone: "active", text: runStateLabel(run.state) };
     case "failed":
       return { runId, tone: "failed", text: runStateLabel(run.state) };
     default:
@@ -344,9 +347,10 @@ export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
   ]);
 }
 
-const UNFINISHED_RUN_STATES = ["queued", "running", "at_gate", "asking"];
+const UNFINISHED_RUN_STATES = ["queued", "running", "at_gate", "at_join", "asking"];
 
-/** Whether a Run is Queued, Running, At a Gate or Asking, which is what can be Cancelled. */
+/** Whether a Run is Queued, Running, At a Gate, At a Join or Asking, which is what can be
+ * Cancelled. */
 export const isUnfinished = (state: string) =>
   UNFINISHED_RUN_STATES.includes(state);
 

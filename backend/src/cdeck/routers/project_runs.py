@@ -16,7 +16,9 @@ router = APIRouter(tags=["runs"])
 # How many finished Runs the list keeps, the most recent.
 FINISHED_LIMIT = 20
 
-_UNFINISHED_ORDER = {state: n for n, state in enumerate(("at_gate", "asking", "running", "queued"))}
+_UNFINISHED_ORDER = {
+    state: n for n, state in enumerate(("at_gate", "asking", "at_join", "running", "queued"))
+}
 
 
 class ProjectRun(BaseModel):

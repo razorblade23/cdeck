@@ -46,6 +46,19 @@ test('Runs are grouped At a Gate, Running, Queued, then finished, whatever order
   )
 })
 
+test('Runs At a Join are a group of their own, between those asking and those Running', () => {
+  const groups = groupRuns([run(1, 'running'), run(2, 'at_join'), run(3, 'asking')])
+
+  assert.deepEqual(
+    groups.map((g) => [g.title, ids(g.rows), g.rows.map((r) => r.stateLabel)]),
+    [
+      ['Has questions', [3], ['Has questions']],
+      ['At a Join', [2], ['At a Join']],
+      ['Running', [1], ['Running']],
+    ],
+  )
+})
+
 test('Asking Runs are a group of their own, apart from those At a Gate', () => {
   const groups = groupRuns([run(1, 'running'), run(2, 'asking'), run(3, 'at_gate')])
 
