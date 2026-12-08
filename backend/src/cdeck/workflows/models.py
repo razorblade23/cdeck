@@ -10,14 +10,22 @@ from sqlmodel import Field, SQLModel, col
 
 from cdeck.board.models import utcnow
 
-RunState = Literal["queued", "running", "at_gate", "asking", "completed", "failed", "cancelled"]
+RunState = Literal[
+    "queued", "running", "at_gate", "at_join", "asking", "completed", "failed", "cancelled"
+]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
 WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit", "blocker"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
-UNFINISHED_RUN_STATES: tuple[RunState, ...] = ("queued", "running", "at_gate", "asking")
+UNFINISHED_RUN_STATES: tuple[RunState, ...] = (
+    "queued",
+    "running",
+    "at_gate",
+    "at_join",
+    "asking",
+)
 
 
 class Run(SQLModel, table=True):
@@ -31,7 +39,7 @@ class Run(SQLModel, table=True):
             "ix_run_one_unfinished_per_task",
             "task_id",
             unique=True,
-            sqlite_where=text("state IN ('queued', 'running', 'at_gate', 'asking')"),
+            sqlite_where=text("state IN ('queued', 'running', 'at_gate', 'at_join', 'asking')"),
         ),
     )
 

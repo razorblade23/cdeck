@@ -79,6 +79,13 @@ test("a Task that has had no Run has no line", () => {
 test("Run states are named as the glossary does", () => {
   assert.equal(runStateLabel("at_gate"), "At a Gate");
   assert.equal(runStateLabel("running"), "Running");
+  assert.equal(runStateLabel("at_join"), "At a Join");
+});
+
+test("a Run At a Join is an active line, not a banner, as it waits on no one", () => {
+  const line = cardRunLine(summary("at_join"));
+  assert.equal(line?.tone, "active");
+  assert.equal(line?.text, "At a Join");
 });
 
 test("durations read in seconds, minutes and hours", () => {

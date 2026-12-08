@@ -752,7 +752,9 @@ class Runs:
         with Session(self._engine) as db:
             run_ids = list(
                 db.exec(
-                    in_start_order(select(Run.id).where(col(Run.state).in_(("queued", "running"))))
+                    in_start_order(
+                        select(Run.id).where(col(Run.state).in_(("queued", "running", "at_join")))
+                    )
                 )
             )
         for run_id in run_ids:
@@ -786,6 +788,8 @@ class Runs:
             attempt = self._running_attempt(db, run_id)
             if run is None:
                 return False
+            if run.state == "at_join":
+                return self._carry_out_join_step(db, run)
             if (pending := self._running_issue_step(db, run_id)) is not None:
                 if pending.type == "delegate":
                     return self._carry_out_delegate_step(db, run, pending)
@@ -1115,6 +1119,9 @@ class Runs:
                     return
             elif definition["type"] == "gate":
                 self._wait_at_gate(db, run, step)
+                return
+            elif definition["type"] == "join":
+                run.state = "at_join"  # carried on when the Run is next looked at
                 return
             else:
                 break
@@ -1678,6 +1685,64 @@ class Runs:
             self._try_to_start(db, child_id)
         return True
 
+    # --- Join steps (ADR-0024) ----------------------------------------------------------------
+
+    def _carry_out_join_step(self, db: Session, run: Run) -> bool:
+        """Carry on a Run At a Join once every Child Run of the Delegate step it names is
+        Completed or Cancelled. Whether anything changed.
+
+        A Failed Child Run holds the Join until it is Retried, and an Asking one keeps it waiting.
+        """
+        step = db.exec(
+            select(Step).where(Step.run_id == run.id, Step.type == "join", Step.state == "running")
+        ).first()
+        if step is None or not self._children_have_ended(db, run, step):
+            return False
+        lock_out_other_changes(db)
+        self._forget_notifications()
+        db.refresh(run)
+        db.refresh(step)
+        # As the database is now: a Retry may have begun a Child Run again meanwhile.
+        if run.state != "at_join" or step.state != "running":
+            return False
+        children = self._children_of(db, run, _definition(run, step.key)["delegate"])
+        if any(c is not None and c.state not in _ENDED_RUN_STATES for c in children):
+            return False
+        # A Child Run whose Task was deleted is gone, and counts as Cancelled.
+        cancelled = any(c is None or c.state == "cancelled" for c in children)
+        step.output = {
+            "outcome": "some_cancelled" if cancelled else "completed",
+            "summaries": [
+                summary for c in children if c is not None and (summary := _summary_of(db, c))
+            ],
+        }
+        step.state, step.finished_at = "succeeded", utcnow()
+        run.state = "running"
+        self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
+        return True
+
+    def _children_have_ended(self, db: Session, run: Run, step: Step) -> bool:
+        children = self._children_of(db, run, _definition(run, step.key)["delegate"])
+        return all(c is None or c.state in _ENDED_RUN_STATES for c in children)
+
+    def _children_of(self, db: Session, run: Run, delegate_key: str) -> list[Run | None]:
+        """The Child Runs a Delegate step began, in the order of its list; None for one that is
+        gone, as the Run's id is given out again and may now be another's.
+        """
+        step = db.exec(select(Step).where(Step.run_id == run.id, Step.key == delegate_key)).one()
+        found: list[Run | None] = []
+        for began in (step.output or {}).get("runs", []):
+            child = db.get(Run, began["run_id"])
+            ours = (
+                child is not None
+                and child.parent_run_id == run.id
+                and child.parent_step_key == delegate_key
+            )
+            found.append(child if ours else None)
+        return found
+
     def _plan_delegation(self, db: Session, run: Run, definition: dict[str, Any]) -> "_Delegation":
         """What the Delegate step is to begin, as the database has it now, with everything that
         can be checked without GitHub checked. Raises `_BadDelegation` where a Child Run can't be
@@ -1944,6 +2009,22 @@ class Runs:
         run.state = "failed"
         run.finished_at = utcnow()
         self._notify("failed", run, step.failure_message or "The Run failed.")
+
+
+# What a Child Run has come to when a Join stops waiting for it.
+_ENDED_RUN_STATES = ("completed", "cancelled")
+
+
+def _summary_of(db: Session, run: Run) -> str | None:
+    """The `summary` the last Agent step of the Run gave, or None where it gave none."""
+    query = (
+        select(Step)
+        .where(Step.run_id == run.id, Step.type == "agent", Step.state == "succeeded")
+        .order_by(col(Step.position).desc())
+    )
+    step = db.exec(query).first()
+    summary = (step.output or {}).get("summary") if step else None
+    return summary if isinstance(summary, str) and summary else None
 
 
 class _LabelMissing(Exception):
