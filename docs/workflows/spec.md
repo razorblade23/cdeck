@@ -125,6 +125,17 @@ ask: { when: { outcome: [needs_info] }, questions: comment }
 - Accepting the branch or tag changes of a step whose output also matches `ask` leaves the Run Asking instead of carrying on. Once you answer, the step no longer counts as accepted, as it runs again and is checked afresh.
 - While Asking, a warning that doesn't stop you says if the Issue's title, body or Comments differ from the Run's copy, as at a Gate.
 
+### Tracks (ADR-0026)
+
+Not built yet ([#361](https://github.com/razorblade23/cdeck/issues/361)). See [Tracks](tracks.md) for using them.
+
+- A Task's Track is `trivial`, `small`, `large` or `human`, or none (untriaged). The first three are ordered, up towards `large`. A Project picks one Workflow for Triage and one each for `trivial`, `small` and `large`, stored in cdeck. `human` has none.
+- An Agent step may declare `track: { when: { outcome: [routed, escalate] }, value: track, reason: reason }`. All three keys are required. `when` has the shape of `fails_on`. `value` names a required `enum` field of the `output` whose values are all Track names, and `reason` a required text field. Anything else makes the file invalid.
+- After an Attempt succeeds and `ask` does not hold it, an output matching `when` changes the Track and ends the Run at that Step as Completed, with later Steps Skipped. Moving up first holds the Run At a Gate that cdeck adds, with the answers `go` and `no`, showing the old and new Track, the reason and the Workflow picked for the new one. `no` changes nothing.
+- A Track change by a Run on an untriaged Task, or down, begins one Run of the new Track's Workflow, approved by the ending Run's Approval. A change up begins one approved by your `go`. A change to `human` notifies you, and one to the same Track does nothing. A Run whose Approval was carried over needs the Gate for any change that would begin a Run.
+- A Workflow that declares `track:` on any Step is refused as a Delegate step's `workflow` (ADR-0024).
+- An empty pick, or a picked Workflow that is invalid or doesn't name the Project, refuses the Run with the reason, with no fallback.
+
 ### Grants and values
 
 - Everything that widens what an Agent step may reach sits in a named `grants:` block in the same file: domains, read paths, web tools, Unix sockets and the command timeout, machine-specific paths included. Its limits are set on the Step. A Step's grants add up. Nothing can turn the sandbox off, add MCP servers, hand over credentials or remove the time or spend limit (ADR-0013). Which read paths are refused is below.
@@ -178,7 +189,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 
 ## Screens
 
-- **Dispatch:** a `▷ Workflow` button on the Card, hidden while the Task has an unfinished Run or is in Done. It lists the Workflows for the Task's Project, and an unusable one stays, disabled, with its reason. Picking one opens a sheet of the Step outline and, for a Linked Task, the text you approve, then **Dispatch**.
+- **Dispatch:** once [Tracks](tracks.md) are built, `▷ Run` begins the Workflow of the Task's Track and this list moves behind **Run another Workflow…**. Today, a `▷ Workflow` button on the Card, hidden while the Task has an unfinished Run or is in Done. It lists the Workflows for the Task's Project, and an unusable one stays, disabled, with its reason. Picking one opens a sheet of the Step outline and, for a Linked Task, the text you approve, then **Dispatch**.
 - **Run drawer:** over the board, full screen on a phone. Header with the Task, Workflow and Run state, Cancel Run (after a confirmation) and a picker of earlier Runs. A timeline in order, a Condition as "took *branch*", Steps not reached hidden unless asked for. An Agent step has a fold per attempt with time and spend against its limits, the read-only log and the reason it failed, and for an attempt that asked, its questions and your Answer. A notice to review the code of a Run that reached a file-changing Step like a stranger's pull request, with **Open Pull request** (ADR-0020). Each Attempt can be Resumed in a Session once the Run has ended.
 - **Pinned at the bottom** is what needs you: a Gate (message, answers, optional note, a warning that is not blocking if the Issue changed), an Asking Run (the questions as plain text, a box for your Answer, **Answer**, **Go with recommended** and **Carry on without answering**, and the same Issue warning), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value). A Cancelled Run has no such dock yet ([#272](https://github.com/razorblade23/cdeck/issues/272)).
 - **Card:** an amber banner At a Gate or, reading "Has questions", Asking, a red one when Failed, the Step's name while Queued or Running (and **At a Join** while it waits for its Child Runs), a quiet "Last Run" line otherwise. **Header:** `◆ n`, only while Runs need you. Its **More** menu (**Menu** on a phone) has **Workflows**, with the number of Runs At a Gate or Asking.

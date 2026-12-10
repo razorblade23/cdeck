@@ -5,6 +5,8 @@ repository. Copy one there, set `projects:` to the name of your Project, and it 
 `▷ Workflow` on a Task of that Project. The format is in [`spec.md`](spec.md). In the browser,
 **New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) `triage.yaml`.
 
+These files are reshaped once [Tracks](tracks.md) are built, with one Workflow per Track.
+
 ## triage.yaml
 
 The reference pipeline: `/triage`, then `/implement`. Dispatch it on a Linked Task. It needs

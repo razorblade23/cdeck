@@ -1,0 +1,90 @@
+# Tracks
+
+How much process a Task gets is set once per Project, not per Run. Each Task has a **Track**, and
+each Project picks the Workflow that every Track runs. Decisions and their reasons are in
+[ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md). Terms are
+those of `GLOSSARY.md`.
+
+> Not built yet: [#361](https://github.com/razorblade23/cdeck/issues/361). The reference files in
+> this folder still have the shape described in [Example Workflows](README.md) until it is.
+
+## The Tracks
+
+| Track | Meant for | Workflow |
+| --- | --- | --- |
+| *untriaged* | a Task nobody has sorted yet | the Project's **Triage** Workflow |
+| `trivial` | a typo or one-line fix an Agent can just do | the Project's pick, typically without a Gate |
+| `small` | a change that needs a brief, then an Agent | the Project's pick, typically one Gate on the brief |
+| `large` | an Issue too big for one step: the [Breakdown](breakdown.md) | the Project's pick |
+| `human` | work for you, not an Agent | none: a Notification only |
+
+`trivial`, `small` and `large` are ordered: moving towards `large` is moving **up**. `human` stands
+apart. Moving to it is never up.
+
+## The Project's picks
+
+A Project's settings have one picker each for Triage, `trivial`, `small` and `large`, each listing
+the Workflows that name the Project. The Gates a Track has are the Gates of the Workflow picked for
+it: to trust a Track more, pick or edit a Workflow with fewer Gates.
+
+A Track can't run when its picker is empty, or when its Workflow is invalid or no longer names the
+Project when a Run would begin. Its Cards then say why, and nothing falls back to another Workflow.
+Renaming or deleting a picked file empties the picker, and the Project shows a warning.
+
+## Setting and changing a Track
+
+- **Triage** sets the first Track. Its Agent step declares `track:` (see the
+  [spec](spec.md#tracks-adr-0026)), and when its output names a Track, the Run ends there as
+  Completed and the Track's Workflow begins as a new Run.
+- **An Agent step may Escalate** a Task with the same declaration, typically on an `escalate`
+  outcome with a Track and a reason. The Run ends at that step.
+- **You may override** it on the Card while the Task has no Unfinished Run: set it, change it, or
+  clear it back to untriaged, which skips or repeats triage. An override begins nothing and is
+  recorded as set by you, with an optional reason.
+
+The Track is kept only in cdeck. Nothing writes it to GitHub, and labels on the Issue don't change
+it.
+
+## What approves the next Run
+
+| Change made by a Run | Gate | The next Run is approved by |
+| --- | --- | --- |
+| untriaged → any Track | no | the ending Run's own Approval |
+| down, such as `large` → `small` | no | the ending Run's own Approval |
+| up, such as `trivial` → `small` | **yes**, one cdeck adds | your `go` at that Gate |
+| → `human` | no | no Run begins; you are notified |
+| → the Track it already has | no | no Run begins |
+
+The Gate for moving up is not in any file, so no Workflow can leave it out. It shows the old Track,
+the new one, the reason and the Workflow that would run. `no` leaves the Track as it was, and the
+Run is Completed either way.
+
+An Approval carries over **once**. A Run begun by a carried-over Approval needs the Gate for any
+Track change that would begin another Run, so a Task can't bounce between Tracks on one Dispatch.
+
+A Child Run never changes Track. A Workflow that declares `track:` can't be a Delegate step's target.
+
+## Running a Task
+
+`▷ Run` on the Card begins the Workflow picked for the Task's Track, or Triage when the Task is
+untriaged. **Run another Workflow…** still Dispatches any Workflow of the Project by hand. A Trigger
+works as before: a Trigger on the Triage Workflow, such as `needs-triage`, begins triage, and its
+Approval carries over to the Track's Workflow.
+
+Every Run shows its Track and why: the reason triage gave, the reason for an escalation, or your
+override.
+
+## The reference Workflows
+
+Once Tracks are built, the reference files are reshaped to fit them:
+
+- `triage.yaml`: `/triage` only. It sets the Track on a routing outcome, and handles `needs_info`,
+  `wontfix` and `blocked` as it does now.
+- `trivial.yaml`: `/implement` at once, with no Gate.
+- `small.yaml`: a brief, a Gate on posting it, then `/implement`. This is today's
+  `ready_for_agent` branch.
+- `breakdown.yaml`, picked for `large`: the spec, the plan Gate, Sub-issues, Child Runs, the Join
+  and the review, without the triage part.
+- `implement.yaml`: unchanged, as the Child Runs' Workflow. It declares no `track:`.
+
+The `implement`, `spec` and `review` steps of the Track Workflows gain an `escalate` outcome.
