@@ -32,6 +32,7 @@ import { useNoteDrafts } from './noteDrafts'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskPanel } from './TaskPanel'
+import { TrackControl } from './TrackControl'
 import { useSessionOpening, type PendingSwap } from './useSessionOpening'
 
 const columnDropId = (column: ColumnName) => `column-${column}`
@@ -447,6 +448,7 @@ function SortableCard({
       <div {...noDrag} className="card-part" style={{ display: 'grid', gap: '0.4rem' }}>
         <SessionControls task={task} opening={opening} onCard />
         {moving && <MoveButton task={task} moving={moving} />}
+        <TrackControl task={task} />
         <CardRunLine taskId={task.id} projectId={task.project_id} />
         {offersWorkflow(task) && <WorkflowMenu taskId={task.id} taskTitle={task.title} />}
       </div>

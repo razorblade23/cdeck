@@ -299,3 +299,20 @@ def test_a_label_recorded_before_write_times_were_kept_is_dropped_only_once_seen
         assert runs_after_a_sync_seeing("needs-triage") == 0  # taken for cdeck's write
         assert runs_after_a_sync_seeing() == 0
         assert runs_after_a_sync_seeing("needs-triage") == 1
+
+
+def test_tasks_from_before_tracks_are_untriaged(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _database_with_a_label_cdeck_wrote(url, tmp_path)  # a Task at revision 0021, before Tracks
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        [task] = client.get("/api/projects/1/board").json()["later"]
+
+    assert (task["track"], task["track_source"], task["track_run_id"], task["track_reason"]) == (
+        None,
+        None,
+        None,
+        None,
+    )

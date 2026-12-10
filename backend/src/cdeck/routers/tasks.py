@@ -8,7 +8,7 @@ from sqlalchemy.orm import object_session
 from sqlmodel import Session
 
 from cdeck.board import comments, ideas, linking, sessions, sync, tasks, worktrees
-from cdeck.board.models import ColumnName, HandoffNote, Task
+from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
 from cdeck.board.sessions import SessionStates
 from cdeck.routers.deps import (
     ChangedDep,
@@ -53,6 +53,10 @@ class TaskRead(BaseModel):
     # Whether the Task is Done and its Worktree was kept because it holds unfinished work.
     worktree_unfinished: bool
     pull_request_url: str | None  # the cached link to its Pull request; None for none known
+    track: Track | None  # None for an untriaged Task
+    track_source: TrackSource | None  # None while untriaged
+    track_run_id: int | None  # the Run that set it, when one did
+    track_reason: str | None
     has_unfinished_run: bool = (
         False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
     )
@@ -133,6 +137,11 @@ class TaskStart(TaskOpenSession):
 
 class HandoffNoteSet(BaseModel):
     text: str
+
+
+class TrackSet(BaseModel):
+    track: Track | None  # None clears it
+    reason: str | None = None
 
 
 class TaskLink(BaseModel):
@@ -262,6 +271,11 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
 @router.put("/tasks/{task_id}/handoff-note", response_model=TaskRead)
 def set_handoff_note(task_id: int, body: HandoffNoteSet, session: SessionDep, host: SessionHostDep):
     return _read_task(tasks.set_handoff_note(session, task_id, body.text), host)
+
+
+@router.put("/tasks/{task_id}/track", response_model=TaskRead)
+def set_track(task_id: int, body: TrackSet, session: SessionDep, host: SessionHostDep):
+    return _read_task(tasks.set_track(session, task_id, body.track, body.reason), host)
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
