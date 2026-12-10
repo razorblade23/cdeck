@@ -275,6 +275,22 @@ export type LogLine = {
 export const steeringComposer = (attempt: { can_steer: boolean; steering?: string | null }) =>
   attempt.can_steer && attempt.steering !== 'pending'
 
+/** The most characters a Steering message may have, as the backend allows. */
+export const STEERING_LIMIT = 2000
+
+/**
+ * What is wrong with a Steering message before it is sent, or null where it can go: it must have
+ * 1 to `STEERING_LIMIT` characters, not counting the space around it.
+ */
+export const steeringProblem = (text: string) => {
+  const length = text.trim().length
+  if (length === 0) return 'Write a message to send.'
+  if (length > STEERING_LIMIT) {
+    return `A Steering message can have at most ${STEERING_LIMIT} characters; this one has ${length}.`
+  }
+  return null
+}
+
 const localTime = (utc: string) => new Date(utc).toLocaleTimeString()
 
 /**

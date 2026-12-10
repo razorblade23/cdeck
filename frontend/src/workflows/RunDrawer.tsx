@@ -35,6 +35,8 @@ import {
   cancelQuestion,
   logLines,
   steeringComposer,
+  steeringProblem,
+  STEERING_LIMIT,
   reviewNotice,
   ANSWER_MAX_LENGTH,
   answerReply,
@@ -667,7 +669,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
           onSubmit={(e) => {
             e.preventDefault()
             const text = message.trim()
-            if (text) steer.mutate(text, { onSuccess: () => setMessage('') })
+            if (text && !steeringProblem(text)) steer.mutate(text, { onSuccess: () => setMessage('') })
           }}
         >
           <label className="run-limit">
@@ -683,11 +685,16 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
             <button
               type="submit"
               data-variant="primary"
-              disabled={!message.trim() || steer.isPending}
+              disabled={Boolean(steeringProblem(message)) || steer.isPending}
             >
               Send
             </button>
           </div>
+          <p className="muted" role={message.trim().length > STEERING_LIMIT ? 'alert' : undefined}>
+            {message.trim().length > STEERING_LIMIT
+              ? steeringProblem(message)
+              : `${message.trim().length} / ${STEERING_LIMIT} characters`}
+          </p>
           {steer.error && <p role="alert">{steer.error.message}</p>}
         </form>
       )}

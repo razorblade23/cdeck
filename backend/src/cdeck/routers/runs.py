@@ -446,7 +446,7 @@ def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
 
 
 class SteeringMessage(BaseModel):
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    text: str
 
 
 @router.post("/runs/{run_id}/steer", response_model=RunRead)

@@ -150,6 +150,8 @@ STEERING_FILE = "steer-{id}.json"
 STEERING_SENT = "steering_sent"
 STEERING_DELIVERED = "steering_delivered"
 STEERING_NOT_DELIVERED = "steering_not_delivered"
+# The most characters a Steering message may have.
+STEERING_LIMIT = 2000
 
 
 def takes_steering(directory: Path) -> bool:
