@@ -245,7 +245,7 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     step = next((s for s in steps if s.type == "gate" and s.state == "waiting"), None)
     if step is None:
         return None
-    definition = _definition(run, step.key)
+    definition = step_definition(run, step)
     try:
         message = rendering.render(definition["message"], values_of(run, steps))
     except rendering.RenderError:  # the file's check makes this unlikely; show the text as it is
@@ -1146,7 +1146,11 @@ class Runs:
                 return
             run.state = "running"
             step = Step(
-                run_id=run.id, key=definition["id"], position=len(steps), type=definition["type"]
+                run_id=run.id,
+                key=definition["id"],
+                position=len(steps),
+                type=definition["type"],
+                definition=definition,
             )
             db.add(step)
             steps.append(step)
@@ -1821,6 +1825,11 @@ class Runs:
                 "child_workflow_unusable",
                 f"Workflow {name!r} has a Delegate step, and a Child Run may not delegate.",
             )
+        if files.declares_track(workflow.document):
+            raise _BadDelegation(
+                "child_workflow_unusable",
+                f"Workflow {name!r} declares `track`, and a Child Run may not change Track.",
+            )
         busy = unfinished_task_ids(db)
         marker = _comment_marker(run, creating.key)
         children = []
@@ -2249,6 +2258,13 @@ def _forget_cancels(db: SASession) -> None:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def step_definition(run: Run, step: Step) -> dict[str, Any]:
+    """The Step's definition as recorded on its row, or, for a Step with none recorded, the one in
+    the Run's copy of the Workflow.
+    """
+    return step.definition if step.definition is not None else _definition(run, step.key)
 
 
 def _next_definition(

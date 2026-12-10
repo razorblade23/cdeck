@@ -103,6 +103,12 @@ class Step(SQLModel, table=True):
     key: str  # its `id` in the Workflow file
     position: int  # in the order the Run recorded its Steps, from 0
     type: str
+    # The Step's definition as the Run recorded it, initialised from the Run's file copy. A Step
+    # that cdeck writes itself (a Gate) is defined only here; None for a Step recorded before this
+    # existed, whose definition is then read from the Run's file copy.
+    definition: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     state: str = "running"
     # What an Agent step returned, as its `output` schema describes.
     output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
