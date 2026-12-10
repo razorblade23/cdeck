@@ -18,6 +18,17 @@
   --project-colour-4: #bef264;
   --project-colour-5: #e879f9;
   --project-colour-6: #f5d9b0;
+  /* Syntax highlighting in rendered markdown code blocks, on --field-bg. */
+  --code-comment: #7d82a8;
+  --code-keyword: #c4a7fa;
+  --code-string: #86efac;
+  --code-number: #fdba74;
+  --code-title: #8fb8ff;
+  --code-type: #67e8f9;
+  --code-variable: #f9a8d4;
+  --code-meta: #a7a9c4;
+  --code-addition: #34d399;
+  --code-deletion: #fb7185;
   --button-bg: #232743;
   --button-border: #373c63;
   --field-bg: #0b0d1a;
@@ -1322,6 +1333,70 @@ button.step-card[aria-expanded='true'] {
 .markdown :where(pre code) {
   background: none;
   padding: 0;
+}
+
+.markdown pre code .hljs-comment,
+.markdown pre code .hljs-quote {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+.markdown pre code :is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-literal, .hljs-name) {
+  color: var(--code-keyword);
+}
+
+.markdown pre code :is(.hljs-string, .hljs-regexp, .hljs-template-variable, .hljs-selector-attr) {
+  color: var(--code-string);
+}
+
+.markdown pre code :is(.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-link) {
+  color: var(--code-number);
+}
+
+.markdown pre code :is(.hljs-title, .hljs-section, .hljs-selector-id, .hljs-selector-class) {
+  color: var(--code-title);
+}
+
+.markdown pre code :is(.hljs-built_in, .hljs-type, .hljs-attribute) {
+  color: var(--code-type);
+}
+
+.markdown pre code :is(.hljs-variable, .hljs-attr, .hljs-params, .hljs-property) {
+  color: var(--code-variable);
+}
+
+.markdown pre code :is(.hljs-meta, .hljs-tag) {
+  color: var(--code-meta);
+}
+
+/* Compound tokens come after the single-class rules above and win by their extra class. */
+.markdown pre code .hljs-title.class_,
+.markdown pre code .hljs-title.class_.inherited__ {
+  color: var(--code-type);
+}
+
+.markdown pre code .hljs-variable.language_ {
+  color: var(--code-keyword);
+}
+
+.markdown pre code .hljs-meta .hljs-keyword {
+  color: var(--code-meta);
+}
+
+.markdown pre code .hljs-addition {
+  color: var(--code-addition);
+}
+
+.markdown pre code .hljs-deletion {
+  color: var(--code-deletion);
+}
+
+.markdown pre code :is(.hljs-emphasis) {
+  font-style: italic;
+}
+
+.markdown pre code :is(.hljs-strong) {
+  font-weight: 700;
 }
 
 .markdown :where(table) {

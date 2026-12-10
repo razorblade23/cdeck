@@ -197,3 +197,48 @@ test('flattening decodes entities in raw HTML', () => {
   assert.equal(flattenMarkdown('<p>A &amp; B</p>'), 'A & B')
   assert.equal(flattenMarkdown('<p>&#65;&#x42; &lt;c&gt;</p>'), 'AB <c>')
 })
+
+test('highlights fenced code in a common language', () => {
+  const ts = html('```ts\nconst x: number = 1\n```')
+  assert.match(ts, /<code class="hljs language-ts">/)
+  assert.match(ts, /<span class="hljs-keyword">const<\/span>/)
+  const py = html('```python\ndef f():\n    return 1\n```')
+  assert.match(py, /<span class="hljs-keyword">def<\/span>/)
+})
+
+test('leaves code without a known language unhighlighted', () => {
+  assert.equal(html('```\nconst x = 1\n```'), '<pre><code>const x = 1\n</code></pre>')
+  assert.equal(
+    html('```nosuchlang\nconst x = 1\n```'),
+    // rehype-highlight still adds the `hljs` class to a block that names a language; no spans.
+    '<pre><code class="hljs language-nosuchlang">const x = 1\n</code></pre>',
+  )
+})
+
+test('leaves a raw-HTML code block with markup inside it as it was', () => {
+  const out = html('<pre><code class="language-js">see <a href="https://e.com">docs</a></code></pre>')
+  assert.doesNotMatch(out, /hljs/)
+  assert.match(out, /<code class="language-js">see <a href="https:\/\/e\.com"[^>]*>docs<\/a><\/code>/)
+  assert.match(out, /target="_blank"/)
+  assert.match(out, /rel="[^"]*noopener/)
+})
+
+test('highlighted class names carry the classes the stylesheet targets', () => {
+  const out = html('```js\nclass A extends B {}\n```')
+  assert.match(out, /<span class="hljs-title class_">A<\/span>/)
+  assert.match(out, /<span class="hljs-title class_ inherited__">B<\/span>/)
+})
+
+test('never highlights inline code', () => {
+  const out = html('Use `const x = 1` here')
+  assert.doesNotMatch(out, /hljs/)
+  assert.match(out, /<code>const x = 1<\/code>/)
+})
+
+test('raw HTML in a fence is text, and dangerous HTML elsewhere is still stripped', () => {
+  const out = html('```html\n<script>alert(1)</script>\n```\n\n<script>alert(2)</script>\n\nok')
+  assert.match(out, /&#x3C;/)
+  assert.doesNotMatch(out, /<script/)
+  assert.match(out, /alert\(1\)/)
+  assert.doesNotMatch(out, /alert\(2\)/)
+})

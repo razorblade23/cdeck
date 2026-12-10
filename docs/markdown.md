@@ -26,4 +26,4 @@ Links open in a new tab. A relative link in an Issue's body or its Comments, suc
 
 **Images are never loaded.** Each shows as a link labelled with its alt text, or its address if it has none. That way, someone who files an Issue on a public repo can't tell when you read it. Images attached to an Issue in a private repo need a GitHub login, so they couldn't load anyway. Open the link, or the Issue on GitHub, to see them.
 
-Code blocks have no syntax highlighting, Mermaid diagrams show as their source, and `#123` and `@user` are not turned into links.
+Fenced code blocks in common languages, such as TypeScript, Python, shell, JSON and SQL, are syntax highlighted by the name after the opening fence; a block with no language, or another one, shows as plain text. Mermaid diagrams show as their source, and `#123` and `@user` are not turned into links.
