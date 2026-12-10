@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { offersTrackOverride, trackLabel, trackSourceText, TRACK_CHOICES } from './track.ts'
+
+test('a Task without a Track is shown as untriaged', () => {
+  assert.equal(trackLabel({ track: null }), 'untriaged')
+})
+
+test('a Task with a Track shows its name', () => {
+  assert.equal(trackLabel({ track: 'small' }), 'small')
+})
+
+test('the choices run in order, with human apart at the end', () => {
+  assert.deepEqual(TRACK_CHOICES, ['trivial', 'small', 'large', 'human'])
+})
+
+test('nothing is said of where an untriaged Task came from', () => {
+  assert.equal(
+    trackSourceText({
+      track: null,
+      track_source: null,
+      track_reason: null,
+      track_run_id: null,
+    }),
+    null,
+  )
+})
+
+test('a Track you set says so, with your reason when there is one', () => {
+  const base = {
+    track: 'large',
+    track_source: 'user',
+    track_run_id: null,
+  } as const
+  assert.equal(
+    trackSourceText({ ...base, track_reason: 'Touches the schema' }),
+    'Set by you: Touches the schema',
+  )
+  assert.equal(trackSourceText({ ...base, track_reason: null }), 'Set by you')
+})
+
+test('a Track a Run set names the Run and its reason', () => {
+  const base = {
+    track: 'small',
+    track_source: 'run',
+    track_run_id: 7,
+  } as const
+  assert.equal(trackSourceText({ ...base, track_reason: 'One file' }), 'Set by Run #7: One file')
+  assert.equal(trackSourceText({ ...base, track_reason: null }), 'Set by Run #7')
+})
+
+test('the override is offered only while the Task has no unfinished Run', () => {
+  assert.equal(offersTrackOverride({ has_unfinished_run: false }), true)
+  assert.equal(offersTrackOverride({ has_unfinished_run: true }), false)
+})

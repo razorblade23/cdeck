@@ -8,6 +8,11 @@ from sqlmodel import AutoString, Field, SQLModel
 ColumnName = Literal["now", "next", "later", "done"]
 COLUMNS: tuple[ColumnName, ...] = get_args(ColumnName)
 IssueState = Literal["open", "closed"]
+# The Tracks (ADR-0026), `trivial < small < large` in that order, with `human` apart.
+Track = Literal["trivial", "small", "large", "human"]
+TRACKS: tuple[Track, ...] = get_args(Track)
+# What set a Task's Track: a Run (triage or an Agent step), or the user.
+TrackSource = Literal["run", "user"]
 
 
 def utcnow() -> datetime:
@@ -119,6 +124,12 @@ class Task(SQLModel, table=True):
     # The Pull request last known for the Worktree's branch, only a cache of what GitHub shows
     # (ADR-0020): None until one was opened or found.
     pull_request_url: str | None = None
+    # The Track (ADR-0026); None means untriaged. Where it came from is the Run that set it and
+    # its reason, or the user and their optional reason; all empty while untriaged.
+    track: Track | None = Field(default=None, sa_type=AutoString)
+    track_source: TrackSource | None = Field(default=None, sa_type=AutoString)
+    track_run_id: int | None = None
+    track_reason: str | None = None
     # The Handoff note. Its time is that of the user's edit, or of the turn of an automatic note,
     # and tells what may replace it. A cleared note has no text, but keeps who cleared it and when.
     handoff_text: str | None = None

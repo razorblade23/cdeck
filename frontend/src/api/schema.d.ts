@@ -214,6 +214,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Track */
+        put: operations["set_track_api_tasks__task_id__track_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/worktree": {
         parameters: {
             query?: never;
@@ -1492,6 +1509,14 @@ export interface components {
             worktree_unfinished: boolean;
             /** Pull Request Url */
             pull_request_url: string | null;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Track Source */
+            track_source: ("run" | "user") | null;
+            /** Track Run Id */
+            track_run_id: number | null;
+            /** Track Reason */
+            track_reason: string | null;
             /**
              * Has Unfinished Run
              * @default false
@@ -2034,6 +2059,14 @@ export interface components {
             worktree_unfinished: boolean;
             /** Pull Request Url */
             pull_request_url: string | null;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Track Source */
+            track_source: ("run" | "user") | null;
+            /** Track Run Id */
+            track_run_id: number | null;
+            /** Track Reason */
+            track_reason: string | null;
             /**
              * Has Unfinished Run
              * @default false
@@ -2063,6 +2096,13 @@ export interface components {
             title?: string | null;
             /** Body */
             body?: string | null;
+        };
+        /** TrackSet */
+        TrackSet: {
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** TriggerNoteRead */
         TriggerNoteRead: {
@@ -2695,6 +2735,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["HandoffNoteSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_track_api_tasks__task_id__track_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackSet"];
             };
         };
         responses: {
