@@ -22,7 +22,7 @@ import {
 } from './api'
 import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
 import { ApprovedText } from './DispatchSheet'
-import { runHeaderTrack } from './trackRun'
+import { runHeaderTrack, trackHandover } from './trackRun'
 import {
   acceptOffer,
   attemptFigures,
@@ -205,9 +205,29 @@ function RunView({ run }: { run: Run }) {
 function RunLinksSection({ run }: { run: Run }) {
   const links = runLinks(run)
   const parent = links.parent
-  if (!parent && links.children.length === 0) return null
+  const handover = trackHandover(run)
+  const { carriedFrom, followOn } = handover
+  const hasHandover =
+    handover.change || handover.note || handover.followOn || handover.carriedFrom
+  if (!parent && links.children.length === 0 && !hasHandover) return null
   return (
     <section aria-label="Linked Runs" className="run-stack">
+      {handover.change && <p>Track change: {handover.change}</p>}
+      {handover.note && <p className="muted">{handover.note}</p>}
+      {carriedFrom && (
+        <p>
+          <button type="button" onClick={() => openRunDrawer(carriedFrom.runId)}>
+            {carriedFrom.text}
+          </button>
+        </p>
+      )}
+      {followOn && (
+        <p>
+          <button type="button" onClick={() => openRunDrawer(followOn.runId)}>
+            {followOn.text}
+          </button>
+        </p>
+      )}
       {parent && (
         <p>
           <button type="button" onClick={() => openRunDrawer(parent.runId)}>

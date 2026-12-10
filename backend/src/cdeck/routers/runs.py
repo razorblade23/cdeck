@@ -249,6 +249,15 @@ class RunRead(BaseModel):
     track: str | None
     track_source: str | None
     track_reason: str | None
+    # Of a Run that ended at a Step naming a Track: the Track it named and the reason (it moved
+    # from `track`), and a note where it changed nothing. None for any other Run.
+    track_to: str | None
+    track_to_reason: str | None
+    track_note: str | None
+    # The Run that began once this one ended with a Track change, and the Run whose Approval this
+    # one carries over; None for any other.
+    follow_on: RunLinkRead | None
+    carried_from: RunLinkRead | None
     created_at: datetime
     finished_at: datetime | None
     # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
@@ -322,8 +331,12 @@ def read_run(db: Session, run: Run) -> RunRead:
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
     parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
     children = db.exec(select(Run).where(Run.parent_run_id == run.id).order_by(col(Run.id)))
+    follow_on = db.get(Run, run.follow_on_run_id) if run.follow_on_run_id is not None else None
+    carried = db.get(Run, run.carried_from_run_id) if run.carried_from_run_id is not None else None
     return RunRead(
         **run.model_dump(),
+        follow_on=_link(follow_on) if follow_on else None,
+        carried_from=_link(carried) if carried else None,
         parent=_link(parent) if parent else None,
         approval=(
             ApprovalRead(gate=run.approved_by_gate, answer=run.approved_answer, at=run.approved_at)
