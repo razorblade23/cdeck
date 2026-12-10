@@ -26,7 +26,7 @@ function modelLabel(models: Models, id: string): string {
   return id
 }
 
-/** The line naming the model a Run was dispatched with, or null for Default. */
+/** The line naming the model a Run was Dispatched with, or null for Default. */
 export function runModelLine(models: Models | undefined, model: string | null): string | null {
   if (model === null) return null
   return `Model: ${models ? modelLabel(models, model) : model}`

@@ -82,6 +82,6 @@ test('a Run’s model line falls back to the id for an unlisted model, or before
   assert.equal(runModelLine(undefined, 'sonnet'), 'Model: sonnet')
 })
 
-test('a Run dispatched with Default has no model line', () => {
+test('a Run Dispatched with Default has no model line', () => {
   assert.equal(runModelLine({ default_model: 'opus', agents: [claude] }, null), null)
 })
