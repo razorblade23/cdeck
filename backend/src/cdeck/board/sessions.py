@@ -529,7 +529,8 @@ def resume_attempt(
             )
         return run, attempt.conversation_id
 
-    task_id = ended_run()[0].task_id
+    run, _ = ended_run()
+    task_id = run.task_id
 
     def choose(_: Task) -> _Opening:
         # Again under the write lock, as the Run may have changed since.

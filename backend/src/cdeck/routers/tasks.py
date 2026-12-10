@@ -354,8 +354,8 @@ def start_session(
         changed,
         task_id,
         options,
-        body.starter_skill,
-        body.model,
+        starter_skill=body.starter_skill,
+        model=body.model,
     )
     return _read_task(task, host)
 

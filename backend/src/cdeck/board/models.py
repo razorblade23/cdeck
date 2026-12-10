@@ -128,8 +128,8 @@ class Task(SQLModel, table=True):
     # The Pull request last known for the Worktree's branch, only a cache of what GitHub shows
     # (ADR-0020): None until one was opened or found.
     pull_request_url: str | None = None
-    # The model chosen for the Task's Sessions, one of the Launcher's `models`; None for the
-    # Default model.
+    # The model its last conversation was started with, one of the Launcher's `models`, which
+    # Resume runs with; None to leave it to the Agent.
     model: str | None = None
     # The Handoff note. Its time is that of the user's edit, or of the turn of an automatic note,
     # and tells what may replace it. A cleared note has no text, but keeps who cleared it and when.

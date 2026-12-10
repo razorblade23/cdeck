@@ -6,7 +6,7 @@ import pytest
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids
-from test_conversation_tracking import SWITCHED, watched, watching  # noqa: F401
+from test_conversation_tracking import SWITCHED, watched, watching  # noqa: F401 - fixture
 from test_projects import make_project
 from test_resume import resumed
 from test_start import full_now, refused, start, started
@@ -107,8 +107,8 @@ def test_a_failed_start_fresh_keeps_the_earlier_model(
     assert resumed_model(client, session_host, task["id"]) == "opus"
 
 
-def test_a_model_sent_a_prompt_during_a_launch_that_then_fails_stays_stored(
-    watching: TestClient,  # noqa: F811
+def test_the_model_of_a_conversation_prompted_during_a_failed_launch_stays_stored(
+    watching: TestClient,  # noqa: F811 - the fixture
     session_host: FakeSessionHost,
     tmp_path: Path,
 ) -> None:
