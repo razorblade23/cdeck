@@ -59,9 +59,11 @@ class ClaudeCodeLauncher:
     def command(self, launch: Launch) -> AgentCommand:
         claude = find_claude(self._claude_command)
         given, claude_args = _take_option(self._claude_args, "--settings")
+        model_args: list[str] = []
         if launch.model is not None:
             _, claude_args = _take_option(claude_args, "--model")
-            claude_args = [*claude_args, "--model", launch.model]
+            # Before the user's, which may hold a `--` that would make it no option.
+            model_args = ["--model", launch.model]
         sources = _setting_sources(claude_args)
         settings = _launch_settings(launch, given, sources)
         if given is not None and not session_status_line.is_inline(given):
@@ -71,6 +73,7 @@ class ClaudeCodeLauncher:
             claude,
             *("--settings", settings),
             *_conversation_args(launch.conversation),
+            *model_args,
             *claude_args,
         ]
         _check_arguments(argv)

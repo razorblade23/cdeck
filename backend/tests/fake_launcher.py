@@ -5,8 +5,7 @@ import sys
 from itertools import count
 from pathlib import Path
 
-from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
-from cdeck.agents.launcher import AgentCommand, Launch
+from cdeck.agents.launcher import AgentCommand, Launch, ModelChoice
 
 # Run in a Session in the Agent's place. It writes down how it was run, then, as an adapter's
 # programs inside a Session do, reports through `cdeck.agents.reporting`, and stays until the
@@ -52,7 +51,7 @@ class FakeLauncher:
 
     display_name = "Stand-in Agent"
     max_prompt_bytes = 2000
-    models = ClaudeCodeLauncher.models
+    models = (ModelChoice("stand-in-large", "Large"), ModelChoice("stand-in-small", "Small"))
 
     def __init__(self, directory: Path | None = None, program: str = STAND_IN_AGENT) -> None:
         self._directory = directory  # where the stand-in writes down how it was run

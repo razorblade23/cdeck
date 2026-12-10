@@ -1,5 +1,6 @@
 """What the board gets from the Agent's launch adapter, over HTTP, with an adapter other than
-Claude Code's; and which adapter the app picks.
+Claude Code's; which adapter the app picks; and the models Claude Code's adapter offers and
+launches with.
 """
 
 import sys
@@ -169,6 +170,18 @@ def test_a_model_is_passed_to_claude_code(tmp_path: Path) -> None:
     assert argv == ["--session-id", "an-id", "Task: t", "--model", "haiku"]
 
 
+def test_a_model_is_passed_as_an_option_before_a_double_dash_of_the_users(
+    tmp_path: Path,
+) -> None:
+    argv = claude_code_argv("--verbose -- --model a", "haiku", tmp_path)
+
+    assert argv == [
+        *("--session-id", "an-id", "Task: t"),
+        *("--model", "haiku"),
+        *("--verbose", "--", "--model", "a"),
+    ]
+
+
 @pytest.mark.parametrize("users", ["--model a", "--model=a"])
 def test_a_model_replaces_the_users_model_and_keeps_their_other_args(
     tmp_path: Path, users: str
@@ -177,6 +190,6 @@ def test_a_model_replaces_the_users_model_and_keeps_their_other_args(
 
     assert argv == [
         *("--session-id", "an-id", "Task: t"),
-        *("--verbose", "--permission-mode", "plan"),
         *("--model", "haiku"),
+        *("--verbose", "--permission-mode", "plan"),
     ]
