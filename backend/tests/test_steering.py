@@ -155,3 +155,68 @@ def test_the_message_is_a_file_in_the_attempts_directory_and_the_run_is_otherwis
     done = finished(client, run["id"])
     assert done["state"] == "completed"
     assert done["steps"][0]["output"] == GOOD_OUTPUT
+
+
+def test_a_message_that_arrives_as_a_turn_ends_starts_another_whose_output_replaces_the_first(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    echo_now = tmp_path / "echo-now"
+    first = {"outcome": "needs_info", "comment": "Old"}
+    second = {"outcome": "needs_info", "comment": "New"}
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init()],
+        steering=[
+            {
+                "lines_before_echo": [
+                    stand_in_claude.result(first, num_turns=2, total_cost_usd=0.01)
+                ],
+                "hold_echo_until": str(echo_now),
+                "lines": [stand_in_claude.result(second, num_turns=3, total_cost_usd=0.03)],
+            }
+        ],
+    )
+    run = started_run(client, tmp_path, workflows)
+    until(lambda: attempt_of(client, run["id"])["can_steer"])
+    steer(client, run["id"], "Mind the comment")
+    # The first turn's result is printed, but a message awaits its echo: stdin stays open.
+    until(lambda: [e for e in log(client, run["id"]) if e["kind"] == "turn_result"])
+    echo_now.touch()
+
+    done = finished(client, run["id"])
+
+    assert done["state"] == "completed"
+    assert done["steps"][0]["output"] == second
+    attempt = done["steps"][0]["attempts"][0]
+    assert (attempt["steering"], attempt["can_steer"]) == ("delivered", False)
+    facts = records.read_json(attempt_directory(run), "outcome.json")["facts"]
+    assert (facts["turns"], facts["cost_usd"]) == (5, 0.03)
+
+
+def test_a_message_that_comes_after_the_result_is_not_delivered_and_starts_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    leave = tmp_path / "leave"
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)],
+        linger_until=str(leave),
+    )
+    run = started_run(client, tmp_path, workflows)
+    # Claude Code has its result and closes stdin there; the stand-in lingers, so the Attempt runs.
+    until(lambda: [e for e in log(client, run["id"]) if e["kind"] == "turn_result"])
+    records.write_steering(attempt_directory(run), "late", "Too late")
+    until(lambda: [e for e in log(client, run["id"]) if e["kind"] == "steering_not_delivered"])
+
+    assert attempt_of(client, run["id"])["steering"] == "not_delivered"
+    leave.touch()
+    done = finished(client, run["id"])
+
+    # It never starts a Retry or anything else: the step simply completed.
+    assert done["state"] == "completed"
+    assert len(done["steps"][0]["attempts"]) == 1
+    assert len(stand_in_claude.calls(claude)) == 1
+    ended = done["steps"][0]["attempts"][0]
+    assert (ended["steering"], ended["can_steer"]) == ("not_delivered", False)
+    again = client.post(f"/api/runs/{run['id']}/steer", json={"text": "Again"})
+    assert again.status_code == 409

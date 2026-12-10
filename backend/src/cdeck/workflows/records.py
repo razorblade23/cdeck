@@ -149,6 +149,7 @@ STEERING_FILE = "steer-{id}.json"
 # `text`.
 STEERING_SENT = "steering_sent"
 STEERING_DELIVERED = "steering_delivered"
+STEERING_NOT_DELIVERED = "steering_not_delivered"
 
 
 def takes_steering(directory: Path) -> bool:
@@ -167,18 +168,20 @@ def write_steering(directory: Path, message_id: str, text: str) -> None:
     os.replace(temporary, path)
 
 
-def steering_state(directory: Path) -> str | None:
+def steering_state(directory: Path, ended: bool = False) -> str | None:
     """The state of the Attempt's latest Steering message: `pending` until the Agent's stream has
-    echoed it, then `delivered`; None where there is none. Worked out from the record: the files
-    cdeck wrote, and the events the supervisor added.
+    echoed it, then `delivered`, or `not_delivered` where the supervisor says it never was (or,
+    for an Attempt that `ended`, where nothing says so); None where there is none. Worked out
+    from the record: the files cdeck wrote, and the events the supervisor added.
     """
     files = list(directory.glob(STEERING_FILE.format(id="*")))
     if not files:
         return None
     latest = max(files, key=lambda file: (file.stat().st_mtime_ns, file.name))
     message_id = latest.name.removeprefix("steer-").removesuffix(".json")
-    delivered = any(
-        event.get("kind") == STEERING_DELIVERED and event.get("id") == message_id
-        for event in read_events(directory)
-    )
-    return "delivered" if delivered else "pending"
+    kinds = {e.get("kind") for e in read_events(directory) if e.get("id") == message_id}
+    if STEERING_DELIVERED in kinds:
+        return "delivered"
+    if STEERING_NOT_DELIVERED in kinds or ended:
+        return "not_delivered"
+    return "pending"

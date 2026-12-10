@@ -114,9 +114,10 @@ While an Agent step's current Attempt is Running, its fold has a composer, **Ste
 
 - The message shows in the log, in line with the Agent's text and tool calls, with its time. It is **Pending** until the Agent's own stream shows it went into the conversation, then **Delivered**. Writing it to the Agent isn't enough.
 - The composer goes while a message is Pending, and comes back once it is Delivered, so there is at most one Pending message at a time.
+- A message and the end of the step can cross. The step's supervisor closes the Agent's input at its first result that no written message is still waiting behind, and a message it hadn't written by then, or that comes later, is **Not delivered**: the log shows it so, and it never starts a Retry or anything else. A message written just as a turn ends starts one more turn, as in Claude Code: that turn's structured output replaces the earlier one, its cost and turns are counted in the Attempt, and the time and spend limits cover the whole Attempt.
 - There is no composer while the Run is Queued, Asking, At a Gate or At a Join, once the step has been cancelled, or where the step's supervisor can't take messages.
 
-A Steering message is a file in the Attempt's directory, as Cancel is, which the supervisor writes to the Agent; nothing is stored in the database. It is kept with the Attempt's log (`steering_sent` and `steering_delivered` events in `events.jsonl`).
+A Steering message is a file in the Attempt's directory, as Cancel is, which the supervisor writes to the Agent; nothing is stored in the database. It is kept with the Attempt's log (`steering_sent`, `steering_delivered` and `steering_not_delivered` events in `events.jsonl`). The supervisor is detached, so a message sent just before cdeck restarts still goes through.
 
 ## Gates and Answers
 

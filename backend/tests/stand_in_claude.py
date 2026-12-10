@@ -60,6 +60,8 @@ for round_ in scenario.get("steering", []):
     message = json.loads(sent)
     with open(os.path.join(here, "steering.jsonl"), "a") as f:
         f.write(json.dumps(message) + "\\n")
+    for line in round_.get("lines_before_echo", []):
+        print(line if isinstance(line, str) else json.dumps(line), flush=True)
     while round_.get("hold_echo_until") and not os.path.exists(round_["hold_echo_until"]):
         time.sleep(0.02)
     echo = {{"type": "user", "isReplay": True, "uuid": message["uuid"],

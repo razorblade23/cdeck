@@ -105,7 +105,7 @@ class AttemptRead(BaseModel):
     questions: str | None
     answer: str | None
     # Steering (ADR-0027): whether it may be sent a Steering message now, and the state of its
-    # latest one, `pending` or `delivered`, None where it has had none or has ended.
+    # latest one, `pending`, `delivered` or `not_delivered`, None where it has had none.
     can_steer: bool = False
     steering: str | None = None
 
@@ -312,9 +312,9 @@ class EventsRead(BaseModel):
 
 def _read_attempt(run: Run, step: Step, attempt: Attempt) -> AttemptRead:
     read = AttemptRead(**attempt.model_dump())
-    if attempt.state == "running":
-        read.can_steer = can_steer(run, step, attempt)
-        read.steering = records.steering_state(Path(attempt.directory))
+    directory = Path(attempt.directory)
+    read.can_steer = attempt.state == "running" and can_steer(run, step, attempt)
+    read.steering = records.steering_state(directory, ended=attempt.state != "running")
     return read
 
 

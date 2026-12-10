@@ -379,3 +379,158 @@ def test_a_steering_file_is_written_to_standard_input_and_is_delivered_when_the_
     assert kinds.index("user_message") < kinds.index("steering_delivered")
     assert all("at" in e for e in events)
     assert records.steering_state(directory) == "delivered"
+
+
+def steering_events(directory: Path) -> list[tuple[str, str, str]]:
+    return [
+        (e["kind"], e["id"], e["text"])
+        for e in records.read_events(directory)
+        if e["kind"].startswith("steering")
+    ]
+
+
+def start_steerable(directory: Path, script: str, **request: Any) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    records.write_request(
+        directory,
+        {
+            "limits": {"minutes": 1},
+            "argv": python(script),
+            "stdin": "prompt\n",
+            "close_stdin_on": "turn_result",
+            **request,
+        },
+    )
+    records.start_supervisor(directory, str(ADAPTER))
+
+
+def outcome_of(directory: Path, timeout: float = 30) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while (outcome := records.read_json(directory, "outcome.json")) is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+    return outcome
+
+
+def wait_for(check: Any, timeout: float = 30) -> None:
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline, "it did not happen"
+        time.sleep(0.02)
+
+
+def raw_has(directory: Path, text: str) -> bool:
+    path = directory / "raw.jsonl"
+    return path.exists() and text in path.read_text()
+
+
+RESULT_THEN_WAITS_FOR_EOF = (
+    "import sys, time\n"
+    "sys.stdin.readline()\n"  # the prompt
+    "print('RESULT', flush=True)\n"
+    "print('eof' if sys.stdin.read() == '' else 'data', flush=True)\n"
+    "time.sleep(1.5)\n"  # the Agent is slow to exit: the Attempt runs on after stdin is closed
+)
+
+
+def test_a_steering_file_that_appears_once_stdin_is_closed_is_not_delivered_and_starts_nothing(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    start_steerable(directory, RESULT_THEN_WAITS_FOR_EOF)
+    wait_for(lambda: raw_has(directory, "eof"))
+
+    records.write_steering(directory, "late", "Too late")
+
+    outcome = outcome_of(directory)
+    assert outcome["result"] == "succeeded"
+    assert steering_events(directory) == [("steering_not_delivered", "late", "Too late")]
+    assert all("at" in e for e in records.read_events(directory))
+    assert records.steering_state(directory) == "not_delivered"
+    assert (directory / "raw.jsonl").read_text() == "RESULT\neof\n"  # nothing was written
+
+
+def test_a_steering_file_written_while_cdeck_was_away_is_sent_once_the_supervisor_is_ready(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    # cdeck wrote it and stopped: the supervisor, detached, finds the file when it is ready.
+    records.write_steering(directory, "m1", "Use the helper")
+
+    start_steerable(directory, ECHOES_ONE_MESSAGE)
+
+    assert outcome_of(directory)["result"] == "succeeded"
+    assert steering_events(directory) == [
+        ("steering_sent", "m1", "Use the helper"),
+        ("steering_delivered", "m1", "Use the helper"),
+    ]
+
+
+TURN_ENDS_AS_THE_MESSAGE_ARRIVES = (
+    "import sys\n"
+    "sys.stdin.readline()\n"  # the prompt
+    "print('ready', flush=True)\n"
+    "message = sys.stdin.readline().split(' ', 2)\n"
+    "print('RESULT', flush=True)\n"  # the turn ends before the message is taken in
+    "print('ECHO', message[1], flush=True)\n"
+    "print('RESULT', flush=True)\n"  # the turn the message started
+    "print('eof' if sys.stdin.read() == '' else 'data', flush=True)\n"
+)
+
+
+def test_stdin_is_held_open_while_a_written_message_awaits_its_echo_and_closed_after(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    start_steerable(directory, TURN_ENDS_AS_THE_MESSAGE_ARRIVES)
+    wait_for(lambda: raw_has(directory, "ready"))
+    records.write_steering(directory, "m1", "Change course")
+
+    assert outcome_of(directory)["result"] == "succeeded"
+    kinds = [e["kind"] for e in records.read_events(directory)]
+    assert kinds.count("turn_result") == 2
+    assert steering_events(directory) == [
+        ("steering_sent", "m1", "Change course"),
+        ("steering_delivered", "m1", "Change course"),
+    ]
+    assert (directory / "raw.jsonl").read_text().splitlines()[-1] == "eof"
+
+
+EXITS_WITHOUT_ECHOING = (
+    "import sys\n"
+    "sys.stdin.readline()\n"
+    "print('ready', flush=True)\n"
+    "sys.stdin.readline()\n"  # takes the message, never echoes it
+    "print('RESULT', flush=True)\n"
+)
+
+
+def test_a_message_written_but_never_echoed_before_the_agent_ends_is_not_delivered(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    start_steerable(directory, EXITS_WITHOUT_ECHOING)
+    wait_for(lambda: raw_has(directory, "ready"))
+    records.write_steering(directory, "m1", "Unheard")
+
+    outcome_of(directory)
+
+    assert steering_events(directory) == [
+        ("steering_sent", "m1", "Unheard"),
+        ("steering_not_delivered", "m1", "Unheard"),
+    ]
+    assert records.steering_state(directory) == "not_delivered"
+
+
+def test_a_steering_file_is_not_delivered_where_stdin_closes_right_after_the_prompt(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    records.write_steering(directory, "m1", "No way in")
+
+    start_steerable(directory, "import sys; sys.stdin.read(); print('done')", close_stdin_on=None)
+
+    assert outcome_of(directory)["result"] == "succeeded"
+    assert steering_events(directory) == [("steering_not_delivered", "m1", "No way in")]

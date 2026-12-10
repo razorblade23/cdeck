@@ -15,7 +15,10 @@ to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`,
 - `steer-ID.json`: written by cdeck, `{"id", "text"}`, a Steering message for the Agent (ADR-0027).
   The supervisor writes the adapter's `message(text, id)` to the Agent's stdin and adds a
   `steering_sent` event; once the parser reports a `user_message` event with that `id` (the Agent
-  has taken it into its conversation) it adds `steering_delivered`. Both hold `id` and `text`.
+  has taken it into its conversation) it adds `steering_delivered`. A message it never wrote,
+  as stdin was closed by then, or that the Agent ended without echoing, gets
+  `steering_not_delivered` instead. All three hold `id` and `text`. Stdin is closed at the
+  first `turn_result` that no written message still awaits its echo behind.
 
 Formats only grow. A reader ignores the fields it doesn't know.
 
@@ -196,9 +199,16 @@ def run(directory: str, adapter_path: str) -> None:
                 events.write(json.dumps({"at": _now(), **event}) + "\n")
                 events.flush()
 
-        def close_stdin() -> None:
+        def close_stdin(only_if_idle: bool = False) -> None:
+            """Close stdin, for good. With `only_if_idle`, only if no written Steering message
+            still awaits its echo: checked under the lock that a message is written under, so that
+            one is either written before stdin closes or found closed.
+            """
             nonlocal stdin_closed
             with stdin_lock:
+                with lock:
+                    if only_if_idle and waiting:
+                        return
                 stdin_closed = True
                 with contextlib.suppress(OSError):
                     process.stdin.close()
@@ -214,15 +224,19 @@ def run(directory: str, adapter_path: str) -> None:
 
         handled: set[str] = set()
 
-        def send_steering() -> None:
+        def not_delivered(message_id: str, text: str) -> None:
+            record({"kind": "steering_not_delivered", "id": message_id, "text": text})
+
+        def send_steering(final: bool = False) -> None:
             """Write each Steering message cdeck left in the directory, oldest first, to the
-            Agent, once the prompt is in and while stdin is open.
+            Agent, once the prompt is in and while stdin is open. One found when stdin is closed
+            (or, with `final`, when the Agent has ended) was never written: it is Not delivered.
             """
-            if not takes_messages or not fed.is_set() or stdin_closed:
+            if not takes_messages or not (final or fed.is_set()):
                 return
             names = glob.glob(os.path.join(glob.escape(directory), "steer-*.json"))
             for name in sorted(names, key=lambda n: (os.stat(n).st_mtime_ns, n)):
-                if name in handled or stdin_closed:
+                if name in handled:
                     continue
                 handled.add(name)
                 try:
@@ -232,17 +246,24 @@ def run(directory: str, adapter_path: str) -> None:
                     line = adapter.message(text, message_id)
                 except Exception:  # a message that can't be read goes unsent
                     continue
-                with lock:
-                    waiting[message_id] = text
-                # Recorded before it is written, so that its echo never comes ahead of it.
-                record({"kind": "steering_sent", "id": message_id, "text": text})
-                try:
-                    with stdin_lock:
-                        process.stdin.write(line)
-                        process.stdin.flush()
-                except (OSError, ValueError):
-                    with lock:
-                        waiting.pop(message_id, None)
+                with stdin_lock:
+                    if stdin_closed or final:
+                        written = False
+                    else:
+                        with lock:
+                            waiting[message_id] = text
+                        # Recorded before it is written, so that its echo never comes ahead of it.
+                        record({"kind": "steering_sent", "id": message_id, "text": text})
+                        try:
+                            process.stdin.write(line)
+                            process.stdin.flush()
+                            written = True
+                        except (OSError, ValueError):
+                            with lock:
+                                waiting.pop(message_id, None)
+                            written = False
+                if not written:
+                    not_delivered(message_id, text)
 
         def read() -> None:
             for line in process.stdout:
@@ -263,8 +284,8 @@ def run(directory: str, adapter_path: str) -> None:
                         if text is not None:
                             record({"kind": "steering_delivered", "id": event["id"], "text": text})
                     # Stdin stays open while a message is yet to be echoed, which starts a turn.
-                    if close_on and event.get("kind") == close_on and not waiting:
-                        close_stdin()
+                    if close_on and event.get("kind") == close_on:
+                        close_stdin(only_if_idle=True)
 
         threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=read)]
         for thread in threads:
@@ -287,6 +308,13 @@ def run(directory: str, adapter_path: str) -> None:
         # Whatever the step started and left running ends with it.
         _signal_group(process, signal.SIGKILL)
         threads[1].join(timeout=5)
+        # What never went in, or went in and was never taken, is Not delivered.
+        send_steering(final=True)
+        with lock:
+            unheard = list(waiting.items())
+            waiting.clear()
+        for message_id, text in unheard:
+            not_delivered(message_id, text)
 
     exit_code = process.returncode
     _clean_up(spec)

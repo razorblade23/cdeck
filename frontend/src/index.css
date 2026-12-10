@@ -796,6 +796,11 @@ header:has(.phone-sessions-menu) {
   opacity: 0.7;
 }
 
+.run-log [data-kind='steering'][data-state='Not delivered'] {
+  opacity: 0.7;
+  text-decoration: line-through;
+}
+
 .run-log [data-kind='permission_denial'] {
   font-family: monospace;
   color: var(--warning);
