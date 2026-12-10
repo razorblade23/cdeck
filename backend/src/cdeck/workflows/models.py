@@ -83,8 +83,8 @@ class Run(SQLModel, table=True):
     # Of a Child Run: what the user is told if its Issue was edited after cdeck wrote it, found
     # when its first step began; None if it was not (ADR-0024).
     issue_edit_note: str | None = None
-    # The model chosen for the Run's Agent steps, one of the Launcher's `models`; None for the
-    # Default model.
+    # The model chosen at Dispatch for the Run's Agent steps, one of the Launcher's `models`, which
+    # beats a step's own `model:`; None leaves each step to its `model:`, or the Default model.
     model: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None

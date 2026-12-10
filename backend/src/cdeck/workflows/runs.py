@@ -340,7 +340,7 @@ class Runs:
         task_id: int,
         workflow_id: str,
         approved: approval.Approved | None,
-        model: str | None = None,
+        model: str | None,
     ) -> int:
         """Begin a Run of the Workflow on the Task, which the user approved by Dispatching it,
         and return its id. The Workflow file is read afresh, and so is the Task's Issue, which
