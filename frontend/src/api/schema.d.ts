@@ -1619,6 +1619,8 @@ export interface components {
             /** Parallel Sessions */
             parallel_sessions: boolean;
             track_workflows: components["schemas"]["TrackWorkflows"];
+            /** Track Pick Warning */
+            track_pick_warning: string | null;
             /**
              * Created At
              * Format: date-time

@@ -190,6 +190,7 @@ def update_project(
         for key in PICK_KEYS:
             if f"{key}_workflow" in changes:
                 setattr(project, f"{key}_workflow", changes[f"{key}_workflow"])
+                project.track_pick_warning = None  # the picks were looked at again
         if project.parallel_sessions and (
             not was_parallel or project.working_dir != old_working_dir
         ):
@@ -225,6 +226,35 @@ def check_picks(
                 f"{workflow_id!r} is not a valid Workflow that names {project.name}, "
                 f"so it can't be picked for {key}.",
             )
+
+
+def forget_picks_of(session: Session, file_id: str, now_called: str | None) -> None:
+    """A Workflow file was renamed (to `now_called`) or deleted (None) through the web: empty
+    every pick naming it, so none points at nothing, and leave a warning on each Project.
+    """
+    what = "was deleted" if now_called is None else f"was renamed to {now_called!r}"
+    for project in session.exec(select(Project).order_by(col(Project.id))):
+        cleared = [
+            "Triage" if key == "triage" else f"the {key} Track"
+            for key in PICK_KEYS
+            if getattr(project, f"{key}_workflow") == file_id
+        ]
+        if not cleared:
+            continue
+        for key in PICK_KEYS:
+            if getattr(project, f"{key}_workflow") == file_id:
+                setattr(project, f"{key}_workflow", None)
+        warning = (
+            f"The Workflow {file_id!r} {what}, so its pick for {', '.join(cleared)} was cleared."
+        )
+        project.track_pick_warning = (
+            warning
+            if project.track_pick_warning is None
+            else f"{project.track_pick_warning}\n{warning}"
+        )
+        project.updated_at = utcnow()
+        session.add(project)
+    session.commit()
 
 
 def _changes_working_dir(project: Project, changes: dict[str, Any]) -> bool:

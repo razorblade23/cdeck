@@ -39,6 +39,8 @@ class ProjectRead(BaseModel):
     archived: bool
     parallel_sessions: bool
     track_workflows: TrackWorkflows
+    # Why a pick was emptied (a Workflow file renamed or deleted); until the picks are next saved.
+    track_pick_warning: str | None
     created_at: datetime
     updated_at: datetime
 
