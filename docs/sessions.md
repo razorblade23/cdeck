@@ -45,7 +45,13 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves them. **Back to board** leaves the page.
+**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default model** and say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
+
+### Default model
+
+The **Default model** section comes first. Its list offers **Claude Code's own**, which leaves the choice to Claude Code and your own settings, then each model Claude Code offers: Opus, Sonnet and Haiku. A change is saved at once. The Default model is what a Task or a Workflow runs with when its model is left on **Default**, so wherever a model is chosen, **Default** says what it stands for, such as **Default (Opus)**, or **Default (Claude Code's own)** with none set. Those labels follow a change straight away.
+
+### Starter skills
 
 The page has a **Global** section and one for each Project that isn't archived, which you expand by its name. Each skill has a box to switch it on or off:
 

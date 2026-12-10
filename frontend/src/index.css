@@ -571,11 +571,11 @@ form.fits-phone,
 }
 
 /* The Columns of the phone layout: text and controls big enough to read and tap. */
-.phone-column :is(button, input, textarea) {
+.phone-column :is(button, input, textarea, select) {
   font-size: 1rem;
 }
 
-.phone-column :is(button, input:not([type='checkbox']), a, label) {
+.phone-column :is(button, input:not([type='checkbox']), select, a, label) {
   min-height: 2.75rem;
 }
 

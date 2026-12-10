@@ -1105,10 +1105,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Models
+         * @description The models each Agent offers, and the Default model.
+         */
+        get: operations["list_models_api_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/default-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Default Model */
+        put: operations["set_default_model_api_default_model_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgentModelsRead */
+        AgentModelsRead: {
+            /** Agent */
+            agent: string;
+            /** Models */
+            models: components["schemas"]["ModelRead"][];
+        };
         /**
          * ApprovalRead
          * @description What approved a Child Run: the user's Answer at a Gate of its Parent Run.
@@ -1249,6 +1293,11 @@ export interface components {
             comments: components["schemas"]["CommentRead"][];
             /** Hidden Count */
             hidden_count: number;
+        };
+        /** DefaultModelSet */
+        DefaultModelSet: {
+            /** Model */
+            model: string | null;
         };
         /**
          * DelegationRead
@@ -1433,6 +1482,20 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             usage: components["schemas"]["UsageRead"] | null;
+        };
+        /** ModelRead */
+        ModelRead: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** ModelsRead */
+        ModelsRead: {
+            /** Default Model */
+            default_model: string | null;
+            /** Agents */
+            agents: components["schemas"]["AgentModelsRead"][];
         };
         /** NowTaskRead */
         NowTaskRead: {
@@ -4310,6 +4373,57 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_models_api_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelsRead"];
+                };
+            };
+        };
+    };
+    set_default_model_api_default_model_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefaultModelSet"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

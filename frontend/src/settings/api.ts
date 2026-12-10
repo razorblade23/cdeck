@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
+import { MODELS_KEY } from '../tasks/api'
 
 export type Skill = components['schemas']['SkillRead']
 export type StarterSkill = components['schemas']['StarterSkillRead']
 export type StarterSkillSet = components['schemas']['StarterSkillSet']
+export type DefaultModelSet = components['schemas']['DefaultModelSet']
 
 export const SKILL_LISTING_KEY = 'skill-listing'
 const STARTER_SKILLS_KEY = ['starter-skills']
@@ -59,5 +61,15 @@ export function useSetStarterSkill() {
   return useMutation({
     mutationFn: (body: StarterSkillSet) => apiPut<void>('/starter-skills', body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: STARTER_SKILLS_KEY }),
+  })
+}
+
+/** Sets the global Default model, or with null clears it. The pickers' Default labels follow. */
+export function useSetDefaultModel() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (model: string | null) =>
+      apiPut<void>('/default-model', { model } satisfies DefaultModelSet),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: MODELS_KEY }),
   })
 }
