@@ -275,6 +275,14 @@ export type LogLine = {
 export const steeringComposer = (attempt: { can_steer: boolean; steering?: string | null }) =>
   attempt.can_steer && attempt.steering !== 'pending'
 
+/** Whether a running Attempt of the Run has a Steering message Pending, which is worth watching. */
+export const steeringPending = (run: {
+  steps: { attempts: { state: string; steering?: string | null }[] }[]
+}) =>
+  run.steps.some((step) =>
+    step.attempts.some((a) => a.state === 'running' && a.steering === 'pending'),
+  )
+
 /** The most characters a Steering message may have, as the backend allows. */
 export const STEERING_LIMIT = 2000
 
@@ -301,6 +309,7 @@ const localTime = (utc: string) => new Date(utc).toLocaleTimeString()
 export function logLines(
   events: { [key: string]: unknown }[],
   formatTime: (utc: string) => string = localTime,
+  ended = false,
 ): LogLine[] {
   const ids = (kind: string) =>
     new Set(events.flatMap((e) => (e.kind === kind ? [String(e.id)] : [])))
@@ -312,7 +321,12 @@ export function logLines(
     const never = event.kind === 'steering_not_delivered' && !sent.has(String(event.id))
     if (event.kind === 'steering_sent' || never) {
       const id = String(event.id)
-      const state = delivered.has(id) ? 'Delivered' : notDelivered.has(id) ? 'Not delivered' : 'Pending'
+      // On an Attempt that has ended nothing is Pending, as the backend's `steering_state` has it.
+      const state = delivered.has(id)
+        ? 'Delivered'
+        : notDelivered.has(id) || ended
+          ? 'Not delivered'
+          : 'Pending'
       return [
         {
           kind: 'steering',

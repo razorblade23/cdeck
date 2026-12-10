@@ -313,7 +313,7 @@ class EventsRead(BaseModel):
 def _read_attempt(run: Run, step: Step, attempt: Attempt) -> AttemptRead:
     read = AttemptRead(**attempt.model_dump())
     directory = Path(attempt.directory)
-    read.can_steer = attempt.state == "running" and can_steer(run, step, attempt)
+    read.can_steer = can_steer(run, step, attempt)
     read.steering = records.steering_state(directory, ended=attempt.state != "running")
     return read
 
@@ -446,6 +446,7 @@ def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
 
 
 class SteeringMessage(BaseModel):
+    attempt_id: int  # the Attempt the sender saw running, which the message is for
     text: str
 
 
@@ -454,7 +455,7 @@ def steer_run(run_id: int, body: SteeringMessage, session: SessionDep, runs: Run
     """Send the Run's running Agent step a Steering message, which it reads once its current tool
     call finishes. Nothing is stored but a file in the Attempt's directory.
     """
-    runs.steer(session, run_id, body.text)
+    runs.steer(session, run_id, body.attempt_id, body.text)
     return read_run(session, _get_run(session, run_id))
 
 

@@ -2,13 +2,14 @@
 files cdeck reads, starting the supervisor and telling whether it still lives.
 """
 
+import contextlib
 import json
 import os
 import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from cdeck import data_dir
 from cdeck.agents import supervisor
@@ -170,17 +171,30 @@ def write_steering(directory: Path, message_id: str, text: str) -> None:
     os.replace(temporary, path)
 
 
+def _steering_files(directory: Path) -> list[Path]:
+    """The Steering message files of an Attempt, oldest first."""
+    found = []
+    for file in directory.glob(STEERING_FILE.format(id="*")):
+        with contextlib.suppress(OSError):  # one that vanished since the glob is not there
+            found.append(((file.stat().st_mtime_ns, file.name), file))
+    return [file for _, file in sorted(found, key=lambda item: item[0])]
+
+
+def _steering_id(file: Path) -> str:
+    prefix, suffix = STEERING_FILE.split("{id}")
+    return file.name.removeprefix(prefix).removesuffix(suffix)
+
+
 def steering_state(directory: Path, ended: bool = False) -> str | None:
     """The state of the Attempt's latest Steering message: `pending` until the Agent's stream has
     echoed it, then `delivered`, or `not_delivered` where the supervisor says it never was (or,
     for an Attempt that `ended`, where nothing says so); None where there is none. Worked out
     from the record: the files cdeck wrote, and the events the supervisor added.
     """
-    files = list(directory.glob(STEERING_FILE.format(id="*")))
+    files = _steering_files(directory)
     if not files:
         return None
-    latest = max(files, key=lambda file: (file.stat().st_mtime_ns, file.name))
-    message_id = latest.name.removeprefix("steer-").removesuffix(".json")
+    message_id = _steering_id(files[-1])
     kinds = {e.get("kind") for e in read_events(directory) if e.get("id") == message_id}
     if STEERING_DELIVERED in kinds:
         return "delivered"
@@ -189,17 +203,22 @@ def steering_state(directory: Path, ended: bool = False) -> str | None:
     return "pending"
 
 
-def steering_messages(directory: Path) -> list[tuple[str, bool]]:
+class CarriedMessage(NamedTuple):
+    """A Steering message of an earlier Attempt, as the next one is told of it."""
+
+    text: str
+    delivered: bool
+
+
+def steering_messages(directory: Path) -> list[CarriedMessage]:
     """The text of each Steering message of an Attempt that has ended, oldest first, and whether
     it was Delivered: one that no `steering_delivered` event has the id of was not.
     """
     delivered = {e.get("id") for e in read_events(directory) if e.get("kind") == STEERING_DELIVERED}
     found = []
-    for file in directory.glob(STEERING_FILE.format(id="*")):
+    for file in _steering_files(directory):
         message = read_json(directory, file.name)
         if message is not None:
-            found.append(((file.stat().st_mtime_ns, file.name), message))
-    return [
-        (str(message.get("text", "")), message.get("id") in delivered)
-        for _, message in sorted(found, key=lambda item: item[0])
-    ]
+            text = str(message.get("text", ""))
+            found.append(CarriedMessage(text, message.get("id") in delivered))
+    return found

@@ -528,16 +528,14 @@ def test_the_cost_of_an_attempt_is_its_last_total_which_cumulates_across_turns()
     assert judged(INIT, GOOD, INIT, second)["facts"]["cost_usd"] == 0.4
 
 
-def test_a_later_result_without_structured_output_keeps_the_earlier_one_but_judges_the_last() -> (
-    None
-):
+def test_a_later_result_without_structured_output_fails_never_using_an_earlier_one() -> None:
     plain = {**GOOD, "result": "ok"}
     del plain["structured_output"]
 
     outcome = judged(INIT, GOOD, INIT, plain)
 
-    assert outcome["result"] == "succeeded"
-    assert outcome["facts"]["structured_output"] == {"outcome": "x"}
+    assert (outcome["result"], outcome["reason"]) == ("failed", "no_structured_output")
+    assert outcome["facts"]["structured_output"] is None
     assert outcome["facts"]["final_text"] == "ok"
 
 

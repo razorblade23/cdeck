@@ -18,7 +18,8 @@ to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`,
   has taken it into its conversation) it adds `steering_delivered`. A message it never wrote,
   as stdin was closed by then, or that the Agent ended without echoing, gets
   `steering_not_delivered` instead. All three hold `id` and `text`. Stdin is closed at the
-  first `turn_result` that no written message still awaits its echo behind.
+  first `turn_result` that no written message still awaits its echo behind, or at once at a line
+  the parser can't read, which may have been either: what awaited its echo then is Not delivered.
 
 Formats only grow. A reader ignores the fields it doesn't know.
 
@@ -235,7 +236,14 @@ def run(directory: str, adapter_path: str) -> None:
             if not takes_messages or not (final or fed.is_set()):
                 return
             names = glob.glob(os.path.join(glob.escape(directory), "steer-*.json"))
-            for name in sorted(names, key=lambda n: (os.stat(n).st_mtime_ns, n)):
+
+            def age(name: str) -> tuple[int, str]:
+                try:
+                    return os.stat(name).st_mtime_ns, name
+                except OSError:  # gone since the glob
+                    return -1, name
+
+            for name in sorted(names, key=age):
                 if name in handled:
                     continue
                 handled.add(name)
@@ -273,6 +281,14 @@ def run(directory: str, adapter_path: str) -> None:
                     found = adapter.parse(line, request)
                 except Exception as error:  # one line must not end the step
                     found = [{"kind": "note", "text": f"A line could not be read: {error}"}]
+                    # What the line held is lost, maybe the end of a turn or the echo of a
+                    # message, so waiting for either could hang the step: end the input now.
+                    close_stdin()
+                    with lock:
+                        unheard = list(waiting.items())
+                        waiting.clear()
+                    for message_id, text in unheard:
+                        not_delivered(message_id, text)
                 for event in found:
                     record(event)
                     if event.get("stop"):

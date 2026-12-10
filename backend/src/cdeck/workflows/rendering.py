@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from cdeck.workflows.files import REFERENCE
+from cdeck.workflows.records import CarriedMessage
 
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
@@ -56,7 +57,7 @@ def rounds_text(rounds: list[tuple[str, str]]) -> str:
     return "\n\n" + "\n\n".join(parts)
 
 
-def steering_text(messages: list[tuple[str, bool]]) -> str:
+def steering_text(messages: list[CarriedMessage]) -> str:
     """What follows the rounds of a step that was Steered in an earlier Attempt: each Steering
     message, oldest first, marked delivered or not. Nothing where there were none.
     """

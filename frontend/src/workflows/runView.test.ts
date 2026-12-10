@@ -16,6 +16,7 @@ import {
   cardRunLine,
   describeEvent,
   logLines,
+  steeringPending,
   steeringComposer,
   steeringProblem,
   STEERING_LIMIT,
@@ -830,4 +831,32 @@ test('a Steering message the step ended without taking in shows as Not delivered
 
 test('the composer does not show on an Attempt whose latest message was Not delivered', () => {
   assert.equal(steeringComposer({ can_steer: false, steering: 'not_delivered' }), false)
+})
+
+test('on an Attempt that has ended, a message with no closing event shows as Not delivered', () => {
+  const sent = { kind: 'steering_sent', id: 'a', text: 'Use the helper', at: '2026-01-01T00:00:01Z' }
+  const time = () => 'then'
+
+  assert.equal(logLines([sent], time)[0].state, 'Pending')
+  assert.equal(logLines([sent], time, true)[0].state, 'Not delivered')
+})
+
+test('a message the Agent took in stays Delivered on an Attempt that has ended', () => {
+  const events = [
+    { kind: 'steering_sent', id: 'a', text: 'Hi', at: '2026-01-01T00:00:01Z' },
+    { kind: 'steering_delivered', id: 'a', text: 'Hi', at: '2026-01-01T00:00:02Z' },
+  ]
+
+  assert.equal(logLines(events, () => '', true)[0].state, 'Delivered')
+})
+
+test('the drawer reads quickly only while a running Attempt has a Pending message', () => {
+  const run = (state: string, steering: string | null) => ({
+    steps: [{ attempts: [{ state, steering }] }],
+  })
+
+  assert.equal(steeringPending(run('running', 'pending')), true)
+  assert.equal(steeringPending(run('running', 'delivered')), false)
+  assert.equal(steeringPending(run('running', null)), false)
+  assert.equal(steeringPending(run('failed', 'pending')), false)
 })

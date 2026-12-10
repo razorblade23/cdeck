@@ -1992,6 +1992,8 @@ export interface components {
         };
         /** SteeringMessage */
         SteeringMessage: {
+            /** Attempt Id */
+            attempt_id: number;
             /** Text */
             text: string;
         };

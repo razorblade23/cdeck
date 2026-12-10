@@ -600,10 +600,11 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const steer = useSteer(runId)
   const [message, setMessage] = useState('')
   const [open, setOpen] = useState(attempt.state === 'running')
-  const log = useAttemptLog(runId, attempt.id, open)
+  const watching = attempt.state === 'running' && attempt.steering === 'pending'
+  const log = useAttemptLog(runId, attempt.id, open, watching)
   const figures = attemptFigures(attempt)
   const round = attemptRound(attempt)
-  const lines = logLines(log.data?.events ?? [])
+  const lines = logLines(log.data?.events ?? [], undefined, attempt.state !== 'running')
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
@@ -669,7 +670,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
           onSubmit={(e) => {
             e.preventDefault()
             const text = message.trim()
-            if (text && !steeringProblem(text)) steer.mutate(text, { onSuccess: () => setMessage('') })
+            if (text && !steeringProblem(text)) steer.mutate({ attemptId: attempt.id, text }, { onSuccess: () => setMessage('') })
           }}
         >
           <label className="run-limit">

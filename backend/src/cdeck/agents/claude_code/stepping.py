@@ -145,7 +145,7 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "argv": argv,
         "cwd": cwd,
         "env": _environment(temporary, grants),
-        "stdin": _user_message(request["prompt"]),  # not an argument, which others could read
+        "stdin": message(request["prompt"]),  # not an argument, which others could read
         "close_stdin_on": "turn_result",  # stdin stays open until the first turn has its result
         "gentle_signal": "SIGINT",  # which still has Claude Code report what it cost
         "gentle_seconds": GENTLE_SECONDS,
@@ -158,24 +158,19 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
     }
 
 
-def _user_message(text: str, message_id: str | None = None) -> str:
+def message(text: str, message_id: str | None = None) -> str:
     """One line of Claude Code's stream-json input: a user message with an id of its own, which
-    is echoed back (`--replay-user-messages`) once it goes into the conversation.
+    is echoed back (`--replay-user-messages`, see `parse`) once it goes into the conversation. The
+    prompt is one, with an id made here; the supervisor writes a Steering message as one, under
+    the id cdeck gave it.
     """
-    message = {
+    line = {
         "type": "user",
         "message": {"role": "user", "content": text},
         "parent_tool_use_id": None,
         "uuid": message_id or str(uuid4()),
     }
-    return json.dumps(message) + "\n"
-
-
-def message(text: str, message_id: str) -> str:
-    """What the supervisor writes to stdin for a Steering message: a user message under the id
-    cdeck gave it, which Claude Code echoes (see `parse`) once it is in the conversation.
-    """
-    return _user_message(text, message_id)
+    return json.dumps(line) + "\n"
 
 
 def _environment(temporary: str, grants: dict[str, Any]) -> dict[str, str]:
@@ -538,6 +533,11 @@ def judge(
 
 
 def _sum_tokens(results: list[dict[str, Any]]) -> dict[str, int] | None:
+    """The tokens of the Attempt: those of each turn's result, added up. Unlike `total_cost_usd`,
+    a result's `usage` is of its own turn (measured on 2.1.341 and 2.1.345 with two messages on
+    one open stdin: the second result held `input_tokens` 2 and `output_tokens` 77, the size of
+    its own reply alone, where a running total would have held 4 and 80 or more).
+    """
     total: Counter[str] = Counter()
     found = False
     for result in results:
@@ -552,7 +552,6 @@ def _facts(
     results: list[dict[str, Any]], init: dict[str, Any] | None, limit_events: list[dict[str, Any]]
 ) -> dict[str, Any]:
     result = results[-1] if results else {}
-    structured = [r["structured_output"] for r in results if r.get("structured_output") is not None]
     durations = [r["duration_ms"] for r in results if isinstance(r.get("duration_ms"), int | float)]
     turns = [r["num_turns"] for r in results if isinstance(r.get("num_turns"), int | float)]
     denials = [
@@ -566,7 +565,9 @@ def _facts(
     ]
     return {
         "conversation_id": result.get("session_id") or (init or {}).get("session_id"),
-        "structured_output": structured[-1] if structured else None,
+        # The last turn's alone, as a single-turn step's is: a turn without one fails the
+        # Attempt, and an earlier turn's is never taken in its place (ADR-0027).
+        "structured_output": result.get("structured_output"),
         "final_text": result.get("result") if isinstance(result.get("result"), str) else None,
         "turns": sum(turns) if turns else None,
         "duration_ms": sum(durations) if durations else None,

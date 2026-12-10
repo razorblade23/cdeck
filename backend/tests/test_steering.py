@@ -5,6 +5,7 @@ stand-in `claude`, over the Runs API.
 import json
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -41,8 +42,15 @@ def attempt_of(client: TestClient, run_id: int) -> dict:
     return get_run(client, run_id)["steps"][0]["attempts"][0]
 
 
+def steer_request(client: TestClient, run_id: int, text: str, attempt_id: int | None = None) -> Any:
+    """Post a Steering message to the Attempt the drawer would name: the first, unless told."""
+    if attempt_id is None:
+        attempt_id = attempt_of(client, run_id)["id"]
+    return client.post(f"/api/runs/{run_id}/steer", json={"text": text, "attempt_id": attempt_id})
+
+
 def steer(client: TestClient, run_id: int, text: str) -> dict:
-    response = client.post(f"/api/runs/{run_id}/steer", json={"text": text})
+    response = steer_request(client, run_id, text)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -223,7 +231,7 @@ def test_a_message_that_comes_after_the_result_is_not_delivered_and_starts_nothi
     assert len(stand_in_claude.calls(claude)) == 1
     ended = done["steps"][0]["attempts"][0]
     assert (ended["steering"], ended["can_steer"]) == ("not_delivered", False)
-    again = client.post(f"/api/runs/{run['id']}/steer", json={"text": "Again"})
+    again = steer_request(client, run["id"], "Again")
     assert again.status_code == 409
 
 
@@ -232,7 +240,7 @@ def test_a_message_that_comes_after_the_result_is_not_delivered_and_starts_nothi
 
 def refused(client: TestClient, run: dict, text: str, reason: str, status: int = 409) -> None:
     before = log(client, run["id"])
-    response = client.post(f"/api/runs/{run['id']}/steer", json={"text": text})
+    response = steer_request(client, run["id"], text)
     assert response.status_code == status, response.text
     assert response.json()["reason"] == reason
     assert response.json()["message"]
@@ -290,7 +298,7 @@ def test_a_second_message_is_refused_while_the_first_is_pending(
     steer(client, run["id"], "First")
     until(lambda: attempt_of(client, run["id"])["steering"] == "pending")
 
-    response = client.post(f"/api/runs/{run['id']}/steer", json={"text": "Second"})
+    response = steer_request(client, run["id"], "Second")
 
     assert response.status_code == 409
     assert response.json()["reason"] == "steering_pending"
@@ -339,10 +347,59 @@ def test_a_run_with_no_running_step_refuses_a_steering_message(
     run = started_run(client, tmp_path, workflows)
     finished(client, run["id"])
 
-    response = client.post(f"/api/runs/{run['id']}/steer", json={"text": "Late"})
+    response = steer_request(client, run["id"], "Late")
 
     assert response.status_code == 409
     assert response.json()["reason"] == "not_steerable"
+
+
+def test_a_message_naming_another_attempt_than_the_running_one_is_refused(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+    running = attempt_of(client, run["id"])["id"]
+
+    response = steer_request(client, run["id"], "Hello", attempt_id=running + 1000)
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "attempt_superseded"
+    assert not list(attempt_directory(run).glob("steer-*"))
+
+
+def test_a_steering_message_tells_open_pages_of_the_change(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+    told: list[int] = []
+    monkeypatch.setattr(client.app.state.runs, "_changed", lambda: told.append(1))
+
+    steer(client, run["id"], "Hello")
+
+    assert told == [1]
+
+
+@pytest.mark.file_database
+def test_messages_sent_at_once_to_one_attempt_write_one_file_and_the_rest_are_refused(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+    attempt_id = attempt_of(client, run["id"])["id"]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        responses = list(
+            pool.map(
+                lambda n: steer_request(client, run["id"], f"Message {n}", attempt_id),
+                range(8),
+            )
+        )
+
+    assert sorted(r.status_code for r in responses) == [200] + [409] * 7
+    assert {r.json()["reason"] for r in responses if r.status_code == 409} == {"steering_pending"}
+    assert len(list(attempt_directory(run).glob("steer-*.json"))) == 1
 
 
 # --- Later Attempts carry Steering messages over (ADR-0027) -----------------------------------

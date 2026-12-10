@@ -534,3 +534,52 @@ def test_a_steering_file_is_not_delivered_where_stdin_closes_right_after_the_pro
 
     assert outcome_of(directory)["result"] == "succeeded"
     assert steering_events(directory) == [("steering_not_delivered", "m1", "No way in")]
+
+
+UNREADABLE_LINE_THEN_WAITS_FOR_EOF = (
+    "import sys\n"
+    "sys.stdin.readline()\n"
+    "print('ready', flush=True)\n"
+    "sys.stdin.readline()\n"  # takes the message
+    "print('unreadable', flush=True)\n"  # the parser can't read what would have been its echo
+    "print('eof' if sys.stdin.read() == '' else 'data', flush=True)\n"  # hangs unless stdin closes
+)
+
+
+def test_a_line_that_cannot_be_read_closes_stdin_and_ends_what_awaited_its_echo_not_delivered(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    start_steerable(directory, UNREADABLE_LINE_THEN_WAITS_FOR_EOF)
+    wait_for(lambda: raw_has(directory, "ready"))
+    records.write_steering(directory, "m1", "Unheard")
+
+    outcome = outcome_of(directory, timeout=15)
+
+    assert outcome["result"] == "succeeded"
+    assert steering_events(directory) == [
+        ("steering_sent", "m1", "Unheard"),
+        ("steering_not_delivered", "m1", "Unheard"),
+    ]
+    assert (directory / "raw.jsonl").read_text().splitlines()[-1] == "eof"
+
+
+def test_a_steering_file_that_vanishes_while_the_directory_is_scanned_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    records.write_steering(directory, "m1", "Gone")
+    records.write_request(directory, {"limits": {"minutes": 1}, "argv": python("print('x')")})
+    real_stat = os.stat
+
+    def stat(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if str(path).endswith("steer-m1.json"):
+            raise FileNotFoundError(path)
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat)
+
+    supervisor.run(str(directory), str(ADAPTER))  # in this process, to reach its os.stat
+
+    assert records.read_json(directory, "outcome.json") is not None
