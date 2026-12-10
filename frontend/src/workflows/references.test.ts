@@ -14,7 +14,7 @@ import {
 import type { Path } from './stepTree'
 
 const triage = readFileSync(
-  new URL('../../../docs/workflows/triage.yaml', import.meta.url),
+  new URL('./fixtures/pipeline.yaml', import.meta.url),
   'utf8',
 )
 

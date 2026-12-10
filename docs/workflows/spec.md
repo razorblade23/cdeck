@@ -127,7 +127,7 @@ ask: { when: { outcome: [needs_info] }, questions: comment }
 
 ### Tracks (ADR-0026)
 
-Partly built ([#361](https://github.com/razorblade23/cdeck/issues/361)): a Track change by a Run works, including the Gate for moving up. See [Tracks](tracks.md) for using them.
+See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for the reference file of each Track.
 
 - A Task's Track is `trivial`, `small`, `large` or `human`, or none (untriaged). The first three are ordered, up towards `large`. A Project picks one Workflow for Triage and one each for `trivial`, `small` and `large`, stored in cdeck. `human` has none.
 - An Agent step may declare `track: { when: { outcome: [routed, escalate] }, value: track, reason: reason }`. All three keys are required. `when` has the shape of `fails_on`. `value` names a required `enum` field of the `output` whose values are all Track names, and `reason` a required text field. Anything else makes the file invalid.

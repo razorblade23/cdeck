@@ -5,10 +5,6 @@ each Project picks the Workflow that every Track runs. Decisions and their reaso
 [ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md). Terms are
 those of `GLOSSARY.md`.
 
-> Partly built: [#361](https://github.com/razorblade23/cdeck/issues/361). Triage setting the Track,
-> handing over and the Gate for moving up work; the reference files in this folder still have the
-> shape described in [Example Workflows](README.md).
-
 ## The Tracks
 
 | Track | Meant for | Workflow |
@@ -107,15 +103,16 @@ begin, as the file may have changed since it was saved. `▷ Run` is refused, se
 
 ## The reference Workflows
 
-Once Tracks are built, the reference files are reshaped to fit them:
+The reference files in this folder have one Workflow per Track, described in
+[Example Workflows](README.md):
 
-- `triage.yaml`: `/triage` only. It sets the Track on a routing outcome, and handles `needs_info`,
-  `wontfix` and `blocked` as it does now.
+- `triage.yaml`: `/triage` only. It sets the Track on its `routed` outcome, and handles `needs_info`,
+  `wontfix` and `blocked`.
 - `trivial.yaml`: `/implement` at once, with no Gate.
-- `small.yaml`: a brief, a Gate on posting it, then `/implement`. This is today's
-  `ready_for_agent` branch.
+- `small.yaml`: a brief, a Gate on posting it, then `/implement`.
 - `breakdown.yaml`, picked for `large`: the spec, the plan Gate, Sub-issues, Child Runs, the Join
   and the review, without the triage part.
-- `implement.yaml`: unchanged, as the Child Runs' Workflow. It declares no `track:`.
+- `implement.yaml`: the Child Runs' Workflow. It declares no `track:`.
 
-The `implement`, `spec` and `review` steps of the Track Workflows gain an `escalate` outcome.
+The `implement`, `spec` and `review` steps of the Track Workflows have an `escalate` outcome, wired
+to `track:`.
