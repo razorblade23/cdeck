@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
@@ -246,6 +247,21 @@ def last_attempt(db: Session, step_id: int) -> Attempt | None:
     """The newest Attempt of a Step, or None where it has had none."""
     query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number).desc())
     return db.exec(query).first()
+
+
+def can_steer(run: Run, step: Step, attempt: Attempt) -> bool:
+    """Whether the Attempt may be sent a Steering message (ADR-0027): it runs, in an Agent step of
+    a Run that runs, its supervisor takes Steering messages, and it has not been told to stop.
+    """
+    directory = Path(attempt.directory)
+    return (
+        step.type == "agent"
+        and run.state == "running"
+        and step.state == "running"
+        and attempt.state == "running"
+        and not (directory / "cancel").exists()
+        and records.takes_steering(directory)
+    )
 
 
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
@@ -580,6 +596,21 @@ class Runs:
         cancelling.cancel_run(db, run, cancelling.USER)
         db.commit()
         self._changed()
+
+    # --- Steer ---------------------------------------------------------------------------
+
+    def steer(self, db: Session, run_id: int, text: str) -> None:
+        """Hand the Run's running Agent step a Steering message, as a file in the Attempt's
+        directory for its supervisor (ADR-0027). It changes nothing in the database.
+        """
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        attempt = self._running_attempt(db, run_id)
+        step = db.get(Step, attempt.step_id) if attempt else None
+        if attempt is None or step is None or not can_steer(run, step, attempt):
+            raise RuleViolation("not_steerable", "The Run has no running Agent step to steer.")
+        records.write_steering(Path(attempt.directory), str(uuid4()), text)
 
     # --- Retry ---------------------------------------------------------------------------
 

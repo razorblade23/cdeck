@@ -8,6 +8,7 @@ import {
   replyToAsking,
   resumeAttempt,
   retryRun,
+  steerRun,
 } from './runRequests'
 import type { components } from '../api/schema'
 
@@ -234,6 +235,18 @@ export function useRunIssue(runId: number, enabled: boolean) {
     staleTime: 'static',
     gcTime: 0,
     retry: false,
+  })
+}
+
+/**
+ * Send a running Agent step a Steering message. The Run is read afresh whatever the answer, as
+ * the step may have ended.
+ */
+export function useSteer(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (text: string) => steerRun(runId, text),
+    onSettled: () => queryClient.invalidateQueries(),
   })
 }
 

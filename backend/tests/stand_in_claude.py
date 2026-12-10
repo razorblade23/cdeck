@@ -50,6 +50,23 @@ for name, text in scenario.get("write_files", {{}}).items():
 for line in scenario.get("lines", []):
     print(line if isinstance(line, str) else json.dumps(line), flush=True)
     time.sleep(scenario.get("pause", 0))
+# Each round of `steering` waits for one more user message on stdin, notes it in steering.jsonl,
+# waits for `hold_echo_until` to exist, echoes it as Claude Code does with --replay-user-messages,
+# and prints the round's `lines`.
+for round_ in scenario.get("steering", []):
+    sent = sys.stdin.readline()
+    if not sent:
+        break
+    message = json.loads(sent)
+    with open(os.path.join(here, "steering.jsonl"), "a") as f:
+        f.write(json.dumps(message) + "\\n")
+    while round_.get("hold_echo_until") and not os.path.exists(round_["hold_echo_until"]):
+        time.sleep(0.02)
+    echo = {{"type": "user", "isReplay": True, "uuid": message["uuid"],
+             "message": message["message"], "session_id": "s"}}
+    print(json.dumps(echo), flush=True)
+    for line in round_.get("lines", []):
+        print(line if isinstance(line, str) else json.dumps(line), flush=True)
 for name in scenario.get("leave_files_after_lines", []):
     open(name, "w").close()
 while scenario.get("linger_until") and not os.path.exists(scenario["linger_until"]):
@@ -110,6 +127,12 @@ def result(structured: dict | None = None, **more: Any) -> dict[str, Any]:
 def tool_use(name: str, tool_input: dict[str, Any], tool_id: str = "t1") -> dict[str, Any]:
     block = {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}
     return {"type": "assistant", "message": {"content": [block]}}
+
+
+def steering_received(directory: Path) -> list[dict[str, Any]]:
+    """The user messages the stand-in read after the prompt, as `steering` rounds asked for."""
+    path = directory / "steering.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
 def in_path(directory: Path) -> str:

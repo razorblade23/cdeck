@@ -330,3 +330,52 @@ def test_the_supervisor_knows_no_agent_and_imports_only_the_standard_library() -
     }
     assert imported <= set(sys.stdlib_module_names)
     assert "claude" not in Path(supervisor.__file__).read_text().lower()
+
+
+ECHOES_ONE_MESSAGE = (
+    "import sys\n"
+    "sys.stdin.readline()\n"  # the prompt
+    "print('ready', flush=True)\n"
+    "message = sys.stdin.readline().split(' ', 2)\n"  # MSG <id> <text>
+    "print('ECHO', message[1], flush=True)\n"
+    "print('RESULT', flush=True)\n"
+)
+
+
+def test_a_steering_file_is_written_to_standard_input_and_is_delivered_when_the_agent_echoes_it(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    records.write_request(
+        directory,
+        {
+            "limits": {"minutes": 1},
+            "argv": python(ECHOES_ONE_MESSAGE),
+            "stdin": "prompt\n",
+            "close_stdin_on": "turn_result",
+        },
+    )
+    records.start_supervisor(directory, str(ADAPTER))
+    deadline = time.monotonic() + 30
+    while not records.takes_steering(directory):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+    records.write_steering(directory, "m1", "Use the helper")
+
+    while (outcome := records.read_json(directory, "outcome.json")) is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+    assert outcome["result"] == "succeeded"
+    events = records.read_events(directory)
+    steering = [(e["kind"], e["id"], e["text"]) for e in events if e["kind"].startswith("steering")]
+    assert steering == [
+        ("steering_sent", "m1", "Use the helper"),
+        ("steering_delivered", "m1", "Use the helper"),
+    ]
+    kinds = [e["kind"] for e in events]
+    assert kinds.index("steering_sent") < kinds.index("user_message")
+    assert kinds.index("user_message") < kinds.index("steering_delivered")
+    assert all("at" in e for e in events)
+    assert records.steering_state(directory) == "delivered"

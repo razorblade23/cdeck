@@ -260,7 +260,49 @@ export function planLimitLines(
     : []
 }
 
-export type LogLine = { kind: string; text: string }
+export type LogLine = {
+  kind: string
+  text: string
+  /** Of a Steering message: when it was sent, and whether it is `Pending` or `Delivered`. */
+  time?: string
+  state?: 'Pending' | 'Delivered'
+}
+
+/**
+ * Whether the Run drawer shows a composer on an Attempt: it can be steered, and the latest
+ * Steering message is not still Pending, as only one may be.
+ */
+export const steeringComposer = (attempt: { can_steer: boolean; steering?: string | null }) =>
+  attempt.can_steer && attempt.steering !== 'pending'
+
+const localTime = (utc: string) => new Date(utc).toLocaleTimeString()
+
+/**
+ * The lines of an Attempt's log, oldest first. Each Steering message is one line, with its time,
+ * Pending until the event that says the Agent took it in; the other events as `describeEvent`.
+ */
+export function logLines(
+  events: { [key: string]: unknown }[],
+  formatTime: (utc: string) => string = localTime,
+): LogLine[] {
+  const delivered = new Set(
+    events.flatMap((e) => (e.kind === 'steering_delivered' ? [String(e.id)] : [])),
+  )
+  return events.flatMap((event): LogLine[] => {
+    if (event.kind === 'steering_sent') {
+      return [
+        {
+          kind: 'steering',
+          text: `You: ${typeof event.text === 'string' ? event.text : ''}`,
+          time: typeof event.at === 'string' ? formatTime(event.at) : '',
+          state: delivered.has(String(event.id)) ? 'Delivered' : 'Pending',
+        },
+      ]
+    }
+    const line = describeEvent(event)
+    return line ? [line] : []
+  })
+}
 
 /** One line of an Attempt's log, or null for an event that is not shown there. */
 export function describeEvent(event: { [key: string]: unknown }): LogLine | null {

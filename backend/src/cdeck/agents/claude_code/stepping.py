@@ -171,6 +171,13 @@ def _user_message(text: str, message_id: str | None = None) -> str:
     return json.dumps(message) + "\n"
 
 
+def message(text: str, message_id: str) -> str:
+    """What the supervisor writes to stdin for a Steering message: a user message under the id
+    cdeck gave it, which Claude Code echoes (see `parse`) once it is in the conversation.
+    """
+    return _user_message(text, message_id)
+
+
 def _environment(temporary: str, grants: dict[str, Any]) -> dict[str, str]:
     """All the Agent inherits: no `TMUX`, no `ANTHROPIC_API_KEY`, no tokens, nothing that was in
     cdeck's own environment but what Claude Code needs to keep its login.

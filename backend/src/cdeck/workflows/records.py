@@ -140,3 +140,45 @@ def cancelled_by_user(directory: Path) -> bool:
         return (directory / "cancel").read_text(encoding="utf-8").strip() == USER_CANCEL
     except OSError:
         return False
+
+
+# --- Steering (ADR-0027) -----------------------------------------------------------------------
+
+STEERING_FILE = "steer-{id}.json"
+# The event kinds the supervisor adds to `events.jsonl` for a Steering message, each with `id` and
+# `text`.
+STEERING_SENT = "steering_sent"
+STEERING_DELIVERED = "steering_delivered"
+
+
+def takes_steering(directory: Path) -> bool:
+    """Whether the Attempt's supervisor says in `status.json` that it takes Steering messages. One
+    of an earlier version, or one that has not yet written it, doesn't.
+    """
+    status = read_json(directory, "status.json")
+    return bool(status and status.get("steering") is True)
+
+
+def write_steering(directory: Path, message_id: str, text: str) -> None:
+    """Hand the supervisor a Steering message, as a file it finds whole or not at all."""
+    path = directory / STEERING_FILE.format(id=message_id)
+    temporary = path.with_name(f"{path.name}.tmp")  # not matched by the supervisor's search
+    temporary.write_text(json.dumps({"id": message_id, "text": text}), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def steering_state(directory: Path) -> str | None:
+    """The state of the Attempt's latest Steering message: `pending` until the Agent's stream has
+    echoed it, then `delivered`; None where there is none. Worked out from the record: the files
+    cdeck wrote, and the events the supervisor added.
+    """
+    files = list(directory.glob(STEERING_FILE.format(id="*")))
+    if not files:
+        return None
+    latest = max(files, key=lambda file: (file.stat().st_mtime_ns, file.name))
+    message_id = latest.name.removeprefix("steer-").removesuffix(".json")
+    delivered = any(
+        event.get("kind") == STEERING_DELIVERED and event.get("id") == message_id
+        for event in read_events(directory)
+    )
+    return "delivered" if delivered else "pending"

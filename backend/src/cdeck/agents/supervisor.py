@@ -6,15 +6,20 @@ Agent's adapter, a module it loads by path, says what to run, how to read what i
 to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`, it reads
 `request.json` in the directory and writes these beside it, which cdeck reads:
 
-- `status.json`: the process id, the start, and the exit code once the Agent has ended
+- `status.json`: the process id, the start, whether it takes Steering messages (`steering`), and
+  the exit code once the Agent has ended
 - `raw.jsonl` and `stderr.txt`: what the Agent printed, as it printed it
 - `events.jsonl`: cdeck's own vocabulary of the same, as the adapter's parser gives it
 - `outcome.json`: how the Attempt ended, written last and only once
 - `cancel`: written by cdeck, to end the Attempt early
+- `steer-ID.json`: written by cdeck, `{"id", "text"}`, a Steering message for the Agent (ADR-0027).
+  The supervisor writes the adapter's `message(text, id)` to the Agent's stdin and adds a
+  `steering_sent` event; once the parser reports a `user_message` event with that `id` (the Agent
+  has taken it into its conversation) it adds `steering_delivered`. Both hold `id` and `text`.
 
 Formats only grow. A reader ignores the fields it doesn't know.
 
-The adapter has three functions:
+The adapter has three functions, and a fourth if the Agent takes messages while it runs:
 
 - `build(request, attempt_directory) -> spec`: a dict with `argv`, `env`, `cwd`, `stdin` (text, or
   None), `close_stdin_on` (the `kind` of the event that closes stdin once the parser reports it,
@@ -24,11 +29,15 @@ The adapter has three functions:
   if they are still empty) and `cleanup_directories`.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once.
+- `message(text, message_id) -> str`: what to write to the Agent's stdin for a Steering message,
+  which the Agent's output echoes as a `user_message` event holding `message_id`. An adapter
+  without it says in `status.json` that the supervisor takes no Steering messages.
 - `judge(lines, exit_code, ended_by, stderr, request) -> outcome`: a dict. `ended_by` is None, or
   `time_limit`, `cancelled` or `stopped`.
 """
 
 import contextlib
+import glob
 import importlib.util
 import json
 import os
@@ -140,6 +149,10 @@ def run(directory: str, adapter_path: str) -> None:
             request = json.load(file)
         adapter = _load(adapter_path)
         spec = adapter.build(request, directory)
+        # Said once the adapter is known, so that cdeck knows whether a message could go in.
+        takes_messages = callable(getattr(adapter, "message", None))
+        status["steering"] = takes_messages
+        _write_json(path("status.json"), status)
     except Exception as error:  # whatever it was, the step ends with a reason
         _write_json(path("outcome.json"), _failed(f"The step could not be set up: {error}"))
         return
@@ -171,18 +184,65 @@ def run(directory: str, adapter_path: str) -> None:
             return
 
         close_on = spec.get("close_stdin_on")
+        lock = threading.Lock()  # for `events` and `waiting`, never held while stdin is written
+        stdin_lock = threading.Lock()  # for writing and closing stdin
+        # Steering messages written to the Agent and not yet echoed by it, by id, with their text.
+        waiting: dict[str, str] = {}
+        stdin_closed = False
+        fed = threading.Event()  # the prompt is written: a message may follow
+
+        def record(event: dict[str, Any]) -> None:
+            with lock:
+                events.write(json.dumps({"at": _now(), **event}) + "\n")
+                events.flush()
 
         def close_stdin() -> None:
-            with contextlib.suppress(OSError):
-                process.stdin.close()
+            nonlocal stdin_closed
+            with stdin_lock:
+                stdin_closed = True
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
 
         def feed() -> None:
-            with contextlib.suppress(OSError):
+            with stdin_lock, contextlib.suppress(OSError):
                 if spec.get("stdin"):
                     process.stdin.write(spec["stdin"])
                     process.stdin.flush()
+            fed.set()
             if not close_on:
                 close_stdin()
+
+        handled: set[str] = set()
+
+        def send_steering() -> None:
+            """Write each Steering message cdeck left in the directory, oldest first, to the
+            Agent, once the prompt is in and while stdin is open.
+            """
+            if not takes_messages or not fed.is_set() or stdin_closed:
+                return
+            names = glob.glob(os.path.join(glob.escape(directory), "steer-*.json"))
+            for name in sorted(names, key=lambda n: (os.stat(n).st_mtime_ns, n)):
+                if name in handled or stdin_closed:
+                    continue
+                handled.add(name)
+                try:
+                    with open(name, encoding="utf-8") as file:
+                        message = json.load(file)
+                    message_id, text = str(message["id"]), str(message["text"])
+                    line = adapter.message(text, message_id)
+                except Exception:  # a message that can't be read goes unsent
+                    continue
+                with lock:
+                    waiting[message_id] = text
+                # Recorded before it is written, so that its echo never comes ahead of it.
+                record({"kind": "steering_sent", "id": message_id, "text": text})
+                try:
+                    with stdin_lock:
+                        process.stdin.write(line)
+                        process.stdin.flush()
+                except (OSError, ValueError):
+                    with lock:
+                        waiting.pop(message_id, None)
 
         def read() -> None:
             for line in process.stdout:
@@ -193,11 +253,17 @@ def run(directory: str, adapter_path: str) -> None:
                 except Exception as error:  # one line must not end the step
                     found = [{"kind": "note", "text": f"A line could not be read: {error}"}]
                 for event in found:
-                    events.write(json.dumps({"at": _now(), **event}) + "\n")
-                    events.flush()
+                    record(event)
                     if event.get("stop"):
                         stop.set()
-                    if close_on and event.get("kind") == close_on:
+                    # The echo of a Steering message is what makes it Delivered.
+                    if event.get("kind") == "user_message":
+                        with lock:
+                            text = waiting.pop(str(event.get("id")), None)
+                        if text is not None:
+                            record({"kind": "steering_delivered", "id": event["id"], "text": text})
+                    # Stdin stays open while a message is yet to be echoed, which starts a turn.
+                    if close_on and event.get("kind") == close_on and not waiting:
                         close_stdin()
 
         threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=read)]
@@ -216,6 +282,7 @@ def run(directory: str, adapter_path: str) -> None:
             if ended_by:
                 _end(process, spec)
                 break
+            send_steering()
             time.sleep(CHECK_SECONDS)
         # Whatever the step started and left running ends with it.
         _signal_group(process, signal.SIGKILL)

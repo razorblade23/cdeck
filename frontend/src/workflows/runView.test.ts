@@ -15,6 +15,8 @@ import {
   attemptRound,
   cardRunLine,
   describeEvent,
+  logLines,
+  steeringComposer,
   cancelQuestion,
   cardRunLinks,
   runLinks,
@@ -770,4 +772,30 @@ test('a Child Run cancelled for its blocker says so, and a waiting one says what
   const waiting = queuedReason({ state: 'queued', queued_for: 'blocker' }) ?? ''
   assert.match(waiting, /Cancelled too/)
   assert.match(waiting, /Fails, this waits for its Retry/)
+})
+
+test('the composer shows only while the Attempt can be steered and no message is Pending', () => {
+  assert.equal(steeringComposer({ can_steer: true, steering: null }), true)
+  assert.equal(steeringComposer({ can_steer: true, steering: 'delivered' }), true)
+  assert.equal(steeringComposer({ can_steer: true, steering: 'pending' }), false)
+  assert.equal(steeringComposer({ can_steer: false, steering: null }), false)
+  assert.equal(steeringComposer({ can_steer: false, steering: 'delivered' }), false)
+})
+
+test('a Steering message shows in line with the activity, Pending until it is Delivered', () => {
+  const at = (n: number) => `2026-01-01T00:00:0${n}Z`
+  const time = (utc: string) => `at ${utc.slice(17, 19)}`
+  const events = [
+    { kind: 'text', text: 'Looking.', at: at(0) },
+    { kind: 'steering_sent', id: 'a', text: 'Use the helper', at: at(1) },
+    { kind: 'steering_delivered', id: 'a', text: 'Use the helper', at: at(2) },
+    { kind: 'steering_sent', id: 'b', text: 'And the schema', at: at(3) },
+    { kind: 'user_message', id: 'b', at: at(3) },
+  ]
+
+  assert.deepEqual(logLines(events, time), [
+    { kind: 'text', text: 'Looking.' },
+    { kind: 'steering', text: 'You: Use the helper', time: 'at 01', state: 'Delivered' },
+    { kind: 'steering', text: 'You: And the schema', time: 'at 03', state: 'Pending' },
+  ])
 })

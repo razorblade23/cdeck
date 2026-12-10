@@ -98,7 +98,8 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
 - why it ended, and for one Stopped by Plan limit the reset time if known;
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
-- the log, read-only: what the Agent said, the tools it used and what it was denied;
+- the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent, in line;
+- a composer, while the Attempt can be [steered](#steering-a-running-step);
 - **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox.
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
@@ -106,6 +107,16 @@ A Run that reached a Step that changes files carries a notice to review its code
 A Child Run's drawer starts with a link to its Parent Run and says which Answer approved it. A Parent Run's drawer lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
 
 What needs you is pinned at the bottom.
+
+## Steering a running step
+
+While an Agent step's current Attempt is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike. Type a Steering message and **Send**. The Agent reads it once its current tool call finishes and acts on it in the same conversation: the step doesn't restart, no new Attempt begins, and no Notification is sent. It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on` stay as approved.
+
+- The message shows in the log, in line with the Agent's text and tool calls, with its time. It is **Pending** until the Agent's own stream shows it went into the conversation, then **Delivered**. Writing it to the Agent isn't enough.
+- The composer goes while a message is Pending, and comes back once it is Delivered, so there is at most one Pending message at a time.
+- There is no composer while the Run is Queued, Asking, At a Gate or At a Join, once the step has been cancelled, or where the step's supervisor can't take messages.
+
+A Steering message is a file in the Attempt's directory, as Cancel is, which the supervisor writes to the Agent; nothing is stored in the database. It is kept with the Attempt's log (`steering_sent` and `steering_delivered` events in `events.jsonl`).
 
 ## Gates and Answers
 

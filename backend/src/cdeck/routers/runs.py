@@ -27,6 +27,7 @@ from cdeck.workflows import approval, records
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
     asking_attempt,
+    can_steer,
     delegations_at,
     reached_file_changing_step,
     waiting_gate,
@@ -103,6 +104,10 @@ class AttemptRead(BaseModel):
     # A round of asking: what this Attempt asked and the user's Answer, None where there is none.
     questions: str | None
     answer: str | None
+    # Steering (ADR-0027): whether it may be sent a Steering message now, and the state of its
+    # latest one, `pending` or `delivered`, None where it has had none or has ended.
+    can_steer: bool = False
+    steering: str | None = None
 
 
 class RefChangeRead(BaseModel):
@@ -305,6 +310,14 @@ class EventsRead(BaseModel):
     events: list[dict[str, Any]]
 
 
+def _read_attempt(run: Run, step: Step, attempt: Attempt) -> AttemptRead:
+    read = AttemptRead(**attempt.model_dump())
+    if attempt.state == "running":
+        read.can_steer = can_steer(run, step, attempt)
+        read.steering = records.steering_state(Path(attempt.directory))
+    return read
+
+
 def read_run(db: Session, run: Run) -> RunRead:
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     reads = []
@@ -315,7 +328,7 @@ def read_run(db: Session, run: Run) -> RunRead:
         reads.append(
             StepRead(
                 **step.model_dump(),
-                attempts=[AttemptRead(**a.model_dump()) for a in attempts],
+                attempts=[_read_attempt(run, step, a) for a in attempts],
             )
         )
     gate = None
@@ -429,6 +442,19 @@ def get_run(run_id: int, session: SessionDep):
 def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
     """Cancel an unfinished Run, which stops its Agent step. It is the user's doing."""
     runs.cancel(session, run_id)
+    return read_run(session, _get_run(session, run_id))
+
+
+class SteeringMessage(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+@router.post("/runs/{run_id}/steer", response_model=RunRead)
+def steer_run(run_id: int, body: SteeringMessage, session: SessionDep, runs: RunsDep):
+    """Send the Run's running Agent step a Steering message, which it reads once its current tool
+    call finishes. Nothing is stored but a file in the Attempt's directory.
+    """
+    runs.steer(session, run_id, body.text)
     return read_run(session, _get_run(session, run_id))
 
 

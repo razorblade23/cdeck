@@ -860,6 +860,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/steer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Steer Run
+         * @description Send the Run's running Agent step a Steering message, which it reads once its current tool
+         *     call finishes. Nothing is stored but a file in the Attempt's directory.
+         */
+        post: operations["steer_run_api_runs__run_id__steer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/attempts/{attempt_id}/log": {
         parameters: {
             query?: never;
@@ -1271,6 +1292,13 @@ export interface components {
             questions: string | null;
             /** Answer */
             answer: string | null;
+            /**
+             * Can Steer
+             * @default false
+             */
+            can_steer: boolean;
+            /** Steering */
+            steering?: string | null;
         };
         /** BoardRead */
         BoardRead: {
@@ -1961,6 +1989,11 @@ export interface components {
             name: string;
             /** On */
             on: boolean;
+        };
+        /** SteeringMessage */
+        SteeringMessage: {
+            /** Text */
+            text: string;
         };
         /** StepRead */
         StepRead: {
@@ -4048,6 +4081,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    steer_run_api_runs__run_id__steer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SteeringMessage"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

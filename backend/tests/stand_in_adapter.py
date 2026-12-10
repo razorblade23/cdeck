@@ -23,7 +23,14 @@ def build(request, attempt_directory):
     }
 
 
+def message(text, message_id):
+    """One line to write to the command's standard input for a Steering message."""
+    return f"MSG {message_id} {text}\n"
+
+
 def parse(line, request):
+    if line.startswith("ECHO "):
+        return [{"kind": "user_message", "id": line.split()[1]}]
     if "unreadable" in line:
         raise ValueError("cannot read this")
     if line.startswith("RESULT"):
