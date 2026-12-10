@@ -70,6 +70,15 @@ class PushSubscription(SQLModel, table=True):
     auth: str
 
 
+class AppSetting(SQLModel, table=True):
+    """A setting of cdeck's own, kept in the database so that it can be changed from any browser,
+    under its key. A setting with no row, or no value, is unset.
+    """
+
+    key: str = Field(primary_key=True)
+    value: str | None = None
+
+
 class Idea(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     text: str
@@ -119,6 +128,9 @@ class Task(SQLModel, table=True):
     # The Pull request last known for the Worktree's branch, only a cache of what GitHub shows
     # (ADR-0020): None until one was opened or found.
     pull_request_url: str | None = None
+    # The model chosen for the Task's Sessions, one of the Launcher's `models`; None for the
+    # Default model.
+    model: str | None = None
     # The Handoff note. Its time is that of the user's edit, or of the turn of an automatic note,
     # and tells what may replace it. A cleared note has no text, but keeps who cleared it and when.
     handoff_text: str | None = None
