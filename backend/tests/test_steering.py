@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import stand_in_claude
+import test_asking
 from fastapi.testclient import TestClient
 from run_helpers import (
     GOOD_OUTPUT,
@@ -220,3 +221,78 @@ def test_a_message_that_comes_after_the_result_is_not_delivered_and_starts_nothi
     assert (ended["steering"], ended["can_steer"]) == ("not_delivered", False)
     again = client.post(f"/api/runs/{run['id']}/steer", json={"text": "Again"})
     assert again.status_code == 409
+
+
+# --- Later Attempts carry Steering messages over (ADR-0027) -----------------------------------
+
+
+def steered_asking_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> tuple[dict, str]:
+    """A Run whose first Attempt took one Steering message, was sent another that it ended
+    without reading, and is now Asking. Returns the Run and the Attempt's prompt.
+    """
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init(), stand_in_claude.tool_use("Bash", {"command": "ls"})],
+        steering=[{"lines": [stand_in_claude.result(GOOD_OUTPUT)]}],
+    )
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", test_asking.ASKS, projects="mine")
+    task = make_task(client, project["id"], "Fix the thing")
+    run_id = dispatched(client, task["id"], "triage")["id"]
+    until(lambda: attempt_of(client, run_id)["can_steer"])
+    steer(client, run_id, "Use the existing helper")
+    until(lambda: attempt_of(client, run_id)["steering"] == "delivered")
+    run = finished(client, run_id)
+    assert run["state"] == "asking"
+    time.sleep(0.01)  # a later modification time than the first message's
+    records.write_steering(attempt_directory(run), "late", "Mind the docs too")
+    return run, stand_in_claude.calls(claude)[0]["stdin"]
+
+
+def test_an_answer_gives_the_next_attempt_the_earlier_steering_messages_after_the_rounds(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run, first = steered_asking_run(client, tmp_path, workflows, claude)
+    test_asking.returns(claude, test_asking.SETTLED)
+
+    test_asking.answered(client, run, "Version 2.")
+
+    prompt = stand_in_claude.calls(claude)[-1]["stdin"]
+    assert "Use the existing helper" not in first
+    texts = ("Version 2.", "Use the existing helper", "Mind the docs too")
+    positions = [prompt.index(text) for text in texts]
+    assert positions == sorted(positions)
+    assert "not delivered" not in prompt[positions[1] - 40 : positions[1]]
+    assert "delivered" in prompt[positions[1] - 40 : positions[1]]
+    assert "not delivered" in prompt[positions[2] - 40 : positions[2]]
+
+
+def test_a_retry_gives_the_next_attempt_the_earlier_steering_messages(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run, _ = steered_asking_run(client, tmp_path, workflows, claude)
+    test_asking.fails(claude)
+    failed = test_asking.answered(client, run, "Version 2.")
+    assert failed["state"] == "failed"
+    test_asking.returns(claude, test_asking.SETTLED)
+
+    test_asking.retried(client, failed)
+
+    prompt = stand_in_claude.calls(claude)[-1]["stdin"]
+    assert prompt.index("Version 2.") < prompt.index("Use the existing helper")
+    assert prompt.index("Use the existing helper") < prompt.index("Mind the docs too")
+
+
+def test_a_step_with_no_steering_messages_has_the_prompt_it_always_had(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, _, run = test_asking.asking_run(client, tmp_path, workflows, claude)
+    test_asking.returns(claude, test_asking.SETTLED)
+
+    test_asking.answered(client, run, "Version 2.")
+
+    prompt = stand_in_claude.calls(claude)[-1]["stdin"]
+    assert "Steering" not in prompt
+    assert prompt.endswith("Version 2.")
