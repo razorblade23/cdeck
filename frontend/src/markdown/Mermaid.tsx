@@ -1,5 +1,11 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { type MermaidApi, mermaidConfig, mermaidRenderId, renderDiagram } from './mermaid'
+import {
+  type MermaidApi,
+  mermaidConfig,
+  mermaidRenderId,
+  mermaidScratchIds,
+  renderDiagram,
+} from './mermaid'
 
 let loading: Promise<MermaidApi> | undefined
 
@@ -21,10 +27,9 @@ function loadMermaid(): Promise<MermaidApi> {
   return loading
 }
 
-/** Removes the element Mermaid renders a diagram in (`d<id>`) if it is left in the page. */
+/** Removes what Mermaid left in the page after failing to render diagram `id`. */
 function removeLeftovers(id: string) {
-  document.getElementById(`d${id}`)?.remove()
-  document.getElementById(`i${id}`)?.remove()
+  for (const scratchId of mermaidScratchIds(id)) document.getElementById(scratchId)?.remove()
 }
 
 /**
@@ -34,6 +39,8 @@ function removeLeftovers(id: string) {
  */
 export function MermaidDiagram({ source, children }: { source: string; children: ReactNode }) {
   const id = mermaidRenderId(useId())
+  // The SVG is kept with the source it was drawn from: when the source changes, the old diagram is
+  // stale, and the code block shows until the new one is drawn.
   const [rendered, setRendered] = useState<{ source: string; svg: string } | null>(null)
   const box = useRef<HTMLDivElement>(null)
 

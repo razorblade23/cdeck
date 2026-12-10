@@ -9,6 +9,7 @@ import {
   type MermaidApi,
   mermaidConfig,
   mermaidRenderId,
+  mermaidScratchIds,
   mermaidSource,
   renderDiagram,
 } from './mermaid.ts'
@@ -29,6 +30,10 @@ test('a render id is a valid CSS id made from a React id', () => {
 test('distinct React ids give distinct render ids', () => {
   const ids = ['«r1»', '«r2»', '«r10»', '_r_1_', '_r_2_'].map(mermaidRenderId)
   assert.equal(new Set(ids).size, ids.length)
+})
+
+test('the elements Mermaid renders a diagram in are named after its id', () => {
+  assert.deepEqual(mermaidScratchIds('mermaid-r1'), ['dmermaid-r1', 'imermaid-r1'])
 })
 
 /** The `<pre>` elements of `text`, as the Markdown component's pipeline leaves them. */

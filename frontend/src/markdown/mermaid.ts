@@ -28,6 +28,14 @@ export function mermaidRenderId(reactId: string): string {
 }
 
 /**
+ * The ids of the elements Mermaid adds to the page while it renders diagram `id`: the box it draws
+ * in (`d<id>`), or the iframe it would use in `sandbox` mode (`i<id>`). A failed render may leave one.
+ */
+export function mermaidScratchIds(id: string): string[] {
+  return [`d${id}`, `i${id}`]
+}
+
+/**
  * The source of a `<pre>` that is a fenced `mermaid` block, or null if it is any other code block.
  * A `<code>` holding markup, as raw HTML may, is not a diagram: its text is not what was written.
  */
