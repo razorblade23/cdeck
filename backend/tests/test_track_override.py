@@ -42,7 +42,7 @@ def test_the_user_sets_a_track_with_a_reason_recorded_as_theirs(
     for found in (response.json(), read(client, task["id"])):
         assert (found["track"], found["track_source"], found["track_reason"]) == (
             "small",
-            "user",
+            "override",
             "Looks like one file",
         )
         assert found["track_run_id"] is None
@@ -58,7 +58,7 @@ def test_the_reason_is_optional_and_a_change_replaces_the_old_one(
 
     assert (changed["track"], changed["track_source"], changed["track_reason"]) == (
         "large",
-        "user",
+        "override",
         None,
     )
 
@@ -96,7 +96,7 @@ def test_the_track_is_on_the_board(client: TestClient, tmp_path: Path) -> None:
 
     [on_board] = client.get(f"/api/projects/{pid}/board").json()["later"]
 
-    assert (on_board["track"], on_board["track_source"]) == ("trivial", "user")
+    assert (on_board["track"], on_board["track_source"]) == ("trivial", "override")
 
 
 def test_the_track_cannot_change_while_the_task_has_an_unfinished_run(

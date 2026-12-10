@@ -1,34 +1,27 @@
 import type { Task } from '../tasks/api'
 import { offersWorkflow } from './workflowButton.ts'
 import { runStateLabel } from './runView.ts'
-
-/** What `▷ Run` does for a Task, as the server resolved it: the Workflow, or why none. */
-export type TrackRunEntry = {
-  task_id: number
-  workflow_id: string | null
-  workflow_name: string | null
-  blocked_reason: string | null
-}
+import type { TrackPickRead } from './api'
 
 export type TrackRunButton = {
   offered: boolean
   workflowId: string | null
-  blockedReason: string | null
+  refusalReason: string | null
 }
 
 /**
  * Whether the Card offers `▷ Run` and what it begins. It is offered where `▷ Workflow` was, and
- * disabled with the reason where the Track is `human` or its pick is blocked. Until the server's
+ * disabled with the reason where the Track is `human` or its pick is refused. Until the server's
  * resolution is read it can't run.
  */
 export function trackRunButton(
   task: Pick<Task, 'column' | 'has_unfinished_run'>,
-  entry: TrackRunEntry | undefined,
+  entry: TrackPickRead | undefined,
 ): TrackRunButton {
   return {
     offered: offersWorkflow(task),
     workflowId: entry?.workflow_id ?? null,
-    blockedReason: entry?.blocked_reason ?? null,
+    refusalReason: entry?.refusal_reason ?? null,
   }
 }
 
@@ -37,7 +30,7 @@ type TaskTrack = Pick<Task, 'track' | 'track_source' | 'track_reason'>
 /** What the Dispatch sheet says before you confirm a `▷ Run`: the Track and its source. */
 export function runSheetWhy(task: TaskTrack): string {
   if (task.track === null) return 'untriaged, so Triage runs first'
-  const by = task.track_source === 'user' ? 'you' : 'triage'
+  const by = task.track_source === 'override' ? 'you' : task.track_source
   const base = `${task.track}, set by ${by}`
   return task.track_reason ? `${base}: ${task.track_reason}` : base
 }

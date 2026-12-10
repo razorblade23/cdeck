@@ -6,9 +6,9 @@ from datetime import datetime
 from typing import Any, Literal
 
 from sqlalchemy import JSON, Column, Index, text
-from sqlmodel import Field, SQLModel, col
+from sqlmodel import AutoString, Field, SQLModel, col
 
-from cdeck.board.models import utcnow
+from cdeck.board.models import Track, TrackSource, utcnow
 
 RunState = Literal[
     "queued", "running", "at_gate", "at_join", "asking", "completed", "failed", "cancelled"
@@ -85,13 +85,13 @@ class Run(SQLModel, table=True):
     issue_edit_note: str | None = None
     # The Track the Task had when the Run began (None while untriaged), what set it (triage,
     # escalation or override) and the reason given (ADR-0026).
-    track: str | None = None
-    track_source: str | None = None
+    track: Track | None = Field(default=None, sa_type=AutoString)
+    track_source: TrackSource | None = Field(default=None, sa_type=AutoString)
     track_reason: str | None = None
     # Of a Run that ended at a Step whose output named a Track (ADR-0026): the Track it named and
     # the reason, and where it changed nothing, a note saying why. The Track it moved from is
     # `track`. None for any other Run.
-    track_to: str | None = None
+    track_to: Track | None = Field(default=None, sa_type=AutoString)
     track_to_reason: str | None = None
     track_note: str | None = None
     # The Run that began after this one ended at such a Step, and, of that Run, the Run whose

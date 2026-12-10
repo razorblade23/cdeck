@@ -6,15 +6,15 @@ import {
   runSheetWhy,
   trackHandover,
   trackRunButton,
-  type TrackRunEntry,
 } from './trackRun.ts'
+import type { TrackPickRead } from './api.ts'
 
 const open = { column: 'next', has_unfinished_run: false } as const
-const entry = (over: Partial<TrackRunEntry> = {}): TrackRunEntry => ({
+const entry = (over: Partial<TrackPickRead> = {}): TrackPickRead => ({
   task_id: 1,
   workflow_id: 'small',
   workflow_name: 'Small change',
-  blocked_reason: null,
+  refusal_reason: null,
   ...over,
 })
 
@@ -22,7 +22,7 @@ test('Run resolves to the Workflow picked for the Track', () => {
   assert.deepEqual(trackRunButton(open, entry()), {
     offered: true,
     workflowId: 'small',
-    blockedReason: null,
+    refusalReason: null,
   })
 })
 
@@ -34,13 +34,13 @@ test('Run is not offered in Done or while the Task has an unfinished Run', () =>
 test('Run is offered but disabled with the reason when the Track is blocked', () => {
   const found = trackRunButton(
     open,
-    entry({ workflow_id: null, workflow_name: null, blocked_reason: 'The small Track has no pick.' }),
+    entry({ workflow_id: null, workflow_name: null, refusal_reason: 'The small Track has no pick.' }),
   )
 
   assert.deepEqual(found, {
     offered: true,
     workflowId: null,
-    blockedReason: 'The small Track has no pick.',
+    refusalReason: 'The small Track has no pick.',
   })
 })
 
@@ -53,11 +53,11 @@ test('Run waits, disabled, until the resolution has been read', () => {
 
 test('the sheet says which Track a Run is under and why', () => {
   assert.equal(
-    runSheetWhy({ track: 'small', track_source: 'run', track_reason: 'one file' }),
+    runSheetWhy({ track: 'small', track_source: 'triage', track_reason: 'one file' }),
     'small, set by triage: one file',
   )
   assert.equal(
-    runSheetWhy({ track: 'large', track_source: 'user', track_reason: null }),
+    runSheetWhy({ track: 'large', track_source: 'override', track_reason: null }),
     'large, set by you',
   )
   assert.equal(

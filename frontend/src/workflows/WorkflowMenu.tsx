@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Task } from '../tasks/api'
-import { useTrackRuns, useWorkflows } from './api'
+import { useTrackPicks, useWorkflows } from './api'
 import { openDispatchSheet } from './overlays'
 import { runSheetWhy, trackRunButton } from './trackRun'
 
@@ -14,7 +14,7 @@ export function WorkflowMenu({ task }: { task: Task }) {
   const taskId = task.id
   const [open, setOpen] = useState(false)
   const workflows = useWorkflows(taskId, open)
-  const trackRuns = useTrackRuns(task.project_id)
+  const trackRuns = useTrackPicks(task.project_id)
   const run = trackRunButton(
     task,
     trackRuns.data?.find((entry) => entry.task_id === taskId),
@@ -25,7 +25,7 @@ export function WorkflowMenu({ task }: { task: Task }) {
         type="button"
         data-variant="primary"
         disabled={run.workflowId === null}
-        aria-describedby={run.blockedReason ? `track-run-${taskId}` : undefined}
+        aria-describedby={run.refusalReason ? `track-run-${taskId}` : undefined}
         onClick={() => {
           if (run.workflowId === null) return
           openDispatchSheet({
@@ -38,9 +38,9 @@ export function WorkflowMenu({ task }: { task: Task }) {
       >
         ▷ Run
       </button>
-      {run.blockedReason && (
+      {run.refusalReason && (
         <small id={`track-run-${taskId}`} style={{ overflowWrap: 'anywhere' }}>
-          {run.blockedReason}
+          {run.refusalReason}
         </small>
       )}
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>

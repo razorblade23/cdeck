@@ -64,7 +64,7 @@ def test_go_changes_the_track_completes_the_run_and_begins_the_follow_on_approve
     now = task_of(client, task)
     assert (now["track"], now["track_source"], now["track_reason"]) == (
         "large",
-        "run",
+        "escalation",
         "Bigger than it looked.",
     )
     assert now["track_run_id"] == run["id"]

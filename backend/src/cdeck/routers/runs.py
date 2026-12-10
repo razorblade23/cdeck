@@ -8,7 +8,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import sessions, track_workflow
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import Task
+from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
 from cdeck.routers.deps import (
@@ -154,8 +154,8 @@ class DelegationRead(BaseModel):
 class TrackChangeRead(BaseModel):
     """What a Gate that cdeck added asks about a Track change. The reason is text from an Agent."""
 
-    from_track: str | None
-    to_track: str
+    from_track: Track | None
+    to_track: Track
     reason: str
     workflow_name: str | None
 
@@ -257,12 +257,12 @@ class RunRead(BaseModel):
     trigger_detected_at: datetime | None
     # The Track the Run runs under, what set it (triage, escalation or override) and its reason;
     # all None for a Run on an untriaged Task.
-    track: str | None
-    track_source: str | None
+    track: Track | None
+    track_source: TrackSource | None
     track_reason: str | None
     # Of a Run that ended at a Step naming a Track: the Track it named and the reason (it moved
     # from `track`), and a note where it changed nothing. None for any other Run.
-    track_to: str | None
+    track_to: Track | None
     track_to_reason: str | None
     track_note: str | None
     # The Run that began once this one ended with a Track change, and the Run whose Approval this

@@ -15,7 +15,8 @@ export function trackSourceText(
   task: Pick<Task, 'track' | 'track_source' | 'track_reason' | 'track_run_id'>,
 ): string | null {
   if (task.track === null || task.track_source === null) return null
-  const who = task.track_source === 'user' ? 'you' : `Run #${task.track_run_id}`
+  const who =
+    task.track_source === 'override' ? 'you' : `${task.track_source} in Run #${task.track_run_id}`
   return task.track_reason ? `Set by ${who}: ${task.track_reason}` : `Set by ${who}`
 }
 

@@ -19,7 +19,7 @@ export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
 export type AskingReply = components['schemas']['AskingReply']
-export type TrackRunEntry = components['schemas']['TrackRunRead']
+export type TrackPickRead = components['schemas']['TrackPickRead']
 export type RunSummary = components['schemas']['RunSummary']
 export type ProjectRun = components['schemas']['ProjectRun']
 export type RunNeedingYou = components['schemas']['RunNeedingYou']
@@ -67,10 +67,10 @@ export function useSheet(taskId: number, workflowId: string) {
 }
 
 /** What `▷ Run` would do for each Task of a Project, read from the picked files now. */
-export function useTrackRuns(projectId: number) {
+export function useTrackPicks(projectId: number) {
   return useQuery({
-    queryKey: ['projects', projectId, 'track-runs'],
-    queryFn: () => apiGet<TrackRunEntry[]>(`/projects/${projectId}/track-runs`),
+    queryKey: ['projects', projectId, 'track-picks'],
+    queryFn: () => apiGet<TrackPickRead[]>(`/projects/${projectId}/track-picks`),
     staleTime: 0,
   })
 }

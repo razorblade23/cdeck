@@ -6,7 +6,7 @@ with its error: nothing is kept of an earlier version that was.
 
 import json
 import re
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -559,38 +559,31 @@ def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str]
     return None
 
 
+def _on_disk_is(workflow_id: str, test: Callable[[Any], bool]) -> bool:
+    """Whether the valid Workflow file with this id, as it is on disk, satisfies `test`."""
+    if not _ID.fullmatch(workflow_id):
+        return False
+    for extension in EXTENSIONS:
+        path = workflows_directory() / f"{workflow_id}{extension}"
+        if path.is_file():
+            try:
+                document, problem = load(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                return False
+            return problem is None and test(document)
+    return False
+
+
 def _delegates(file_id: str, workflow_id: str) -> bool:
     """Whether the Workflow file with this id, as it is on disk, has a Delegate step. The file
     being checked is the one with `file_id`, and it has one, which is what is being checked.
     """
-    if workflow_id == file_id:
-        return True
-    if not _ID.fullmatch(workflow_id):
-        return False
-    for extension in EXTENSIONS:
-        path = workflows_directory() / f"{workflow_id}{extension}"
-        if path.is_file():
-            try:
-                document, problem = load(path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError):
-                return False
-            return problem is None and has_delegate_step(document)
-    return False
+    return workflow_id == file_id or _on_disk_is(workflow_id, has_delegate_step)
 
 
 def _declares_track(workflow_id: str) -> bool:
     """Whether the Workflow file with this id, as it is on disk, declares `track` on any Step."""
-    if not _ID.fullmatch(workflow_id):
-        return False
-    for extension in EXTENSIONS:
-        path = workflows_directory() / f"{workflow_id}{extension}"
-        if path.is_file():
-            try:
-                document, problem = load(path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError):
-                return False
-            return problem is None and declares_track(document)
-    return False
+    return _on_disk_is(workflow_id, declares_track)
 
 
 def peek_name(workflow_id: str) -> str:

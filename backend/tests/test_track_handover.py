@@ -5,15 +5,20 @@ and hands over to one new Run of the Project's pick for the new Track (ADR-0026)
 from pathlib import Path
 
 import stand_in_claude
+from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished, get_run
+from test_asking import reply
+from test_file_changing_steps import wait_until_called
+from test_post_step_checks import accept, failed_step
+from test_post_step_checks import parallel as parallel_project  # noqa: F401
 from test_projects import make_project
 from test_run_notifications import sent
 from test_sync import sync
 from test_tasks import make_task
-from test_track_run import blocked, pick, set_track, track_run
+from test_track_run import pick, refusal_of, set_track, track_run
 from test_triggers import label, synced_project
 from test_triggers import task_of as task_of_issue
 from test_web_push import register
@@ -83,7 +88,11 @@ def test_triage_sets_the_track_ends_the_run_and_hands_over_to_the_picked_workflo
         ("tell", "skipped"),
     ]
     now = task_of(client, task)
-    assert (now["track"], now["track_source"], now["track_reason"]) == ("small", "run", "One file.")
+    assert (now["track"], now["track_source"], now["track_reason"]) == (
+        "small",
+        "triage",
+        "One file.",
+    )
     assert now["track_run_id"] == ended["id"]
     [_, follow] = runs_of(client, task)
     follow = get_run(client, follow["id"])
@@ -127,7 +136,8 @@ def test_a_move_down_begins_a_run_of_the_new_tracks_pick_with_source_escalation(
     ended = finished(client, dispatched(client, task["id"], "triage")["id"])
 
     assert ended["state"] == "completed"
-    assert task_of(client, task)["track"] == "trivial"
+    now = task_of(client, task)
+    assert (now["track"], now["track_source"]) == ("trivial", "escalation")
     follow = get_run(client, ended["follow_on"]["run_id"])
     assert (follow["workflow_id"], follow["track"], follow["track_source"]) == (
         "trivial",
@@ -172,7 +182,9 @@ def test_a_move_to_human_sets_the_track_notifies_and_begins_no_run(
     assert ended["follow_on"] is None
     assert [(r["id"]) for r in runs_of(client, task)] == [ended["id"]]
     assert task_of(client, task)["track"] == "human"
-    assert "Needs a call." in sent(push_sender)[-1]["text"]
+    text = sent(push_sender)[-1]["text"]
+    assert "human" in text
+    assert "Needs a call." not in text  # an Agent's words stay out of the Notification
     assert task_of(client, task)["column"] == column
 
 
@@ -188,10 +200,10 @@ def test_a_move_to_the_track_the_task_already_has_begins_nothing(
     assert ended["state"] == "completed"
     assert [r["id"] for r in runs_of(client, task)] == [ended["id"]]
     now = task_of(client, task)
-    assert (now["track_source"], now["track_reason"]) == ("user", "by hand")
+    assert (now["track_source"], now["track_reason"]) == ("override", "by hand")
 
 
-def test_a_blocked_pick_still_changes_the_track_and_the_card_shows_why(
+def test_an_unusable_pick_still_changes_the_track_and_the_card_shows_why(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     project, task = triaging(client, tmp_path, workflows)
@@ -203,7 +215,7 @@ def test_a_blocked_pick_still_changes_the_track_and_the_card_shows_why(
     assert ended["state"] == "completed"
     assert task_of(client, task)["track"] == "small"
     assert [r["id"] for r in runs_of(client, task)] == [ended["id"]]
-    assert blocked(client, project["id"], task["id"])["blocked_reason"].startswith(
+    assert refusal_of(client, project["id"], task["id"])["refusal_reason"].startswith(
         "The small Track has no Workflow"
     )
 
@@ -252,3 +264,104 @@ def test_fails_on_wins_over_track(
 
     assert run["state"] == "failed"
     assert task_of(client, task)["track"] is None
+
+
+def test_a_run_begun_on_a_track_a_run_set_records_the_source_that_set_it(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    pick(client, project["id"], small=None, trivial=None)
+    returns(claude, "small")
+    finished(client, track_run(client, task["id"]).json()["id"])
+    assert task_of(client, task)["track_source"] == "triage"
+    pick(client, project["id"], small="small")
+
+    first = track_run(client, task["id"]).json()
+
+    assert first["track_source"] == "triage"  # the Task's source, copied as it is
+    other = make_task(client, project["id"], "Fix that")
+    set_track(client, other["id"], "large")
+    returns(claude, "trivial", "Typo.", outcome="escalate")
+    finished(client, dispatched(client, other["id"], "triage")["id"])
+    assert task_of(client, other)["track_source"] == "escalation"
+    pick(client, project["id"], trivial="trivial")
+
+    second = track_run(client, other["id"]).json()
+
+    assert second["track_source"] == "escalation"
+
+
+def test_a_run_begun_on_a_track_you_set_records_override(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    set_track(client, task["id"], "small")
+
+    run = track_run(client, task["id"]).json()
+
+    assert run["track_source"] == "override"
+
+
+def test_carrying_on_past_questions_applies_the_track_the_output_names(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    text = TRIAGE.replace(
+        "when: { outcome: [routed, escalate] }", "when: { outcome: [routed, escalate, needs_info] }"
+    )
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "triage", text)
+    returns(claude, "small", "Which one?", outcome="needs_info")
+    asking = finished(client, track_run(client, task["id"]).json()["id"])
+    assert asking["state"] == "asking"
+
+    done = reply(client, asking, "carry_on").json()
+
+    assert done["state"] == "completed"
+    assert [(s["key"], s["state"]) for s in done["steps"]] == [
+        ("triage", "succeeded"),
+        ("tell", "skipped"),
+    ]
+    assert task_of(client, task)["track"] == "small"
+    assert get_run(client, done["id"])["follow_on"] is not None
+
+
+def test_accept_applies_the_track_the_kept_output_names(
+    client: TestClient,
+    git: FakeGit,
+    parallel_project: dict,  # noqa: F811
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+) -> None:
+    name = parallel_project["name"]
+    text = TRIAGE.replace("projects: [mine]", f"projects: [{name}]").replace(
+        "    changes_files: false\n", ""
+    )
+    write_workflow(workflows, "triage", text)
+    minimal(workflows, "small", name)
+    pick(client, parallel_project["id"], triage="triage", small="small")
+    task = make_task(client, parallel_project["id"])
+    gate = tmp_path / "gate"
+    stand_in_claude.script(
+        claude,
+        lines=[
+            stand_in_claude.init(),
+            stand_in_claude.result({"outcome": "routed", "size": "small", "why": "One file."}),
+        ],
+        wait_for=str(gate),
+    )
+    run = dispatched(client, task["id"], "triage")
+    wait_until_called(claude)
+    git.make_tag(tmp_path / "repository", "v1")
+    gate.touch()
+    run = finished(client, run["id"])
+    assert failed_step(run)["failure_reason"] == "refs_changed"
+
+    assert accept(client, run["id"]).status_code == 200
+
+    done = finished(client, run["id"])
+    assert done["state"] == "completed"
+    assert [s["state"] for s in done["steps"]] == ["succeeded", "skipped"]
+    now = client.get(f"/api/tasks/{task['id']}").json()
+    assert (now["track"], now["track_source"]) == ("small", "triage")
+    assert get_run(client, run["id"])["follow_on"] is not None

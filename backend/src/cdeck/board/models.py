@@ -11,10 +11,15 @@ IssueState = Literal["open", "closed"]
 # The Tracks (ADR-0026), `trivial < small < large` in that order, with `human` apart.
 Track = Literal["trivial", "small", "large", "human"]
 TRACKS: tuple[Track, ...] = get_args(Track)
-# What set a Task's Track: a Run (triage or an Agent step), or the user.
-TrackSource = Literal["run", "user"]
+# What set a Task's Track: Triage, a later Run moving it (escalation), or your override.
+TrackSource = Literal["triage", "escalation", "override"]
 # What a Project picks a Workflow for: Triage, and each Track but `human`, which runs none.
 PICK_KEYS = ("triage", "trivial", "small", "large")
+
+
+def pick_label(key: str) -> str:
+    """How a Project's pick is named in a sentence: "Triage" or "the small Track"."""
+    return "Triage" if key == "triage" else f"the {key} Track"
 
 
 def utcnow() -> datetime:

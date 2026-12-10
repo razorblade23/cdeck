@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
@@ -24,7 +24,7 @@ from sqlmodel import Session, col, select
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
@@ -188,11 +188,13 @@ def questions_of(ask: dict[str, Any] | None, output: Any) -> str | None:
     return rendering.as_text(output[ask["questions"]])
 
 
-def track_change(track: dict[str, Any] | None, output: Any) -> tuple[str, str] | None:
+def track_change(track: dict[str, Any] | None, output: Any) -> tuple[Track, str] | None:
     """The Track and reason an output gives by the step's `track`, or None if it gives none."""
     if not track or matching_field(track["when"], output) is None:
         return None
-    return rendering.as_text(output[track["value"]]), rendering.as_text(output[track["reason"]])
+    # The file's `enum` for the value is held to Tracks when the file is read.
+    named = cast(Track, rendering.as_text(output[track["value"]]))
+    return named, rendering.as_text(output[track["reason"]])
 
 
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
@@ -200,16 +202,17 @@ def track_change(track: dict[str, Any] | None, output: Any) -> tuple[str, str] |
 TRACK_GATE_KEY = "cdeck:track"
 
 
-def _moves_up(before: str | None, after: str) -> bool:
+# The Tracks a Task can move up through, `trivial` to `large`; `human` stands outside it.
+_UP_ORDER = tuple(track for track in TRACKS if track != "human")
+
+
+def _moves_up(before: Track | None, after: Track) -> bool:
     """Whether the Task goes up towards `large`. Untriaged and `human` stand outside the order."""
     return (
         before in _UP_ORDER
         and after in _UP_ORDER
         and _UP_ORDER.index(after) > _UP_ORDER.index(before)
     )
-
-
-_UP_ORDER = ("trivial", "small", "large")
 
 
 def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
@@ -745,10 +748,7 @@ class Runs:
         step.state, step.finished_at = "succeeded", utcnow()
         run.state = "running"
         self._forget_notifications()
-        if step.key == TRACK_GATE_KEY:
-            self._settle_track_gate(db, run, step)
-        else:
-            self._begin_next(db, run, get_task(db, run.task_id))
+        self._after_output(db, run, step)
         db.commit()
         self._send_notifications()
         self._changed()
@@ -1317,7 +1317,18 @@ class Runs:
             attempt.finished_at = utcnow()
             self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
 
-    def _change_track(self, db: Session, run: Run, change: tuple[str, str]) -> None:
+    def _after_output(self, db: Session, run: Run, step: Step, *, continuing: bool = False) -> None:
+        """Carry the Run on once the output of its Step is final, however it came to be (it
+        passed, or the user carried on or accepted it): where the output matches the Step's
+        `track` the Track changes (ADR-0026), otherwise the next Step begins.
+        """
+        change = track_change(_definition(run, step.key).get("track"), step.output)
+        if change is not None:
+            self._change_track(db, run, change)
+        else:
+            self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
+
+    def _change_track(self, db: Session, run: Run, change: tuple[Track, str]) -> None:
         """Apply the Track change that the output of the Step the Run is at named (ADR-0026). A
         move up, and any change that would begin a Run from a Run whose Approval was carried over,
         holds the Run At a Gate that cdeck adds; any other change ends the Run Completed at once,
@@ -1336,7 +1347,7 @@ class Runs:
             self._set_track(db, run, task, track, reason)
 
     @staticmethod
-    def _needs_go(run: Run, before: str | None, track: str) -> bool:
+    def _needs_go(run: Run, before: Track | None, track: Track) -> bool:
         """Whether the change needs the user's go: a move up, or a Run begun by an Approval that
         was carried over (it has none of its own) that would begin another Run.
         """
@@ -1346,8 +1357,9 @@ class Runs:
     def _end_run_at_step(self, db: Session, run: Run) -> None:
         """Complete the Run where it is, with every Step it has not reached Skipped."""
         assert run.id is not None
-        recorded = {step.key for step in db.exec(select(Step).where(Step.run_id == run.id))}
-        position = len(recorded)
+        rows = list(db.exec(select(Step).where(Step.run_id == run.id)))
+        recorded = {step.key for step in rows}
+        position = max((step.position for step in rows), default=-1) + 1
         for skipped in files.walk(run.workflow["steps"]):
             if skipped["id"] not in recorded:
                 db.add(
@@ -1364,7 +1376,7 @@ class Runs:
                 position += 1
         run.state, run.finished_at = "completed", utcnow()
 
-    def _wait_for_go(self, db: Session, run: Run, task: Task, track: str, reason: str) -> None:
+    def _wait_for_go(self, db: Session, run: Run, task: Task, track: Track, reason: str) -> None:
         """Hold the Run At the Gate cdeck records itself, which is in no file: it shows the old
         Track, the new one, the reason and the Workflow that would run, and answers `go` or `no`.
         The Run's copy of the file is not edited.
@@ -1374,7 +1386,7 @@ class Runs:
         found = track_workflow.resolve(
             task, project, project_names(db), self._read_paths, track=track
         )
-        workflow = found.workflow_name or f"none ({found.blocked_reason})"
+        workflow = found.workflow_name or f"none ({found.refusal_reason})"
         message = (
             f"Move the Task from {task.track or 'untriaged'} to {track}? "
             f"Reason given: {reason}\n"
@@ -1419,7 +1431,7 @@ class Runs:
         db: Session,
         run: Run,
         task: Task,
-        track: str,
+        track: Track,
         reason: str,
         gate: Step | None = None,
     ) -> None:
@@ -1428,11 +1440,12 @@ class Runs:
         given.
         """
         before = task.track
-        task.track, task.track_source, task.track_run_id = track, "run", run.id
+        source: TrackSource = "triage" if before is None else "escalation"
+        task.track, task.track_source, task.track_run_id = track, source, run.id
         task.track_reason, task.updated_at = reason, utcnow()
         db.add(task)
         if track == "human":
-            self._notify("notify", run, f"The Task moved to the human Track: {reason}")
+            self._notify("notify", run, "The Task moved to the human Track.")
             return
         db.flush()  # the ending Run is Completed before the next begins
         project = get_project(db, task.project_id)
@@ -1460,7 +1473,7 @@ class Runs:
             issue_body=run.issue_body,
             issue_comments=run.issue_comments,
             track=track,
-            track_source="triage" if before is None else "escalation",
+            track_source=source,
             track_reason=reason,
             carried_from_run_id=run.id,
             **approval,
@@ -1615,12 +1628,8 @@ class Runs:
             if (questions := questions_of(definition.get("ask"), output)) is not None:
                 self._wait_while_asking(run, step, attempt, questions)
                 return
-            if (change := track_change(definition.get("track"), output)) is not None:
-                step.state, step.finished_at = "succeeded", utcnow()
-                self._change_track(db, run, change)
-                return
             step.state, step.finished_at = "succeeded", utcnow()
-            self._begin_next(db, run, get_task(db, run.task_id), continuing=True)
+            self._after_output(db, run, step, continuing=True)
         elif result == "cancelled":
             attempt.state = "cancelled"
             step.state, step.finished_at = "cancelled", utcnow()
@@ -1736,7 +1745,7 @@ class Runs:
             step.finished_at = None
             self._wait_while_asking(run, step, last, questions)
         else:
-            self._begin_next(db, run, task)
+            self._after_output(db, run, step)
         db.commit()
         self._send_notifications()
         self._changed()

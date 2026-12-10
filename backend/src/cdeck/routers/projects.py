@@ -18,6 +18,7 @@ from cdeck.routers.deps import (
     SessionDep,
     SessionHostDep,
 )
+from cdeck.workflows import files
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -60,13 +61,13 @@ class ProjectUpdate(BaseModel):
     track_workflows: TrackWorkflows | None = None
 
 
-class TrackRunRead(BaseModel):
+class TrackPickRead(BaseModel):
     """What `▷ Run` does for a Task: the Workflow it begins, or why it begins none."""
 
     task_id: int
     workflow_id: str | None
     workflow_name: str | None
-    blocked_reason: str | None
+    refusal_reason: str | None
 
 
 class ParallelSessionsRead(BaseModel):
@@ -140,22 +141,22 @@ def update_project(
     return projects.update_project(session, git, project_id, changes, on_new_repo=first_sync)
 
 
-@router.get("/{project_id}/track-runs", response_model=list[TrackRunRead])
-def read_track_runs(project_id: int, session: SessionDep, read_paths: ReadPathsDep):
+@router.get("/{project_id}/track-picks", response_model=list[TrackPickRead])
+def read_track_picks(project_id: int, session: SessionDep, read_paths: ReadPathsDep):
     """What `▷ Run` would do for each Task of the Project, read from the picked files now."""
     project = projects.get_project(session, project_id)
     names = workflow_listing.project_names(session)
-    cache: dict = {}
+    cache: dict[str, files.WorkflowFile | None] = {}
     tasks = session.exec(select(Task).where(Task.project_id == project_id).order_by(col(Task.id)))
     found = []
     for task in tasks:
         outcome = track_workflow.resolve(task, project, names, read_paths, cache)
         found.append(
-            TrackRunRead(
+            TrackPickRead(
                 task_id=task.id,
                 workflow_id=outcome.workflow_id,
                 workflow_name=outcome.workflow_name,
-                blocked_reason=outcome.blocked_reason,
+                refusal_reason=outcome.refusal_reason,
             )
         )
     return found

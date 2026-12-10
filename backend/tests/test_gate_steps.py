@@ -11,6 +11,8 @@ from test_projects import make_project
 from test_run_notifications import sent
 from test_sync import REPO, make_synced_project, sync
 from test_tasks import board, make_task
+from test_track_gate import held
+from test_track_handover import triaging
 from test_web_push import register
 from workflow_helpers import write_workflow
 
@@ -237,37 +239,24 @@ def test_a_local_task_has_no_issue_to_have_changed(
 
 
 def test_a_gate_step_with_its_own_definition_is_shown_and_answered_without_a_file_step(
-    client: TestClient, tmp_path: Path, workflows: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    """A Gate that cdeck writes itself is read from its Step row, not the Run's file copy."""
-    _, _, run = at_a_gate(client, tmp_path, workflows)
-    with Session(client.app.state.engine) as db:
-        step = db.exec(select(Step).where(Step.run_id == run["id"])).one()
-        step.key = "cdeck_added"
-        step.definition = {
-            "id": "cdeck_added",
-            "type": "gate",
-            "message": "Move to large?",
-            "answers": ["approve", "decline"],
-        }
-        db.commit()
+    """A Gate that cdeck writes itself (the Track Gate on a move up) is in no file's copy."""
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
 
     gate = get_run(client, run["id"])["gate"]
-    assert gate == {
-        "step_key": "cdeck_added",
-        "message": "Move to large?",
-        "answers": ["approve", "decline"],
-        "delegations": [],
-        "track_change": None,
-    }
-    assert answer(client, run["id"], "go").status_code == 422  # not one of its answers
+    assert gate["step_key"] not in {o["key"] for o in run["outline"]}
+    assert gate["answers"] == ["go", "no"]
+    assert gate["delegations"] == []
+    assert gate["track_change"]["to_track"] == "large"
+    assert answer(client, run["id"], "approve").status_code == 422  # not one of its answers
 
-    assert answer(client, run["id"], "approve", "ok").status_code == 200
-    first = get_run(client, run["id"])["steps"][0]
-    assert (first["key"], first["state"], first["output"]) == (
-        "cdeck_added",
+    assert answer(client, run["id"], "go", "ok").status_code == 200
+    gate_step = next(s for s in get_run(client, run["id"])["steps"] if s["key"] == gate["step_key"])
+    assert (gate_step["state"], gate_step["output"]) == (
         "succeeded",
-        {"answer": "approve", "note": "ok"},
+        {"answer": "go", "note": "ok"},
     )
 
 

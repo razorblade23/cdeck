@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import PICK_KEYS, Project, Task, utcnow
+from cdeck.board.models import PICK_KEYS, Project, Task, pick_label, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import unlink_all
@@ -234,16 +234,12 @@ def forget_picks_of(session: Session, file_id: str, now_called: str | None) -> N
     """
     what = "was deleted" if now_called is None else f"was renamed to {now_called!r}"
     for project in session.exec(select(Project).order_by(col(Project.id))):
-        cleared = [
-            "Triage" if key == "triage" else f"the {key} Track"
-            for key in PICK_KEYS
-            if getattr(project, f"{key}_workflow") == file_id
-        ]
-        if not cleared:
+        named = [key for key in PICK_KEYS if getattr(project, f"{key}_workflow") == file_id]
+        if not named:
             continue
-        for key in PICK_KEYS:
-            if getattr(project, f"{key}_workflow") == file_id:
-                setattr(project, f"{key}_workflow", None)
+        for key in named:
+            setattr(project, f"{key}_workflow", None)
+        cleared = [pick_label(key) for key in named]
         warning = (
             f"The Workflow {file_id!r} {what}, so its pick for {', '.join(cleared)} was cleared."
         )

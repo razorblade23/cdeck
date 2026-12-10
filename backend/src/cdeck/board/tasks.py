@@ -430,7 +430,7 @@ def set_track(session: Session, task_id: int, track: Track | None, reason: str |
         raise RuleViolation("run_unfinished", "This Task has an unfinished Run.")
     reason = (reason or "").strip() or None
     task.track = track
-    task.track_source = "user" if track is not None else None
+    task.track_source = "override" if track is not None else None
     task.track_run_id = None
     task.track_reason = reason if track is not None else None
     task.updated_at = utcnow()

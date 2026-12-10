@@ -56,7 +56,7 @@ export interface paths {
         patch: operations["update_project_api_projects__project_id__patch"];
         trace?: never;
     };
-    "/api/projects/{project_id}/track-runs": {
+    "/api/projects/{project_id}/track-picks": {
         parameters: {
             query?: never;
             header?: never;
@@ -64,10 +64,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read Track Runs
+         * Read Track Picks
          * @description What `▷ Run` would do for each Task of the Project, read from the picked files now.
          */
-        get: operations["read_track_runs_api_projects__project_id__track_runs_get"];
+        get: operations["read_track_picks_api_projects__project_id__track_picks_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1554,7 +1554,7 @@ export interface components {
             /** Track */
             track: ("trivial" | "small" | "large" | "human") | null;
             /** Track Source */
-            track_source: ("run" | "user") | null;
+            track_source: ("triage" | "escalation" | "override") | null;
             /** Track Run Id */
             track_run_id: number | null;
             /** Track Reason */
@@ -1848,13 +1848,13 @@ export interface components {
             /** Trigger Detected At */
             trigger_detected_at: string | null;
             /** Track */
-            track: string | null;
+            track: ("trivial" | "small" | "large" | "human") | null;
             /** Track Source */
-            track_source: string | null;
+            track_source: ("triage" | "escalation" | "override") | null;
             /** Track Reason */
             track_reason: string | null;
             /** Track To */
-            track_to: string | null;
+            track_to: ("trivial" | "small" | "large" | "human") | null;
             /** Track To Reason */
             track_to_reason: string | null;
             /** Track Note */
@@ -2122,7 +2122,7 @@ export interface components {
             /** Track */
             track: ("trivial" | "small" | "large" | "human") | null;
             /** Track Source */
-            track_source: ("run" | "user") | null;
+            track_source: ("triage" | "escalation" | "override") | null;
             /** Track Run Id */
             track_run_id: number | null;
             /** Track Reason */
@@ -2163,31 +2163,34 @@ export interface components {
          */
         TrackChangeRead: {
             /** From Track */
-            from_track: string | null;
-            /** To Track */
-            to_track: string;
+            from_track: ("trivial" | "small" | "large" | "human") | null;
+            /**
+             * To Track
+             * @enum {string}
+             */
+            to_track: "trivial" | "small" | "large" | "human";
             /** Reason */
             reason: string;
             /** Workflow Name */
             workflow_name: string | null;
         };
-        /** TrackRunDispatch */
-        TrackRunDispatch: {
-            approved?: components["schemas"]["ApprovedIssue"] | null;
-        };
         /**
-         * TrackRunRead
+         * TrackPickRead
          * @description What `▷ Run` does for a Task: the Workflow it begins, or why it begins none.
          */
-        TrackRunRead: {
+        TrackPickRead: {
             /** Task Id */
             task_id: number;
             /** Workflow Id */
             workflow_id: string | null;
             /** Workflow Name */
             workflow_name: string | null;
-            /** Blocked Reason */
-            blocked_reason: string | null;
+            /** Refusal Reason */
+            refusal_reason: string | null;
+        };
+        /** TrackRunDispatch */
+        TrackRunDispatch: {
+            approved?: components["schemas"]["ApprovedIssue"] | null;
         };
         /** TrackSet */
         TrackSet: {
@@ -2508,7 +2511,7 @@ export interface operations {
             };
         };
     };
-    read_track_runs_api_projects__project_id__track_runs_get: {
+    read_track_picks_api_projects__project_id__track_picks_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -2525,7 +2528,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TrackRunRead"][];
+                    "application/json": components["schemas"]["TrackPickRead"][];
                 };
             };
             /** @description Validation Error */

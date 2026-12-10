@@ -24,10 +24,10 @@ def set_track(client: TestClient, task_id: int, track: str | None, reason: str |
     assert client.put(f"/api/tasks/{task_id}/track", json=body).status_code == 200
 
 
-def blocked(client: TestClient, project_id: int, task_id: int) -> dict:
+def refusal_of(client: TestClient, project_id: int, task_id: int) -> dict:
     [found] = [
         r
-        for r in client.get(f"/api/projects/{project_id}/track-runs").json()
+        for r in client.get(f"/api/projects/{project_id}/track-picks").json()
         if r["task_id"] == task_id
     ]
     return found
@@ -148,7 +148,9 @@ def test_human_refuses_a_run_with_a_reason(
 
     assert (refused.status_code, refused.json()["reason"]) == (409, "track_human")
     assert client.get(f"/api/tasks/{task['id']}/runs").json() == []
-    assert blocked(client, project["id"], task["id"])["blocked_reason"] == refused.json()["message"]
+    assert (
+        refusal_of(client, project["id"], task["id"])["refusal_reason"] == refused.json()["message"]
+    )
 
 
 def test_an_empty_pick_refuses_with_no_fallback_to_another_workflow(
@@ -164,7 +166,7 @@ def test_an_empty_pick_refuses_with_no_fallback_to_another_workflow(
 
     assert (refused.status_code, refused.json()["reason"]) == (409, "track_no_pick")
     assert client.get(f"/api/tasks/{task['id']}/runs").json() == []
-    assert blocked(client, project["id"], task["id"])["workflow_id"] is None
+    assert refusal_of(client, project["id"], task["id"])["workflow_id"] is None
 
 
 def test_an_untriaged_task_is_refused_when_triage_has_no_pick(
@@ -197,7 +199,7 @@ def test_a_pick_is_checked_again_when_a_run_would_begin(
     for refused in (invalid, unnamed, gone):
         assert (refused.status_code, refused.json()["reason"]) == (409, "track_pick_unusable")
     assert client.get(f"/api/tasks/{task['id']}/runs").json() == []
-    assert blocked(client, project["id"], task["id"])["blocked_reason"]
+    assert refusal_of(client, project["id"], task["id"])["refusal_reason"]
 
 
 def test_a_pick_the_task_cannot_use_is_blocked_with_the_reason(
@@ -212,7 +214,7 @@ def test_a_pick_the_task_cannot_use_is_blocked_with_the_reason(
     refused = track_run(client, task["id"])
 
     assert (refused.status_code, refused.json()["reason"]) == (409, "track_pick_unusable")
-    assert "Parallel Sessions" in blocked(client, project["id"], task["id"])["blocked_reason"]
+    assert "Parallel Sessions" in refusal_of(client, project["id"], task["id"])["refusal_reason"]
 
 
 def test_a_usable_pick_reads_as_runnable_with_the_workflow_and_its_name(
@@ -223,9 +225,9 @@ def test_a_usable_pick_reads_as_runnable_with_the_workflow_and_its_name(
     pick(client, project["id"], triage="tri")
     task = make_task(client, project["id"])
 
-    found = blocked(client, project["id"], task["id"])
+    found = refusal_of(client, project["id"], task["id"])
 
-    assert (found["workflow_id"], found["workflow_name"], found["blocked_reason"]) == (
+    assert (found["workflow_id"], found["workflow_name"], found["refusal_reason"]) == (
         "tri",
         "Triage it",
         None,
@@ -294,7 +296,7 @@ def test_renaming_a_workflow_no_project_picked_leaves_projects_alone(
     assert after["track_pick_warning"] is None
 
 
-def test_a_file_removed_outside_cdeck_keeps_its_pick_and_the_track_is_blocked(
+def test_a_file_removed_outside_cdeck_keeps_its_pick_and_the_track_is_refused(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
     project = make_project(client, tmp_path, "mine")
@@ -305,7 +307,7 @@ def test_a_file_removed_outside_cdeck_keeps_its_pick_and_the_track_is_blocked(
 
     assert project_of(client, project["id"])["track_workflows"]["triage"] == "gone"
     assert project_of(client, project["id"])["track_pick_warning"] is None
-    assert "no longer exists" in blocked(client, project["id"], task["id"])["blocked_reason"]
+    assert "no longer exists" in refusal_of(client, project["id"], task["id"])["refusal_reason"]
 
 
 def test_saving_picks_again_clears_the_warning(

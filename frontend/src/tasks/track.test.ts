@@ -29,7 +29,7 @@ test('nothing is said of where an untriaged Task came from', () => {
 test('a Track you set says so, with your reason when there is one', () => {
   const base = {
     track: 'large',
-    track_source: 'user',
+    track_source: 'override',
     track_run_id: null,
   } as const
   assert.equal(
@@ -39,14 +39,16 @@ test('a Track you set says so, with your reason when there is one', () => {
   assert.equal(trackSourceText({ ...base, track_reason: null }), 'Set by you')
 })
 
-test('a Track a Run set names the Run and its reason', () => {
-  const base = {
-    track: 'small',
-    track_source: 'run',
-    track_run_id: 7,
-  } as const
-  assert.equal(trackSourceText({ ...base, track_reason: 'One file' }), 'Set by Run #7: One file')
-  assert.equal(trackSourceText({ ...base, track_reason: null }), 'Set by Run #7')
+test('a Track a Run set names the source, the Run and its reason', () => {
+  const base = { track: 'small', track_run_id: 7 } as const
+  assert.equal(
+    trackSourceText({ ...base, track_source: 'triage', track_reason: 'One file' }),
+    'Set by triage in Run #7: One file',
+  )
+  assert.equal(
+    trackSourceText({ ...base, track_source: 'escalation', track_reason: null }),
+    'Set by escalation in Run #7',
+  )
 })
 
 test('the override is offered only while the Task has no unfinished Run', () => {

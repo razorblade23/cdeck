@@ -8,32 +8,35 @@ from sqlmodel import Session
 
 from cdeck.board import workflow_listing
 from cdeck.board.errors import RuleViolation
-from cdeck.board.models import Project, Task
+from cdeck.board.models import Project, Task, Track, pick_label
 from cdeck.workflows import files
 from cdeck.workflows.read_paths import ReadPathPolicy
 
 
 @dataclass
-class TrackRun:
-    """What `▷ Run` does for a Task: the Workflow it begins, or why it begins none."""
+class TrackPick:
+    """What `▷ Run` would begin for a Task: the Workflow picked, or why none is."""
 
     workflow_id: str | None = None
     workflow_name: str | None = None
-    blocked_code: str | None = None
-    blocked_reason: str | None = None
+    refusal_code: str | None = None
+    refusal_reason: str | None = None
 
     def require(self) -> str:
         """The Workflow's id, or a refusal with the reason."""
         if self.workflow_id is None:
-            assert self.blocked_code is not None and self.blocked_reason is not None
-            raise RuleViolation(self.blocked_code, self.blocked_reason)
+            assert self.refusal_code is not None and self.refusal_reason is not None
+            raise RuleViolation(self.refusal_code, self.refusal_reason)
         return self.workflow_id
 
 
 def run_fields(task: Task) -> dict[str, str | None]:
     """What a Run records of the Task's Track as it begins."""
-    source = {"run": "triage", "user": "override"}.get(task.track_source or "")
-    return {"track": task.track, "track_source": source, "track_reason": task.track_reason}
+    return {
+        "track": task.track,
+        "track_source": task.track_source,
+        "track_reason": task.track_reason,
+    }
 
 
 def resolve(
@@ -42,24 +45,25 @@ def resolve(
     names: set[str],
     read_paths: ReadPathPolicy,
     cache: dict[str, files.WorkflowFile | None] | None = None,
-    track: str | None = None,
-) -> TrackRun:
+    track: Track | None = None,
+) -> TrackPick:
     """The Workflow for the Task's Track, with its file read now, or for `track` where one is given
     (the Track a Gate would move the Task to). `cache` shares reads between Tasks of one Project.
     """
     track = track or task.track
     if track == "human":
-        return TrackRun(
-            blocked_code="track_human",
-            blocked_reason="This Task is on the human Track, which runs no Workflow.",
+        return TrackPick(
+            refusal_code="track_human",
+            refusal_reason="This Task is on the human Track, which runs no Workflow.",
         )
     key = track or "triage"
-    label = "Triage" if track is None else f"The {track} Track"
+    label = pick_label(key)
+    label = label[0].upper() + label[1:]  # it begins a sentence
     pick = project.track_workflows[key]
     if pick is None:
-        return TrackRun(
-            blocked_code="track_no_pick",
-            blocked_reason=f"{label} has no Workflow picked in this Project's settings.",
+        return TrackPick(
+            refusal_code="track_no_pick",
+            refusal_reason=f"{label} has no Workflow picked in this Project's settings.",
         )
     if cache is not None and pick in cache:
         workflow = cache[pick]
@@ -69,20 +73,20 @@ def resolve(
             cache[pick] = workflow
     if workflow is None or not workflow.names_project(project.name):
         why = "no longer exists" if workflow is None else f"does not name {project.name}"
-        return TrackRun(
-            blocked_code="track_pick_unusable",
-            blocked_reason=f"{label}'s Workflow {pick!r} {why}.",
+        return TrackPick(
+            refusal_code="track_pick_unusable",
+            refusal_reason=f"{label}'s Workflow {pick!r} {why}.",
         )
     problem = workflow_listing.unusable_reason(workflow, task, project)
     if problem is not None:
-        return TrackRun(
-            blocked_code="track_pick_unusable",
-            blocked_reason=f"{label}'s Workflow {pick!r} can't run: {problem}",
+        return TrackPick(
+            refusal_code="track_pick_unusable",
+            refusal_reason=f"{label}'s Workflow {pick!r} can't run: {problem}",
         )
-    return TrackRun(workflow_id=workflow.id, workflow_name=workflow.name)
+    return TrackPick(workflow_id=workflow.id, workflow_name=workflow.name)
 
 
-def read_for(session: Session, task: Task, read_paths: ReadPathPolicy) -> TrackRun:
+def read_for(session: Session, task: Task, read_paths: ReadPathPolicy) -> TrackPick:
     project = session.get(Project, task.project_id)
     assert project is not None
     return resolve(task, project, workflow_listing.project_names(session), read_paths)
