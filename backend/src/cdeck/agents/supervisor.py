@@ -17,9 +17,11 @@ Formats only grow. A reader ignores the fields it doesn't know.
 The adapter has three functions:
 
 - `build(request, attempt_directory) -> spec`: a dict with `argv`, `env`, `cwd`, `stdin` (text, or
-  None), `gentle_signal` (a signal's name), `gentle_seconds` and `term_seconds` (how long each of
-  the first two stages of ending the step waits), `cleanup_empty_files` (paths of empty files the
-  Agent may leave behind, to be removed if they are still empty) and `cleanup_directories`.
+  None), `close_stdin_on` (the `kind` of the event that closes stdin once the parser reports it,
+  or None to close it right after `stdin` is written), `gentle_signal` (a signal's name),
+  `gentle_seconds` and `term_seconds` (how long each of the first two stages of ending the step
+  waits), `cleanup_empty_files` (paths of empty files the Agent may leave behind, to be removed
+  if they are still empty) and `cleanup_directories`.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once.
 - `judge(lines, exit_code, ended_by, stderr, request) -> outcome`: a dict. `ended_by` is None, or
@@ -168,11 +170,19 @@ def run(directory: str, adapter_path: str) -> None:
             _clean_up(spec)
             return
 
+        close_on = spec.get("close_stdin_on")
+
+        def close_stdin() -> None:
+            with contextlib.suppress(OSError):
+                process.stdin.close()
+
         def feed() -> None:
             with contextlib.suppress(OSError):
                 if spec.get("stdin"):
                     process.stdin.write(spec["stdin"])
-                process.stdin.close()
+                    process.stdin.flush()
+            if not close_on:
+                close_stdin()
 
         def read() -> None:
             for line in process.stdout:
@@ -187,6 +197,8 @@ def run(directory: str, adapter_path: str) -> None:
                     events.flush()
                     if event.get("stop"):
                         stop.set()
+                    if close_on and event.get("kind") == close_on:
+                        close_stdin()
 
         threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=read)]
         for thread in threads:

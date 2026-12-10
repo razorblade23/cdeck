@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import tempfile
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,9 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "-p",
         "--output-format",
         "stream-json",
+        "--input-format",
+        "stream-json",  # the prompt is a user message, which keeps stdin open for more
+        "--replay-user-messages",  # which echoes each one, with its id, as it is read in
         "--verbose",
         "--settings",
         settings_path,
@@ -141,7 +145,8 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "argv": argv,
         "cwd": cwd,
         "env": _environment(temporary, grants),
-        "stdin": request["prompt"],  # not an argument, which other users could read
+        "stdin": _user_message(request["prompt"]),  # not an argument, which others could read
+        "close_stdin_on": "turn_result",  # stdin stays open until the first turn has its result
         "gentle_signal": "SIGINT",  # which still has Claude Code report what it cost
         "gentle_seconds": GENTLE_SECONDS,
         "term_seconds": TERM_SECONDS,
@@ -151,6 +156,19 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         ],
         "cleanup_directories": [temporary],
     }
+
+
+def _user_message(text: str, message_id: str | None = None) -> str:
+    """One line of Claude Code's stream-json input: a user message with an id of its own, which
+    is echoed back (`--replay-user-messages`) once it goes into the conversation.
+    """
+    message = {
+        "type": "user",
+        "message": {"role": "user", "content": text},
+        "parent_tool_use_id": None,
+        "uuid": message_id or str(uuid4()),
+    }
+    return json.dumps(message) + "\n"
 
 
 def _environment(temporary: str, grants: dict[str, Any]) -> dict[str, str]:
@@ -286,7 +304,11 @@ def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
     kind = event.get("type")
     if kind == "system" and event.get("subtype") == "init":
         events = [{"kind": "note", "text": "Claude Code started."}]
-        if _unknown_skill(event, request):
+        # `init` comes again with each turn, but only the first is read. The request is one
+        # object for all the lines of an Attempt, so it holds what has been seen.
+        first = not request.get("_init_seen")
+        request["_init_seen"] = True
+        if first and _unknown_skill(event, request):
             events.append(
                 {
                     "kind": "note",
@@ -297,6 +319,8 @@ def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
         return events
     if kind == "assistant":
         return [_assistant_event(block) for block in _blocks(event) if _assistant_event(block)]
+    if kind == "user" and event.get("isReplay") and event.get("uuid"):
+        return [{"kind": "user_message", "id": event["uuid"]}]
     if kind == "user":
         return [
             {
@@ -327,6 +351,7 @@ def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
                 "tokens": _tokens(event),
             }
         )
+        events.append({"kind": "turn_result"})
         return events
     return []
 
@@ -460,9 +485,11 @@ def judge(
     init = next(
         (e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None
     )
-    result = next((e for e in reversed(events) if e.get("type") == "result"), None)
+    # Each turn of the Agent ends with a result, and a Steering message may make more than one.
+    results = [e for e in events if e.get("type") == "result"]
+    result = results[-1] if results else None
     limit_events = [e for e in events if e.get("type") == "rate_limit_event"]
-    facts = _facts(result, init, limit_events)
+    facts = _facts(results, init, limit_events)
 
     def outcome(kind: str, reason: str | None = None, **more: Any) -> dict[str, Any]:
         return {
@@ -498,32 +525,50 @@ def judge(
         return outcome("failed", "spend_limit")
     if subtype != "success" or result.get("is_error") or exit_code not in (0, None):
         return outcome("failed", "error_result", message=_error_text(result) or _tail(stderr))
-    if request.get("output_schema") and not isinstance(result.get("structured_output"), dict):
+    if request.get("output_schema") and not isinstance(facts["structured_output"], dict):
         return outcome("failed", "no_structured_output")
     return outcome("succeeded")
 
 
+def _sum_tokens(results: list[dict[str, Any]]) -> dict[str, int] | None:
+    total: Counter[str] = Counter()
+    found = False
+    for result in results:
+        tokens = _tokens(result)
+        if tokens is not None:
+            found = True
+            total.update(tokens)
+    return dict(total) if found else None
+
+
 def _facts(
-    result: dict[str, Any] | None, init: dict[str, Any] | None, limit_events: list[dict[str, Any]]
+    results: list[dict[str, Any]], init: dict[str, Any] | None, limit_events: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    result = result or {}
+    result = results[-1] if results else {}
+    structured = [r["structured_output"] for r in results if r.get("structured_output") is not None]
+    durations = [r["duration_ms"] for r in results if isinstance(r.get("duration_ms"), int | float)]
+    turns = [r["num_turns"] for r in results if isinstance(r.get("num_turns"), int | float)]
     denials = [
         {
             "tool": d.get("tool_name"),
             "summary": _summary(d.get("tool_name", ""), d.get("tool_input")),
         }
-        for d in result.get("permission_denials") or []
+        for r in results
+        for d in r.get("permission_denials") or []
         if isinstance(d, dict)
     ]
     return {
         "conversation_id": result.get("session_id") or (init or {}).get("session_id"),
-        "structured_output": result.get("structured_output"),
+        "structured_output": structured[-1] if structured else None,
         "final_text": result.get("result") if isinstance(result.get("result"), str) else None,
-        "turns": result.get("num_turns"),
-        "duration_ms": result.get("duration_ms"),
-        # Never zero when it is not known: a step ended before its result has no cost to show.
+        "turns": sum(turns) if turns else None,
+        "duration_ms": sum(durations) if durations else None,
+        # Claude Code's `total_cost_usd` is the cost so far of the whole conversation, not of
+        # the turn (measured on 2.1.341: a later, shorter turn reports more than an earlier,
+        # longer one), so the last result holds the Attempt's. Never zero when it is not known:
+        # a step ended before its result has no cost to show.
         "cost_usd": result.get("total_cost_usd"),
-        "tokens": _tokens(result),
+        "tokens": _sum_tokens(results),
         "permission_denials": denials,
         # The reading nearest the start of the step, and the last one. Their difference is not
         # the step's own use, since the user's Sessions draw on the same limits.

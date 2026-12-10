@@ -68,6 +68,44 @@ def test_the_supervisor_runs_the_command_and_keeps_its_record_in_the_attempts_di
     assert (directory / "request.json").is_file()
 
 
+HOLDS_STDIN = (
+    "import select, sys, time\n"
+    "print(sys.stdin.readline().strip(), flush=True)\n"
+    "time.sleep(0.4)\n"
+    "waiting = select.select([sys.stdin], [], [], 0.3)[0]\n"  # readable only at EOF or on data
+    "print('closed too soon' if waiting else 'held open', flush=True)\n"
+    "print('RESULT', flush=True)\n"
+    "print('closed' if sys.stdin.read() == '' else 'data', flush=True)\n"
+)
+
+
+def test_stdin_stays_open_until_the_adapter_says_a_result_was_reported_then_closes(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    request = {"argv": python(HOLDS_STDIN), "stdin": "hello\n", "close_stdin_on": "turn_result"}
+
+    outcome = supervised(directory, request)
+
+    assert outcome["result"] == "succeeded"
+    raw = (directory / "raw.jsonl").read_text().splitlines()
+    assert raw == ["hello", "held open", "RESULT", "closed"]
+    kinds = [
+        json.loads(line)["kind"] for line in (directory / "events.jsonl").read_text().splitlines()
+    ]
+    assert kinds == ["text", "text", "turn_result", "text"]
+
+
+def test_without_a_close_event_the_adapter_names_stdin_closes_after_what_it_was_given(
+    tmp_path: Path,
+) -> None:
+    command = python("import sys; print(sys.stdin.read().upper())")
+
+    outcome = supervised(tmp_path / "attempt", {"argv": command, "stdin": "hello\n"})
+
+    assert outcome["result"] == "succeeded"
+
+
 def test_the_supervisor_is_a_process_of_its_own_session_that_cdeck_may_leave_behind(
     tmp_path: Path,
 ) -> None:

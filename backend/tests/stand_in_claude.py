@@ -16,7 +16,12 @@ from typing import Any
 PROGRAM = """#!{python}
 import json, os, signal, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
-stdin = sys.stdin.read()
+line = sys.stdin.readline()  # the first stream-json user message; stdin stays open after it
+try:
+    message = json.loads(line)
+    stdin = message["message"]["content"]
+except (ValueError, KeyError, TypeError):
+    message, stdin = None, line
 argv = sys.argv[1:]
 settings = None
 if "--settings" in argv:
@@ -26,7 +31,7 @@ if "--settings" in argv:
         pass
 with open(os.path.join(here, "calls.jsonl"), "a") as f:
     f.write(json.dumps({{"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
-                         "stdin": stdin, "settings": settings}}) + "\\n")
+                         "stdin": stdin, "message": message, "settings": settings}}) + "\\n")
 scenario = json.load(open(os.path.join(here, "scenario.json")))
 if "sequence" in scenario:
     made = sum(1 for _ in open(os.path.join(here, "calls.jsonl")))

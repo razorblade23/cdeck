@@ -84,9 +84,23 @@ def test_the_command_is_headless_structured_and_pinned_to_a_profile_that_widens_
     assert option(argv, "--max-turns") == "9"
     assert option(argv, "--model") == "haiku"
     assert json.loads(option(argv, "--json-schema")) == {"type": "object"}
-    assert spec["stdin"] == "/triage do it"  # not an argument, which others could read
-    assert "/triage do it" not in argv
+    assert "/triage do it" not in argv  # not an argument, which others could read
+    assert option(argv, "--input-format") == "stream-json"
+    assert "--replay-user-messages" in argv
     assert spec["gentle_signal"] == "SIGINT"
+
+
+def test_the_prompt_is_one_stream_json_user_message_with_an_id_and_stdin_stays_open_for_it(
+    built,
+) -> None:
+    spec, _ = built()
+
+    assert spec["stdin"].endswith("\n") and spec["stdin"].count("\n") == 1
+    message = json.loads(spec["stdin"])
+    assert message["type"] == "user"
+    assert message["message"] == {"role": "user", "content": "/triage do it"}
+    assert message["uuid"]
+    assert spec["close_stdin_on"] == "turn_result"
 
 
 def test_the_sandbox_is_on_with_no_way_out_and_no_network_by_default(built) -> None:
@@ -388,7 +402,36 @@ def test_tool_results_denials_and_usage_become_events() -> None:
     assert parsed(result) == [
         {"kind": "permission_denial", "tool": "Bash", "summary": "Bash gh issue list"},
         {"kind": "usage", "cost_usd": 0.5, "turns": 2, "tokens": {"input": 1, "output": 2}},
+        {"kind": "turn_result"},
     ]
+
+
+def test_the_echo_of_a_user_message_becomes_an_event_with_its_id() -> None:
+    echo = {
+        "type": "user",
+        "message": {"role": "user", "content": "go left"},
+        "uuid": "u-1",
+        "isReplay": True,
+    }
+
+    assert parsed(echo) == [{"kind": "user_message", "id": "u-1"}]
+
+
+def test_a_user_line_that_is_not_an_echo_is_no_user_message() -> None:
+    plain = {"type": "user", "message": {"role": "user", "content": "x"}, "uuid": "u-1"}
+
+    assert parsed(plain) == []
+
+
+def test_only_the_first_init_of_an_attempt_is_checked_for_the_skill() -> None:
+    unknown = {"type": "system", "subtype": "init", "skills": ["something-else"]}
+    same_attempt = {"skill": "triage"}
+
+    first = stepping.parse(json.dumps(unknown), same_attempt)
+    again = stepping.parse(json.dumps(unknown), same_attempt)
+
+    assert any(e.get("stop") for e in first)
+    assert not any(e.get("stop") for e in again)
 
 
 def test_a_rate_limit_event_becomes_a_usage_reading_with_utc_reset_times() -> None:
@@ -452,6 +495,56 @@ def judged(
 ) -> dict:
     lines = [e if isinstance(e, str) else json.dumps(e) for e in events]
     return stepping.judge(lines, exit_code, ended_by, stderr, request(Path("/x"), **more))
+
+
+def test_an_attempt_of_several_results_takes_the_last_structured_output_and_adds_turns_up() -> None:
+    first = {**GOOD, "structured_output": {"outcome": "first"}, "num_turns": 2, "duration_ms": 100}
+    second = {
+        **GOOD,
+        "structured_output": {"outcome": "second"},
+        "num_turns": 1,
+        "duration_ms": 50,
+        "total_cost_usd": 0.4,
+        "usage": {"input_tokens": 3, "output_tokens": 1},
+        "permission_denials": [{"tool_name": "Bash", "tool_input": {"command": "ls"}}],
+    }
+
+    outcome = judged(INIT, first, INIT, second)
+
+    assert outcome["result"] == "succeeded"
+    facts = outcome["facts"]
+    assert facts["structured_output"] == {"outcome": "second"}
+    assert facts["turns"] == 3
+    assert facts["duration_ms"] == 150
+    assert facts["tokens"] == {"input": 8, "output": 7}
+    assert [d["summary"] for d in facts["permission_denials"]] == ["Bash ls"]
+
+
+def test_the_cost_of_an_attempt_is_its_last_total_which_cumulates_across_turns() -> None:
+    # Measured on Claude Code 2.1.341: a later turn's `total_cost_usd` already holds the cost of
+    # the turns before it (a 4-token reply cost twice what a 700-token one before it did).
+    second = {**GOOD, "total_cost_usd": 0.4}
+
+    assert judged(INIT, GOOD, INIT, second)["facts"]["cost_usd"] == 0.4
+
+
+def test_a_later_result_without_structured_output_keeps_the_earlier_one_but_judges_the_last() -> (
+    None
+):
+    plain = {**GOOD, "result": "ok"}
+    del plain["structured_output"]
+
+    outcome = judged(INIT, GOOD, INIT, plain)
+
+    assert outcome["result"] == "succeeded"
+    assert outcome["facts"]["structured_output"] == {"outcome": "x"}
+    assert outcome["facts"]["final_text"] == "ok"
+
+
+def test_a_failing_last_result_fails_the_attempt_whatever_came_before() -> None:
+    bad = {**GOOD, "subtype": "error_max_budget_usd"}
+
+    assert judged(INIT, GOOD, INIT, bad)["reason"] == "spend_limit"
 
 
 def test_a_result_with_structured_output_succeeded_and_gives_its_facts() -> None:
