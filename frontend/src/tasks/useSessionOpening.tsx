@@ -8,14 +8,13 @@ import {
   type HoldingTask,
   type NowTask,
   type OpenSessionRequest,
-  type SwapDestination,
 } from './api'
 import type { Opening } from './SessionControls'
+import { sessionRequest, withStarterSkill, withStop, withSwap, type Swap } from './sessionRequest'
 import { StarterSkillDialog } from './StarterSkillDialog'
 import { StopAndContinueDialog } from './StopAndContinueDialog'
 import { SwapDialog } from './SwapDialog'
 
-type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
 /** A refused request, waiting for the user to pick a Task to swap out. */
 export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
 /**
@@ -45,7 +44,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   opening: Opening
   askForSwap: (swap: PendingSwap) => void
   dialogs: ReactNode
-  refusal: { error: Error; onStartFresh?: () => void } | null
+  refusal: { error: Error; onStartFresh?: (model: string | null) => void } | null
 } {
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
@@ -62,7 +61,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   const starterSkills = useStarterSkills()
   const session = useOpenSession()
 
-  /** Each retry after a refusal keeps what the user chose for the ones before it. */
+  /** Each retry after a refusal keeps what the user chose for the ones before it, model included. */
   function openSession(request: OpenSessionRequest) {
     const turn = asked.current
     session.mutate(request, {
@@ -70,15 +69,14 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
-          setPendingSwap({ nowTasks, retry: (swap) => openSession({ ...request, ...swap }) })
+          setPendingSwap({ nowTasks, retry: (swap) => openSession(withSwap(request, swap)) })
         }
         const holdingTasks = busyRefusal(error)
         // Not if something has been asked for since, such as a Swap by `askForSwap`.
         if (holdingTasks && turn === asked.current) {
           setPendingStop({
             holdingTasks,
-            confirm: () =>
-              openSession({ ...request, stop_session_task_ids: holdingTasks.map((task) => task.id) }),
+            confirm: () => openSession(withStop(request, holdingTasks.map((task) => task.id))),
           })
         }
       },
@@ -129,18 +127,13 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
 
   const opening: Opening = {
     pending: session.isPending ? session.variables : reading,
-    onOpenSession: (task, resume) => {
+    onOpenSession: (task, resume, model) => {
       // What was asked before no longer stands: a holding Task, say, may not hold any more.
       abandonStart()
       setPendingSwap(null)
       setPendingStop(null)
       setUnread(null)
-      const request = {
-        taskId: task.id,
-        projectId: task.project_id,
-        resume,
-        stop_session_task_ids: [],
-      }
+      const request = sessionRequest(task, resume, model)
       if (resume) openSession(request)
       else void start(request)
     },
@@ -152,9 +145,9 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       ? session.variables
       : null
   const startFresh = unresumed
-    ? () => {
+    ? (model: string | null) => {
         const { taskId, projectId } = unresumed
-        opening.onOpenSession({ id: taskId, project_id: projectId }, false)
+        opening.onOpenSession({ id: taskId, project_id: projectId }, false, model)
       }
     : undefined
   // A failed read of the Starter skills takes the place of an earlier refusal, and keeps the Start
@@ -179,7 +172,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
           skills={pendingChoice.skills}
           onCancel={() => setPendingChoice(null)}
           onChoose={(skill) => {
-            openSession({ ...pendingChoice.request, starter_skill: skill })
+            openSession(withStarterSkill(pendingChoice.request, skill))
             setPendingChoice(null)
           }}
         />

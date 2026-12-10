@@ -11,7 +11,7 @@ It is for staying focused across several projects: the board makes the next task
 - **A small board.** Now, Next, Later and Done for each project, with a limit on how many tasks can be in Now.
 - **GitHub Issues.** Syncs a project's issues onto its board and shows their comments.
 - **Ideas.** Capture one in seconds without leaving what you are doing, and sort it later.
-- **Claude Code per task.** [Start, stop and resume a session](docs/sessions.md) from a card, or attach to it with `tmux`.
+- **Claude Code per task.** [Start, stop and resume a session](docs/sessions.md) from a card, or attach to it with `tmux`. [Choose the model](docs/sessions.md#choosing-a-model) when you start a session or a workflow.
 - **The real terminal in your browser**, with [image pasting](docs/terminal.md#images) and a read-only mode.
 - **Know when you are needed.** Each session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md).
 - **Pick up where you left off** with automatic [handoff notes](docs/handoff-notes.md) and a [Focus view](docs/focus-view.md) of the current task.

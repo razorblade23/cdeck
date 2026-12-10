@@ -2119,6 +2119,8 @@ export interface components {
             stop_session_task_ids: number[];
             /** Starter Skill */
             starter_skill?: string | null;
+            /** Model */
+            model?: string | null;
         };
         /** TaskUpdate */
         TaskUpdate: {
