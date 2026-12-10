@@ -534,7 +534,7 @@ def judge(
 
 def _sum_tokens(results: list[dict[str, Any]]) -> dict[str, int] | None:
     """The tokens of the Attempt: those of each turn's result, added up. Unlike `total_cost_usd`,
-    a result's `usage` is of its own turn (measured on 2.1.341 and 2.1.345 with two messages on
+    a result's `usage` is of its own turn (measured on 2.1.345 with two messages on
     one open stdin: the second result held `input_tokens` 2 and `output_tokens` 77, the size of
     its own reply alone, where a running total would have held 4 and 80 or more).
     """
