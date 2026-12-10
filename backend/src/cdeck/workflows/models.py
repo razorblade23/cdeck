@@ -88,6 +88,16 @@ class Run(SQLModel, table=True):
     track: str | None = None
     track_source: str | None = None
     track_reason: str | None = None
+    # Of a Run that ended at a Step whose output named a Track (ADR-0026): the Track it named and
+    # the reason, and where it changed nothing, a note saying why. The Track it moved from is
+    # `track`. None for any other Run.
+    track_to: str | None = None
+    track_to_reason: str | None = None
+    track_note: str | None = None
+    # The Run that began after this one ended at such a Step, and, of that Run, the Run whose
+    # Approval it carries over. No foreign key: a Run's id is given out again.
+    follow_on_run_id: int | None = None
+    carried_from_run_id: int | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None

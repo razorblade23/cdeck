@@ -1852,6 +1852,14 @@ export interface components {
             track_source: string | null;
             /** Track Reason */
             track_reason: string | null;
+            /** Track To */
+            track_to: string | null;
+            /** Track To Reason */
+            track_to_reason: string | null;
+            /** Track Note */
+            track_note: string | null;
+            follow_on: components["schemas"]["RunLinkRead"] | null;
+            carried_from: components["schemas"]["RunLinkRead"] | null;
             /**
              * Created At
              * Format: date-time

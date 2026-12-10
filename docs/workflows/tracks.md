@@ -5,8 +5,9 @@ each Project picks the Workflow that every Track runs. Decisions and their reaso
 [ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md). Terms are
 those of `GLOSSARY.md`.
 
-> Not built yet: [#361](https://github.com/razorblade23/cdeck/issues/361). The reference files in
-> this folder still have the shape described in [Example Workflows](README.md) until it is.
+> Partly built: [#361](https://github.com/razorblade23/cdeck/issues/361). Triage setting the Track
+> and handing over works; moving up with its Gate does not yet, and the reference files in this
+> folder still have the shape described in [Example Workflows](README.md).
 
 ## The Tracks
 
@@ -53,6 +54,15 @@ The Track is kept only in cdeck. Nothing writes it to GitHub, and labels on the 
 it.
 
 ## What approves the next Run
+
+The Run drawer of a Run that ended with a Track change shows "from → to" and the reason, and links
+the ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
+before it, and records its Track, what set it (triage for an untriaged Task, otherwise escalation)
+and which Run's Approval it carries over. If the Project's pick for the new Track is empty or
+unusable, the Track still changes, no Run begins, and the Card shows why. A Trigger on the Triage
+Workflow carries its Approval over like a Dispatch does. For now, a move **up**, or any change by a
+Run whose Approval was already carried over, ends the Run Completed with the Track unchanged and a
+note on the Run, until the Gate for moving up is built.
 
 | Change made by a Run | Gate | The next Run is approved by |
 | --- | --- | --- |

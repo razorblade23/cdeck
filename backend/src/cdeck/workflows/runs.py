@@ -188,6 +188,25 @@ def questions_of(ask: dict[str, Any] | None, output: Any) -> str | None:
     return rendering.as_text(output[ask["questions"]])
 
 
+def track_change(track: dict[str, Any] | None, output: Any) -> tuple[str, str] | None:
+    """The Track and reason an output gives by the step's `track`, or None if it gives none."""
+    if not track or matching_field(track["when"], output) is None:
+        return None
+    return rendering.as_text(output[track["value"]]), rendering.as_text(output[track["reason"]])
+
+
+def _moves_up(before: str | None, after: str) -> bool:
+    """Whether the Task goes up towards `large`. Untriaged and `human` stand outside the order."""
+    return (
+        before in _UP_ORDER
+        and after in _UP_ORDER
+        and _UP_ORDER.index(after) > _UP_ORDER.index(before)
+    )
+
+
+_UP_ORDER = ("trivial", "small", "large")
+
+
 def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
     """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave, which
     for a Gate is its `answer` and `note`.
@@ -1285,6 +1304,78 @@ class Runs:
             attempt.finished_at = utcnow()
             self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
 
+    def _change_track(self, db: Session, run: Run, change: tuple[str, str]) -> None:
+        """End the Run Completed at the Step whose output named a Track, with every later Step
+        Skipped, and apply the change: set the Track, then begin the Project's pick for it as a new
+        Run on the ending Run's Approval (ADR-0026). Moving up and a second hand-over on one
+        Approval are not handled yet: they end the Run with the Track unchanged and a note.
+        """
+        assert run.id is not None
+        track, reason = change
+        task = get_task(db, run.task_id)
+        recorded = {step.key for step in db.exec(select(Step).where(Step.run_id == run.id))}
+        position = len(recorded)
+        for skipped in files.walk(run.workflow["steps"]):
+            if skipped["id"] not in recorded:
+                db.add(
+                    Step(
+                        run_id=run.id,
+                        key=skipped["id"],
+                        position=position,
+                        type=skipped["type"],
+                        definition=skipped,
+                        state="skipped",
+                        finished_at=utcnow(),
+                    )
+                )
+                position += 1
+        run.state, run.finished_at = "completed", utcnow()
+        run.track_to, run.track_to_reason = track, reason
+        before = task.track
+        if track == before:
+            return
+        if _moves_up(before, track) or run.carried_from_run_id is not None:
+            run.track_note = (
+                "The Track moves up, which needs your go, not built yet."
+                if _moves_up(before, track)
+                else "This Run's Approval was already carried over, so the Track stays."
+            )
+            run.track_note += " The Track is unchanged."
+            return
+        task.track, task.track_source, task.track_run_id = track, "run", run.id
+        task.track_reason, task.updated_at = reason, utcnow()
+        db.add(task)
+        if track == "human":
+            self._notify("notify", run, f"The Task moved to the human Track: {reason}")
+            return
+        db.flush()  # the ending Run is Completed before the next begins
+        project = get_project(db, task.project_id)
+        found = track_workflow.resolve(task, project, project_names(db), self._read_paths)
+        if found.workflow_id is None:
+            return  # the Card shows why
+        workflow = self._read_workflow(db, task, found.workflow_id)
+        assert workflow.document is not None
+        follow = Run(
+            task_id=task.id,
+            workflow_id=workflow.id,
+            workflow_name=workflow.name,
+            workflow=workflow.document,
+            task_title=run.task_title,
+            issue_number=run.issue_number,
+            issue_url=run.issue_url,
+            issue_title=run.issue_title,
+            issue_body=run.issue_body,
+            issue_comments=run.issue_comments,
+            track=track,
+            track_source="triage" if before is None else "escalation",
+            track_reason=reason,
+            carried_from_run_id=run.id,
+        )
+        db.add(follow)
+        db.flush()
+        run.follow_on_run_id = follow.id
+        self._begin_next(db, follow, task)
+
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. The
         Notification names the Task only: the Gate's message is shown in cdeck.
@@ -1429,6 +1520,10 @@ class Runs:
             # Only a Step that passed everything above can ask: a failure wins (ADR-0021).
             if (questions := questions_of(definition.get("ask"), output)) is not None:
                 self._wait_while_asking(run, step, attempt, questions)
+                return
+            if (change := track_change(definition.get("track"), output)) is not None:
+                step.state, step.finished_at = "succeeded", utcnow()
+                self._change_track(db, run, change)
                 return
             step.state, step.finished_at = "succeeded", utcnow()
             self._begin_next(db, run, get_task(db, run.task_id), continuing=True)

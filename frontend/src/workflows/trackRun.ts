@@ -1,5 +1,6 @@
 import type { Task } from '../tasks/api'
 import { offersWorkflow } from './workflowButton.ts'
+import { runStateLabel } from './runView.ts'
 
 /** What `▷ Run` does for a Task, as the server resolved it: the Workflow, or why none. */
 export type TrackRunEntry = {
@@ -56,6 +57,45 @@ export function runHeaderTrack(run: RunTrack): string {
   if (run.track_source === null) return run.track
   const why = run.track_reason ? `${run.track_source}: ${run.track_reason}` : run.track_source
   return `${run.track} · ${why}`
+}
+
+type HandoverLink = { run_id: number; workflow_name: string; state: string }
+
+type RunHandover = {
+  track: string | null
+  track_to: string | null
+  track_to_reason: string | null
+  track_note: string | null
+  follow_on: HandoverLink | null
+  carried_from: HandoverLink | null
+}
+
+/**
+ * What the Run drawer says of a Track change: "from to" with the reason where the Run ended at a
+ * Step that named a Track, a note where it changed nothing, and the links between the ending Run
+ * and the follow-on Run. The reason is text from an Agent, shown as such.
+ */
+export function trackHandover(run: RunHandover) {
+  const change =
+    run.track_to === null
+      ? null
+      : `${run.track ?? 'untriaged'} → ${run.track_to}${run.track_to_reason ? `: ${run.track_to_reason}` : ''}`
+  return {
+    change,
+    note: run.track_note,
+    followOn: run.follow_on
+      ? {
+          runId: run.follow_on.run_id,
+          text: `Followed by ${run.follow_on.workflow_name} · ${runStateLabel(run.follow_on.state)}`,
+        }
+      : null,
+    carriedFrom: run.carried_from
+      ? {
+          runId: run.carried_from.run_id,
+          text: `Approval carried over from ${run.carried_from.workflow_name}`,
+        }
+      : null,
+  }
 }
 
 type PickerWorkflow = { id: string; name: string; projects: string[] | null; usable: boolean }

@@ -4,6 +4,7 @@ import {
   pickerChoices,
   runHeaderTrack,
   runSheetWhy,
+  trackHandover,
   trackRunButton,
   type TrackRunEntry,
 } from './trackRun.ts'
@@ -110,4 +111,58 @@ test('a pick that no longer qualifies stays listed so that the picker shows it',
     pickerChoices(all, 'mine', 'gone').map((w) => w.id),
     ['gone'],
   )
+})
+
+const linked = (run_id: number, workflow_name: string, state = 'running') => ({
+  run_id,
+  task_title: 'Fix it',
+  workflow_name,
+  state,
+})
+
+test('a Run that ended at a Track change shows from to, the reason and the follow-on Run', () => {
+  const handover = trackHandover({
+    track: null,
+    track_to: 'small',
+    track_to_reason: 'One file.',
+    track_note: null,
+    follow_on: linked(9, 'Small change', 'at_gate'),
+    carried_from: null,
+  })
+
+  assert.equal(handover.change, 'untriaged → small: One file.')
+  assert.deepEqual(handover.followOn, { runId: 9, text: 'Followed by Small change · At a Gate' })
+  assert.equal(handover.carriedFrom, null)
+  assert.equal(handover.note, null)
+})
+
+test('a follow-on Run links back to the Run whose Approval it carries over', () => {
+  const handover = trackHandover({
+    track: 'small',
+    track_to: null,
+    track_to_reason: null,
+    track_note: null,
+    follow_on: null,
+    carried_from: linked(4, 'Triage', 'completed'),
+  })
+
+  assert.equal(handover.change, null)
+  assert.deepEqual(handover.carriedFrom, {
+    runId: 4,
+    text: 'Approval carried over from Triage',
+  })
+})
+
+test('a refused change shows its note and a change without a reason shows just from to', () => {
+  const handover = trackHandover({
+    track: 'trivial',
+    track_to: 'large',
+    track_to_reason: '',
+    track_note: 'The Track is unchanged.',
+    follow_on: null,
+    carried_from: null,
+  })
+
+  assert.equal(handover.change, 'trivial → large')
+  assert.equal(handover.note, 'The Track is unchanged.')
 })
