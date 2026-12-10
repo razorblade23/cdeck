@@ -7,12 +7,12 @@ from cdeck.board.errors import InvalidInput
 from cdeck.board.models import AppSetting
 from cdeck.db import lock_out_other_changes
 
-DEFAULT_MODEL = "default_model"  # its key among the AppSettings
+DEFAULT_MODEL_KEY = "default_model"  # its key among the AppSettings
 
 
 def get_default_model(session: Session) -> str | None:
     """The Default model, or None if it is unset, which leaves the model to the Agent."""
-    setting = session.get(AppSetting, DEFAULT_MODEL)
+    setting = session.get(AppSetting, DEFAULT_MODEL_KEY)
     return None if setting is None else setting.value
 
 
@@ -31,9 +31,9 @@ def set_default_model(session: Session, launcher: Launcher, model: str | None) -
     if model is not None:
         check_model(launcher, model)
     lock_out_other_changes(session)  # two first settings must not both insert the row
-    setting = session.get(AppSetting, DEFAULT_MODEL)
+    setting = session.get(AppSetting, DEFAULT_MODEL_KEY)
     if setting is None:
-        session.add(AppSetting(key=DEFAULT_MODEL, value=model))
+        session.add(AppSetting(key=DEFAULT_MODEL_KEY, value=model))
     else:
         setting.value = model
         session.add(setting)
