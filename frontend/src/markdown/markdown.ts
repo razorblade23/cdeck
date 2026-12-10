@@ -1,6 +1,7 @@
 import type { Element, Root as HastRoot } from 'hast'
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast'
 import { parseEntities } from 'parse-entities'
+import rehypeHighlight from 'rehype-highlight'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkBreaks from 'remark-breaks'
@@ -167,7 +168,55 @@ export function rehypePrefixFootnoteLabel(idPrefix: string) {
 }
 
 /**
- * The rehype plugins of the markdown renderer, in order. Raw HTML is parsed, then made safe.
+ * Syntax highlighting, with rehype-highlight's default grammars (lowlight's `common` set), and only
+ * for a fence that names a language. No detection, so a block without a language, or with an
+ * unknown one, is left as it is.
+ */
+export const highlightOptions = { detect: false }
+
+/** Built once per module: rehype-highlight creates its lowlight instance when it is attached. */
+const highlightBlocks = (rehypeHighlight as unknown as (options: typeof highlightOptions) => (
+  tree: HastRoot,
+  file: unknown,
+) => void)(highlightOptions)
+
+/**
+ * `rehype-highlight` flattens a `<code>` to text, which would drop markup the sanitizer kept inside
+ * a raw-HTML `<pre><code>`, such as a link. A code element with element children is therefore left
+ * alone, by marking it `no-highlight` for the duration of the run.
+ */
+export function rehypeHighlightCode() {
+  return (tree: HastRoot, file: unknown) => {
+    const restore: Array<() => void> = []
+    const walk = (node: HastRoot | Element) => {
+      for (const child of node.children) {
+        if (child.type !== 'element') continue
+        if (
+          child.tagName === 'code' &&
+          child.children.some((grandchild) => grandchild.type === 'element')
+        ) {
+          const before = child.properties.className
+          child.properties.className = ['no-highlight']
+          restore.push(() => {
+            if (before === undefined) delete child.properties.className
+            else child.properties.className = before
+          })
+        }
+        walk(child)
+      }
+    }
+    walk(tree)
+    try {
+      highlightBlocks(tree, file)
+    } finally {
+      for (const undo of restore) undo()
+    }
+  }
+}
+
+/**
+ * The rehype plugins of the markdown renderer, in order. Raw HTML is parsed, then made safe. Highlighting runs after
+ * the sanitizer, so that its token spans are kept and everything the author wrote was vetted.
  * `idPrefix` is the one given to `remarkRehypeOptions`. Relative links resolve against `baseUrl`
  * (a Linked Task's Issue URL), or show as plain text without one.
  */
@@ -180,6 +229,7 @@ export function rehypePlugins(idPrefix: string, baseUrl?: string) {
     rehypePrefixFragmentLinks,
     [rehypeResolveRelativeLinks, baseUrl],
     rehypeOpenLinksInNewTab,
+    rehypeHighlightCode,
   ] as never
 }
 
