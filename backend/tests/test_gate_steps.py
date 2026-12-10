@@ -70,6 +70,7 @@ def test_a_run_reaching_a_gate_waits_there_with_its_message_and_answers(
         "message": "Post the brief for Fix it?",
         "answers": ["go", "no"],
         "delegations": [],
+        "track_change": None,
     }
     client.app.state.runs.look()  # looking at it moves nothing on
     assert get_run(client, run["id"])["state"] == "at_gate"
@@ -257,6 +258,7 @@ def test_a_gate_step_with_its_own_definition_is_shown_and_answered_without_a_fil
         "message": "Move to large?",
         "answers": ["approve", "decline"],
         "delegations": [],
+        "track_change": None,
     }
     assert answer(client, run["id"], "go").status_code == 422  # not one of its answers
 

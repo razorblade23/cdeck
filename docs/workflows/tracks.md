@@ -5,9 +5,9 @@ each Project picks the Workflow that every Track runs. Decisions and their reaso
 [ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md). Terms are
 those of `GLOSSARY.md`.
 
-> Partly built: [#361](https://github.com/razorblade23/cdeck/issues/361). Triage setting the Track
-> and handing over works; moving up with its Gate does not yet, and the reference files in this
-> folder still have the shape described in [Example Workflows](README.md).
+> Partly built: [#361](https://github.com/razorblade23/cdeck/issues/361). Triage setting the Track,
+> handing over and the Gate for moving up work; the reference files in this folder still have the
+> shape described in [Example Workflows](README.md).
 
 ## The Tracks
 
@@ -53,9 +53,7 @@ the ending Run and the follow-on Run to each other. A follow-on Run holds the Is
 before it, and records its Track, what set it (triage for an untriaged Task, otherwise escalation)
 and which Run's Approval it carries over. If the Project's pick for the new Track is empty or
 unusable, the Track still changes, no Run begins, and the Card shows why. A Trigger on the Triage
-Workflow carries its Approval over like a Dispatch does. For now, a move **up**, or any change by a
-Run whose Approval was already carried over, ends the Run Completed with the Track unchanged and a
-note on the Run, until the Gate for moving up is built.
+Workflow carries its Approval over like a Dispatch does.
 
 | Change made by a Run | Gate | The next Run is approved by |
 | --- | --- | --- |
@@ -66,10 +64,14 @@ note on the Run, until the Gate for moving up is built.
 | → the Track it already has | no | no Run begins |
 
 The Gate for moving up is not in any file, so no Workflow can leave it out. It shows the old Track,
-the new one, the reason and the Workflow that would run. `no` leaves the Track as it was, and the
-Run is Completed either way.
+the new one, the reason and the Workflow that would run. It appears in the Run drawer's dock like
+any Gate, notifies, counts in `◆ n` and is listed among Runs At a Gate, and only you answer it, in
+cdeck. `go` changes the Track, Completes the Run and begins the follow-on Run, which records your
+`go` as its Approval. `no` leaves the Track as it was and Completes the Run, with a note. The reason
+is text from an Agent and is shown as such.
 
-An Approval carries over **once**. A Run begun by a carried-over Approval needs the Gate for any
+An Approval carries over **once**. Your `go` is an Approval of its own, so a Run it began may carry
+it over once more. A Run begun by a carried-over Approval needs the Gate for any
 Track change that would begin another Run, so a Task can't bounce between Tracks on one Dispatch.
 
 A Child Run never changes Track. A Workflow that declares `track:` can't be a Delegate step's target.

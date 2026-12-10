@@ -42,17 +42,19 @@ def resolve(
     names: set[str],
     read_paths: ReadPathPolicy,
     cache: dict[str, files.WorkflowFile | None] | None = None,
+    track: str | None = None,
 ) -> TrackRun:
-    """The Workflow for the Task's Track, with its file read now. `cache` shares reads between
-    Tasks of one Project.
+    """The Workflow for the Task's Track, with its file read now, or for `track` where one is given
+    (the Track a Gate would move the Task to). `cache` shares reads between Tasks of one Project.
     """
-    if task.track == "human":
+    track = track or task.track
+    if track == "human":
         return TrackRun(
             blocked_code="track_human",
             blocked_reason="This Task is on the human Track, which runs no Workflow.",
         )
-    key = task.track or "triage"
-    label = "Triage" if task.track is None else f"The {task.track} Track"
+    key = track or "triage"
+    label = "Triage" if track is None else f"The {track} Track"
     pick = project.track_workflows[key]
     if pick is None:
         return TrackRun(

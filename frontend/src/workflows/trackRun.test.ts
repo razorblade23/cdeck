@@ -153,6 +153,23 @@ test('a follow-on Run links back to the Run whose Approval it carries over', () 
   })
 })
 
+test('a follow-on Run begun by your go at the Track Gate says so, not that it was carried over', () => {
+  const handover = trackHandover({
+    track: 'large',
+    track_to: null,
+    track_to_reason: null,
+    track_note: null,
+    follow_on: null,
+    carried_from: linked(4, 'Triage', 'completed'),
+    approval: { answer: 'go' },
+  })
+
+  assert.deepEqual(handover.carriedFrom, {
+    runId: 4,
+    text: 'Approved by your go at the Gate of Triage',
+  })
+})
+
 test('a refused change shows its note and a change without a reason shows just from to', () => {
   const handover = trackHandover({
     track: 'trivial',

@@ -475,6 +475,31 @@ export type GateDock = {
   message: string
   answers: string[]
   delegations: DelegationView[]
+  /** Set at the Gate cdeck adds to a Track change that needs your go. */
+  trackChange: TrackChangeView | null
+}
+
+/** What the Gate for a Track change is told. The reason is text from an Agent. */
+export type TrackChangeSource = {
+  from_track: string | null
+  to_track: string
+  reason: string
+  workflow_name: string | null
+}
+
+export type TrackChangeView = {
+  change: string
+  /** The Agent's reason: untrusted text, shown as such. */
+  reason: string
+  workflow: string
+}
+
+export function trackChangeView(source: TrackChangeSource): TrackChangeView {
+  return {
+    change: `${source.from_track ?? 'untriaged'} → ${source.to_track}`,
+    reason: source.reason,
+    workflow: source.workflow_name ?? 'none: no Workflow can run for it',
+  }
 }
 
 /** The Gate a Run waits at, to ask, or null for a Run that is not At a Gate. */
@@ -485,6 +510,7 @@ export function gateDock(run: {
     message: string
     answers: string[]
     delegations?: DelegationSource[]
+    track_change?: TrackChangeSource | null
   } | null
 }): GateDock | null {
   if (run.state !== 'at_gate' || !run.gate) return null
@@ -492,6 +518,7 @@ export function gateDock(run: {
     stepKey: run.gate.step_key,
     message: run.gate.message,
     answers: run.gate.answers,
+    trackChange: run.gate.track_change ? trackChangeView(run.gate.track_change) : null,
     delegations: (run.gate.delegations ?? []).map((d) => ({
       heading:
         `Your Answer begins a Child Run of ${d.workflow_name} on each of the ` +

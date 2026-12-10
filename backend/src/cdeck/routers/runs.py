@@ -151,6 +151,15 @@ class DelegationRead(BaseModel):
     problem: str | None  # why the list can't be written, where it can't
 
 
+class TrackChangeRead(BaseModel):
+    """What a Gate that cdeck added asks about a Track change. The reason is text from an Agent."""
+
+    from_track: str | None
+    to_track: str
+    reason: str
+    workflow_name: str | None
+
+
 class GateRead(BaseModel):
     """The Gate a Run At a Gate waits at: what the pinned dock asks."""
 
@@ -159,6 +168,8 @@ class GateRead(BaseModel):
     answers: list[str]
     # Empty unless a Delegate step names this Gate as the one whose Answer approves its Child Runs.
     delegations: list[DelegationRead]
+    # Set only for the Gate cdeck adds to a Track change that needs your go.
+    track_change: TrackChangeRead | None = None
 
 
 class RunLinkRead(BaseModel):
@@ -314,6 +325,7 @@ def read_run(db: Session, run: Run) -> RunRead:
             step_key=step.key,
             message=message,
             answers=definition["answers"],
+            track_change=definition.get("track_change"),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,

@@ -1356,6 +1356,7 @@ export interface components {
             answers: string[];
             /** Delegations */
             delegations: components["schemas"]["DelegationRead"][];
+            track_change?: components["schemas"]["TrackChangeRead"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2153,6 +2154,20 @@ export interface components {
             title?: string | null;
             /** Body */
             body?: string | null;
+        };
+        /**
+         * TrackChangeRead
+         * @description What a Gate that cdeck added asks about a Track change. The reason is text from an Agent.
+         */
+        TrackChangeRead: {
+            /** From Track */
+            from_track: string | null;
+            /** To Track */
+            to_track: string;
+            /** Reason */
+            reason: string;
+            /** Workflow Name */
+            workflow_name: string | null;
         };
         /** TrackRunDispatch */
         TrackRunDispatch: {

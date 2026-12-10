@@ -208,39 +208,6 @@ def test_a_blocked_pick_still_changes_the_track_and_the_card_shows_why(
     )
 
 
-def test_a_move_up_ends_the_run_with_the_track_unchanged_and_a_note(
-    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    _, task = triaging(client, tmp_path, workflows)
-    set_track(client, task["id"], "trivial")
-    returns(claude, "large", "Bigger than it looked.", outcome="escalate")
-
-    ended = finished(client, dispatched(client, task["id"], "triage")["id"])
-
-    assert ended["state"] == "completed"
-    assert "unchanged" in ended["track_note"]
-    assert ended["follow_on"] is None
-    assert task_of(client, task)["track"] == "trivial"
-    assert [r["id"] for r in runs_of(client, task)] == [ended["id"]]
-
-
-def test_a_carried_over_run_that_routes_again_ends_with_the_track_unchanged(
-    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    project, task = triaging(client, tmp_path, workflows)
-    pick(client, project["id"], small="triage")
-    returns(claude, "small")
-    first = finished(client, track_run(client, task["id"]).json()["id"])
-    returns(claude, "trivial", "Smaller.", outcome="escalate")
-
-    second = finished(client, first["follow_on"]["run_id"])
-
-    assert second["state"] == "completed"
-    assert second["follow_on"] is None
-    assert "carried over" in second["track_note"]
-    assert task_of(client, task)["track"] == "small"
-
-
 def test_an_asking_output_wins_over_track(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:

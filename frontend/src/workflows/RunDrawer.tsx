@@ -394,7 +394,18 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
 
   return (
     <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
-      <p className="run-gate-message">{dock.message}</p>
+      {dock.trackChange ? (
+        <dl className="run-gate-message">
+          <dt>Track</dt>
+          <dd>{dock.trackChange.change}</dd>
+          <dt>Reason, from the Agent</dt>
+          <dd>{dock.trackChange.reason}</dd>
+          <dt>Workflow that would run</dt>
+          <dd>{dock.trackChange.workflow}</dd>
+        </dl>
+      ) : (
+        <p className="run-gate-message">{dock.message}</p>
+      )}
       {dock.delegations.map((delegation) => (
         <div key={delegation.heading} className="run-delegation">
           <p>{delegation.heading}</p>

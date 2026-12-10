@@ -68,6 +68,8 @@ type RunHandover = {
   track_note: string | null
   follow_on: HandoverLink | null
   carried_from: HandoverLink | null
+  /** Set where a Gate's Answer, not a carried-over Approval, began the Run. */
+  approval?: { answer: string | null } | null
 }
 
 /**
@@ -92,7 +94,9 @@ export function trackHandover(run: RunHandover) {
     carriedFrom: run.carried_from
       ? {
           runId: run.carried_from.run_id,
-          text: `Approval carried over from ${run.carried_from.workflow_name}`,
+          text: run.approval
+            ? `Approved by your ${run.approval.answer} at the Gate of ${run.carried_from.workflow_name}`
+            : `Approval carried over from ${run.carried_from.workflow_name}`,
         }
       : null,
   }
