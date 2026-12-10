@@ -176,6 +176,11 @@ function TrackPickers(props: { project: Project; picks: Picks; onChange: (picks:
         <strong>▷ Run</strong> on a Card begins the Workflow picked for its Track, or for Triage
         while it is untriaged. A Task on the human Track runs none.
       </small>
+      {props.project.track_pick_warning && (
+        <small role="alert" style={{ whiteSpace: 'pre-line' }}>
+          {props.project.track_pick_warning} Saving a changed pick clears this.
+        </small>
+      )}
       {all.error && <small role="alert">{all.error.message}</small>}
       {PICKERS.map(([key, label]) => (
         <label key={key}>

@@ -34,6 +34,9 @@ class Project(SQLModel, table=True):
     trivial_workflow: str | None = None
     small_workflow: str | None = None
     large_workflow: str | None = None
+    # Left when a Workflow file renamed or deleted through the web emptied a pick; it stays until
+    # the picks are next saved.
+    track_pick_warning: str | None = None
     # Sync status: the last Sync that succeeded, and the latest one's error if it failed.
     last_synced_at: datetime | None = None
     last_sync_error: str | None = None

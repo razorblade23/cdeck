@@ -230,3 +230,93 @@ def test_a_usable_pick_reads_as_runnable_with_the_workflow_and_its_name(
         "Triage it",
         None,
     )
+
+
+def project_of(client: TestClient, project_id: int) -> dict:
+    [found] = [p for p in client.get("/api/projects").json() if p["id"] == project_id]
+    return found
+
+
+def version_of(client: TestClient, file_id: str) -> str:
+    return client.get(f"/api/workflow-files/{file_id}").json()["version"]
+
+
+def delete_file(client: TestClient, file_id: str):
+    body = {"version": version_of(client, file_id)}
+    return client.request("DELETE", f"/api/workflow-files/{file_id}", json=body)
+
+
+def test_renaming_a_picked_workflow_empties_every_pick_naming_it_and_warns(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    for file_id in ("shared", "other"):
+        minimal(workflows, file_id, "mine")
+    assert pick(client, project["id"], triage="shared", small="shared", large="other").is_success
+
+    body = {"new_id": "renamed", "version": version_of(client, "shared")}
+    assert client.post("/api/workflow-files/shared/rename", json=body).status_code == 200
+
+    after = project_of(client, project["id"])
+    assert after["track_workflows"] == {**NO_PICKS, "large": "other"}
+    warning = after["track_pick_warning"]
+    assert "shared" in warning and "renamed" in warning
+    assert "Triage" in warning and "small" in warning and "large" not in warning
+
+
+def test_deleting_a_picked_workflow_empties_the_pick_and_warns(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    minimal(workflows, "doomed", "mine")
+    assert pick(client, project["id"], trivial="doomed").is_success
+
+    assert delete_file(client, "doomed").status_code == 204
+
+    after = project_of(client, project["id"])
+    assert after["track_workflows"] == NO_PICKS
+    assert "doomed" in after["track_pick_warning"] and "deleted" in after["track_pick_warning"]
+
+
+def test_renaming_a_workflow_no_project_picked_leaves_projects_alone(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    for file_id in ("picked", "free"):
+        minimal(workflows, file_id, "mine")
+    assert pick(client, project["id"], small="picked").is_success
+
+    body = {"new_id": "freed", "version": version_of(client, "free")}
+    assert client.post("/api/workflow-files/free/rename", json=body).status_code == 200
+
+    after = project_of(client, project["id"])
+    assert after["track_workflows"]["small"] == "picked"
+    assert after["track_pick_warning"] is None
+
+
+def test_a_file_removed_outside_cdeck_keeps_its_pick_and_the_track_is_blocked(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    path = minimal(workflows, "gone", "mine")
+    assert pick(client, project["id"], triage="gone").is_success
+    task = make_task(client, project["id"])
+    path.unlink()
+
+    assert project_of(client, project["id"])["track_workflows"]["triage"] == "gone"
+    assert project_of(client, project["id"])["track_pick_warning"] is None
+    assert "no longer exists" in blocked(client, project["id"], task["id"])["blocked_reason"]
+
+
+def test_saving_picks_again_clears_the_warning(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    minimal(workflows, "doomed", "mine")
+    assert pick(client, project["id"], trivial="doomed").is_success
+    delete_file(client, "doomed")
+    assert project_of(client, project["id"])["track_pick_warning"]
+
+    assert pick(client, project["id"], trivial=None).is_success
+
+    assert project_of(client, project["id"])["track_pick_warning"] is None

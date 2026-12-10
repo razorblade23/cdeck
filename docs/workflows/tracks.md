@@ -31,6 +31,13 @@ A Track can't run when its picker is empty, or when its Workflow is invalid or n
 Project when a Run would begin. Its Cards then say why, and nothing falls back to another Workflow.
 Renaming or deleting a picked file empties the picker, and the Project shows a warning.
 
+This applies to a file renamed or deleted through the web: every pick of any Project that names it
+(Triage or any Track) is emptied, and the Project's settings show a warning saying which picks were
+cleared and why. The warning stays until a pick is next changed and saved. Picks naming other
+Workflows are untouched. A file removed or renamed outside cdeck is not noticed until a Run would
+begin: its pick stays, and the Track shows as blocked with the reason on the Card, with nothing
+falling back to another Workflow.
+
 ## Setting and changing a Track
 
 - **Triage** sets the first Track. Its Agent step declares `track:` (see the
