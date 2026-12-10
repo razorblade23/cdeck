@@ -71,8 +71,20 @@ untriaged. **Run another Workflow…** still Dispatches any Workflow of the Proj
 works as before: a Trigger on the Triage Workflow, such as `needs-triage`, begins triage, and its
 Approval carries over to the Track's Workflow.
 
-Every Run shows its Track and why: the reason triage gave, the reason for an escalation, or your
-override.
+Every Run records the Track it runs under and what set it (triage, escalation or override), and
+the Run drawer's header shows "Track · why", or *untriaged*. A Run dispatched by hand records the
+Task's Track too. The reason is text from an Agent or from you, and is shown as text only.
+
+A Project's settings have one picker for Triage and one each for `trivial`, `small` and `large`,
+each listing only the valid Workflows that name the Project; `human` has none. The picks are saved
+through the Project's settings and read back together. A pick is checked again whenever a Run would
+begin, as the file may have changed since it was saved. `▷ Run` is refused, server-side too, when:
+
+- the Track is `human`;
+- the pick is empty;
+- the picked file is invalid, or no longer exists or names the Project;
+- the Task can't use it (a Local Task for a Workflow that reads the Issue, or Parallel Sessions off
+  for one that changes files).
 
 ## The reference Workflows
 

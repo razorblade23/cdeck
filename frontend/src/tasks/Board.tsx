@@ -450,7 +450,7 @@ function SortableCard({
         {moving && <MoveButton task={task} moving={moving} />}
         <TrackControl task={task} />
         <CardRunLine taskId={task.id} projectId={task.project_id} />
-        {offersWorkflow(task) && <WorkflowMenu taskId={task.id} taskTitle={task.title} />}
+        {offersWorkflow(task) && <WorkflowMenu task={task} />}
       </div>
       {task.pull_request_url && (
         <div className="card-part">

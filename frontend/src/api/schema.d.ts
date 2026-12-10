@@ -56,6 +56,26 @@ export interface paths {
         patch: operations["update_project_api_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/track-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Track Runs
+         * @description What `▷ Run` would do for each Task of the Project, read from the picked files now.
+         */
+        get: operations["read_track_runs_api_projects__project_id__track_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/parallel-sessions": {
         parameters: {
             query?: never;
@@ -776,6 +796,27 @@ export interface paths {
          * @description Dispatch a Workflow on the Task, which is the Approval of a Run.
          */
         post: operations["dispatch_run_api_tasks__task_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/track-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run On Track
+         * @description `▷ Run`: Dispatch the Workflow picked for the Task's Track (Triage while untriaged). It is
+         *     refused, with no fallback, where the Track is `human` or the pick is empty or unusable.
+         */
+        post: operations["run_on_track_api_tasks__task_id__track_run_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1576,6 +1617,7 @@ export interface components {
             archived: boolean;
             /** Parallel Sessions */
             parallel_sessions: boolean;
+            track_workflows: components["schemas"]["TrackWorkflows"];
             /**
              * Created At
              * Format: date-time
@@ -1627,6 +1669,7 @@ export interface components {
             github_repo?: string | null;
             /** Parallel Sessions */
             parallel_sessions?: boolean | null;
+            track_workflows?: components["schemas"]["TrackWorkflows"] | null;
         };
         /** PromoteResult */
         PromoteResult: {
@@ -1801,6 +1844,12 @@ export interface components {
             trigger_label: string | null;
             /** Trigger Detected At */
             trigger_detected_at: string | null;
+            /** Track */
+            track: string | null;
+            /** Track Source */
+            track_source: string | null;
+            /** Track Reason */
+            track_reason: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2097,12 +2146,44 @@ export interface components {
             /** Body */
             body?: string | null;
         };
+        /** TrackRunDispatch */
+        TrackRunDispatch: {
+            approved?: components["schemas"]["ApprovedIssue"] | null;
+        };
+        /**
+         * TrackRunRead
+         * @description What `▷ Run` does for a Task: the Workflow it begins, or why it begins none.
+         */
+        TrackRunRead: {
+            /** Task Id */
+            task_id: number;
+            /** Workflow Id */
+            workflow_id: string | null;
+            /** Workflow Name */
+            workflow_name: string | null;
+            /** Blocked Reason */
+            blocked_reason: string | null;
+        };
         /** TrackSet */
         TrackSet: {
             /** Track */
             track: ("trivial" | "small" | "large" | "human") | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * TrackWorkflows
+         * @description The Workflow (file id) picked for Triage and for each Track but `human`.
+         */
+        TrackWorkflows: {
+            /** Triage */
+            triage?: string | null;
+            /** Trivial */
+            trivial?: string | null;
+            /** Small */
+            small?: string | null;
+            /** Large */
+            large?: string | null;
         };
         /** TriggerNoteRead */
         TriggerNoteRead: {
@@ -2389,6 +2470,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_track_runs_api_projects__project_id__track_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackRunRead"][];
                 };
             };
             /** @description Validation Error */
@@ -3809,6 +3921,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunDispatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_on_track_api_tasks__task_id__track_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackRunDispatch"];
             };
         };
         responses: {

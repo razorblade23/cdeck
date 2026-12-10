@@ -6,7 +6,9 @@ A Run never moves a Card, counts toward the WIP limit or stops a Session. It is 
 
 ## Dispatch
 
-A Card has a **▷ Workflow** button, except in Done or while its Task has an unfinished Run. It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read. One that can't be used stays in the list, disabled, with its reason:
+A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run. It begins the Workflow the Project picked for the Task's [Track](tracks.md), or for Triage while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set it). It is disabled, with the reason on the Card, when the Track is `human`, its pick is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task. Nothing falls back to another Workflow. The picks are in the Project's settings.
+
+**Run another Workflow…** beside it Dispatches any Workflow by hand. It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read. One that can't be used stays in the list, disabled, with its reason:
 
 - the file is invalid;
 - it reads or writes an Issue, and the Task is a Local Task;

@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlmodel import Session, col, select
 
-from cdeck.board import sessions
+from cdeck.board import sessions, track_workflow
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
@@ -16,6 +16,7 @@ from cdeck.routers.deps import (
     GitDep,
     GitHubDep,
     LauncherDep,
+    ReadPathsDep,
     RunsDep,
     SessionDep,
     SessionHostDep,
@@ -58,6 +59,11 @@ class ApprovedIssue(BaseModel):
 
 class RunDispatch(BaseModel):
     workflow_id: str
+    # Needed for a Linked Task, and ignored for a Local one.
+    approved: ApprovedIssue | None = None
+
+
+class TrackRunDispatch(BaseModel):
     # Needed for a Linked Task, and ignored for a Local one.
     approved: ApprovedIssue | None = None
 
@@ -238,6 +244,11 @@ class RunRead(BaseModel):
     # Set where a Trigger began the Run: its label, and when Sync saw the label gained.
     trigger_label: str | None
     trigger_detected_at: datetime | None
+    # The Track the Run runs under, what set it (triage, escalation or override) and its reason;
+    # all None for a Run on an untriaged Task.
+    track: str | None
+    track_source: str | None
+    track_reason: str | None
     created_at: datetime
     finished_at: datetime | None
     # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
@@ -354,6 +365,25 @@ def dispatch_run(
     """Dispatch a Workflow on the Task, which is the Approval of a Run."""
     approved = approval.Approved.from_issue(body.approved)
     run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved)
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.post("/tasks/{task_id}/track-run", response_model=RunRead, status_code=201)
+def run_on_track(
+    task_id: int,
+    body: TrackRunDispatch,
+    session: SessionDep,
+    github: GitHubDep,
+    runs: RunsDep,
+    read_paths: ReadPathsDep,
+):
+    """`▷ Run`: Dispatch the Workflow picked for the Task's Track (Triage while untriaged). It is
+    refused, with no fallback, where the Track is `human` or the pick is empty or unusable.
+    """
+    task = get_task(session, task_id)
+    workflow_id = track_workflow.read_for(session, task, read_paths).require()
+    approved = approval.Approved.from_issue(body.approved)
+    run_id = runs.dispatch(session, github, task_id, workflow_id, approved)
     return read_run(session, _get_run(session, run_id))
 
 

@@ -22,6 +22,7 @@ import {
 } from './api'
 import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
 import { ApprovedText } from './DispatchSheet'
+import { runHeaderTrack } from './trackRun'
 import {
   acceptOffer,
   attemptFigures,
@@ -112,6 +113,10 @@ function RunView({ run }: { run: Run }) {
             <span className="run-state" data-state={run.state}>
               {runStateLabel(run.state)}
             </span>
+          </small>
+          <br />
+          <small className="muted" style={{ overflowWrap: 'anywhere' }}>
+            Track: {runHeaderTrack(run)}
           </small>
         </div>
         {isUnfinished(run.state) && (

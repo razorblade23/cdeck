@@ -5,8 +5,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
+from sqlmodel import col, select
 
-from cdeck.board import projects, sync
+from cdeck.board import projects, sync, track_workflow, workflow_listing
+from cdeck.board.models import Task
 from cdeck.routers.deps import (
     ChangedDep,
     GitDep,
@@ -20,6 +22,15 @@ from cdeck.routers.deps import (
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
+class TrackWorkflows(BaseModel):
+    """The Workflow (file id) picked for Triage and for each Track but `human`."""
+
+    triage: str | None = None
+    trivial: str | None = None
+    small: str | None = None
+    large: str | None = None
+
+
 class ProjectRead(BaseModel):
     id: int
     name: str
@@ -27,6 +38,7 @@ class ProjectRead(BaseModel):
     github_repo: str | None
     archived: bool
     parallel_sessions: bool
+    track_workflows: TrackWorkflows
     created_at: datetime
     updated_at: datetime
 
@@ -42,6 +54,17 @@ class ProjectUpdate(BaseModel):
     working_dir: str | None = None
     github_repo: str | None = None
     parallel_sessions: bool | None = None
+    # Only the picks present are changed; null clears one.
+    track_workflows: TrackWorkflows | None = None
+
+
+class TrackRunRead(BaseModel):
+    """What `▷ Run` does for a Task: the Workflow it begins, or why it begins none."""
+
+    task_id: int
+    workflow_id: str | None
+    workflow_name: str | None
+    blocked_reason: str | None
 
 
 class ParallelSessionsRead(BaseModel):
@@ -100,11 +123,40 @@ def update_project(
     session: SessionDep,
     git: GitDep,
     first_sync: FirstSyncDep,
+    read_paths: ReadPathsDep,
 ):
     changes = body.model_dump(exclude_unset=True)
+    picks = changes.pop("track_workflows", None) or {}
+    projects.check_picks(session, project_id, picks, read_paths)
+    changes.update({f"{key}_workflow": pick for key, pick in picks.items()})
     # An explicit null only means something for github_repo; the other fields can't be empty.
-    changes = {k: v for k, v in changes.items() if v is not None or k == "github_repo"}
+    changes = {
+        k: v
+        for k, v in changes.items()
+        if v is not None or k == "github_repo" or k.endswith("_workflow")
+    }
     return projects.update_project(session, git, project_id, changes, on_new_repo=first_sync)
+
+
+@router.get("/{project_id}/track-runs", response_model=list[TrackRunRead])
+def read_track_runs(project_id: int, session: SessionDep, read_paths: ReadPathsDep):
+    """What `▷ Run` would do for each Task of the Project, read from the picked files now."""
+    project = projects.get_project(session, project_id)
+    names = workflow_listing.project_names(session)
+    cache: dict = {}
+    tasks = session.exec(select(Task).where(Task.project_id == project_id).order_by(col(Task.id)))
+    found = []
+    for task in tasks:
+        outcome = track_workflow.resolve(task, project, names, read_paths, cache)
+        found.append(
+            TrackRunRead(
+                task_id=task.id,
+                workflow_id=outcome.workflow_id,
+                workflow_name=outcome.workflow_name,
+                blocked_reason=outcome.blocked_reason,
+            )
+        )
+    return found
 
 
 @router.get("/{project_id}/parallel-sessions", response_model=ParallelSessionsRead)

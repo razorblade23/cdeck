@@ -8,15 +8,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.models import PICK_KEYS, Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import unlink_all
+from cdeck.board.workflow_listing import project_names
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.session_host import SessionHost
+from cdeck.workflows import files
 from cdeck.workflows.cancelling import project_has_unfinished_run
 from cdeck.workflows.occupancy import project_has_stopping_step
+from cdeck.workflows.read_paths import ReadPathPolicy
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -184,6 +187,9 @@ def update_project(
             project.working_dir = _check_working_dir(changes["working_dir"])
         if "parallel_sessions" in changes:
             project.parallel_sessions = changes["parallel_sessions"]
+        for key in PICK_KEYS:
+            if f"{key}_workflow" in changes:
+                setattr(project, f"{key}_workflow", changes[f"{key}_workflow"])
         if project.parallel_sessions and (
             not was_parallel or project.working_dir != old_working_dir
         ):
@@ -199,6 +205,26 @@ def update_project(
         if on_new_repo is not None and repo is not None and not same_repo(old_repo, repo):
             on_new_repo(project.id)
     return project
+
+
+def check_picks(
+    session: Session, project_id: int, picks: dict[str, str | None], read_paths: ReadPathPolicy
+) -> None:
+    """Refuse a pick that is no Workflow file naming the Project, as it stands now. (It is read
+    again whenever a Run would begin, as the file may change after it is saved.)
+    """
+    project = get_project(session, project_id)
+    names = project_names(session)
+    for key, workflow_id in picks.items():
+        if workflow_id is None:
+            continue
+        workflow = files.read(workflow_id, names, read_paths)
+        if workflow is None or not workflow.names_project(project.name) or workflow.error:
+            raise InvalidInput(
+                "track_pick_invalid",
+                f"{workflow_id!r} is not a valid Workflow that names {project.name}, "
+                f"so it can't be picked for {key}.",
+            )
 
 
 def _changes_working_dir(project: Project, changes: dict[str, Any]) -> bool:

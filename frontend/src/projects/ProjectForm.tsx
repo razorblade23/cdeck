@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNarrowScreen } from '../layout'
+import { useAllWorkflows } from '../workflows/api'
+import { pickerChoices } from '../workflows/trackRun'
 import { useParallelSessionsAvailability, type Project } from './api'
 
 export type ProjectFormValues = {
@@ -8,7 +10,25 @@ export type ProjectFormValues = {
   github_repo: string | null
   /** Only when editing: a new Project has Parallel Sessions off. */
   parallel_sessions?: boolean
+  /** Only when editing: the Workflow picked for Triage and each Track, null for none. */
+  track_workflows?: Picks
 }
+
+type Picks = Project['track_workflows']
+
+/** Only the picks that changed, so that a stale one left alone never blocks another edit. */
+function changedPicks(saved: Picks, picks: Picks): Picks | undefined {
+  const changed = PICKERS.filter(([key]) => saved[key] !== picks[key])
+  return changed.length === 0
+    ? undefined
+    : (Object.fromEntries(changed.map(([key]) => [key, picks[key]])) as Picks)
+}
+const PICKERS = [
+  ['triage', 'Triage'],
+  ['trivial', 'trivial'],
+  ['small', 'small'],
+  ['large', 'large'],
+] as const
 
 type Props = {
   /** Existing Project when editing; omitted when creating. */
@@ -25,6 +45,9 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
   const [parallelSessions, setParallelSessions] = useState(project?.parallel_sessions ?? false)
+  const [picks, setPicks] = useState<Picks>(
+    project?.track_workflows ?? { triage: null, trivial: null, small: null, large: null },
+  )
   const narrow = useNarrowScreen()
 
   // The repo being given up on save, if any. Capitalisation alone is not a change.
@@ -39,6 +62,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       working_dir: workingDir,
       github_repo: githubRepo.trim() === '' ? null : githubRepo.trim(),
       parallel_sessions: project ? parallelSessions : undefined,
+      track_workflows: project ? changedPicks(project.track_workflows, picks) : undefined,
     })
   }
 
@@ -82,6 +106,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
           onChange={setParallelSessions}
         />
       )}
+      {project && <TrackPickers project={project} picks={picks} onChange={setPicks} />}
       {error && (
         <p role="alert" style={{ margin: 0 }}>
           {error}
@@ -135,5 +160,40 @@ function ParallelSessionsSwitch(props: {
         </small>
       )}
     </div>
+  )
+}
+
+/**
+ * The Workflow each of Triage and the Tracks runs, picked together: one picker each, listing only
+ * the valid Workflows that name the Project. `human` has none, as it runs no Workflow.
+ */
+function TrackPickers(props: { project: Project; picks: Picks; onChange: (picks: Picks) => void }) {
+  const all = useAllWorkflows()
+  return (
+    <fieldset style={{ display: 'grid', gap: '0.5rem' }}>
+      <legend>Workflow per Track</legend>
+      <small>
+        <strong>▷ Run</strong> on a Card begins the Workflow picked for its Track, or for Triage
+        while it is untriaged. A Task on the human Track runs none.
+      </small>
+      {all.error && <small role="alert">{all.error.message}</small>}
+      {PICKERS.map(([key, label]) => (
+        <label key={key}>
+          {label}
+          <select
+            value={props.picks[key] ?? ''}
+            disabled={all.data === undefined}
+            onChange={(e) => props.onChange({ ...props.picks, [key]: e.target.value || null })}
+          >
+            <option value="">(none: blocks Runs on this Track)</option>
+            {pickerChoices(all.data ?? [], props.project.name, props.picks[key] ?? null).map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ))}
+    </fieldset>
   )
 }

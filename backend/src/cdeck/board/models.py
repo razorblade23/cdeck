@@ -13,6 +13,8 @@ Track = Literal["trivial", "small", "large", "human"]
 TRACKS: tuple[Track, ...] = get_args(Track)
 # What set a Task's Track: a Run (triage or an Agent step), or the user.
 TrackSource = Literal["run", "user"]
+# What a Project picks a Workflow for: Triage, and each Track but `human`, which runs none.
+PICK_KEYS = ("triage", "trivial", "small", "large")
 
 
 def utcnow() -> datetime:
@@ -26,11 +28,22 @@ class Project(SQLModel, table=True):
     github_repo: str | None = None
     archived: bool = False
     parallel_sessions: bool = False  # the Parallel Sessions switch
+    # The Workflow (file id) picked for Triage and for each Track but `human` (ADR-0026); empty
+    # for none. Whether a pick is usable is read afresh from its file whenever a Run would begin.
+    triage_workflow: str | None = None
+    trivial_workflow: str | None = None
+    small_workflow: str | None = None
+    large_workflow: str | None = None
     # Sync status: the last Sync that succeeded, and the latest one's error if it failed.
     last_synced_at: datetime | None = None
     last_sync_error: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def track_workflows(self) -> dict[str, str | None]:
+        """The four picks together, by `triage` and Track name."""
+        return {key: getattr(self, f"{key}_workflow") for key in PICK_KEYS}
 
 
 class Dismissal(SQLModel, table=True):

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
+from cdeck.board import track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project, require_repo
@@ -373,6 +374,7 @@ class Runs:
             issue_title=issue.title if issue else None,
             issue_body=issue.body if issue else None,
             issue_comments=issue.as_comments() if issue else None,
+            **track_workflow.run_fields(task),
         )
         db.add(run)
         try:
@@ -494,6 +496,7 @@ class Runs:
                 issue_comments=[{"author": c.author, "text": c.body} for c in comments.visible],
                 trigger_label=firing.label,
                 trigger_detected_at=firing.detected_at,
+                **track_workflow.run_fields(task),
             )
             db.add(run)
             db.delete(firing)
@@ -1881,6 +1884,7 @@ class Runs:
                 issue_comments=[],
                 parent_run_id=run.id,
                 parent_step_key=step.key,
+                **track_workflow.run_fields(task),
                 blocked_by_run_id=None if child.blocker is None else begun[child.blocker],
                 approved_by_gate=plan.gate.key,
                 approved_answer=answer,
