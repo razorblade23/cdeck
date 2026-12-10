@@ -1,0 +1,27 @@
+# Markdown
+
+cdeck renders GitHub-flavoured markdown wherever you read text written in it. The browser renders it, not GitHub ([ADR-0025](adr/0025-markdown-renders-in-the-browser.md)), so it works the same for Linked and Local Tasks and needs no network.
+
+## Where it is rendered
+
+- **Task body**, in the Task panel and under **Show details** in the [Focus view](focus-view.md#focus-view). A Linked Task's body is read-only. A Local Task's body shows rendered, with **Edit**, which swaps in the markdown text with **Save** and **Cancel**.
+- **[Comments](comments.md)** of a Linked Task's Issue.
+- **[Handoff notes](handoff-notes.md)** in the Task panel and the Focus view. A Card's two-line preview shows the note as plain text, with the markdown markers dropped.
+
+Ideas in the Inbox stay plain text.
+
+## Where it is not
+
+Where you approve Issue text for an Agent, cdeck shows it exactly as written, unrendered: the **text you approve** on the [Dispatch](workflows/using.md#dispatch) sheet, and the list of Tasks at a Gate that a Delegate step names. Rendering could hide text you are approving, such as an HTML comment, a collapsed `<details>` or a link whose label is not its URL.
+
+## What it supports
+
+- Headings, emphasis, lists, quotes, code and code blocks, rules and links, as in plain markdown.
+- GitHub's extensions: tables, strikethrough, footnotes, URLs turned into links, and task lists, whose checkboxes are shown but can't be ticked.
+- A safe subset of HTML, as on GitHub, such as `<details>` and `<summary>`, `<kbd>`, `<sub>`, `<sup>` and `<br>`. Scripts, styles, iframes, forms and event handlers are always removed, whoever wrote the text.
+
+Links open in a new tab.
+
+**Images are never loaded.** Each shows as a link labelled with its alt text, or its address if it has none. That way, someone who files an Issue on a public repo can't tell when you read it. Images attached to an Issue in a private repo need a GitHub login, so they couldn't load anyway. Open the link, or the Issue on GitHub, to see them.
+
+Code blocks have no syntax highlighting, Mermaid diagrams show as their source, and `#123` and `@user` are not turned into links.

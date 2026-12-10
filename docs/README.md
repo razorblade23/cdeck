@@ -13,6 +13,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Focus view](focus-view.md)
 - [Comments](comments.md): the comments of a task's GitHub Issue.
 - [Handoff notes](handoff-notes.md)
+- [Markdown](markdown.md): where task bodies, comments and notes are rendered, and what is kept raw.
 - [Notifications](notifications.md)
 
 ## Sessions

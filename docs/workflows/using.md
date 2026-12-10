@@ -12,7 +12,7 @@ A Card has a **▷ Workflow** button, except in Done or while its Task has an un
 - it reads or writes an Issue, and the Task is a Local Task;
 - it has a Step that changes files, and [Parallel Sessions](../worktrees.md) are off for the Project.
 
-Picking one opens a sheet with the outline of its Steps and, for a Linked Task, the **text you approve**: the Issue's title, body and visible Comments. Anyone may have written that text, so read it. **Dispatch** begins the Run with exactly that text and opens its [drawer](#the-run-drawer). If the Issue has changed since the sheet read it, or is no longer open, nothing starts.
+Picking one opens a sheet with the outline of its Steps and, for a Linked Task, the **text you approve**: the Issue's title, body and visible Comments. Anyone may have written that text, so read it. It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden. **Dispatch** begins the Run with exactly that text and opens its [drawer](#the-run-drawer). If the Issue has changed since the sheet read it, or is no longer open, nothing starts.
 
 A Run keeps its own copy of the Workflow file and of the Issue text, so editing either doesn't change a Run already begun. Only a [Retry or an Accept](#a-run-that-failed) takes in the Issue's text again.
 

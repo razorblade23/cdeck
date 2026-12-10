@@ -1,6 +1,6 @@
 # Handoff notes
 
-A **Handoff note** is a short "where I left off" summary of a Task. cdeck writes it when a Session ends, however it ends, and you can edit, clear or write one in the Task panel or the [Focus view](focus-view.md#focus-view). A Card in Now or Next shows it, cut to two lines, while the Task has no live Session. A Task keeps only the latest. If it changes while you are editing it, the new note is shown beside your text before you save. There is nothing to set up.
+A **Handoff note** is a short "where I left off" summary of a Task. cdeck writes it when a Session ends, however it ends, and you can edit, clear or write one in the Task panel or the [Focus view](focus-view.md#focus-view). Its [markdown is rendered](markdown.md), and a Card in Now or Next shows it as plain text, cut to two lines, while the Task has no live Session. A Task keeps only the latest. If it changes while you are editing it, the new note is shown beside your text before you save. There is nothing to set up.
 
 ## Where a note comes from
 
