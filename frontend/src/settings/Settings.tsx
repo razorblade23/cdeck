@@ -64,7 +64,7 @@ function DefaultModel() {
           disabled={set.isPending}
           onChange={(e) => set.mutate(fromOptionValue(e.target.value))}
         >
-          {defaultModelOptions(models.data).map((option) => (
+          {defaultModelOptions(models.data, value).map((option) => (
             <option key={optionValue(option.value)} value={optionValue(option.value)}>
               {option.label}
             </option>

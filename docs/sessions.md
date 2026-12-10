@@ -61,7 +61,7 @@ The page has a **Global** section and one for each Project that isn't archived, 
 
 A Project's Starter skills are kept when you archive it or change its working directory. One that Claude Code no longer lists is shown first, marked **Missing**, and can be switched off. If a Project's skill turns up in the global list, the global box takes over: once cdeck has seen it there, it removes that name from every Project's Starter skills, and the skill is a Starter skill only if switched on under **Global**.
 
-### How skills are listed
+#### How skills are listed
 
 Skills are listed as you open a section, and not again by themselves: **Global** as the page opens, a Project each time you expand it, which lists the global skills too, to tell the two apart. Nothing is listed for a Project you haven't expanded. To list again, leave the page and come back, or collapse the Project and expand it. If listing fails, the section says why, shows the Starter skills saved for it and lets you switch them off.
 

@@ -38,20 +38,25 @@ export function modelGroups(models: Models): ModelGroup[] {
       agent,
       options: [
         { value: null, label: `Default (${resolved})` },
-        ...listed.map((m) => ({ value: m.id, label: m.label })),
+        ...listed.map(toOption),
       ],
     }
   })
 }
 
-/** The choices of the global Default model: none, so the Agent's own, then every model. */
-export function defaultModelOptions(models: Models): ModelOption[] {
-  const none =
-    models.agents.length === 1 ? agentsOwn(models.agents[0].agent) : 'Each Agent’s own'
+/**
+ * The choices of the global Default model: none, so the Agent's own, then every model. A `current`
+ * model that no Agent lists is offered too, by its id, so that a select can still show it.
+ */
+export function defaultModelOptions(models: Models, current: string | null): ModelOption[] {
+  const none = models.agents.length === 1 ? agentsOwn(models.agents[0].agent) : "Each Agent's own"
+  const listed = models.agents.flatMap((a) => a.models.map(toOption))
+  const unlisted = current !== null && !listed.some((o) => o.value === current)
   return [
     { value: null, label: none },
-    ...models.agents.flatMap(({ models: listed }) =>
-      listed.map((m) => ({ value: m.id, label: m.label })),
-    ),
+    ...(unlisted ? [{ value: current, label: current }] : []),
+    ...listed,
   ]
 }
+
+const toOption = (m: { id: string; label: string }): ModelOption => ({ value: m.id, label: m.label })

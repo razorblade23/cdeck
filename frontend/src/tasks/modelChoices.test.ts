@@ -52,11 +52,19 @@ test('a global default no Agent lists is named by its id', () => {
 })
 
 test('the Default model setting offers the Agent’s own first, then the models', () => {
-  assert.deepEqual(defaultModelOptions({ default_model: 'opus', agents: [claude] }), [
+  assert.deepEqual(defaultModelOptions({ default_model: 'opus', agents: [claude] }, 'opus'), [
     { value: null, label: "Claude Code's own" },
     { value: 'opus', label: 'Opus' },
     { value: 'sonnet', label: 'Sonnet' },
     { value: 'haiku', label: 'Haiku' },
+  ])
+})
+
+test('the Default model setting still offers a saved model no Agent lists', () => {
+  const options = defaultModelOptions({ default_model: 'gone', agents: [claude] }, 'gone')
+  assert.deepEqual(options.slice(0, 2), [
+    { value: null, label: "Claude Code's own" },
+    { value: 'gone', label: 'gone' },
   ])
 })
 
