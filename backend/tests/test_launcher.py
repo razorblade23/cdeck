@@ -2,6 +2,7 @@
 Claude Code's; and which adapter the app picks.
 """
 
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -19,6 +20,9 @@ from test_starter_skills import switch
 from test_tasks import make_task
 from tmux_server import Tmux
 
+from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
+from cdeck.agents.launcher import Launch, ModelChoice
+from cdeck.agents.reporting import ExchangeDestination
 from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.session_host import NewConversation, ResumedConversation
@@ -126,3 +130,53 @@ def test_the_app_launches_claude_code_with_the_extra_args_unless_given_another_a
 
     assert argv[0] == "--session-id"
     assert argv[2:] == ["Task: t", "--permission-mode", "plan"]
+
+
+def claude_code_argv(claude_args: str, model: str | None, tmp_path: Path) -> list[str]:
+    """The argv after `claude --settings <settings>` that Claude Code's adapter launches with."""
+    launcher = ClaudeCodeLauncher(claude_args=claude_args, claude_command=sys.executable)
+    launch = Launch(
+        conversation=NewConversation("an-id", "Task: t"),
+        working_dir=str(tmp_path),
+        tmux="/usr/bin/tmux",
+        destination=ExchangeDestination(str(tmp_path), "key", 1, 0.0),
+        environment={},
+        save_settings=lambda text: str(tmp_path / "settings.json"),
+        model=model,
+    )
+    argv = launcher.command(launch).argv
+    assert argv[:2] == [sys.executable, "--settings"]
+    return argv[3:]
+
+
+def test_claude_code_offers_its_model_aliases() -> None:
+    assert ClaudeCodeLauncher.models == (
+        ModelChoice("opus", "Opus"),
+        ModelChoice("sonnet", "Sonnet"),
+        ModelChoice("haiku", "Haiku"),
+    )
+
+
+def test_without_a_model_the_users_model_and_args_are_passed_as_they_are(tmp_path: Path) -> None:
+    argv = claude_code_argv("--model a --verbose", None, tmp_path)
+
+    assert argv == ["--session-id", "an-id", "Task: t", "--model", "a", "--verbose"]
+
+
+def test_a_model_is_passed_to_claude_code(tmp_path: Path) -> None:
+    argv = claude_code_argv("", "haiku", tmp_path)
+
+    assert argv == ["--session-id", "an-id", "Task: t", "--model", "haiku"]
+
+
+@pytest.mark.parametrize("users", ["--model a", "--model=a"])
+def test_a_model_replaces_the_users_model_and_keeps_their_other_args(
+    tmp_path: Path, users: str
+) -> None:
+    argv = claude_code_argv(f"--verbose {users} --permission-mode plan", "haiku", tmp_path)
+
+    assert argv == [
+        *("--session-id", "an-id", "Task: t"),
+        *("--verbose", "--permission-mode", "plan"),
+        *("--model", "haiku"),
+    ]
