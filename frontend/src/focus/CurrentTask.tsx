@@ -1,4 +1,5 @@
 import { useCallback, useState, type RefObject } from 'react'
+import { Markdown } from '../markdown/Markdown'
 import { useNarrowScreen } from '../layout'
 import { useRefetchBoards, type NowTask } from '../tasks/api'
 import { CommentsSection } from '../tasks/Comments'
@@ -201,11 +202,22 @@ function Details({ task }: { task: NowTask }) {
           Issue #{task.issue_number} on GitHub
         </a>
       )}
-      <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-        {task.body || <em>This Task has no body.</em>}
-      </p>
+      {task.body ? (
+        <Markdown
+          text={task.body}
+          baseUrl={task.issue_url ?? undefined}
+        />
+      ) : (
+        <p style={{ margin: 0 }}>
+          <em>This Task has no body.</em>
+        </p>
+      )}
       {task.issue_number !== null && (
-        <CommentsSection taskId={task.id} issueNumber={task.issue_number} />
+        <CommentsSection
+          taskId={task.id}
+          issueNumber={task.issue_number}
+          issueUrl={task.issue_url}
+        />
       )}
     </section>
   )

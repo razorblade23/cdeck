@@ -1243,3 +1243,122 @@ button.step-card[aria-expanded='true'] {
     font-size: 1rem;
   }
 }
+
+/* Rendered markdown (Markdown component). Wide code blocks and tables scroll within themselves. */
+.markdown {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.markdown .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :where(h1, h2, h3, h4, h5, h6) {
+  margin: 0.9rem 0 0.4rem;
+  line-height: 1.25;
+}
+
+.markdown :where(h1) {
+  font-size: 1.25rem;
+}
+
+.markdown :where(h2) {
+  font-size: 1.1rem;
+}
+
+.markdown :where(h3, h4, h5, h6) {
+  font-size: 0.95rem;
+}
+
+.markdown :where(p, ul, ol, blockquote, pre, table, details) {
+  margin: 0.5rem 0;
+}
+
+.markdown :where(ul, ol) {
+  padding-left: 1.5rem;
+}
+
+.markdown :where(li.task-list-item) {
+  list-style: none;
+}
+
+.markdown :where(li.task-list-item > input) {
+  margin: 0 0.4rem 0 -1.4rem;
+}
+
+.markdown :where(blockquote) {
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+  padding-left: 0.75rem;
+  margin-left: 0;
+}
+
+.markdown :where(pre) {
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+.markdown :where(pre code) {
+  background: none;
+  padding: 0;
+}
+
+.markdown :where(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.markdown :where(th, td) {
+  border: 1px solid var(--line);
+  padding: 0.25rem 0.6rem;
+  overflow-wrap: normal;
+}
+
+.markdown :where(th) {
+  background: var(--field-bg);
+}
+
+.markdown :where(hr) {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.markdown :where(kbd) {
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.05rem 0.3rem;
+  font-size: 0.85em;
+}
+
+.markdown :where(summary) {
+  cursor: pointer;
+}
+
+.markdown :where(.footnotes) {
+  color: var(--muted);
+  font-size: 0.85em;
+}
