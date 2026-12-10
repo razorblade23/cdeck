@@ -18,3 +18,11 @@ Rendering is only for reading. Where you approve Issue text for an Agent (the Di
 - Sanitizing is cdeck's job. Anyone who can file an Issue on a public repo writes text that cdeck renders, so scripts, styles, iframes, forms and event handlers are always stripped, and only a GitHub-like subset of HTML is kept.
 - Images never load. GitHub's image proxy isn't there, a remote image would let anyone see when you read an Issue, and private-repo attachments need a GitHub login that the browser doesn't have. Images show as links, which you can open on GitHub.
 - Sync, the API and storage stay as they are: raw text only.
+
+## Addendum: Mermaid diagrams
+
+A fenced `mermaid` block is drawn by Mermaid, loaded on first use from a chunk of its own that cdeck serves. Mermaid is initialized once, with `securityLevel: 'strict'`, and a diagram's `%%{init}%%` can't change that. `strict` sanitizes labels with DOMPurify and turns `click` links and callbacks off. cdeck doesn't call Mermaid's `bindFunctions` or register icon packs, so a diagram links nowhere and loads nothing, as images don't.
+
+The SVG that Mermaid returns is put into the page as it is. It doesn't go through the markdown sanitizer, which would strip the SVG and its styles. It is trusted because it comes from cdeck's own Mermaid call under `strict`, not from the author's HTML. The block's source does go through the sanitizer first, as every code block does.
+
+Mermaid's `sandbox` level is not used. It puts each diagram in an iframe, and iframes are always removed. A diagram Mermaid can't parse or draw stays as its code block, rather than as Mermaid's error diagram.
