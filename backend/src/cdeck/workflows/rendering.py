@@ -56,6 +56,22 @@ def rounds_text(rounds: list[tuple[str, str]]) -> str:
     return "\n\n" + "\n\n".join(parts)
 
 
+def steering_text(messages: list[tuple[str, bool]]) -> str:
+    """What follows the rounds of a step that was Steered in an earlier Attempt: each Steering
+    message, oldest first, marked delivered or not. Nothing where there were none.
+    """
+    if not messages:
+        return ""
+    parts = [
+        "The user gave you this guidance while you worked on this before. Every message so far, "
+        "oldest first, each marked as delivered (you saw it) or not delivered (you did not):"
+    ]
+    for number, (text, delivered) in enumerate(messages, 1):
+        mark = "delivered" if delivered else "not delivered"
+        parts.append(f"Steering message {number} ({mark}):\n{text}")
+    return "\n\n" + "\n\n".join(parts)
+
+
 def as_text(value: Any) -> str:
     """A value as it is written in a Step's text, a list one item to a line. It is also how a
     Condition's value is matched against its cases.

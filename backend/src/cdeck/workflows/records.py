@@ -187,3 +187,19 @@ def steering_state(directory: Path, ended: bool = False) -> str | None:
     if STEERING_NOT_DELIVERED in kinds or ended:
         return "not_delivered"
     return "pending"
+
+
+def steering_messages(directory: Path) -> list[tuple[str, bool]]:
+    """The text of each Steering message of an Attempt that has ended, oldest first, and whether
+    it was Delivered: one that no `steering_delivered` event has the id of was not.
+    """
+    delivered = {e.get("id") for e in read_events(directory) if e.get("kind") == STEERING_DELIVERED}
+    found = []
+    for file in directory.glob(STEERING_FILE.format(id="*")):
+        message = read_json(directory, file.name)
+        if message is not None:
+            found.append(((file.stat().st_mtime_ns, file.name), message))
+    return [
+        (str(message.get("text", "")), message.get("id") in delivered)
+        for _, message in sorted(found, key=lambda item: item[0])
+    ]

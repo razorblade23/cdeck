@@ -1353,8 +1353,9 @@ class Runs:
             return
         values = values_of(run, [s for s in steps if s is not step])
         rounds = self._answered_rounds(db, step.id)
+        steering = self._steering_messages(db, run, step.id)
         try:
-            request = self._request(db, run, task, definition, values, rounds)
+            request = self._request(db, run, task, definition, values, rounds, steering)
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
@@ -1635,6 +1636,17 @@ class Runs:
         )
         return [(a.questions or "", a.answer or "") for a in db.exec(query)]
 
+    def _steering_messages(self, db: Session, run: Run, step_id: int) -> list[tuple[str, bool]]:
+        """The Steering messages of the Step's earlier Attempts, oldest first, and whether each
+        was Delivered. Those of other Steps are never carried over (ADR-0027).
+        """
+        query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
+        messages: list[tuple[str, bool]] = []
+        for a in db.exec(query):
+            directory = records.attempt_directory(run.id, step_id, a.number, a.conversation_id)
+            messages += records.steering_messages(directory)
+        return messages
+
     def _request(
         self,
         db: Session,
@@ -1643,10 +1655,15 @@ class Runs:
         step: dict[str, Any],
         values: dict[str, Any],
         rounds: list[tuple[str, str]],
+        steering: list[tuple[str, bool]],
     ) -> dict[str, Any]:
         project: Project = get_project(db, task.project_id)
         # The rounds are added after rendering, so that nothing in them is taken for a reference.
-        prompt = rendering.render(step.get("prompt", ""), values) + rendering.rounds_text(rounds)
+        prompt = (
+            rendering.render(step.get("prompt", ""), values)
+            + rendering.rounds_text(rounds)
+            + rendering.steering_text(steering)
+        )
         skill = step.get("skill")
         if skill:
             prompt = self._adapter.skill_invocation(skill) + prompt
