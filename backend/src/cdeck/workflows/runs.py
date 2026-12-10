@@ -249,19 +249,49 @@ def last_attempt(db: Session, step_id: int) -> Attempt | None:
     return db.exec(query).first()
 
 
-def can_steer(run: Run, step: Step, attempt: Attempt) -> bool:
-    """Whether the Attempt may be sent a Steering message (ADR-0027): it runs, in an Agent step of
-    a Run that runs, its supervisor takes Steering messages, and it has not been told to stop.
+# Why a Run in a state other than running refuses a Steering message, as reason and message.
+_NOT_STEERABLE_RUN = {
+    "queued": ("run_queued", "The Run is Queued, with no step running to steer."),
+    "asking": ("run_asking", "The Run is Asking. Answer its questions instead."),
+    "at_gate": ("run_at_gate", "The Run is At a Gate. Answer the Gate instead."),
+    "at_join": ("run_at_join", "The Run is At a Join, with no step running to steer."),
+}
+
+
+def steering_refusal(
+    run: Run, step: Step | None, attempt: Attempt | None
+) -> tuple[str, str] | None:
+    """The reason and message with which a Steering message is refused, or None where the Attempt
+    may be sent one (ADR-0027): it runs, in an Agent step of a Run that runs, its supervisor takes
+    Steering messages, it has not been told to stop, and no earlier message is still Pending.
     """
+    if run.state in _NOT_STEERABLE_RUN:
+        return _NOT_STEERABLE_RUN[run.state]
+    if (
+        attempt is None
+        or step is None
+        or step.type != "agent"
+        or run.state != "running"
+        or step.state != "running"
+        or attempt.state != "running"
+    ):
+        return "not_steerable", "The Run has no running Agent step to steer."
     directory = Path(attempt.directory)
-    return (
-        step.type == "agent"
-        and run.state == "running"
-        and step.state == "running"
-        and attempt.state == "running"
-        and not (directory / "cancel").exists()
-        and records.takes_steering(directory)
-    )
+    if (directory / "cancel").exists():
+        return "step_stopping", "The step is stopping, so it can't be steered."
+    if not records.takes_steering(directory):
+        return (
+            "steering_unsupported",
+            "This Attempt's supervisor is from an earlier cdeck, which takes no Steering messages.",
+        )
+    if records.steering_state(directory) == "pending":
+        return "steering_pending", "A Steering message is still Pending. Wait until it is read."
+    return None
+
+
+def can_steer(run: Run, step: Step, attempt: Attempt) -> bool:
+    """Whether the Attempt may be sent a Steering message now."""
+    return steering_refusal(run, step, attempt) is None
 
 
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
@@ -608,9 +638,19 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         attempt = self._running_attempt(db, run_id)
         step = db.get(Step, attempt.step_id) if attempt else None
-        if attempt is None or step is None or not can_steer(run, step, attempt):
-            raise RuleViolation("not_steerable", "The Run has no running Agent step to steer.")
-        records.write_steering(Path(attempt.directory), str(uuid4()), text)
+        if refusal := steering_refusal(run, step, attempt):
+            raise RuleViolation(*refusal)
+        assert attempt is not None
+        directory = Path(attempt.directory)
+        text = text.strip()
+        if not text:
+            raise InvalidInput("steering_empty", "A Steering message can't be empty.")
+        if len(text) > records.STEERING_LIMIT:
+            raise InvalidInput(
+                "steering_too_long",
+                f"A Steering message can have at most {records.STEERING_LIMIT} characters.",
+            )
+        records.write_steering(directory, str(uuid4()), text)
 
     # --- Retry ---------------------------------------------------------------------------
 

@@ -114,7 +114,7 @@ While an Agent step's current Attempt is Running, its fold has a composer, **Ste
 
 - The message shows in the log, in line with the Agent's text and tool calls, with its time. It is **Pending** until the Agent's own stream shows it went into the conversation, then **Delivered**. Writing it to the Agent isn't enough.
 - The composer goes while a message is Pending, and comes back once it is Delivered, so there is at most one Pending message at a time.
-- There is no composer while the Run is Queued, Asking, At a Gate or At a Join, once the step has been cancelled, or where the step's supervisor can't take messages.
+- There is no composer while the Run is Queued, Asking, At a Gate or At a Join, once the step has been cancelled, or where the step's supervisor can't take messages. The API refuses a message in those cases, with the reason, and writes nothing. A message has 1 to 2,000 characters; the composer shows the count and won't send more. You can't edit or withdraw a message once sent.
 
 A Steering message is a file in the Attempt's directory, as Cancel is, which the supervisor writes to the Agent; nothing is stored in the database. It is kept with the Attempt's log (`steering_sent` and `steering_delivered` events in `events.jsonl`).
 

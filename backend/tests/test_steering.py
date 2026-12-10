@@ -2,11 +2,13 @@
 stand-in `claude`, over the Runs API.
 """
 
+import json
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 import stand_in_claude
 from fastapi.testclient import TestClient
 from run_helpers import (
@@ -17,11 +19,13 @@ from run_helpers import (
     finished,
     get_run,
 )
+from sqlmodel import Session
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 
 from cdeck.workflows import records
+from cdeck.workflows.models import Run
 
 
 def until(check: Callable[[], Any], timeout: float = 20) -> Any:
@@ -155,3 +159,121 @@ def test_the_message_is_a_file_in_the_attempts_directory_and_the_run_is_otherwis
     done = finished(client, run["id"])
     assert done["state"] == "completed"
     assert done["steps"][0]["output"] == GOOD_OUTPUT
+
+
+# --- Refusals: a message that can't or mustn't be taken writes no file and records nothing -------
+
+
+def refused(client: TestClient, run: dict, text: str, reason: str, status: int = 409) -> None:
+    before = log(client, run["id"])
+    response = client.post(f"/api/runs/{run['id']}/steer", json={"text": text})
+    assert response.status_code == status, response.text
+    assert response.json()["reason"] == reason
+    assert response.json()["message"]
+    assert not list(attempt_directory(run).glob("steer-*"))
+    assert log(client, run["id"]) == before
+
+
+def steerable_run(client: TestClient, tmp_path: Path, workflows: Path, claude: Path) -> dict:
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init()],
+        steering=[{"hold_echo_until": str(tmp_path / "echo-never")}],
+        linger_until=str(tmp_path / "leave"),
+    )
+    run = started_run(client, tmp_path, workflows)
+    until(lambda: attempt_of(client, run["id"])["can_steer"])
+    return get_run(client, run["id"])
+
+
+@pytest.mark.parametrize(
+    ("run_state", "reason"),
+    [
+        ("queued", "run_queued"),
+        ("asking", "run_asking"),
+        ("at_gate", "run_at_gate"),
+        ("at_join", "run_at_join"),
+    ],
+)
+def test_a_run_that_is_not_running_refuses_a_steering_message(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, run_state: str, reason: str
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+    with Session(client.app.state.engine) as db:
+        row = db.get(Run, run["id"])
+        row.state = run_state
+        db.add(row)
+        db.commit()
+
+    refused(client, run, "Hello", reason)
+
+
+def test_a_step_that_is_stopping_refuses_a_steering_message(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+    (attempt_directory(run) / "cancel").write_text("user")
+
+    refused(client, run, "Hello", "step_stopping")
+
+
+def test_a_second_message_is_refused_while_the_first_is_pending(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+    steer(client, run["id"], "First")
+    until(lambda: attempt_of(client, run["id"])["steering"] == "pending")
+
+    response = client.post(f"/api/runs/{run['id']}/steer", json={"text": "Second"})
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "steering_pending"
+    assert len(list(attempt_directory(run).glob("steer-*.json"))) == 1
+    assert [e["text"] for e in log(client, run["id"]) if e["kind"] == "steering_sent"] == ["First"]
+
+
+def test_an_attempt_of_an_older_supervisor_cannot_be_steered(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+    directory = attempt_directory(run)
+    status = records.read_json(directory, "status.json")
+    status.pop("steering")
+    (directory / "status.json").write_text(json.dumps(status))
+
+    assert attempt_of(client, run["id"])["can_steer"] is False
+    refused(client, run, "Hello", "steering_unsupported")
+
+
+@pytest.mark.parametrize("text", ["", "   \n"])
+def test_an_empty_message_is_refused(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, text: str
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+
+    refused(client, run, text, "steering_empty", status=422)
+
+
+def test_a_message_over_the_cap_is_refused_and_one_at_the_cap_is_taken(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run = steerable_run(client, tmp_path, workflows, claude)
+
+    refused(client, run, "x" * (records.STEERING_LIMIT + 1), "steering_too_long", status=422)
+
+    steer(client, run["id"], "x" * records.STEERING_LIMIT)
+
+
+def test_a_run_with_no_running_step_refuses_a_steering_message(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)]
+    )
+    run = started_run(client, tmp_path, workflows)
+    finished(client, run["id"])
+
+    response = client.post(f"/api/runs/{run['id']}/steer", json={"text": "Late"})
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "not_steerable"

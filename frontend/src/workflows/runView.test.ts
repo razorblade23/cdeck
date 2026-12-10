@@ -17,6 +17,8 @@ import {
   describeEvent,
   logLines,
   steeringComposer,
+  steeringProblem,
+  STEERING_LIMIT,
   cancelQuestion,
   cardRunLinks,
   runLinks,
@@ -780,6 +782,17 @@ test('the composer shows only while the Attempt can be steered and no message is
   assert.equal(steeringComposer({ can_steer: true, steering: 'pending' }), false)
   assert.equal(steeringComposer({ can_steer: false, steering: null }), false)
   assert.equal(steeringComposer({ can_steer: false, steering: 'delivered' }), false)
+})
+
+test('a Steering message is refused before sending when empty or over the limit', () => {
+  assert.equal(steeringProblem('Use the helper'), null)
+  assert.equal(steeringProblem('x'.repeat(STEERING_LIMIT)), null)
+  assert.equal(steeringProblem(`  ${'x'.repeat(STEERING_LIMIT)}  `), null)
+  assert.equal(steeringProblem('  \n'), 'Write a message to send.')
+  assert.equal(
+    steeringProblem('x'.repeat(STEERING_LIMIT + 1)),
+    'A Steering message can have at most 2000 characters; this one has 2001.',
+  )
 })
 
 test('a Steering message shows in line with the activity, Pending until it is Delivered', () => {
