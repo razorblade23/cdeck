@@ -129,6 +129,8 @@ class TaskStart(TaskOpenSession):
 
     # The Starter skill that opens the conversation, by name; None for none.
     starter_skill: str | None = None
+    # The id of the model to run with, one of the Launcher's; None for the Default model.
+    model: str | None = None
 
 
 class HandoffNoteSet(BaseModel):
@@ -342,9 +344,18 @@ def start_session(
     git: GitDep,
     changed: ChangedDep,
 ):
-    options = sessions.OpenOptions(**body.model_dump(exclude={"starter_skill"}))
+    options = sessions.OpenOptions(**body.model_dump(exclude={"starter_skill", "model"}))
     task = sessions.start_session(
-        session, github, host, launcher, git, changed, task_id, options, body.starter_skill
+        session,
+        github,
+        host,
+        launcher,
+        git,
+        changed,
+        task_id,
+        options,
+        body.starter_skill,
+        body.model,
     )
     return _read_task(task, host)
 

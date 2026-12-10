@@ -59,7 +59,7 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_SESSION_WATCH_ENABLED` | `true` | `true` or `false` | Whether cdeck checks tmux for Sessions that appear, change or end. See [Live updates](board.md#live-updates) for what stops with it off. |
 | `CDECK_SESSION_WATCH_INTERVAL_SECONDS` | `1` | Above 0, at most 3600 | The pause between two checks. It also paces the writing of [Handoff notes](handoff-notes.md#handoff-notes) and the clean-up of images of ended Sessions, with the watch off too. |
 | `CDECK_NOTIFICATION_DELAY_SECONDS` | `10` | Above 0, at most 3600 | How long a Session must have been Needs input or Ready before a [Notification](notifications.md#what-notifies) is sent. |
-| `CDECK_CLAUDE_ARGS` | empty | Arguments, split as a shell would split them | Extra arguments for the `claude` of every [Session](sessions.md#sessions). Agent steps of Workflows and the Handoff note's model call don't get them. |
+| `CDECK_CLAUDE_ARGS` | empty | Arguments, split as a shell would split them | Extra arguments for the `claude` of every [Session](sessions.md#sessions). Agent steps of Workflows and the Handoff note's model call don't get them. A [chosen model](sessions.md#choosing-a-model), or a set Default model, replaces a `--model` given here. |
 | `CDECK_HANDOFF_SUMMARY` | `true` | `true` or `false` | Whether a model call condenses an ended Session's last exchange into its Task's [Handoff note](handoff-notes.md#the-model-call-its-cost-and-how-to-turn-it-off). |
 | `CDECK_HANDOFF_MODEL` | `haiku` | A model, as `claude --model` takes it | The model that call uses. |
 
