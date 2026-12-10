@@ -32,6 +32,7 @@ import {
   queuedReason,
   runStateLabel,
   totalCost,
+  trackChangeView,
   type OutlineSource,
 } from './runView.ts'
 
@@ -388,10 +389,47 @@ test('a Run At a Gate pins its message and answers, and no other Run pins a Gate
     message: 'Post it?',
     answers: ['go', 'no'],
     delegations: [],
+    trackChange: null,
   })
   assert.equal(gateDock({ state: 'running', gate: null }), null)
   assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
   assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
+})
+
+test('the Gate for a Track change shows the old and new Track, the reason and the Workflow', () => {
+  const dock = gateDock({
+    state: 'at_gate',
+    gate: {
+      step_key: 'cdeck:track',
+      message: 'Move the Task?',
+      answers: ['go', 'no'],
+      track_change: {
+        from_track: 'trivial',
+        to_track: 'large',
+        reason: '{{ issue }} <b>big</b>',
+        workflow_name: 'Breakdown',
+      },
+    },
+  })
+
+  assert.deepEqual(dock?.trackChange, {
+    change: 'trivial → large',
+    reason: '{{ issue }} <b>big</b>',
+    workflow: 'Breakdown',
+  })
+  assert.deepEqual(dock?.answers, ['go', 'no'])
+})
+
+test('a Track change from untriaged with no usable Workflow says so', () => {
+  const view = trackChangeView({
+    from_track: null,
+    to_track: 'small',
+    reason: 'x',
+    workflow_name: null,
+  })
+
+  assert.equal(view.change, 'untriaged → small')
+  assert.equal(view.workflow, 'none: no Workflow can run for it')
 })
 
 test('an Answer is one of the Gate answers, and its note is optional and trimmed', () => {

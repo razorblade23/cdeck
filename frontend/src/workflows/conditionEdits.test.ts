@@ -14,7 +14,7 @@ import { readStepTree, stepAt, type TreeStep } from './stepTree.ts'
 import { type Edit, editYaml, type Path } from './yamlEdit.ts'
 
 const triage = readFileSync(
-  new URL('../../../docs/workflows/triage.yaml', import.meta.url),
+  new URL('./fixtures/pipeline.yaml', import.meta.url),
   'utf8',
 )
 

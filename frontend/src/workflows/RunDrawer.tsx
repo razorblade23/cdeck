@@ -22,6 +22,7 @@ import {
 } from './api'
 import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
 import { ApprovedText } from './DispatchSheet'
+import { runHeaderTrack, trackHandover } from './trackRun'
 import {
   acceptOffer,
   attemptFigures,
@@ -113,6 +114,10 @@ function RunView({ run }: { run: Run }) {
               {runStateLabel(run.state)}
             </span>
           </small>
+          <br />
+          <small className="muted" style={{ overflowWrap: 'anywhere' }}>
+            Track: {runHeaderTrack(run)}
+          </small>
         </div>
         {isUnfinished(run.state) && (
           <button
@@ -200,9 +205,29 @@ function RunView({ run }: { run: Run }) {
 function RunLinksSection({ run }: { run: Run }) {
   const links = runLinks(run)
   const parent = links.parent
-  if (!parent && links.children.length === 0) return null
+  const handover = trackHandover(run)
+  const { carriedFrom, followOn } = handover
+  const hasHandover =
+    handover.change || handover.note || handover.followOn || handover.carriedFrom
+  if (!parent && links.children.length === 0 && !hasHandover) return null
   return (
     <section aria-label="Linked Runs" className="run-stack">
+      {handover.change && <p>Track change: {handover.change}</p>}
+      {handover.note && <p className="muted">{handover.note}</p>}
+      {carriedFrom && (
+        <p>
+          <button type="button" onClick={() => openRunDrawer(carriedFrom.runId)}>
+            {carriedFrom.text}
+          </button>
+        </p>
+      )}
+      {followOn && (
+        <p>
+          <button type="button" onClick={() => openRunDrawer(followOn.runId)}>
+            {followOn.text}
+          </button>
+        </p>
+      )}
       {parent && (
         <p>
           <button type="button" onClick={() => openRunDrawer(parent.runId)}>
@@ -369,7 +394,18 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
 
   return (
     <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
-      <p className="run-gate-message">{dock.message}</p>
+      {dock.trackChange ? (
+        <dl className="run-gate-message">
+          <dt>Track</dt>
+          <dd>{dock.trackChange.change}</dd>
+          <dt>Reason, from the Agent</dt>
+          <dd>{dock.trackChange.reason}</dd>
+          <dt>Workflow that would run</dt>
+          <dd>{dock.trackChange.workflow}</dd>
+        </dl>
+      ) : (
+        <p className="run-gate-message">{dock.message}</p>
+      )}
       {dock.delegations.map((delegation) => (
         <div key={delegation.heading} className="run-delegation">
           <p>{delegation.heading}</p>

@@ -127,7 +127,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0028"]
+    assert _version(engine) == ["0034"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -299,3 +299,64 @@ def test_a_label_recorded_before_write_times_were_kept_is_dropped_only_once_seen
         assert runs_after_a_sync_seeing("needs-triage") == 0  # taken for cdeck's write
         assert runs_after_a_sync_seeing() == 0
         assert runs_after_a_sync_seeing("needs-triage") == 1
+
+
+def test_tasks_from_before_tracks_are_untriaged(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _database_with_a_label_cdeck_wrote(url, tmp_path)  # a Task at revision 0021, before Tracks
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        [task] = client.get("/api/projects/1/board").json()["later"]
+
+    assert (task["track"], task["track_source"], task["track_run_id"], task["track_reason"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+def test_track_sources_from_before_one_vocabulary_are_renamed(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _database_with_a_label_cdeck_wrote(url, tmp_path)
+    engine = make_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0033")
+        for source in ("run", "user"):
+            conn.execute(
+                text(
+                    'insert into task (project_id, title, "column", position, issue_state, '
+                    "issue_labels, track, track_source, created_at, updated_at) "
+                    "values (1, :title, 'later', 1, 'open', '[]', 'small', :source, "
+                    "'2026-01-01', '2026-01-01')"
+                ),
+                {"title": source, "source": source},
+            )
+    engine.dispose()
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        tasks = client.get("/api/projects/1/board").json()["later"]
+
+    assert {t["title"]: t["track_source"] for t in tasks if t["track"]} == {
+        "run": "triage",
+        "user": "override",
+    }
+
+
+def test_projects_from_before_picks_have_none(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _database_with_a_label_cdeck_wrote(url, tmp_path)  # a Project at revision 0021
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        [project] = client.get("/api/projects").json()
+
+    assert set(project["track_workflows"].values()) == {None}

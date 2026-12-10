@@ -19,6 +19,7 @@ export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
 export type AskingReply = components['schemas']['AskingReply']
+export type TrackPickRead = components['schemas']['TrackPickRead']
 export type RunSummary = components['schemas']['RunSummary']
 export type ProjectRun = components['schemas']['ProjectRun']
 export type RunNeedingYou = components['schemas']['RunNeedingYou']
@@ -62,6 +63,25 @@ export function useSheet(taskId: number, workflowId: string) {
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
+  })
+}
+
+/** What `▷ Run` would do for each Task of a Project, read from the picked files now. */
+export function useTrackPicks(projectId: number) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'track-picks'],
+    queryFn: () => apiGet<TrackPickRead[]>(`/projects/${projectId}/track-picks`),
+    staleTime: 0,
+  })
+}
+
+/** `▷ Run`: Dispatch the Workflow picked for the Task's Track, approving the text shown. */
+export function useTrackRun(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { approved: ApprovedIssue | null }) =>
+      apiPost<Run>(`/tasks/${taskId}/track-run`, { approved: vars.approved }),
+    onSuccess: () => queryClient.invalidateQueries(),
   })
 }
 

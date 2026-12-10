@@ -6,9 +6,9 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlmodel import Session, col, select
 
-from cdeck.board import sessions
+from cdeck.board import sessions, track_workflow
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import Task
+from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
 from cdeck.routers.deps import (
@@ -16,6 +16,7 @@ from cdeck.routers.deps import (
     GitDep,
     GitHubDep,
     LauncherDep,
+    ReadPathsDep,
     RunsDep,
     SessionDep,
     SessionHostDep,
@@ -58,6 +59,11 @@ class ApprovedIssue(BaseModel):
 
 class RunDispatch(BaseModel):
     workflow_id: str
+    # Needed for a Linked Task, and ignored for a Local one.
+    approved: ApprovedIssue | None = None
+
+
+class TrackRunDispatch(BaseModel):
     # Needed for a Linked Task, and ignored for a Local one.
     approved: ApprovedIssue | None = None
 
@@ -145,6 +151,15 @@ class DelegationRead(BaseModel):
     problem: str | None  # why the list can't be written, where it can't
 
 
+class TrackChangeRead(BaseModel):
+    """What a Gate that cdeck added asks about a Track change. The reason is text from an Agent."""
+
+    from_track: Track | None
+    to_track: Track
+    reason: str
+    workflow_name: str | None
+
+
 class GateRead(BaseModel):
     """The Gate a Run At a Gate waits at: what the pinned dock asks."""
 
@@ -153,6 +168,8 @@ class GateRead(BaseModel):
     answers: list[str]
     # Empty unless a Delegate step names this Gate as the one whose Answer approves its Child Runs.
     delegations: list[DelegationRead]
+    # Set only for the Gate cdeck adds to a Track change that needs your go.
+    track_change: TrackChangeRead | None = None
 
 
 class RunLinkRead(BaseModel):
@@ -238,6 +255,20 @@ class RunRead(BaseModel):
     # Set where a Trigger began the Run: its label, and when Sync saw the label gained.
     trigger_label: str | None
     trigger_detected_at: datetime | None
+    # The Track the Run runs under, what set it (triage, escalation or override) and its reason;
+    # all None for a Run on an untriaged Task.
+    track: Track | None
+    track_source: TrackSource | None
+    track_reason: str | None
+    # Of a Run that ended at a Step naming a Track: the Track it named and the reason (it moved
+    # from `track`), and a note where it changed nothing. None for any other Run.
+    track_to: Track | None
+    track_to_reason: str | None
+    track_note: str | None
+    # The Run that began once this one ended with a Track change, and the Run whose Approval this
+    # one carries over; None for any other.
+    follow_on: RunLinkRead | None
+    carried_from: RunLinkRead | None
     created_at: datetime
     finished_at: datetime | None
     # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
@@ -294,6 +325,7 @@ def read_run(db: Session, run: Run) -> RunRead:
             step_key=step.key,
             message=message,
             answers=definition["answers"],
+            track_change=definition.get("track_change"),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,
@@ -311,8 +343,12 @@ def read_run(db: Session, run: Run) -> RunRead:
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
     parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
     children = db.exec(select(Run).where(Run.parent_run_id == run.id).order_by(col(Run.id)))
+    follow_on = db.get(Run, run.follow_on_run_id) if run.follow_on_run_id is not None else None
+    carried = db.get(Run, run.carried_from_run_id) if run.carried_from_run_id is not None else None
     return RunRead(
         **run.model_dump(),
+        follow_on=_link(follow_on) if follow_on else None,
+        carried_from=_link(carried) if carried else None,
         parent=_link(parent) if parent else None,
         approval=(
             ApprovalRead(gate=run.approved_by_gate, answer=run.approved_answer, at=run.approved_at)
@@ -354,6 +390,25 @@ def dispatch_run(
     """Dispatch a Workflow on the Task, which is the Approval of a Run."""
     approved = approval.Approved.from_issue(body.approved)
     run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved)
+    return read_run(session, _get_run(session, run_id))
+
+
+@router.post("/tasks/{task_id}/track-run", response_model=RunRead, status_code=201)
+def run_on_track(
+    task_id: int,
+    body: TrackRunDispatch,
+    session: SessionDep,
+    github: GitHubDep,
+    runs: RunsDep,
+    read_paths: ReadPathsDep,
+):
+    """`▷ Run`: Dispatch the Workflow picked for the Task's Track (Triage while untriaged). It is
+    refused, with no fallback, where the Track is `human` or the pick is empty or unusable.
+    """
+    task = get_task(session, task_id)
+    workflow_id = track_workflow.read_for(session, task, read_paths).require()
+    approved = approval.Approved.from_issue(body.approved)
+    run_id = runs.dispatch(session, github, task_id, workflow_id, approved)
     return read_run(session, _get_run(session, run_id))
 
 

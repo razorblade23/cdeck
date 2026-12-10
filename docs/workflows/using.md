@@ -6,7 +6,9 @@ A Run never moves a Card, counts toward the WIP limit or stops a Session. It is 
 
 ## Dispatch
 
-A Card has a **▷ Workflow** button, except in Done or while its Task has an unfinished Run. It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read. One that can't be used stays in the list, disabled, with its reason:
+A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run. It begins the Workflow the Project picked for the Task's [Track](tracks.md), or for Triage while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set it). It is disabled, with the reason on the Card, when the Track is `human`, its pick is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task. Nothing falls back to another Workflow. The picks are in the Project's settings.
+
+**Run another Workflow…** beside it Dispatches any Workflow by hand. It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read. One that can't be used stays in the list, disabled, with its reason:
 
 - the file is invalid;
 - it reads or writes an Issue, and the Task is a Local Task;
@@ -323,7 +325,7 @@ The confirmation is there so that you don't widen anything unawares. It is no de
 What you can start from:
 
 - **Minimal file**: a valid file of one Notify step.
-- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own. Its Grants are listed and nothing is written until you press **Confirm and create**. All else is the example's, comments included, so change what is [particular to one machine](README.md#triageyaml), such as the `node` read path. As the example changes files, it can't be Dispatched on a Project with Parallel Sessions off.
+- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own. Its Grants are listed and nothing is written until you press **Confirm and create**. All else is the example's, comments included, so change what you want to differ for your Project. The example only triages: it changes no files, and routes an Issue to the Workflow the Project picked for its Track.
 
 - **Rename** changes the file name, which is the Workflow's id. The extension stays. Use it also to fix a name that isn't allowed.
 - **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash. The `name:` in the file is copied too, so change it to tell the two apart in the list. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.

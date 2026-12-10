@@ -1,10 +1,10 @@
-"""The reference `/triage` Workflow, as shipped in `docs/workflows/triage.yaml`: every test loads
-that file, not a copy, and drives an Issue through the branch its category takes.
+"""The reference Triage Workflow, as shipped in `docs/workflows/triage.yaml`: every test loads
+that file, not a copy. It only triages: it asks, notifies or routes the Issue to a Track, which ends
+the Run and begins the Workflow the Project picked for it.
 """
 
 import json
 import shutil
-import time
 from pathlib import Path
 
 import pytest
@@ -12,7 +12,7 @@ import stand_in_claude
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from run_helpers import approved_text, dispatched, finished, get_run
+from run_helpers import approved_text, dispatched, finished
 from test_projects import make_project
 from test_sync import REPO, sync
 from test_tasks import board, make_task
@@ -26,7 +26,13 @@ QUESTIONS = "Which version, and what did you expect?"
 
 
 def returns(claude: Path, outcome: str, category: str = "bug") -> None:
-    structured = {"outcome": outcome, "category": category, "comment": QUESTIONS}
+    structured = {
+        "outcome": outcome,
+        "category": category,
+        "comment": QUESTIONS,
+        "track": "small",
+        "reason": "Because.",
+    }
     stand_in_claude.script(
         claude, lines=[stand_in_claude.init(), stand_in_claude.result(structured)]
     )
@@ -42,8 +48,8 @@ def a_project(client: TestClient, tmp_path: Path, parallel: bool) -> dict:
 def a_triaged_issue(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> tuple[dict, dict]:
-    """Project `cdeck` with Parallel Sessions on, which the file needs for /implement, with the
-    shipped file installed, and a Task of Issue 1 labelled `needs-triage`."""
+    """Project `cdeck` with the shipped file installed, and a Task of Issue 1 labelled
+    `needs-triage`."""
     shutil.copy(SHIPPED, workflows / "triage.yaml")
     github.define_labels(REPO, *LABELS)
     github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
@@ -64,6 +70,17 @@ def sent(push_sender: FakePushSender) -> list[str]:
 
 def took(run: dict) -> dict[str, str]:
     return {s["key"]: s["state"] for s in run["steps"]}
+
+
+def test_the_shipped_file_is_valid_and_declares_a_track(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    _, task = a_triaged_issue(client, github, tmp_path, workflows)
+
+    [entry] = listed(client, task["id"])
+
+    assert entry["usable"] is True, entry["unusable_reason"]
+    assert "track:" in SHIPPED.read_text()
 
 
 def test_the_shipped_file_is_valid_and_listed_for_a_task_of_its_project(
@@ -88,7 +105,7 @@ def test_the_shipped_file_is_not_listed_for_a_task_of_another_project(
     assert listed(client, task["id"]) == []
 
 
-@pytest.mark.parametrize("outcome", ["ready_for_human", "wontfix", "blocked"])
+@pytest.mark.parametrize("outcome", ["wontfix", "blocked"])
 def test_every_other_outcome_only_notifies_and_writes_nothing(
     outcome: str,
     client: TestClient,
@@ -146,11 +163,12 @@ def test_go_with_recommended_runs_triage_again_and_the_run_carries_on_from_its_n
     _, task = a_triaged_issue(client, github, tmp_path, workflows)
     returns(claude, "needs_info")
     asked = run_it(client, task)
-    brief_ready(claude)
+    returns(claude, "wontfix")
 
     run = reply(client, asked, "recommended")
 
-    assert run["state"] == "at_gate"
+    assert run["state"] == "completed"
+    assert took(run)["tell-wontfix"] == "succeeded"
     assert github.writes == []
     first, second = stand_in_claude.calls(claude)
     assert "recommended answer with every question" in " ".join(prompt_of(first).split())
@@ -227,179 +245,83 @@ def test_a_reply_to_the_questions_gets_a_new_run(
     assert [r["state"] for r in runs] == ["completed", "completed"]
 
 
-BRIEF = "## Agent brief\nFix the crash on startup."
+WORKFLOWS = SHIPPED.parent
+# The Workflow picked for each Track, what its first Agent step returns, and where its Run waits.
+FOLLOW_ON = {
+    "trivial": (
+        "trivial",
+        {"outcome": "done", "summary": "Fixed.", "track": "small", "reason": "-"},
+        "completed",
+    ),
+    "small": ("small", {"outcome": "done", "category": "bug", "brief": "Brief."}, "at_gate"),
+    "large": (
+        "breakdown",
+        {"outcome": "done", "spec": "Spec.", "track": "human", "reason": "x"},
+        "at_gate",
+    ),
+}
 
 
-def brief_ready(claude: Path, category: str = "bug") -> None:
-    structured = {"outcome": "ready_for_agent", "category": category, "comment": BRIEF}
-    stand_in_claude.script(
-        claude, lines=[stand_in_claude.init(), stand_in_claude.result(structured)]
-    )
+def routed(track: str) -> dict:
+    return {
+        "outcome": "routed",
+        "category": "bug",
+        "comment": "Notes.",
+        "track": track,
+        "reason": "Because.",
+    }
 
 
-def at_the_gate(client: TestClient, task: dict) -> dict:
-    run = dispatched(client, task["id"], "triage", approved_text("It crashes", "Help."))
-    deadline = time.monotonic() + 20
-    while get_run(client, run["id"])["state"] != "at_gate":
-        client.app.state.runs.look()
-        assert time.monotonic() < deadline, get_run(client, run["id"])
-        time.sleep(0.05)
-    return get_run(client, run["id"])
-
-
-def answer(client: TestClient, run_id: int, text: str) -> None:
-    response = client.post(f"/api/runs/{run_id}/answer", json={"answer": text})
-    assert response.status_code == 200, response.text
-
-
-def test_ready_for_agent_waits_at_a_gate_having_written_nothing(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    _, task = a_triaged_issue(client, github, tmp_path, workflows)
-    brief_ready(claude)
-
-    run = at_the_gate(client, task)
-
-    assert run["gate"]["step_key"] == "approve"
-    assert run["gate"]["answers"] == ["go", "no"]
-    assert github.writes == []
-    assert len(stand_in_claude.calls(claude)) == 1
-
-
-@pytest.mark.parametrize("category", ["bug", "enhancement"])
-def test_go_writes_the_labels_and_brief_then_implements_with_the_brief_in_the_worktree(
-    category: str,
+@pytest.mark.parametrize("track", ["trivial", "small", "large"])
+def test_a_routed_issue_sets_the_track_ends_the_run_and_begins_the_picked_workflow(
+    track: str,
     client: TestClient,
     github: FakeGitHub,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
-    push_sender: FakePushSender,
 ) -> None:
-    register(client)
-    _, task = a_triaged_issue(client, github, tmp_path, workflows)
-    brief_ready(claude, category)
-    gated = at_the_gate(client, task)
-    implemented = {"outcome": "done", "summary": "Fixed it."}
+    project, task = a_triaged_issue(client, github, tmp_path, workflows)
+    for name in ("trivial", "small", "breakdown", "implement"):
+        shutil.copy(WORKFLOWS / f"{name}.yaml", workflows / f"{name}.yaml")
+    picked, following, state = FOLLOW_ON[track]
+    picks = {"triage": "triage", "trivial": "trivial", "small": "small", "large": "breakdown"}
+    patched = client.patch(f"/api/projects/{project['id']}", json={"track_workflows": picks})
+    assert patched.status_code == 200, patched.text
+    init = stand_in_claude.init(skills=["mattpocock-skills:triage", "mattpocock-skills:implement"])
     stand_in_claude.script(
         claude,
-        lines=[
-            stand_in_claude.init(skills=["mattpocock-skills:implement"]),
-            stand_in_claude.result(implemented),
+        sequence=[
+            {"lines": [init, stand_in_claude.result(routed(track))]},
+            {"lines": [init, stand_in_claude.result(following)]},
         ],
     )
 
-    answer(client, gated["id"], "go")
-    run = finished(client, gated["id"])
+    ended = run_it(client, task)
 
-    assert run["state"] == "completed"
-    assert took(run)[f"label-{category}-ready"] == "succeeded"
-    assert took(run)["post-brief"] == "succeeded"
-    assert took(run)["implement"] == "succeeded"
-    assert set(github.labels_of(REPO, 1)) == {category, "ready-for-agent"}
-    [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
-    assert body.startswith(BRIEF)
-    triage_call, implement_call = stand_in_claude.calls(claude)
-    prompt = implement_call["stdin"] + " ".join(implement_call["argv"])
-    assert "{{" not in prompt
-    assert BRIEF in prompt
-    assert "Implement the Issue below" in prompt
+    assert ended["state"] == "completed"
+    assert took(ended)["route"] == "skipped"
     stored = client.get(f"/api/tasks/{task['id']}").json()
-    assert stored["worktree_path"] is not None
-    assert Path(implement_call["cwd"]).resolve() == Path(stored["worktree_path"]).resolve()
-    assert sent(push_sender)[-1] == "It crashes: implement done. Fixed it."
+    assert (stored["track"], stored["track_reason"]) == (track, "Because.")
+    follow = finished(client, ended["follow_on"]["run_id"])
+    assert follow["workflow_id"] == picked, follow
+    assert follow["state"] == state, follow["steps"]
+    assert follow["track"] == track
+    assert github.writes == []
 
 
-def test_no_writes_nothing_to_github_runs_no_implement_and_completes(
+def test_a_human_issue_begins_no_run(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     _, task = a_triaged_issue(client, github, tmp_path, workflows)
-    brief_ready(claude)
-    gated = at_the_gate(client, task)
-
-    answer(client, gated["id"], "no")
-    run = finished(client, gated["id"])
-
-    assert run["state"] == "completed"
-    assert took(run)["post-brief"] == "skipped"
-    assert took(run)["implement"] == "skipped"
-    assert github.writes == []
-    assert len(stand_in_claude.calls(claude)) == 1
-    assert set(github.labels_of(REPO, 1)) == {"needs-triage"}
-
-
-def test_the_file_is_unusable_where_parallel_sessions_are_off(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
-) -> None:
-    shutil.copy(SHIPPED, workflows / "triage.yaml")
-    github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
-    project = a_project(client, tmp_path, parallel=False)
-    sync(client, project["id"])
-    [task] = board(client, project["id"])["later"]
-
-    [entry] = listed(client, task["id"])
-
-    assert entry["usable"] is False
-    assert "Parallel Sessions" in entry["unusable_reason"]
-    response = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": "triage"})
-    assert response.status_code == 409
-
-
-OPEN_QUESTIONS = "Keep the old flag? I recommend dropping it."
-
-
-def implement_returns(claude: Path, outcome: str, summary: str) -> None:
-    structured = {"outcome": outcome, "summary": summary}
     stand_in_claude.script(
         claude,
-        lines=[
-            stand_in_claude.init(skills=["mattpocock-skills:implement"]),
-            stand_in_claude.result(structured),
-        ],
+        lines=[stand_in_claude.init(), stand_in_claude.result(routed("human"))],
     )
 
+    ended = run_it(client, task)
 
-def implement_asking(client: TestClient, task: dict, claude: Path) -> dict:
-    """The Run, answered "go" at the Gate, once the implement step has asked."""
-    brief_ready(claude)
-    gated = at_the_gate(client, task)
-    implement_returns(claude, "needs_info", OPEN_QUESTIONS)
-    answer(client, gated["id"], "go")
-    return finished(client, gated["id"])
-
-
-def test_implement_asks_you_its_open_questions_wanting_a_recommendation_with_each(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    _, task = a_triaged_issue(client, github, tmp_path, workflows)
-
-    run = implement_asking(client, task, claude)
-
-    assert run["state"] == "asking"
-    assert run["asking"]["step_key"] == "implement"
-    assert run["asking"]["questions"] == OPEN_QUESTIONS
-    assert "report" not in took(run)
-    [_, call] = stand_in_claude.calls(claude)
-    assert "recommended answer with every question" in " ".join(prompt_of(call).split())
-
-
-def test_carrying_on_after_implement_only_notifies(
-    client: TestClient,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-    push_sender: FakePushSender,
-) -> None:
-    register(client)
-    _, task = a_triaged_issue(client, github, tmp_path, workflows)
-    asked = implement_asking(client, task, claude)
-    written = list(github.writes)
-
-    run = reply(client, asked, "carry_on")
-
-    assert run["state"] == "completed"
-    assert took(run)["report"] == "succeeded"
-    assert github.writes == written
-    assert len(stand_in_claude.calls(claude)) == 2
-    assert sent(push_sender)[-1] == f"It crashes: implement needs_info. {OPEN_QUESTIONS}"
+    assert ended["state"] == "completed"
+    assert client.get(f"/api/tasks/{task['id']}").json()["track"] == "human"
+    assert len(client.get(f"/api/tasks/{task['id']}/runs").json()) == 1
+    assert github.writes == []
