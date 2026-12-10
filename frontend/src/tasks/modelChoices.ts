@@ -26,6 +26,12 @@ function modelLabel(models: Models, id: string): string {
   return id
 }
 
+/** The line naming the model a Run was dispatched with, or null for Default. */
+export function runModelLine(models: Models | undefined, model: string | null): string | null {
+  if (model === null) return null
+  return `Model: ${models ? modelLabel(models, model) : model}`
+}
+
 /**
  * The choices a model picker offers, one group per Agent. Default comes first, labelled with what
  * it resolves to: the global default model, or else the Agent's own.

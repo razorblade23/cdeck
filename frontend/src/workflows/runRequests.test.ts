@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import {
   acceptRun,
   answerRun,
+  dispatchRun,
   getIssueChange,
   getRunIssue,
   replyToAsking,
@@ -63,6 +64,39 @@ test('the Issue text to approve gets /api/runs/<id>/issue', async () => {
 test('Resume posts to /api/runs/<id>/attempts/<id>/resume', async () => {
   const calls = await requested(() => resumeAttempt(7, 3))
   assert.deepEqual(calls, [{ method: 'POST', url: '/api/runs/7/attempts/3/resume' }])
+})
+
+/** Calls `request` against a fake backend and returns the JSON body it posted. */
+async function postedBody(request: () => Promise<unknown>) {
+  let body: unknown
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    body = JSON.parse(String(init?.body))
+    return new Response('{}', { status: 200 })
+  }) as typeof fetch
+  try {
+    await request()
+  } finally {
+    globalThis.fetch = realFetch
+  }
+  return body
+}
+
+test('Dispatch posts to /api/tasks/<id>/runs', async () => {
+  const calls = await requested(() => dispatchRun(5, { workflowId: 'w', approved: null, model: null }))
+  assert.deepEqual(calls, [{ method: 'POST', url: '/api/tasks/5/runs' }])
+})
+
+test('Dispatch with a chosen model sends it', async () => {
+  const body = await postedBody(() =>
+    dispatchRun(5, { workflowId: 'w', approved: null, model: 'sonnet' }),
+  )
+  assert.deepEqual(body, { workflow_id: 'w', approved: null, model: 'sonnet' })
+})
+
+test('Dispatch with Default sends no model', async () => {
+  const body = await postedBody(() => dispatchRun(5, { workflowId: 'w', approved: null, model: null }))
+  assert.deepEqual(body, { workflow_id: 'w', approved: null })
 })
 
 function sourceFiles(dir: string): string[] {

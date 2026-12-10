@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { useDialogProps } from '../dialogProps'
+import { ModelPicker } from '../tasks/ModelPicker'
 import { useBackToClose } from '../navigation'
 import { useDispatch, useSheet, type ApprovedIssue } from './api'
 import {
@@ -26,11 +28,13 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
   useBackToClose(closeDispatchSheet)
   const sheet = useSheet(target.taskId, target.workflowId)
   const dispatch = useDispatch(target.taskId)
+  // Not remembered: each opening of the sheet starts at Default.
+  const [model, setModel] = useState<string | null>(null)
 
   function submit() {
     if (!sheet.data) return
     dispatch.mutate(
-      { workflowId: target.workflowId, approved: sheet.data.approved ?? null },
+      { workflowId: target.workflowId, approved: sheet.data.approved ?? null, model },
       {
         onSuccess: (run) => {
           closeDispatchSheet()
@@ -83,6 +87,13 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
               </ol>
             </section>
             <ApprovedText approved={sheet.data.approved} />
+            <div className="run-stack">
+              <ModelPicker value={model} onChange={setModel} disabled={dispatch.isPending} />
+              <small className="muted">
+                A chosen model is used by every Agent step of this Run, over the step’s own.
+                Default leaves each step its own.
+              </small>
+            </div>
           </>
         )}
         {dispatch.error && <p role="alert">{dispatch.error.message}</p>}

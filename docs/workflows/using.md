@@ -14,6 +14,8 @@ A Card has a **▷ Workflow** button, except in Done or while its Task has an un
 
 Picking one opens a sheet with the outline of its Steps and, for a Linked Task, the **text you approve**: the Issue's title, body and visible Comments. Anyone may have written that text, so read it. It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden. **Dispatch** begins the Run with exactly that text and opens its [drawer](#the-run-drawer). If the Issue has changed since the sheet read it, or is no longer open, nothing starts.
 
+The sheet also has a **Model** picker, Default first. It starts at Default each time the sheet opens, as nothing remembers the last choice. A chosen model is used by every Agent step of the Run, over a step's own `model:`. A [Retry](#a-run-that-failed) keeps it, and the [child Runs](breakdown.md) of a Run inherit it. With Default, each Agent step uses its own `model:`, or else the [global Default model](../sessions.md#default-model), or else the Agent's own.
+
 A Run keeps its own copy of the Workflow file and of the Issue text, so editing either doesn't change a Run already begun. Only a [Retry or an Accept](#a-run-that-failed) takes in the Issue's text again.
 
 ## Following a Run
@@ -82,7 +84,7 @@ A cancelled Attempt's cost appears once its step has stopped, if the Agent repor
 
 The drawer opens over the page, at the right edge in a wide window and over the whole screen in the [phone layout](../phone.md#phone-layout).
 
-Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, and, for a Task with several Runs, a picker of the earlier ones.
+Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
 
 Once the Run has an Attempt, the drawer shows its total cost: the estimated cost of all its Attempts, those before a Retry included, but not of the Task's other Runs.
 

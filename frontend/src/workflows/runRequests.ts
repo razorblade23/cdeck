@@ -4,6 +4,17 @@ import type { ApprovedIssue, AskingReply, Run } from './api'
 
 // The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds.
 
+/** Dispatch a Workflow on a Task. A chosen model goes with it; Default (null) sends none. */
+export const dispatchRun = (
+  taskId: number,
+  vars: { workflowId: string; approved: ApprovedIssue | null; model?: string | null },
+) =>
+  apiPost<Run>(`/tasks/${taskId}/runs`, {
+    workflow_id: vars.workflowId,
+    approved: vars.approved,
+    ...(vars.model != null && { model: vars.model }),
+  })
+
 export const retryRun = (
   runId: number,
   vars: {
