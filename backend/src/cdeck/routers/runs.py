@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlmodel import Session, col, select
 
-from cdeck.board import sessions
+from cdeck.board import default_model, sessions
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
@@ -60,6 +60,9 @@ class RunDispatch(BaseModel):
     workflow_id: str
     # Needed for a Linked Task, and ignored for a Local one.
     approved: ApprovedIssue | None = None
+    # The model for the Run's Agent steps, one of the Launcher's `models`; None leaves each step
+    # to its own `model:`, or the Default model.
+    model: str | None = None
 
 
 class RaisedLimits(BaseModel):
@@ -238,6 +241,8 @@ class RunRead(BaseModel):
     # Set where a Trigger began the Run: its label, and when Sync saw the label gained.
     trigger_label: str | None
     trigger_detected_at: datetime | None
+    # The model chosen for its Agent steps at Dispatch; None if none was.
+    model: str | None
     created_at: datetime
     finished_at: datetime | None
     # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
@@ -349,11 +354,20 @@ def _get_run(db: Session, run_id: int) -> Run:
 
 @router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=201)
 def dispatch_run(
-    task_id: int, body: RunDispatch, session: SessionDep, github: GitHubDep, runs: RunsDep
+    task_id: int,
+    body: RunDispatch,
+    session: SessionDep,
+    github: GitHubDep,
+    runs: RunsDep,
+    launcher: LauncherDep,
 ):
-    """Dispatch a Workflow on the Task, which is the Approval of a Run."""
+    """Dispatch a Workflow on the Task, which is the Approval of a Run. A model the Agent doesn't
+    offer is refused with InvalidInput `unknown_model`, and begins nothing.
+    """
+    if body.model is not None:
+        default_model.check_model(launcher, body.model)
     approved = approval.Approved.from_issue(body.approved)
-    run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved)
+    run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved, body.model)
     return read_run(session, _get_run(session, run_id))
 
 

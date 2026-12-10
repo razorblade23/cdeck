@@ -1719,6 +1719,8 @@ export interface components {
             /** Workflow Id */
             workflow_id: string;
             approved?: components["schemas"]["ApprovedIssue"] | null;
+            /** Model */
+            model?: string | null;
         };
         /**
          * RunLinkRead
@@ -1776,6 +1778,8 @@ export interface components {
             trigger_label: string | null;
             /** Trigger Detected At */
             trigger_detected_at: string | null;
+            /** Model */
+            model: string | null;
             /**
              * Created At
              * Format: date-time

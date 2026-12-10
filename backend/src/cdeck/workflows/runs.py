@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
+from cdeck.board import default_model
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project, require_repo
@@ -339,10 +340,12 @@ class Runs:
         task_id: int,
         workflow_id: str,
         approved: approval.Approved | None,
+        model: str | None = None,
     ) -> int:
         """Begin a Run of the Workflow on the Task, which the user approved by Dispatching it,
         and return its id. The Workflow file is read afresh, and so is the Task's Issue, which
-        must be as approved.
+        must be as approved. `model`, which the caller has checked the Agent offers, is what the
+        Run's Agent steps run with, over their own `model:` (see `_request`).
 
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
@@ -373,6 +376,7 @@ class Runs:
             issue_title=issue.title if issue else None,
             issue_body=issue.body if issue else None,
             issue_comments=issue.as_comments() if issue else None,
+            model=model,
         )
         db.add(run)
         try:
@@ -1386,8 +1390,16 @@ class Runs:
             "grants": merged_grants(run.workflow, step.get("grants", [])),
             "output_schema": step.get("output"),
             "limits": {**DEFAULT_LIMITS, **step.get("limits", {})},
-            "model": step.get("model"),
+            "model": self._model(db, run, step),
         }
+
+    @staticmethod
+    def _model(db: Session, run: Run, step: dict[str, Any]) -> str | None:
+        """The model an Agent step runs with: the one chosen for the Run at Dispatch, else the
+        step's own `model:`, else the Default model, else None, which leaves it to the Agent.
+        """
+        chosen = run.model if run.model is not None else step.get("model")
+        return default_model.resolve(db, chosen)
 
     def _apply(self, db: Session, run: Run, attempt: Attempt, outcome: dict[str, Any]) -> None:
         """Record how the Attempt ended, and carry the Run on or end it."""
@@ -1881,6 +1893,7 @@ class Runs:
                 issue_comments=[],
                 parent_run_id=run.id,
                 parent_step_key=step.key,
+                model=run.model,  # a Child Run runs with the model its parent was given
                 blocked_by_run_id=None if child.blocker is None else begun[child.blocker],
                 approved_by_gate=plan.gate.key,
                 approved_answer=answer,

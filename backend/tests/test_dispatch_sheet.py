@@ -5,7 +5,7 @@ from pathlib import Path
 import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from run_helpers import TRIAGE, TRIAGE_LOCAL, attempt_directory, dispatched, finished
+from run_helpers import TRIAGE, TRIAGE_LOCAL, attempt_directory, dispatched, finished, models_given
 from test_agent_step_runs import linked_task, succeeds
 from test_projects import make_project
 from test_sync import REPO
@@ -99,10 +99,12 @@ def test_the_sheet_for_a_linked_task_shows_the_text_dispatch_will_be_held_to(
     }
     dispatch = client.post(
         f"/api/tasks/{task['id']}/runs",
-        json={"workflow_id": "ask", "approved": body["approved"]},
+        json={"workflow_id": "ask", "approved": body["approved"], "model": "haiku"},
     )
     assert dispatch.status_code == 201, dispatch.text
+    assert dispatch.json()["model"] == "haiku"
     finished(client, dispatch.json()["id"])
+    assert models_given(claude) == ["haiku"]
 
 
 def test_the_sheet_refuses_an_unknown_workflow(
