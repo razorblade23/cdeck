@@ -1818,6 +1818,11 @@ class Runs:
                 "child_workflow_unusable",
                 f"Workflow {name!r} has a Delegate step, and a Child Run may not delegate.",
             )
+        if files.declares_track(workflow.document):
+            raise _BadDelegation(
+                "child_workflow_unusable",
+                f"Workflow {name!r} declares `track`, and a Child Run may not change Track.",
+            )
         busy = unfinished_task_ids(db)
         marker = _comment_marker(run, creating.key)
         children = []

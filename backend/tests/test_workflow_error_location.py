@@ -102,6 +102,18 @@ def at(step: list | None, *field: str | int) -> dict:
             STEPS + AGENT + "    ask: {when: {outcome: [a]}, questions: free}\n",
             at([0], "ask", "questions"),
         ),
+        (
+            STEPS + AGENT + "    track: {when: {outcome: [a]}, value: free, reason: free}\n",
+            at([0], "track", "value"),
+        ),
+        (
+            STEPS + AGENT + "    track: {when: {outcome: [a]}, value: outcome, reason: free}\n",
+            at([0], "track", "value"),
+        ),
+        (
+            STEPS + AGENT + "    track: {when: {outcome: [z]}, value: outcome, reason: free}\n",
+            at([0], "track", "when", "outcome"),
+        ),
         # A key that is no text or number is told as its text.
         (
             STEPS + AGENT + "    ask: {when: {true: [a]}, questions: free}\n",
