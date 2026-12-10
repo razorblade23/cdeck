@@ -244,7 +244,7 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     step = next((s for s in steps if s.type == "gate" and s.state == "waiting"), None)
     if step is None:
         return None
-    definition = _definition(run, step.key)
+    definition = step_definition(run, step)
     try:
         message = rendering.render(definition["message"], values_of(run, steps))
     except rendering.RenderError:  # the file's check makes this unlikely; show the text as it is
@@ -1143,7 +1143,11 @@ class Runs:
                 return
             run.state = "running"
             step = Step(
-                run_id=run.id, key=definition["id"], position=len(steps), type=definition["type"]
+                run_id=run.id,
+                key=definition["id"],
+                position=len(steps),
+                type=definition["type"],
+                definition=definition,
             )
             db.add(step)
             steps.append(step)
@@ -2245,6 +2249,13 @@ def _forget_cancels(db: SASession) -> None:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def step_definition(run: Run, step: Step) -> dict[str, Any]:
+    """The Step's definition as recorded on its row, or, for a Step with none recorded, the one in
+    the Run's copy of the Workflow.
+    """
+    return step.definition if step.definition is not None else _definition(run, step.key)
 
 
 def _next_definition(

@@ -6,7 +6,7 @@ from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatch, dispatched, get_run
-from sqlmodel import Session
+from sqlmodel import Session, select
 from test_projects import make_project
 from test_run_notifications import sent
 from test_sync import REPO, make_synced_project, sync
@@ -14,6 +14,7 @@ from test_tasks import board, make_task
 from test_web_push import register
 from workflow_helpers import write_workflow
 
+from cdeck.workflows.models import Step
 from cdeck.workflows.runs import Runs
 
 GATE = """\
@@ -232,3 +233,51 @@ def test_a_local_task_has_no_issue_to_have_changed(
     _, _, run = at_a_gate(client, tmp_path, workflows)
 
     assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": None}
+
+
+def test_a_gate_step_with_its_own_definition_is_shown_and_answered_without_a_file_step(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    """A Gate that cdeck writes itself is read from its Step row, not the Run's file copy."""
+    _, _, run = at_a_gate(client, tmp_path, workflows)
+    with Session(client.app.state.engine) as db:
+        step = db.exec(select(Step).where(Step.run_id == run["id"])).one()
+        step.key = "cdeck_added"
+        step.definition = {
+            "id": "cdeck_added",
+            "type": "gate",
+            "message": "Move to large?",
+            "answers": ["approve", "decline"],
+        }
+        db.commit()
+
+    gate = get_run(client, run["id"])["gate"]
+    assert gate == {
+        "step_key": "cdeck_added",
+        "message": "Move to large?",
+        "answers": ["approve", "decline"],
+        "delegations": [],
+    }
+    assert answer(client, run["id"], "go").status_code == 422  # not one of its answers
+
+    assert answer(client, run["id"], "approve", "ok").status_code == 200
+    first = get_run(client, run["id"])["steps"][0]
+    assert (first["key"], first["state"], first["output"]) == (
+        "cdeck_added",
+        "succeeded",
+        {"answer": "approve", "note": "ok"},
+    )
+
+
+def test_a_gate_step_records_its_definition_from_the_runs_file_copy(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, run = at_a_gate(client, tmp_path, workflows)
+    with Session(client.app.state.engine) as db:
+        step = db.exec(select(Step).where(Step.run_id == run["id"])).one()
+        assert step.definition == {
+            "id": "ask",
+            "type": "gate",
+            "message": "Post the brief for {{ task.title }}?",
+            "answers": ["go", "no"],
+        }
