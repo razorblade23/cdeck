@@ -1,0 +1,257 @@
+import type { Element, Root as HastRoot } from 'hast'
+import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast'
+import { parseEntities } from 'parse-entities'
+import rehypeRaw from 'rehype-raw'
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
+import remarkBreaks from 'remark-breaks'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
+
+// Images are turned into links before the sanitizer runs, so that it also vets their address.
+// `visit` is not a dependency: the tree is walked by hand.
+function walk(node: HastRoot | Element, visitor: (parent: HastRoot | Element) => void) {
+  visitor(node)
+  for (const child of node.children) {
+    if (child.type === 'element') walk(child, visitor)
+  }
+}
+
+/** Like `walk`, telling the visitor whether `parent` is inside an `<a>` (or is one). */
+function walkWithin(
+  node: HastRoot | Element,
+  inLink: boolean,
+  visitor: (parent: HastRoot | Element, inLink: boolean) => void,
+) {
+  const within = inLink || (node.type === 'element' && node.tagName === 'a')
+  visitor(node, within)
+  for (const child of node.children) {
+    if (child.type === 'element') walkWithin(child, within, visitor)
+  }
+}
+
+/**
+ * Rehype plugin: replaces every `<img>` with a link to its `src`, labelled with its alt text, or
+ * with the address when there is no alt. No image is ever loaded.
+ */
+export function rehypeImagesToLinks() {
+  return (tree: HastRoot) => {
+    walkWithin(tree, false, (parent, inLink) => {
+      parent.children = parent.children.map((child) => {
+        if (child.type !== 'element' || child.tagName !== 'img') return child
+        const src = typeof child.properties.src === 'string' ? child.properties.src : ''
+        const alt = typeof child.properties.alt === 'string' ? child.properties.alt.trim() : ''
+        // A link may not hold a link: inside one, the image is only its text.
+        if (inLink) return { type: 'text' as const, value: alt || src }
+        return {
+          type: 'element' as const,
+          tagName: 'a',
+          properties: src ? { href: src } : {},
+          children: [{ type: 'text' as const, value: alt || src }],
+        }
+      })
+    })
+  }
+}
+
+/** Rehype plugin: links that leave the page open in a new tab. Footnote links stay in the page. */
+export function rehypeOpenLinksInNewTab() {
+  return (tree: HastRoot) => {
+    walk(tree, (el) => {
+      if (!('tagName' in el) || el.tagName !== 'a') return
+      const href = el.properties.href
+      if (typeof href !== 'string' || href.startsWith('#')) return
+      el.properties.target = '_blank'
+      el.properties.rel = ['noreferrer', 'noopener']
+    })
+  }
+}
+
+/**
+ * GitHub's subset of HTML (hast-util-sanitize's default schema), with its default clobbering: `id`,
+ * `name` and the aria references get a `user-content-` prefix, so that raw HTML in an Issue cannot
+ * take an id the page uses. The schema has no script, style, iframe, form or event handler, and no
+ * `<img>`: images are links by the time it runs. `target` and `rel` are set after it, by cdeck.
+ */
+export const sanitizeSchema = defaultSchema
+
+/** The prefix the sanitizer puts on ids; in-page links are rewritten to match. */
+const CLOBBER_PREFIX = 'user-content-'
+
+/**
+ * Rehype plugin, run after the sanitizer: points every in-page link (`#x`) at the clobbered id
+ * (`#user-content-x`), which is what the sanitizer made of the id it targets.
+ */
+export function rehypePrefixFragmentLinks() {
+  return (tree: HastRoot) => {
+    walk(tree, (el) => {
+      if (!('tagName' in el) || el.tagName !== 'a') return
+      const href = el.properties.href
+      if (typeof href !== 'string' || !href.startsWith('#')) return
+      // A link may already point at a clobbered id, as written in raw HTML: leave it.
+      if (!href.startsWith(`#${CLOBBER_PREFIX}`)) {
+        el.properties.href = `#${CLOBBER_PREFIX}${href.slice(1)}`
+      }
+    })
+  }
+}
+
+/** Whether `href` is a URL of its own, with a scheme, rather than one relative to a page. */
+function isAbsolute(href: string): boolean {
+  try {
+    new URL(href)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** `href` resolved against `baseUrl`, if that gives an http(s) URL; otherwise null. */
+function resolveHref(href: string, baseUrl: string | undefined): string | null {
+  if (!baseUrl) return null
+  try {
+    const url = new URL(href, baseUrl)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Rehype plugin, run after the sanitizer: resolves relative links (images made links included)
+ * against `baseUrl`, as GitHub does against the Issue's page. With no base, or where the result
+ * is not http(s), a relative link becomes its label, as plain text. In-page links (`#x`) and
+ * absolute links are left alone; the sanitizer has vetted the protocols of the latter.
+ */
+export function rehypeResolveRelativeLinks(baseUrl?: string) {
+  return (tree: HastRoot) => {
+    walk(tree, (parent) => {
+      parent.children = parent.children.flatMap((child) => {
+        if (child.type !== 'element' || child.tagName !== 'a') return [child]
+        const href = child.properties.href
+        if (typeof href !== 'string' || href.startsWith('#') || isAbsolute(href)) return [child]
+        const resolved = resolveHref(href, baseUrl)
+        if (resolved === null) return child.children
+        child.properties.href = resolved
+        return [child]
+      }) as typeof parent.children
+    })
+  }
+}
+
+/**
+ * Options for remark-rehype. `idPrefix` makes footnote ids unique to one rendered text, so that
+ * several texts on a page do not share `fn-1`; it must be a valid id fragment (React's useId is).
+ */
+export function remarkRehypeOptions(idPrefix: string) {
+  return { clobberPrefix: `${idPrefix}-` }
+}
+
+/**
+ * Rehype plugin: remark-rehype leaves the footnotes heading's id (`footnote-label`) unprefixed,
+ * and the references' `aria-describedby` points at it. Prefix both, so they are unique too.
+ */
+export function rehypePrefixFootnoteLabel(idPrefix: string) {
+  return (tree: HastRoot) => {
+    walk(tree, (el) => {
+      if (!('tagName' in el)) return
+      if (el.properties.id === 'footnote-label') el.properties.id = `${idPrefix}-footnote-label`
+      const described = el.properties.ariaDescribedBy
+      if (Array.isArray(described)) {
+        el.properties.ariaDescribedBy = described.map((id) =>
+          id === 'footnote-label' ? `${idPrefix}-footnote-label` : id,
+        )
+      }
+    })
+  }
+}
+
+/**
+ * The rehype plugins of the markdown renderer, in order. Raw HTML is parsed, then made safe.
+ * `idPrefix` is the one given to `remarkRehypeOptions`. Relative links resolve against `baseUrl`
+ * (a Linked Task's Issue URL), or show as plain text without one.
+ */
+export function rehypePlugins(idPrefix: string, baseUrl?: string) {
+  return [
+    rehypeRaw,
+    rehypeImagesToLinks,
+    [rehypePrefixFootnoteLabel, idPrefix],
+    [rehypeSanitize, sanitizeSchema],
+    rehypePrefixFragmentLinks,
+    [rehypeResolveRelativeLinks, baseUrl],
+    rehypeOpenLinksInNewTab,
+  ] as never
+}
+
+/** Single line breaks are kept, as GitHub does in Issues and Comments. */
+export const remarkPlugins = [remarkGfm, remarkBreaks]
+
+/**
+ * The text of raw HTML: comments dropped, each tag a space, entities decoded. Not trimmed, so that
+ * an inline tag such as `<br>` still parts the words around it.
+ */
+function htmlText(value: string): string {
+  const text = value.replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/<[^>]*>/g, ' ')
+  return parseEntities(text).replace(/[ \t]+/g, ' ')
+}
+
+/** Block nodes: a line break goes between two of them in plain text. */
+function plain(node: MdastNodes): string {
+  switch (node.type) {
+    case 'text':
+    case 'inlineCode':
+      return node.value
+    case 'html':
+      return htmlText(node.value)
+    case 'definition':
+    case 'footnoteDefinition':
+    case 'yaml':
+      return ''
+    case 'break':
+      return '\n'
+    case 'thematicBreak':
+      return ''
+    case 'image':
+      return node.alt ?? ''
+    case 'imageReference':
+      return node.alt ?? ''
+    case 'footnoteReference':
+      return ''
+    case 'code':
+      return node.value
+    case 'tableCell':
+      return node.children.map(plain).join('')
+    case 'tableRow':
+      return node.children.map(plain).filter(Boolean).join(' ')
+    case 'table':
+      return node.children.map(plain).join('\n')
+    case 'listItem':
+    case 'paragraph':
+    case 'heading':
+    case 'blockquote':
+    case 'list':
+    case 'root': {
+      const parts = node.children.map(plain)
+      if (node.type === 'paragraph' || node.type === 'heading') {
+        return parts.join('').replace(/[ \t]{2,}/g, ' ').trim()
+      }
+      return parts
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .join('\n')
+    }
+    default:
+      return 'children' in node ? (node.children as MdastNodes[]).map(plain).join('') : ''
+  }
+}
+
+const parser = unified().use(remarkParse).use(remarkGfm)
+
+/**
+ * A markdown text as plain text, with its markers dropped: for a Card's preview, which clamps it
+ * to two lines. Blocks are on lines of their own.
+ */
+export function flattenMarkdown(text: string): string {
+  const tree = parser.parse(text) as MdastRoot
+  return plain(tree).trim()
+}

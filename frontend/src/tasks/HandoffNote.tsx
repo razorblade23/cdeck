@@ -1,4 +1,6 @@
-import { useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { Markdown } from '../markdown/Markdown'
+import { flattenMarkdown } from '../markdown/markdown'
 import { useSetHandoffNote, type HandoffNote, type Task } from './api'
 import { Elapsed } from './Elapsed'
 import type { NoteDrafts } from './noteDrafts'
@@ -135,11 +137,12 @@ export function HandoffNoteSection({
 }
 
 function NoteText({ text }: { text: string }) {
-  return <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</p>
+  return <Markdown text={text} />
 }
 
 /** A Handoff note as a Card shows it, cut to two lines. */
 export function HandoffNotePreview({ note }: { note: HandoffNote }) {
+  const preview = useMemo(() => flattenMarkdown(note.text), [note.text])
   return (
     <span
       className="handoff-preview"
@@ -153,7 +156,7 @@ export function HandoffNotePreview({ note }: { note: HandoffNote }) {
       }}
     >
       {note.is_excerpt && <ExcerptMark />}
-      {note.text}
+      {preview}
     </span>
   )
 }

@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { LAYERS } from '../layers'
+import { Markdown } from '../markdown/Markdown'
 import { useNarrowScreen } from '../layout'
 import { useProjects } from '../projects/api'
 import {
@@ -45,11 +46,12 @@ const FULL_SCREEN: CSSProperties = {
 }
 
 /**
- * Detail panel: edit a Local Task's title and body, or delete a Task after confirming. A Linked
- * Task's title and body come from its Issue, so they are read-only, and the body is shown in full
- * as wrapped raw text, with the Issue's Comments further down. The panel also shows the Task's
- * Session, or offers Start or Resume, its Worktree if it has one, and its Handoff note, which can
- * be edited. In the phone layout it fills the window and scrolls, and has **Move**.
+ * Detail panel: edit a Local Task's title and body (the body shows rendered, with Edit), or delete
+ * a Task after confirming. A Linked Task's title and body come from its Issue, so they are
+ * read-only, and the body is shown in full, rendered as markdown, with the Issue's Comments
+ * further down. The panel also shows the Task's Session, or offers Start or Resume, its Worktree
+ * if it has one, and its Handoff note, which can be edited. In the phone layout it fills the
+ * window and scrolls, and has **Move**.
  */
 export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }: Props) {
   const narrow = useNarrowScreen()
@@ -57,6 +59,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
   const remove = useDeleteTask(task.id)
   const [title, setTitle] = useState(task.title)
   const [body, setBody] = useState(task.body ?? '')
+  const [editingBody, setEditingBody] = useState(false)
   const linked = task.issue_number !== null
   const project = useProjects().data?.find((p) => p.id === task.project_id)
   const canLink = !linked && Boolean(project?.github_repo)
@@ -64,7 +67,12 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
   function save(event: FormEvent) {
     event.preventDefault()
     if (linked) return
-    update.mutate({ title, body: body.trim() === '' ? null : body })
+    update.mutate(
+      // The body is sent only when edited: the draft is from when the panel opened, and may be
+      // older than the Task's body.
+      editingBody ? { title, body: body.trim() === '' ? null : body } : { title },
+      { onSuccess: () => setEditingBody(false) },
+    )
   }
 
   function confirmDelete() {
@@ -134,19 +142,60 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
             required
           />
         </label>
-        {linked ? (
-          // Text, not a box, so that all of it shows and only the panel or page scrolls.
+        {linked || !editingBody ? (
+          // Rendered, not a box, so that all of it shows and only the panel or page scrolls.
           <div>
             Body
-            <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              {task.body || <em>This Task has no body.</em>}
-            </p>
+            {task.body ? (
+              <Markdown
+                text={task.body}
+                baseUrl={task.issue_url ?? undefined}
+              />
+            ) : (
+              <p style={{ margin: 0 }}>
+                <em>This Task has no body.</em>
+              </p>
+            )}
+            {!linked && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBody(task.body ?? '')
+                  setEditingBody(true)
+                }}
+              >
+                Edit
+              </button>
+            )}
           </div>
         ) : (
-          <label>
-            Body (markdown)
-            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={10} />
-          </label>
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            <label>
+              Body (markdown)
+              <textarea
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                rows={10}
+                autoFocus
+              />
+            </label>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button type="submit" data-variant="primary" disabled={update.isPending}>
+                Save
+              </button>
+              <button
+                type="button"
+                disabled={update.isPending}
+                onClick={() => {
+                  setBody(task.body ?? '')
+                  setEditingBody(false)
+                  update.reset()
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         )}
         {error && (
           <p role="alert" style={{ margin: 0 }}>
@@ -154,7 +203,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
           </p>
         )}
         <div style={{ display: 'flex', gap: '0.5rem' }}>
-          {!linked && (
+          {!linked && !editingBody && (
             <button type="submit" data-variant="primary" disabled={update.isPending}>
               Save
             </button>
@@ -174,7 +223,11 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
       </form>
       {task.issue_number !== null && (
         <div style={{ marginTop: '1.5rem' }}>
-          <CommentsSection taskId={task.id} issueNumber={task.issue_number} />
+          <CommentsSection
+            taskId={task.id}
+            issueNumber={task.issue_number}
+            issueUrl={task.issue_url}
+          />
         </div>
       )}
       {canLink && <LinkToIssue taskId={task.id} />}

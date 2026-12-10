@@ -1,11 +1,21 @@
+import { Markdown } from '../markdown/Markdown'
 import { useComments } from './api'
 
 /**
- * The Comments of a Linked Task's Issue, oldest first, as wrapped raw text, with a button to read
+ * The Comments of a Linked Task's Issue, oldest first, rendered as markdown, with a button to read
  * them again. They are read when this appears, so render it only where they are to be seen. A
  * failure to read them is shown here and touches nothing else.
  */
-export function CommentsSection({ taskId, issueNumber }: { taskId: number; issueNumber: number }) {
+export function CommentsSection({
+  taskId,
+  issueNumber,
+  issueUrl,
+}: {
+  taskId: number
+  issueNumber: number
+  /** The Issue's GitHub URL: relative links in the Comments resolve against it. */
+  issueUrl: string | null
+}) {
   const { data, error, isFetching, refetch } = useComments(taskId, issueNumber)
   const hidden = data?.hidden_count ?? 0
 
@@ -43,9 +53,10 @@ export function CommentsSection({ taskId, issueNumber }: { taskId: number; issue
                   {new Date(comment.created_at).toLocaleString()}
                 </time>
               </small>
-              <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                {comment.text}
-              </p>
+              <Markdown
+                text={comment.text}
+                baseUrl={issueUrl ?? undefined}
+              />
             </li>
           ))}
         </ol>

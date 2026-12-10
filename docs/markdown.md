@@ -20,7 +20,9 @@ Where you approve Issue text for an Agent, cdeck shows it exactly as written, un
 - GitHub's extensions: tables, strikethrough, footnotes, URLs turned into links, and task lists, whose checkboxes are shown but can't be ticked.
 - A safe subset of HTML, as on GitHub, such as `<details>` and `<summary>`, `<kbd>`, `<sub>`, `<sup>` and `<br>`. Scripts, styles, iframes, forms and event handlers are always removed, whoever wrote the text.
 
-Links open in a new tab.
+A single line break is kept, as GitHub does in Issues and Comments.
+
+Links open in a new tab. A relative link in an Issue's body or its Comments, such as `/owner/repo/blob/main/x.md` or `../pull/3`, goes where it would on the Issue's page on GitHub. Elsewhere, in a Local Task's body or a Handoff note, there is no page to go from, so a relative link shows as plain text. In-page links other than footnotes, such as a table of contents, don't work yet.
 
 **Images are never loaded.** Each shows as a link labelled with its alt text, or its address if it has none. That way, someone who files an Issue on a public repo can't tell when you read it. Images attached to an Issue in a private repo need a GitHub login, so they couldn't load anyway. Open the link, or the Issue on GitHub, to see them.
 
