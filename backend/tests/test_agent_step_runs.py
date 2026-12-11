@@ -18,6 +18,7 @@ from run_helpers import (
     dispatched,
     finished,
     get_run,
+    models_given,
 )
 from test_projects import make_project
 from test_start import started
@@ -621,3 +622,102 @@ def test_a_run_stopped_by_a_plan_limit_is_retried_from_its_step_like_any_failed_
     assert again["state"] == "completed"
     states = [a["state"] for a in again["steps"][0]["attempts"]]
     assert states == ["stopped_by_plan_limit", "succeeded"]
+
+
+def with_step_model(model: str) -> str:
+    return TRIAGE_LOCAL.replace(
+        "    changes_files: false\n", f"    changes_files: false\n    model: {model}\n"
+    )
+
+
+def test_a_model_chosen_at_dispatch_beats_the_steps_model_and_the_default_model(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", with_step_model("haiku"), projects="mine")
+    task = make_task(client, project["id"])
+    client.put("/api/default-model", json={"model": "opus"})
+    succeeds(claude)
+
+    run = dispatched(client, task["id"], "triage", model="sonnet")
+    done = finished(client, run["id"])
+
+    assert done["state"] == "completed"
+    assert (run["model"], done["model"]) == ("sonnet", "sonnet")
+    assert models_given(claude) == ["sonnet"]
+
+
+def test_the_steps_model_beats_the_default_model(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", with_step_model("haiku"), projects="mine")
+    task = make_task(client, project["id"])
+    client.put("/api/default-model", json={"model": "opus"})
+    succeeds(claude)
+
+    done = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert done["model"] is None
+    assert models_given(claude) == ["haiku"]
+
+
+def test_the_default_model_is_used_where_neither_the_run_nor_the_step_has_one(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    client.put("/api/default-model", json={"model": "opus"})
+    succeeds(claude)
+
+    finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert models_given(claude) == ["opus"]
+
+
+def test_with_no_model_anywhere_the_step_is_given_none(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    succeeds(claude)
+
+    finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert models_given(claude) == [None]
+
+
+def test_dispatch_with_a_model_the_agent_does_not_offer_is_refused_and_begins_no_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+
+    response = dispatch(client, task["id"], "triage", model="gpt-9")
+
+    assert response.status_code == 422, response.text
+    assert response.json()["reason"] == "unknown_model"
+    assert client.get(f"/api/tasks/{task['id']}/runs").json() == []
+    assert stand_in_claude.calls(claude) == []
+
+
+def test_a_retry_runs_with_the_model_chosen_at_dispatch(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", with_step_model("haiku"), projects="mine")
+    task = make_task(client, project["id"])
+    succeeds(claude, {"outcome": "not one of them", "comment": ""})
+    done = finished(client, dispatched(client, task["id"], "triage", model="sonnet")["id"])
+    assert done["state"] == "failed"
+    succeeds(claude)
+
+    response = client.post(f"/api/runs/{done['id']}/retry", json={})
+
+    assert response.status_code == 200, response.text
+    again = finished(client, done["id"])
+    assert (again["state"], again["model"]) == ("completed", "sonnet")
+    assert models_given(claude) == ["sonnet", "sonnet"]

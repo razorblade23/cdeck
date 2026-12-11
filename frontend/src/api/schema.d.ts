@@ -1818,6 +1818,8 @@ export interface components {
             /** Workflow Id */
             workflow_id: string;
             approved?: components["schemas"]["ApprovedIssue"] | null;
+            /** Model */
+            model?: string | null;
         };
         /**
          * RunLinkRead
@@ -1889,6 +1891,8 @@ export interface components {
             track_note: string | null;
             follow_on: components["schemas"]["RunLinkRead"] | null;
             carried_from: components["schemas"]["RunLinkRead"] | null;
+            /** Model */
+            model: string | null;
             /**
              * Created At
              * Format: date-time

@@ -3,6 +3,7 @@
 import time
 from pathlib import Path
 
+import stand_in_claude
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
@@ -36,20 +37,36 @@ GOOD_OUTPUT = {"outcome": "needs_info", "comment": "What version?"}
 
 
 def dispatch(
-    client: TestClient, task_id: int, workflow_id: str, approved: dict | None = None
+    client: TestClient,
+    task_id: int,
+    workflow_id: str,
+    approved: dict | None = None,
+    model: str | None = None,
 ) -> Response:
     body: dict = {"workflow_id": workflow_id}
     if approved is not None:
         body["approved"] = approved
+    if model is not None:
+        body["model"] = model
     return client.post(f"/api/tasks/{task_id}/runs", json=body)
 
 
 def dispatched(
-    client: TestClient, task_id: int, workflow_id: str, approved: dict | None = None
+    client: TestClient,
+    task_id: int,
+    workflow_id: str,
+    approved: dict | None = None,
+    model: str | None = None,
 ) -> dict:
-    response = dispatch(client, task_id, workflow_id, approved)
+    response = dispatch(client, task_id, workflow_id, approved, model)
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def models_given(claude: Path) -> list[str | None]:
+    """The `--model` each call of the stand-in Agent was given, in order, or None for none."""
+    argvs = [call["argv"] for call in stand_in_claude.calls(claude)]
+    return [argv[argv.index("--model") + 1] if "--model" in argv else None for argv in argvs]
 
 
 def approved_text(title: str, body: str = "", comments: list[dict] | None = None) -> dict:
