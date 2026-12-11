@@ -23,6 +23,7 @@ from test_delegate_steps import (
 )
 from test_delegate_validation import DELEGATE, entry_of
 from test_join_steps import settle
+from test_run_cancelling import wait_for_supervisor_to_end
 from test_start import started
 from test_tasks import make_task
 from workflow_helpers import write_workflow
@@ -202,6 +203,7 @@ def test_a_chain_of_children_is_combined_by_fast_forwarding_the_parents_branch_t
     parent_branch = branch_of_task(client, done["task_id"])
     assert combine["output"] == {
         "combined": listed_as_combined(client, done, 0, 1, 2),
+        "left_out": [],
         "branch": parent_branch,
         "tip": branches[parent_branch],
     }
@@ -416,3 +418,137 @@ def test_when_the_branch_already_holds_every_tip_the_step_completes_with_nothing
     output = step_of(done, "combine")["output"]
     assert output["combined"] == listed_as_combined(client, done, 0, 1, 2)
     assert output["tip"] == git.head_of(path)
+
+
+REPORT = (
+    "  - id: report\n    type: gate\n"
+    '    message: "{{ combine.combined }} / {{ combine.left_out }}"\n'
+    "    answers: [done]\n"
+)
+
+
+def combining_with_a_cancelled_first_child(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    after: str = "",
+) -> dict:
+    _, run = delegating(
+        client,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        hang(),
+        BUILT,
+        after=LINK + COMBINE + after,
+    )
+    go(client, run)
+    settle(client, run["id"], "at_join")
+    first, *_ = children_of(client, run)
+    assert client.post(f"/api/runs/{first['id']}/cancel").status_code == 200
+    wait_for_supervisor_to_end(client)
+    return run
+
+
+def test_a_cancelled_child_is_left_out_and_listed_in_the_shape_of_a_combined_one(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining_with_a_cancelled_first_child(client, github, tmp_path, workflows, claude)
+
+    done = ended(client, run["id"])
+
+    assert done["state"] == "completed", done
+    output = step_of(done, "combine")["output"]
+    assert output["combined"] == listed_as_combined(client, done, 1, 2)
+    assert output["left_out"] == listed_as_combined(client, done, 0)
+    tips = tips_of_children(client, git, tmp_path, done)
+    assert [commit for _, commit in git.merged] == tips[1:]
+
+
+def test_a_later_step_can_use_what_was_combined_and_what_was_left_out(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining_with_a_cancelled_first_child(
+        client, github, tmp_path, workflows, claude, after=REPORT
+    )
+
+    at_report = settle(client, run["id"], "at_gate")
+
+    combined, left_out = at_report["gate"]["message"].split(" / ")
+    first, *rest = children_of(client, at_report)
+    assert first["task_title"] in left_out
+    assert first["task_title"] not in combined
+    for child in rest:
+        assert child["task_title"] in combined
+
+
+def hold_the_step_for_a_session(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    run: dict,
+) -> None:
+    started(client, run["task_id"])
+    go(client, run)
+    assert settle(client, run["id"], "queued")["queued_for"] == "session"
+
+
+def test_a_child_whose_branch_moved_on_is_combined_at_the_commit_it_completed_with(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    hold_the_step_for_a_session(client, session_host, run)
+    completed_with = tips_of_children(client, git, tmp_path, run)
+    last = Path(
+        client.get(f"/api/tasks/{children_of(client, run)[2]['task_id']}").json()["worktree_path"]
+    )
+    git.commit(last)  # the branch moves on
+    assert tips_of_children(client, git, tmp_path, run)[2] != completed_with[2]
+    session_host.end(run["task_id"])
+
+    done = ended(client, run["id"])
+
+    assert done["state"] == "completed", done
+    assert [commit for _, commit in git.merged] == completed_with
+    parent_branch = branch_of_task(client, done["task_id"])
+    assert not git.branch_contains(
+        str(tmp_path), parent_branch, tips_of_children(client, git, tmp_path, done)[2]
+    )
+
+
+def test_a_child_whose_completed_commit_is_no_longer_on_its_branch_fails_the_step(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    hold_the_step_for_a_session(client, session_host, run)
+    git.make_branch(tmp_path, branch_of_task(client, children_of(client, run)[1]["task_id"]))
+    session_host.end(run["task_id"])
+
+    failed = ended(client, run["id"])
+
+    assert failed["state"] == "failed"
+    assert step_of(failed, "combine")["failure_reason"] == "base_unavailable"
+    assert git.merged == []

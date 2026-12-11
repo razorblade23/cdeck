@@ -889,7 +889,20 @@ test('a Combine step shows its branch and the Sub-issues it combined', () => {
   assert.deepEqual(combineView(step), {
     branch: 'cdeck/7-the-big-one',
     combined: ['#12 First piece', '#13 Second piece'],
+    leftOut: [],
   })
+})
+
+test('a Combine step lists the Cancelled Sub-issues it left out', () => {
+  const step = {
+    type: 'combine',
+    output: {
+      branch: 'cdeck/7-the-big-one',
+      combined: [{ index: 1, task_id: 3, run_id: 4, issue_number: 13, title: 'Second piece' }],
+      left_out: [{ index: 0, task_id: 2, run_id: 3, issue_number: 12, title: 'First piece' }],
+    },
+  }
+  assert.deepEqual(combineView(step)?.leftOut, ['#12 First piece'])
 })
 
 test('only a Combine step with a result has a combined view', () => {

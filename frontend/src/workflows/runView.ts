@@ -623,23 +623,27 @@ type LinkSource = {
 }
 
 /** What the Run drawer says of a Combine step that Completed: the branch and what it holds. */
-export type CombineView = { branch: string; combined: string[] }
+export type CombineView = { branch: string; combined: string[]; leftOut: string[] }
 
 type CombineSource = { type: string; output?: { [key: string]: unknown } | null }
 
+type CombineEntry = { issue_number?: number | null; title?: string }
+
+const combineLine = (c: CombineEntry) =>
+  `${c.issue_number != null ? `#${c.issue_number} ` : ''}${c.title ?? ''}`.trim()
+
 /**
- * The branch a Combine step merged onto and the Sub-issues it combined, each as `#number title`;
- * null for any other step, and for a Combine step with no result yet.
+ * The branch a Combine step merged onto, the Sub-issues it combined and the ones it left out, each
+ * as `#number title`; null for any other step, and for a Combine step with no result yet.
  */
 export function combineView(step: CombineSource): CombineView | null {
   const output = step.output
   if (step.type !== 'combine' || !output || typeof output.branch !== 'string') return null
-  const combined = Array.isArray(output.combined) ? output.combined : []
+  const lines = (list: unknown) => (Array.isArray(list) ? list.map(combineLine) : [])
   return {
     branch: output.branch,
-    combined: combined.map((c: { issue_number?: number | null; title?: string }) =>
-      `${c.issue_number != null ? `#${c.issue_number} ` : ''}${c.title ?? ''}`.trim(),
-    ),
+    combined: lines(output.combined),
+    leftOut: lines(output.left_out),
   }
 }
 
