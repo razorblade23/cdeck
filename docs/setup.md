@@ -85,6 +85,19 @@ Unlike the settings above, Backends are set in cdeck's Settings page (Backends),
 
 Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). The cap counts only Attempts on local Backends; the Claude Agent step cap (`CDECK_AGENT_STEP_LIMIT`) is separate. Attempts on a Backend don't wait for the Plan limits.
 
+A local Attempt that fails is [followed once by one on Claude](workflows/spec.md#fall-back-to-claude), so a Backend that is down or too slow costs time and never a Run. A Track a local model chooses [waits for your Dispatch](workflows/tracks.md) instead of beginning the next Run.
+
+#### Running Ollama beside Sessions
+
+Ollama on a CPU-only machine uses every core while it reads a prompt, and it shares those cores with your Sessions, the terminal and cdeck. Run the service at low priority so a local Attempt slows down before a Session does. With a systemd Ollama service, add an override (`sudo systemctl edit ollama`) and restart it:
+
+```ini
+[Service]
+Nice=10
+```
+
+Keep the cap at `1`: a second local Attempt at once only halves the speed of each. Do not change anything else about the service for cdeck's sake; cdeck only needs the address and the model of the Backend. The reference [`triage-local.yaml`](workflows/README.md#triage-localyaml) expects a Backend named `local`, such as `gemma4:e4b`, with the default context size. The experiment behind it is in [Local models for triage](research/local-triage.md).
+
 ## Under systemd
 
 By default (`KillMode=control-group`), stopping a service also kills a tmux server that the service started, and every Session with it. To keep Sessions alive when cdeck stops or restarts, set this in the unit:

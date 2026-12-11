@@ -1,0 +1,104 @@
+# The reference local Triage Workflow. Copy it to ~/.config/cdeck/workflows/triage-local.yaml and
+# pick it as the Project's Triage Workflow. See docs/workflows/README.md for what it does.
+#
+# It is triage.yaml with the Agent step swapped for one Model step on a local Backend, and the
+# prompt written for a small model (docs/research/local-triage.md). It needs a Backend named
+# `local` in cdeck's Settings (docs/setup.md#backends); until it is set the file is invalid. A
+# Track it chooses waits for your Dispatch instead of beginning the next Run (ADR-0028).
+version: 1
+name: triage-local
+description: >-
+  Triage the Issue with a model on a local Backend, which only proposes what it would write. A
+  failed local call is followed once by Claude. When it routes the Issue to a Track, the Run ends
+  there and the Track waits for you to Dispatch it. Its questions are asked of you in cdeck; carry
+  on without answering and they are posted and the Issue is relabelled needs-info. Wontfix and
+  blocked only notify you.
+# Projects are named, never "all". Change this to the name of your Project.
+projects: [cdeck]
+
+steps:
+  - id: triage
+    type: model
+    backend: local
+    prompt: |
+      You triage GitHub Issues for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Issue text alone. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Track.
+
+      Pick the SMALLEST Track that fits. Most mistakes are picking one Track too big.
+
+      - trivial: the change is already known and tiny: a typo, a comment, a doc line, a wrong path or prefix, deleting a file or a setting, a fix the Issue already spells out. Example: "Add a comment explaining why X is left out of a list" is trivial. "Sync accepts inf as an interval; reject it like other bad values" is trivial.
+      - small: one contained change in one area that needs a short brief first: a bug whose cause is described but whose fix needs choosing, or one feature with a few acceptance criteria, even if it touches the backend and the frontend. Example: "Make in-page heading links work in rendered markdown" is small. "Runs in different Projects wait for each other because the cap is global" is small.
+      - large: several features, a new subsystem, a redesign, or an Issue that is itself a spec or proposal with open design questions to settle and many parts to build. Example: "New UI: Gates and automation first" is large.
+      - human: work the person must do, not an Agent: anything that needs sudo or their own devices or browsers, waiting to observe a real event happen, or a grilling or decision session with them. Example: "Confirm Plan limit hit detection on the first natural hit" is human, because it waits for a real event. "Check Notifications on your real browsers" is human.
+
+      Outcome:
+      - routed: the Issue can be worked on (by an Agent or the person). Set `track` and say why in `reason`.
+      - needs_info: only if the Issue is too unclear to act on at all. Put your questions in `comment`, each with a recommended answer.
+      - wontfix: it should not be done. Say why in `comment`.
+      - blocked: another open piece of work must finish first. Say which in `comment`.
+
+      `category` is bug or enhancement. Always fill in every field. Answer only with the JSON object.
+
+      {{ issue }}
+    output:
+      type: object
+      required: [outcome, category, comment, track, reason]
+      properties:
+        outcome:
+          type: string
+          enum: [routed, needs_info, wontfix, blocked]
+        category:
+          type: string
+          enum: [bug, enhancement]
+        comment:
+          type: string
+          description: Questions or triage notes, ready to post
+        track:
+          type: string
+          enum: [trivial, small, large, human]
+          description: The Track the Issue needs, when routed
+        reason:
+          type: string
+          description: Why that Track, when routed
+    # Questions come to you first. The needs_info case below runs only if you carry on without
+    # answering them.
+    ask: { when: { outcome: [needs_info] }, questions: comment }
+    # A routed Issue ends this Run and begins the Workflow picked for its Track.
+    track: { when: { outcome: [routed] }, value: track, reason: reason }
+
+  - id: route
+    type: condition
+    value: triage.outcome
+    cases:
+      needs_info:
+        - id: category-info
+          type: condition
+          value: triage.category
+          cases:
+            bug:
+              - { id: label-bug-info, type: issue, add: [bug] }
+            enhancement:
+              - { id: label-enhancement-info, type: issue, add: [enhancement] }
+          otherwise: []
+        - id: ask
+          type: issue
+          comment: "{{ triage.comment }}"
+          remove: [needs-triage]
+          add: [needs-info]
+        - id: tell-questions
+          type: notify
+          message: "{{ task.title }}: triage has questions"
+
+      wontfix:
+        - id: tell-wontfix
+          type: notify
+          message: "{{ task.title }}: triage says wontfix, your call"
+
+      blocked:
+        - id: tell-blocked
+          type: notify
+          message: "{{ task.title }}: triage says blocked, your call"
+
+    otherwise:
+      - id: tell-other
+        type: notify
+        message: "{{ task.title }}: triage says {{ triage.outcome }}, your call"
