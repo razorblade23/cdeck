@@ -1,4 +1,5 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useAgentName } from '../agents/api'
 import { Markdown } from '../markdown/Markdown'
 import { flattenMarkdown } from '../markdown/markdown'
 import { useSetHandoffNote, type HandoffNote, type Task } from './api'
@@ -8,10 +9,11 @@ import type { NoteDrafts } from './noteDrafts'
 // The server refuses a longer note.
 const MAX_LENGTH = 500
 
-// Marks a note that is only the start of Claude's last reply.
+// Marks a note that is only the start of the Agent's last reply.
 function ExcerptMark() {
+  const agent = useAgentName()
   return (
-    <em title="The start of Claude's last reply, not a summary" style={{ marginRight: 6 }}>
+    <em title={`The start of ${agent}'s last reply, not a summary`} style={{ marginRight: 6 }}>
       Excerpt
     </em>
   )

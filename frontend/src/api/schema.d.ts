@@ -1186,6 +1186,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agents
+         * @description The Agents cdeck knows, and which one is the default.
+         */
+        get: operations["list_agents_api_agents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -1292,6 +1312,26 @@ export interface components {
             agent: string;
             /** Models */
             models: components["schemas"]["ModelRead"][];
+        };
+        /** AgentRead */
+        AgentRead: {
+            /** Key */
+            key: string;
+            /** Display Name */
+            display_name: string;
+            /** Newline Keys */
+            newline_keys: string[];
+            /** Skill Prefix */
+            skill_prefix: string;
+            /** Installed */
+            installed: boolean;
+        };
+        /** AgentsRead */
+        AgentsRead: {
+            /** Default */
+            default: string;
+            /** Agents */
+            agents: components["schemas"]["AgentRead"][];
         };
         /**
          * ApprovalRead
@@ -4833,6 +4873,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agents_api_agents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentsRead"];
                 };
             };
         };

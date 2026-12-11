@@ -1,3 +1,4 @@
+import { useAgentName } from '../agents/api'
 import { useDialogProps } from '../dialogProps'
 import { useBackToClose } from '../navigation'
 import type { HoldingTask } from './api'
@@ -14,6 +15,7 @@ type Props = {
 /** The Project is busy: offers to stop the Sessions holding it and continue, once confirmed. */
 export function StopAndContinueDialog({ holdingTasks, onConfirm, onCancel }: Props) {
   const dialogProps = useDialogProps()
+  const agent = useAgentName()
   useBackToClose(onCancel)
   const several = holdingTasks.length > 1
   const action = several ? 'Stop them and continue' : 'Stop it and continue'
@@ -38,11 +40,11 @@ export function StopAndContinueDialog({ holdingTasks, onConfirm, onCancel }: Pro
                 <li key={task.id}>"{task.title}"</li>
               ))}
             </ul>
-            <p style={{ margin: 0 }}>{action}? This ends Claude Code in each of them.</p>
+            <p style={{ margin: 0 }}>{action}? This ends {agent} in each of them.</p>
           </>
         ) : (
           <p style={{ margin: 0, overflowWrap: 'anywhere' }}>
-            It is on "{holdingTasks[0].title}". {action}? This ends Claude Code there.
+            It is on "{holdingTasks[0].title}". {action}? This ends {agent} there.
           </p>
         )}
         <div style={{ display: 'flex', gap: 6 }}>

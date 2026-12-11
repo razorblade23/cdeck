@@ -5,8 +5,27 @@ const ENTER = 13
 const C = 67
 const V = 86
 
-// A newline in Claude Code is Escape then Enter.
-const NEWLINE = '\x1b\r'
+// What each tmux key an Agent's newline is made of sends.
+const TMUX_KEYS: Record<string, string> = {
+  Escape: '\x1b',
+  Enter: '\r',
+  'C-j': '\n',
+  'C-m': '\r',
+  Tab: '\t',
+  Space: ' ',
+}
+
+// Until the Agent's newline is known, a plain Enter, which every Agent takes as a line break at worst.
+export const DEFAULT_NEWLINE = '\r'
+
+/**
+ * What a terminal sends for the tmux keys that make an Agent's newline, in order. Undefined if a
+ * key is not one this knows, so that the Agent's own newline is not guessed at.
+ */
+export function newlineSequence(keys: readonly string[]): string | undefined {
+  const parts = keys.map((key) => TMUX_KEYS[key])
+  return parts.length > 0 && parts.every((part) => part !== undefined) ? parts.join('') : undefined
+}
 
 // What the keys of the key bar send, the arrows apart.
 const SEQUENCES = {
@@ -14,22 +33,22 @@ const SEQUENCES = {
   tab: '\t',
   shiftTab: '\x1b[Z',
   interrupt: '\x03',
-  newline: NEWLINE,
 }
 
 // The last character of what each arrow sends.
 const ARROWS = { up: 'A', down: 'B', right: 'C', left: 'D' }
 
 /** A key that can be sent to a Session without being typed. */
-export type Key = keyof typeof SEQUENCES | keyof typeof ARROWS
+export type Key = keyof typeof SEQUENCES | keyof typeof ARROWS | 'newline'
 
 const isArrow = (key: Key): key is keyof typeof ARROWS => key in ARROWS
 
 /**
  * What a terminal sends for the key. The arrows differ while the program has asked for
- * application cursor keys.
+ * application cursor keys, and the newline is the Agent's own, `newline`.
  */
-export function keySequence(key: Key, applicationCursorKeys: boolean): string {
+export function keySequence(key: Key, applicationCursorKeys: boolean, newline: string): string {
+  if (key === 'newline') return newline
   if (isArrow(key)) {
     return (applicationCursorKeys ? '\x1bO' : '\x1b[') + ARROWS[key]
   }
@@ -50,14 +69,14 @@ export function withCtrl(text: string): string {
  * Make the keys that a terminal in a browser would get wrong behave as expected. Every other key
  * is left to xterm.js.
  */
-export function handleKeys(terminal: Terminal) {
+export function handleKeys(terminal: Terminal, newline: () => string) {
   // Called for keydown, keypress and keyup. Returning false keeps xterm.js's hands off the key.
   terminal.attachCustomKeyEventHandler((event) => {
     const { keyCode, ctrlKey, shiftKey, altKey, metaKey } = event
     if (keyCode === ENTER && shiftKey && !ctrlKey && !altKey && !metaKey) {
       // xterm.js would send a plain Enter.
       event.preventDefault() // no keypress, which would send that Enter after all
-      if (event.type === 'keydown') terminal.input(NEWLINE)
+      if (event.type === 'keydown') terminal.input(newline())
       return false
     }
     if (!ctrlKey || shiftKey || altKey || metaKey) return true

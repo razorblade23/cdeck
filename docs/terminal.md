@@ -40,7 +40,7 @@ What you type goes to Claude Code, with these differences from a plain terminal:
 
 | Key | What it does |
 | --- | --- |
-| Shift+Enter | Inserts a newline: it sends Escape followed by Enter. |
+| Shift+Enter | Inserts a newline, with the keys the Agent takes for it: for Claude Code, Escape followed by Enter. cdeck's server tells the page which keys these are (`GET /api/agents`). |
 | Ctrl+V | Pastes your browser's clipboard text. Multi-line text arrives as one paste, not submitted line by line. A clipboard with an image and no text [pastes the image](#images). |
 | Ctrl+C | Copies the selected text, if any is selected in the browser, and otherwise interrupts. The selection stays until you click or type, so do that before a Ctrl+C that should interrupt. |
 

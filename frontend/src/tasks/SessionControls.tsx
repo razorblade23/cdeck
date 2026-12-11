@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAgentName } from '../agents/api'
 import { TerminalLink } from '../terminal/TerminalLink'
 import {
   launchOutput,
@@ -125,7 +126,7 @@ export function AttachCommand({
 }
 
 /**
- * Why a Start or Resume was refused, with Claude Code's own message if it exited as soon as it
+ * Why a Start or Resume was refused, with the Agent's own message if it exited as soon as it
  * started, and Start fresh with a model picker if `onStartFresh` offers it.
  */
 export function SessionError({
@@ -181,9 +182,10 @@ export function StopSession({
   onAnswered?: () => void
 }) {
   const stop = useStopSession()
+  const agent = useAgentName()
 
   function confirmStop() {
-    if (window.confirm(`Stop the Session of "${title}"? This ends Claude Code.`)) {
+    if (window.confirm(`Stop the Session of "${title}"? This ends ${agent}.`)) {
       stop.mutate(taskId)
     }
     onAnswered?.()
