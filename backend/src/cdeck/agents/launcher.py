@@ -30,6 +30,14 @@ Conversation = NewConversation | ResumedConversation
 
 
 @dataclass(frozen=True)
+class ModelChoice:
+    """A model the Agent offers to run with."""
+
+    id: str  # what the adapter is given in `Launch.model`
+    label: str  # what the user is shown
+
+
+@dataclass(frozen=True)
 class Launch:
     """What the Session host tells the adapter of a Session it is about to open."""
 
@@ -42,6 +50,8 @@ class Launch:
     # stays at least while the Session is live, and returns its path. For once per launch.
     # Raises SessionHostError if it can't.
     save_settings: Callable[[str], str]
+    # The id of one of the adapter's `models` to run with, or None for the Agent's own choice.
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +65,7 @@ class AgentCommand:
 class Launcher(Protocol):
     display_name: str  # what messages call the Agent
     max_prompt_bytes: int  # the most a starting prompt may take, encoded in UTF-8
+    models: tuple[ModelChoice, ...]  # what a launch may run with, in the order to offer them
 
     def new_conversation_id(self) -> str:
         """An id for a new conversation, which no other conversation has. It holds no space or
