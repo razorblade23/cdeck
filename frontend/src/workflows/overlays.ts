@@ -20,7 +20,13 @@ function openState<T>() {
 }
 
 /** The Dispatch sheet of a Workflow on a Task. */
-export type SheetTarget = { taskId: number; taskTitle: string; workflowId: string }
+export type SheetTarget = {
+  taskId: number
+  taskTitle: string
+  workflowId: string
+  /** Set where `▷ Run` opened it: the Track and its source, shown before you confirm. */
+  why?: string
+}
 
 const sheet = openState<SheetTarget>()
 export const openDispatchSheet = sheet.open

@@ -6,27 +6,42 @@ Agent's adapter, a module it loads by path, says what to run, how to read what i
 to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`, it reads
 `request.json` in the directory and writes these beside it, which cdeck reads:
 
-- `status.json`: the process id, the start, and the exit code once the Agent has ended
+- `status.json`: the process id, the start, whether it takes Steering messages (`steering`), and
+  the exit code once the Agent has ended
 - `raw.jsonl` and `stderr.txt`: what the Agent printed, as it printed it
 - `events.jsonl`: cdeck's own vocabulary of the same, as the adapter's parser gives it
 - `outcome.json`: how the Attempt ended, written last and only once
 - `cancel`: written by cdeck, to end the Attempt early
+- `steer-ID.json`: written by cdeck, `{"id", "text"}`, a Steering message for the Agent (ADR-0027).
+  The supervisor writes the adapter's `message(text, id)` to the Agent's stdin and adds a
+  `steering_sent` event; once the parser reports a `user_message` event with that `id` (the Agent
+  has taken it into its conversation) it adds `steering_delivered`. A message it never wrote,
+  as stdin was closed by then, or that the Agent ended without echoing, gets
+  `steering_not_delivered` instead. All three hold `id` and `text`. Stdin is closed at the
+  first `turn_result` that no written message still awaits its echo behind, or at once at a line
+  the parser can't read, which may have been either: what awaited its echo then is Not delivered.
 
 Formats only grow. A reader ignores the fields it doesn't know.
 
-The adapter has three functions:
+The adapter has three functions, and a fourth if the Agent takes messages while it runs:
 
 - `build(request, attempt_directory) -> spec`: a dict with `argv`, `env`, `cwd`, `stdin` (text, or
-  None), `gentle_signal` (a signal's name), `gentle_seconds` and `term_seconds` (how long each of
-  the first two stages of ending the step waits), `cleanup_empty_files` (paths of empty files the
-  Agent may leave behind, to be removed if they are still empty) and `cleanup_directories`.
+  None), `close_stdin_on` (the `kind` of the event that closes stdin once the parser reports it,
+  or None to close it right after `stdin` is written), `gentle_signal` (a signal's name),
+  `gentle_seconds` and `term_seconds` (how long each of the first two stages of ending the step
+  waits), `cleanup_empty_files` (paths of empty files the Agent may leave behind, to be removed
+  if they are still empty) and `cleanup_directories`.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once.
+- `message(text, message_id) -> str`: what to write to the Agent's stdin for a Steering message,
+  which the Agent's output echoes as a `user_message` event holding `message_id`. An adapter
+  without it says in `status.json` that the supervisor takes no Steering messages.
 - `judge(lines, exit_code, ended_by, stderr, request) -> outcome`: a dict. `ended_by` is None, or
   `time_limit`, `cancelled` or `stopped`.
 """
 
 import contextlib
+import glob
 import importlib.util
 import json
 import os
@@ -138,6 +153,10 @@ def run(directory: str, adapter_path: str) -> None:
             request = json.load(file)
         adapter = _load(adapter_path)
         spec = adapter.build(request, directory)
+        # Said once the adapter is known, so that cdeck knows whether a message could go in.
+        takes_messages = callable(getattr(adapter, "message", None))
+        status["steering"] = takes_messages
+        _write_json(path("status.json"), status)
     except Exception as error:  # whatever it was, the step ends with a reason
         _write_json(path("outcome.json"), _failed(f"The step could not be set up: {error}"))
         return
@@ -168,11 +187,91 @@ def run(directory: str, adapter_path: str) -> None:
             _clean_up(spec)
             return
 
+        close_on = spec.get("close_stdin_on")
+        lock = threading.Lock()  # for `events` and `waiting`, never held while stdin is written
+        stdin_lock = threading.Lock()  # for writing and closing stdin
+        # Steering messages written to the Agent and not yet echoed by it, by id, with their text.
+        waiting: dict[str, str] = {}
+        stdin_closed = False
+        fed = threading.Event()  # the prompt is written: a message may follow
+
+        def record(event: dict[str, Any]) -> None:
+            with lock:
+                events.write(json.dumps({"at": _now(), **event}) + "\n")
+                events.flush()
+
+        def close_stdin(only_if_idle: bool = False) -> None:
+            """Close stdin, for good. With `only_if_idle`, only if no written Steering message
+            still awaits its echo: checked under the lock that a message is written under, so that
+            one is either written before stdin closes or found closed.
+            """
+            nonlocal stdin_closed
+            with stdin_lock:
+                with lock:
+                    if only_if_idle and waiting:
+                        return
+                stdin_closed = True
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
+
         def feed() -> None:
-            with contextlib.suppress(OSError):
+            with stdin_lock, contextlib.suppress(OSError):
                 if spec.get("stdin"):
                     process.stdin.write(spec["stdin"])
-                process.stdin.close()
+                    process.stdin.flush()
+            fed.set()
+            if not close_on:
+                close_stdin()
+
+        handled: set[str] = set()
+
+        def not_delivered(message_id: str, text: str) -> None:
+            record({"kind": "steering_not_delivered", "id": message_id, "text": text})
+
+        def send_steering(final: bool = False) -> None:
+            """Write each Steering message cdeck left in the directory, oldest first, to the
+            Agent, once the prompt is in and while stdin is open. One found when stdin is closed
+            (or, with `final`, when the Agent has ended) was never written: it is Not delivered.
+            """
+            if not takes_messages or not (final or fed.is_set()):
+                return
+            names = glob.glob(os.path.join(glob.escape(directory), "steer-*.json"))
+
+            def age(name: str) -> tuple[int, str]:
+                try:
+                    return os.stat(name).st_mtime_ns, name
+                except OSError:  # gone since the glob
+                    return -1, name
+
+            for name in sorted(names, key=age):
+                if name in handled:
+                    continue
+                handled.add(name)
+                try:
+                    with open(name, encoding="utf-8") as file:
+                        message = json.load(file)
+                    message_id, text = str(message["id"]), str(message["text"])
+                    line = adapter.message(text, message_id)
+                except Exception:  # a message that can't be read goes unsent
+                    continue
+                with stdin_lock:
+                    if stdin_closed or final:
+                        written = False
+                    else:
+                        with lock:
+                            waiting[message_id] = text
+                        # Recorded before it is written, so that its echo never comes ahead of it.
+                        record({"kind": "steering_sent", "id": message_id, "text": text})
+                        try:
+                            process.stdin.write(line)
+                            process.stdin.flush()
+                            written = True
+                        except (OSError, ValueError):
+                            with lock:
+                                waiting.pop(message_id, None)
+                            written = False
+                if not written:
+                    not_delivered(message_id, text)
 
         def read() -> None:
             for line in process.stdout:
@@ -182,11 +281,27 @@ def run(directory: str, adapter_path: str) -> None:
                     found = adapter.parse(line, request)
                 except Exception as error:  # one line must not end the step
                     found = [{"kind": "note", "text": f"A line could not be read: {error}"}]
+                    # What the line held is lost, maybe the end of a turn or the echo of a
+                    # message, so waiting for either could hang the step: end the input now.
+                    close_stdin()
+                    with lock:
+                        unheard = list(waiting.items())
+                        waiting.clear()
+                    for message_id, text in unheard:
+                        not_delivered(message_id, text)
                 for event in found:
-                    events.write(json.dumps({"at": _now(), **event}) + "\n")
-                    events.flush()
+                    record(event)
                     if event.get("stop"):
                         stop.set()
+                    # The echo of a Steering message is what makes it Delivered.
+                    if event.get("kind") == "user_message":
+                        with lock:
+                            text = waiting.pop(str(event.get("id")), None)
+                        if text is not None:
+                            record({"kind": "steering_delivered", "id": event["id"], "text": text})
+                    # Stdin stays open while a message is yet to be echoed, which starts a turn.
+                    if close_on and event.get("kind") == close_on:
+                        close_stdin(only_if_idle=True)
 
         threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=read)]
         for thread in threads:
@@ -204,10 +319,18 @@ def run(directory: str, adapter_path: str) -> None:
             if ended_by:
                 _end(process, spec)
                 break
+            send_steering()
             time.sleep(CHECK_SECONDS)
         # Whatever the step started and left running ends with it.
         _signal_group(process, signal.SIGKILL)
         threads[1].join(timeout=5)
+        # What never went in, or went in and was never taken, is Not delivered.
+        send_steering(final=True)
+        with lock:
+            unheard = list(waiting.items())
+            waiting.clear()
+        for message_id, text in unheard:
+            not_delivered(message_id, text)
 
     exit_code = process.returncode
     _clean_up(spec)

@@ -118,6 +118,9 @@ class LiveSession:
     shared: bool = False
     # Where its pane is, as a tmux target, once the user has moved it; None while it has not been.
     moved_to: str | None = None
+    # The model it was launched with, as `Launch.model`: None for the Agent's own choice, or for
+    # one launched by an earlier version of cdeck.
+    model: str | None = None
 
 
 class Attachment(Protocol):
@@ -153,8 +156,11 @@ class SessionHost(Protocol):
         working_dir: str,
         conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
+        model: str | None = None,
     ) -> None:
-        """Open a Session for the Task: the Agent in `working_dir`, holding `conversation`.
+        """Open a Session for the Task: the Agent in `working_dir`, holding `conversation`, and
+        running with `model`, one of the Launcher's `models`, or with None the Agent's own choice.
+        The Session then reports that model.
 
         `on_open` is called as soon as the Session is listed as live. This returns once the
         Session has then stayed up for a few seconds. Raises SessionHostError, leaving no
@@ -255,6 +261,9 @@ OWN_SESSION = "@cdeck_task"
 # A tmux pane option on the Agent's pane holding when the Session was launched, in Unix time. One
 # launched by an earlier version of cdeck has none, until its records are moved onto its pane.
 STARTED = "@cdeck_started"
+# A tmux pane option on the Agent's pane holding the id of the model the Session was launched with,
+# empty for none. One launched by an earlier version of cdeck has none.
+MODEL = "@cdeck_model"
 # The records the Agent's programs keep on its pane.
 RECORDS = (STATE, CONVERSATION, USAGE, RECORD)
 # The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
@@ -338,13 +347,14 @@ class _AgentPane:
     window_id: str  # such as `@5`
     created: str  # when its tmux session was, in Unix time
     own_session: str  # the tmux session's `OWN_SESSION`, empty unless set
-    # The values of the options `STARTED`, `STATE`, `CONVERSATION`, `SESSION_KEY` and `USAGE`,
-    # each empty unless set.
+    # The values of the options `STARTED`, `STATE`, `CONVERSATION`, `SESSION_KEY`, `USAGE` and
+    # `MODEL`, each empty unless set.
     started: str
     state: str
     conversation: str
     key: str
     usage: str
+    model: str
     session_name: str
 
     @property
@@ -397,6 +407,7 @@ class TmuxSessionHost:
         working_dir: str,
         conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
+        model: str | None = None,
     ) -> None:
         # tmux and exec report none of these, or not plainly, so they are checked here.
         check_working_dir(working_dir)
@@ -412,6 +423,7 @@ class TmuxSessionHost:
                 # Asked of tmux only if the adapter reads it, and so after what it checks first.
                 environment=_OnFirstRead(self._agent_environment),
                 save_settings=partial(self._save_settings, destination.key),
+                model=model,
             )
         )
 
@@ -420,12 +432,12 @@ class TmuxSessionHost:
         try:
             self._ensure_not_running_elsewhere(task_id)
             try:
-                pane = self._open(destination, spec, working_dir)
+                pane = self._open(destination, spec, working_dir, model)
             except SessionHostError as error:
                 # Looked for only now, to ask tmux no more than needed before `on_open`.
                 if not (_is_duplicate(error) and self._clear_leftover(task_id)):
                     raise
-                pane = self._open(destination, spec, working_dir)
+                pane = self._open(destination, spec, working_dir, model)
             on_open()
             self._watch(task_id, pane)
         except SessionHostError:
@@ -446,6 +458,7 @@ class TmuxSessionHost:
                     _reported_usage(pane.usage),
                     shared,
                     None if self._is_home(pane) else pane.target,
+                    pane.model or None,
                 )
             )
         return found
@@ -591,7 +604,7 @@ class TmuxSessionHost:
         """
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
         # prints a tab as `_` in a non-UTF-8 locale.
-        names = (AGENT_PANE, OWN_SESSION, STARTED, STATE, CONVERSATION, SESSION_KEY, USAGE)
+        names = (AGENT_PANE, OWN_SESSION, STARTED, STATE, CONVERSATION, SESSION_KEY, USAGE, MODEL)
         options = " ".join(f"#{{{name}}}" for name in names)
         fields = (
             "#{pane_dead} #{pane_id} #{session_id} #{window_id} #{session_created} "
@@ -767,7 +780,9 @@ class TmuxSessionHost:
                 self._tmux("delete-buffer", "-b", buffer)
             raise _tmux_failure(result)
 
-    def _open(self, destination: ExchangeDestination, spec: str, working_dir: str) -> str:
+    def _open(
+        self, destination: ExchangeDestination, spec: str, working_dir: str, model: str | None
+    ) -> str:
         """Create the tmux session that runs the launch script, and return the id of its pane."""
         task_id = destination.task_id
         name = _session_name(task_id)
@@ -777,6 +792,7 @@ class TmuxSessionHost:
         # pane is moved into.
         pane_options = [(name, "") for name in RECORDS]
         pane_options.append((STARTED, str(int(destination.launched_at))))
+        pane_options.append((MODEL, model or ""))
         try:
             result = self._tmux(
                 *("new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name, "--"),

@@ -56,6 +56,26 @@ export interface paths {
         patch: operations["update_project_api_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/track-picks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Track Picks
+         * @description What `▷ Run` would do for each Task of the Project, read from the picked files now.
+         */
+        get: operations["read_track_picks_api_projects__project_id__track_picks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/parallel-sessions": {
         parameters: {
             query?: never;
@@ -207,6 +227,23 @@ export interface paths {
         get?: never;
         /** Set Handoff Note */
         put: operations["set_handoff_note_api_tasks__task_id__handoff_note_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Track */
+        put: operations["set_track_api_tasks__task_id__track_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -765,6 +802,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/track-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run On Track
+         * @description `▷ Run`: Dispatch the Workflow picked for the Task's Track (Triage while untriaged). It is
+         *     refused, with no fallback, where the Track is `human` or the pick is empty or unusable.
+         */
+        post: operations["run_on_track_api_tasks__task_id__track_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -796,6 +854,27 @@ export interface paths {
          * @description Cancel an unfinished Run, which stops its Agent step. It is the user's doing.
          */
         post: operations["cancel_run_api_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/steer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Steer Run
+         * @description Send the Run's running Agent step a Steering message, which it reads once its current tool
+         *     call finishes. Nothing is stored but a file in the Attempt's directory.
+         */
+        post: operations["steer_run_api_runs__run_id__steer_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1257,6 +1336,13 @@ export interface components {
             questions: string | null;
             /** Answer */
             answer: string | null;
+            /**
+             * Can Steer
+             * @default false
+             */
+            can_steer: boolean;
+            /** Steering */
+            steering?: string | null;
         };
         /** BoardRead */
         BoardRead: {
@@ -1347,6 +1433,7 @@ export interface components {
             answers: string[];
             /** Delegations */
             delegations: components["schemas"]["DelegationRead"][];
+            track_change?: components["schemas"]["TrackChangeRead"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1555,6 +1642,14 @@ export interface components {
             worktree_unfinished: boolean;
             /** Pull Request Url */
             pull_request_url: string | null;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Track Source */
+            track_source: ("triage" | "escalation" | "override") | null;
+            /** Track Run Id */
+            track_run_id: number | null;
+            /** Track Reason */
+            track_reason: string | null;
             /**
              * Has Unfinished Run
              * @default false
@@ -1614,6 +1709,9 @@ export interface components {
             archived: boolean;
             /** Parallel Sessions */
             parallel_sessions: boolean;
+            track_workflows: components["schemas"]["TrackWorkflows"];
+            /** Track Pick Warning */
+            track_pick_warning: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1665,6 +1763,7 @@ export interface components {
             github_repo?: string | null;
             /** Parallel Sessions */
             parallel_sessions?: boolean | null;
+            track_workflows?: components["schemas"]["TrackWorkflows"] | null;
         };
         /** PromoteResult */
         PromoteResult: {
@@ -1782,6 +1881,8 @@ export interface components {
             /** Workflow Id */
             workflow_id: string;
             approved?: components["schemas"]["ApprovedIssue"] | null;
+            /** Model */
+            model?: string | null;
         };
         /**
          * RunLinkRead
@@ -1839,6 +1940,22 @@ export interface components {
             trigger_label: string | null;
             /** Trigger Detected At */
             trigger_detected_at: string | null;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Track Source */
+            track_source: ("triage" | "escalation" | "override") | null;
+            /** Track Reason */
+            track_reason: string | null;
+            /** Track To */
+            track_to: ("trivial" | "small" | "large" | "human") | null;
+            /** Track To Reason */
+            track_to_reason: string | null;
+            /** Track Note */
+            track_note: string | null;
+            follow_on: components["schemas"]["RunLinkRead"] | null;
+            carried_from: components["schemas"]["RunLinkRead"] | null;
+            /** Model */
+            model: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1939,6 +2056,13 @@ export interface components {
             name: string;
             /** On */
             on: boolean;
+        };
+        /** SteeringMessage */
+        SteeringMessage: {
+            /** Attempt Id */
+            attempt_id: number;
+            /** Text */
+            text: string;
         };
         /** StepRead */
         StepRead: {
@@ -2097,6 +2221,14 @@ export interface components {
             worktree_unfinished: boolean;
             /** Pull Request Url */
             pull_request_url: string | null;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Track Source */
+            track_source: ("triage" | "escalation" | "override") | null;
+            /** Track Run Id */
+            track_run_id: number | null;
+            /** Track Reason */
+            track_reason: string | null;
             /**
              * Has Unfinished Run
              * @default false
@@ -2126,6 +2258,62 @@ export interface components {
             title?: string | null;
             /** Body */
             body?: string | null;
+        };
+        /**
+         * TrackChangeRead
+         * @description What a Gate that cdeck added asks about a Track change. The reason is text from an Agent.
+         */
+        TrackChangeRead: {
+            /** From Track */
+            from_track: ("trivial" | "small" | "large" | "human") | null;
+            /**
+             * To Track
+             * @enum {string}
+             */
+            to_track: "trivial" | "small" | "large" | "human";
+            /** Reason */
+            reason: string;
+            /** Workflow Name */
+            workflow_name: string | null;
+        };
+        /**
+         * TrackPickRead
+         * @description What `▷ Run` does for a Task: the Workflow it begins, or why it begins none.
+         */
+        TrackPickRead: {
+            /** Task Id */
+            task_id: number;
+            /** Workflow Id */
+            workflow_id: string | null;
+            /** Workflow Name */
+            workflow_name: string | null;
+            /** Refusal Reason */
+            refusal_reason: string | null;
+        };
+        /** TrackRunDispatch */
+        TrackRunDispatch: {
+            approved?: components["schemas"]["ApprovedIssue"] | null;
+        };
+        /** TrackSet */
+        TrackSet: {
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * TrackWorkflows
+         * @description The Workflow (file id) picked for Triage and for each Track but `human`.
+         */
+        TrackWorkflows: {
+            /** Triage */
+            triage?: string | null;
+            /** Trivial */
+            trivial?: string | null;
+            /** Small */
+            small?: string | null;
+            /** Large */
+            large?: string | null;
         };
         /** TriggerNoteRead */
         TriggerNoteRead: {
@@ -2412,6 +2600,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_track_picks_api_projects__project_id__track_picks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackPickRead"][];
                 };
             };
             /** @description Validation Error */
@@ -2758,6 +2977,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["HandoffNoteSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_track_api_tasks__task_id__track_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackSet"];
             };
         };
         responses: {
@@ -3820,6 +4074,41 @@ export interface operations {
             };
         };
     };
+    run_on_track_api_tasks__task_id__track_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackRunDispatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_run_api_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -3861,6 +4150,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    steer_run_api_runs__run_id__steer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SteeringMessage"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
