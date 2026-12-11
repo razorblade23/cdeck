@@ -603,6 +603,9 @@ class Runs:
                 **track_workflow.run_fields(task),
             )
             db.add(run)
+            if task.track_awaits_dispatch:  # a Trigger you began is your Approval
+                task.track_awaits_dispatch = False
+                db.add(task)
             db.delete(firing)
             try:
                 db.flush()
