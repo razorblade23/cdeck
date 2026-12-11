@@ -4,13 +4,15 @@ a new Run, holds the Run At a Gate that cdeck records itself (ADR-0026).
 
 from pathlib import Path
 
+import stand_in_claude
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run
+from run_helpers import dispatched, finished, get_run, models_given
 from test_run_notifications import sent
-from test_track_handover import returns, runs_of, task_of, triaging
+from test_track_handover import TRIAGE, returns, runs_of, task_of, triaging
 from test_track_run import pick, set_track, track_run
 from test_web_push import register
+from workflow_helpers import write_workflow
 
 
 def answer(client: TestClient, run_id: int, text: str):
@@ -60,6 +62,47 @@ def test_the_follow_on_run_begun_by_go_inherits_the_runs_model(
 
     follow = get_run(client, get_run(client, run["id"])["follow_on"]["run_id"])
     assert follow["model"] == "sonnet"
+
+
+def test_the_model_chosen_at_dispatch_carries_through_a_chain_of_follow_on_runs(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "small", TRIAGE)  # a Workflow of the Track that itself escalates
+    stand_in_claude.script(
+        claude,
+        sequence=[
+            {"lines": [stand_in_claude.init(), stand_in_claude.result(output)]}
+            for output in (
+                {"outcome": "routed", "size": "small", "why": "One file."},
+                {"outcome": "escalate", "size": "large", "why": "Bigger than it looked."},
+            )
+        ],
+    )
+
+    first = finished(client, dispatched(client, task["id"], "triage", model="sonnet")["id"])
+    second = finished(client, get_run(client, first["id"])["follow_on"]["run_id"])
+
+    assert (second["workflow_id"], second["state"]) == ("small", "at_gate")
+    assert second["model"] == "sonnet"
+    assert answer(client, second["id"], "go").status_code == 200
+    third = get_run(client, get_run(client, second["id"])["follow_on"]["run_id"])
+    assert (third["workflow_id"], third["carried_from"]["run_id"]) == ("large", second["id"])
+    assert [first["model"], second["model"], third["model"]] == ["sonnet"] * 3
+    assert models_given(claude) == ["sonnet", "sonnet"]  # the Follow-on Run's Agent step too
+
+
+def test_default_at_dispatch_sends_no_model_and_the_follow_on_run_has_none(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    returns(claude, "small")
+
+    first = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    follow = get_run(client, first["follow_on"]["run_id"])
+    assert (first["model"], follow["model"]) == (None, None)
+    assert models_given(claude) == [None]
 
 
 def test_go_changes_the_track_completes_the_run_and_begins_the_follow_on_approved_by_it(
