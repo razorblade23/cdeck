@@ -246,6 +246,10 @@ _Avoid_: Sub-run, nested run
 **Parent Run**:
 A Run that began Child Runs. It stays about its own Task, and waits for them only at a Join step.
 
+**Follow-on Run**:
+The Run cdeck begins of the Workflow a Project picks for a Task's new Track, when a Run ends by setting or changing that Track. It holds the Issue text of the Run before it, and runs with the model chosen at Dispatch, carried over from the Run before it, if one was chosen.
+_Avoid_: Next Run, continuation
+
 **Completed**:
 How a Run ends when it gets through its Workflow.
 
