@@ -5,6 +5,7 @@ It sits apart from the rules for Sessions, which build on the rules for Tasks an
 """
 
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from sqlmodel import Session, col, select
@@ -45,12 +46,26 @@ def holder_data(holder: Task) -> dict[str, Any]:
     }
 
 
-def reported_conversations(live: Collection[LiveSession]) -> dict[int, str]:
+@dataclass(frozen=True)
+class ReportedConversation:
+    """The prompted conversation a Session reports, with the model the Session was launched with,
+    which the Task keeps along with it.
+    """
+
+    id: str
+    model: str | None
+
+
+def reported_conversations(live: Collection[LiveSession]) -> dict[int, ReportedConversation]:
     """The prompted conversation each of these Sessions reports, by Task id."""
-    return {s.task_id: s.conversation_id for s in live if s.conversation_id is not None}
+    return {
+        s.task_id: ReportedConversation(s.conversation_id, s.model)
+        for s in live
+        if s.conversation_id is not None
+    }
 
 
-def read_reported_conversations(host: SessionHost) -> dict[int, str]:
+def read_reported_conversations(host: SessionHost) -> dict[int, ReportedConversation]:
     """`reported_conversations` of what the host says now; none if it can't be queried, for what
     is to be done all the same. Ask while holding the database's write lock, so that no newer
     conversation is stored before these are.
@@ -61,20 +76,22 @@ def read_reported_conversations(host: SessionHost) -> dict[int, str]:
         return {}
 
 
-def tasks_behind(db: Session, reported: Mapping[int, str]) -> list[Task]:
+def tasks_behind(db: Session, reported: Mapping[int, ReportedConversation]) -> list[Task]:
     """The Tasks whose stored conversation is not the one reported for them."""
     if not reported:
         return []
     tasks = db.exec(select(Task).where(col(Task.id).in_(reported)))
-    return [task for task in tasks if task.conversation_id != reported[task.id]]
+    return [task for task in tasks if task.conversation_id != reported[task.id].id]
 
 
-def store_conversations(db: Session, reported: Mapping[int, str]) -> None:
-    """Store on each Task the conversation reported for it, which Resume is then to continue. The
-    caller holds the database's write lock and owns the transaction.
+def store_conversations(db: Session, reported: Mapping[int, ReportedConversation]) -> None:
+    """Store on each Task the conversation reported for it, which Resume is then to continue, and
+    the model its Session was launched with, which Resume is to run with. The caller holds the
+    database's write lock and owns the transaction.
     """
     for task in tasks_behind(db, reported):
-        task.conversation_id = reported[task.id]
+        task.conversation_id = reported[task.id].id
+        task.model = reported[task.id].model
         db.add(task)
 
 
