@@ -12,7 +12,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
@@ -22,9 +23,9 @@ from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import default_model
+from cdeck.board import default_model, track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
@@ -188,6 +189,33 @@ def questions_of(ask: dict[str, Any] | None, output: Any) -> str | None:
     return rendering.as_text(output[ask["questions"]])
 
 
+def track_change(track: dict[str, Any] | None, output: Any) -> tuple[Track, str] | None:
+    """The Track and reason an output gives by the step's `track`, or None if it gives none."""
+    if not track or matching_field(track["when"], output) is None:
+        return None
+    # The file's `enum` for the value is held to Tracks when the file is read.
+    named = cast(Track, rendering.as_text(output[track["value"]]))
+    return named, rendering.as_text(output[track["reason"]])
+
+
+# The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
+# can't have a colon in its id, so no file's Step has this key.
+TRACK_GATE_KEY = "cdeck:track"
+
+
+# The Tracks a Task can move up through, `trivial` to `large`; `human` stands outside it.
+_UP_ORDER = tuple(track for track in TRACKS if track != "human")
+
+
+def _moves_up(before: Track | None, after: Track) -> bool:
+    """Whether the Task goes up towards `large`. Untriaged and `human` stand outside the order."""
+    return (
+        before in _UP_ORDER
+        and after in _UP_ORDER
+        and _UP_ORDER.index(after) > _UP_ORDER.index(before)
+    )
+
+
 def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
     """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave, which
     for a Gate is its `answer` and `note`.
@@ -221,6 +249,54 @@ def last_attempt(db: Session, step_id: int) -> Attempt | None:
     return db.exec(query).first()
 
 
+# Why a Run in a state other than running refuses a Steering message, as reason and message.
+_NOT_STEERABLE_RUN = {
+    "queued": ("run_queued", "The Run is Queued, with no step running to steer."),
+    "asking": ("run_asking", "The Run is Asking. Answer its questions instead."),
+    "at_gate": ("run_at_gate", "The Run is At a Gate. Answer the Gate instead."),
+    "at_join": ("run_at_join", "The Run is At a Join, with no step running to steer."),
+}
+
+
+def steering_refusal(
+    run: Run, step: Step | None, attempt: Attempt | None, attempt_id: int | None = None
+) -> tuple[str, str] | None:
+    """The reason and message with which a Steering message is refused, or None where the Attempt
+    may be sent one (ADR-0027): it runs, in an Agent step of a Run that runs, its supervisor takes
+    Steering messages, it has not been told to stop, and no earlier message is still Pending.
+    With an `attempt_id`, it must be that of this Attempt, the one the sender saw.
+    """
+    if run.state in _NOT_STEERABLE_RUN:
+        return _NOT_STEERABLE_RUN[run.state]
+    if (
+        attempt is None
+        or step is None
+        or step.type != "agent"
+        or run.state != "running"
+        or step.state != "running"
+        or attempt.state != "running"
+    ):
+        return "not_steerable", "The Run has no running Agent step to steer."
+    if attempt_id is not None and attempt.id != attempt_id:
+        return "attempt_superseded", "That Attempt is not the one running now."
+    directory = Path(attempt.directory)
+    if (directory / "cancel").exists():
+        return "step_stopping", "The step is stopping, so it can't be steered."
+    if not records.takes_steering(directory):
+        return (
+            "steering_unsupported",
+            "This Attempt's supervisor is from an earlier cdeck, which takes no Steering messages.",
+        )
+    if records.steering_state(directory) == "pending":
+        return "steering_pending", "A Steering message is still Pending. Wait until it is read."
+    return None
+
+
+def can_steer(run: Run, step: Step, attempt: Attempt) -> bool:
+    """Whether the Attempt may be sent a Steering message now."""
+    return steering_refusal(run, step, attempt) is None
+
+
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     """The Step of a Run that is Asking and the Attempt that asked, whose questions await the
     user's Answer, or None for a Run that is not Asking.
@@ -245,7 +321,9 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     step = next((s for s in steps if s.type == "gate" and s.state == "waiting"), None)
     if step is None:
         return None
-    definition = _definition(run, step.key)
+    definition = step_definition(run, step)
+    if step.key == TRACK_GATE_KEY:  # cdeck wrote it, with an Agent's reason in it: no references
+        return step, definition, definition["message"]
     try:
         message = rendering.render(definition["message"], values_of(run, steps))
     except rendering.RenderError:  # the file's check makes this unlikely; show the text as it is
@@ -286,6 +364,7 @@ class Runs:
         self._adapter = adapter
         self._git = git
         self._changed = changed
+        self._steer_lock = threading.Lock()
         self._github = github
         self._sync = sync
         self._notifier = notifier
@@ -377,6 +456,7 @@ class Runs:
             issue_body=issue.body if issue else None,
             issue_comments=issue.as_comments() if issue else None,
             model=model,
+            **track_workflow.run_fields(task),
         )
         db.add(run)
         try:
@@ -498,6 +578,7 @@ class Runs:
                 issue_comments=[{"author": c.author, "text": c.body} for c in comments.visible],
                 trigger_label=firing.label,
                 trigger_detected_at=firing.detected_at,
+                **track_workflow.run_fields(task),
             )
             db.add(run)
             db.delete(firing)
@@ -551,6 +632,34 @@ class Runs:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
         cancelling.cancel_run(db, run, cancelling.USER)
         db.commit()
+        self._changed()
+
+    # --- Steer ---------------------------------------------------------------------------
+
+    def steer(self, db: Session, run_id: int, attempt_id: int, text: str) -> None:
+        """Hand the Run's running Agent step a Steering message, as a file in the Attempt's
+        directory for its supervisor (ADR-0027). `attempt_id` is the Attempt the sender saw
+        running. It changes nothing in the database.
+        """
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        text = text.strip()
+        # Held from the check that none is Pending to the file that makes one so.
+        with self._steer_lock:
+            attempt = self._running_attempt(db, run_id)
+            step = db.get(Step, attempt.step_id) if attempt else None
+            if refusal := steering_refusal(run, step, attempt, attempt_id):
+                raise RuleViolation(*refusal)
+            assert attempt is not None
+            if not text:
+                raise InvalidInput("steering_empty", "A Steering message can't be empty.")
+            if len(text) > records.STEERING_LIMIT:
+                raise InvalidInput(
+                    "steering_too_long",
+                    f"A Steering message can have at most {records.STEERING_LIMIT} characters.",
+                )
+            records.write_steering(Path(attempt.directory), str(uuid4()), text)
         self._changed()
 
     # --- Retry ---------------------------------------------------------------------------
@@ -665,7 +774,10 @@ class Runs:
         step.output = {"answer": answer, "note": (note or "").strip()}
         step.state, step.finished_at = "succeeded", utcnow()
         self._forget_notifications()
-        self._begin_next(db, run, get_task(db, run.task_id))
+        if step.key == TRACK_GATE_KEY:
+            self._settle_track_gate(db, run, step)
+        else:
+            self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
         self._send_notifications()
         self._changed()
@@ -717,7 +829,7 @@ class Runs:
         step.state, step.finished_at = "succeeded", utcnow()
         run.state = "running"
         self._forget_notifications()
-        self._begin_next(db, run, get_task(db, run.task_id))
+        self._after_output(db, run, step)
         db.commit()
         self._send_notifications()
         self._changed()
@@ -1147,7 +1259,11 @@ class Runs:
                 return
             run.state = "running"
             step = Step(
-                run_id=run.id, key=definition["id"], position=len(steps), type=definition["type"]
+                run_id=run.id,
+                key=definition["id"],
+                position=len(steps),
+                type=definition["type"],
+                definition=definition,
             )
             db.add(step)
             steps.append(step)
@@ -1247,8 +1363,9 @@ class Runs:
             return
         values = values_of(run, [s for s in steps if s is not step])
         rounds = self._answered_rounds(db, step.id)
+        steering = self._steering_messages(db, run, step.id)
         try:
-            request = self._request(db, run, task, definition, values, rounds)
+            request = self._request(db, run, task, definition, values, rounds, steering)
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
@@ -1281,6 +1398,173 @@ class Runs:
             attempt.state, attempt.reason = "failed", "error_result"
             attempt.finished_at = utcnow()
             self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
+
+    def _after_output(self, db: Session, run: Run, step: Step, *, continuing: bool = False) -> None:
+        """Carry the Run on once the output of its Step is final, however it came to be (it
+        passed, or the user carried on or accepted it): where the output matches the Step's
+        `track` the Track changes (ADR-0026), otherwise the next Step begins.
+        """
+        change = track_change(_definition(run, step.key).get("track"), step.output)
+        if change is not None:
+            self._change_track(db, run, change)
+        else:
+            self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
+
+    def _change_track(self, db: Session, run: Run, change: tuple[Track, str]) -> None:
+        """Apply the Track change that the output of the Step the Run is at named (ADR-0026). A
+        move up, and any change that would begin a Run from a Run whose Approval was carried over,
+        holds the Run At a Gate that cdeck adds; any other change ends the Run Completed at once,
+        with every later Step Skipped, and begins the Project's pick for the new Track as a new Run
+        on the ending Run's Approval.
+        """
+        track, reason = change
+        task = get_task(db, run.task_id)
+        before = task.track
+        if track != before and track != "human" and self._needs_go(run, before, track):
+            self._wait_for_go(db, run, task, track, reason)
+            return
+        run.track_to, run.track_to_reason = track, reason
+        self._end_run_at_step(db, run)
+        if track != before:
+            self._set_track(db, run, task, track, reason)
+
+    @staticmethod
+    def _needs_go(run: Run, before: Track | None, track: Track) -> bool:
+        """Whether the change needs the user's go: a move up, or a Run begun by an Approval that
+        was carried over (it has none of its own) that would begin another Run.
+        """
+        carried = run.carried_from_run_id is not None and run.approved_by_gate is None
+        return _moves_up(before, track) or carried
+
+    def _end_run_at_step(self, db: Session, run: Run) -> None:
+        """Complete the Run where it is, with every Step it has not reached Skipped."""
+        assert run.id is not None
+        rows = list(db.exec(select(Step).where(Step.run_id == run.id)))
+        recorded = {step.key for step in rows}
+        position = max((step.position for step in rows), default=-1) + 1
+        for skipped in files.walk(run.workflow["steps"]):
+            if skipped["id"] not in recorded:
+                db.add(
+                    Step(
+                        run_id=run.id,
+                        key=skipped["id"],
+                        position=position,
+                        type=skipped["type"],
+                        definition=skipped,
+                        state="skipped",
+                        finished_at=utcnow(),
+                    )
+                )
+                position += 1
+        run.state, run.finished_at = "completed", utcnow()
+
+    def _wait_for_go(self, db: Session, run: Run, task: Task, track: Track, reason: str) -> None:
+        """Hold the Run At the Gate cdeck records itself, which is in no file: it shows the old
+        Track, the new one, the reason and the Workflow that would run, and answers `go` or `no`.
+        The Run's copy of the file is not edited.
+        """
+        assert run.id is not None
+        project = get_project(db, task.project_id)
+        found = track_workflow.resolve(
+            task, project, project_names(db), self._read_paths, track=track
+        )
+        workflow = found.workflow_name or f"none ({found.refusal_reason})"
+        message = (
+            f"Move the Task from {task.track or 'untriaged'} to {track}? "
+            f"Reason given: {reason}\n"
+            f"The Workflow that would run: {workflow}."
+        )
+        step = Step(
+            run_id=run.id,
+            key=TRACK_GATE_KEY,
+            position=len(list(db.exec(select(Step).where(Step.run_id == run.id)))),
+            type="gate",
+            definition={
+                "id": TRACK_GATE_KEY,
+                "type": "gate",
+                "message": message,
+                "answers": ["go", "no"],
+                "track_change": {
+                    "from_track": task.track,
+                    "to_track": track,
+                    "reason": reason,
+                    "workflow_name": found.workflow_name,
+                },
+            },
+        )
+        db.add(step)
+        run.track_to, run.track_to_reason = track, reason
+        self._wait_at_gate(db, run, step)
+
+    def _settle_track_gate(self, db: Session, run: Run, step: Step) -> None:
+        """Carry the Run on after the Answer to its Track Gate: `go` changes the Track and begins
+        the follow-on Run approved by it, `no` leaves the Track; the Run is Completed either way.
+        """
+        task = get_task(db, run.task_id)
+        self._end_run_at_step(db, run)
+        assert run.track_to is not None and run.track_to_reason is not None
+        if (step.output or {}).get("answer") == "go":
+            self._set_track(db, run, task, run.track_to, run.track_to_reason, step)
+        else:
+            run.track_note = f"You answered no, so the Track stays {task.track or 'untriaged'}."
+
+    def _set_track(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        track: Track,
+        reason: str,
+        gate: Step | None = None,
+    ) -> None:
+        """Set the Task's Track as the ending Run's change, then begin the Project's pick for it as
+        a new Run, approved by the ending Run's Approval, or by the Answer at `gate` where one was
+        given.
+        """
+        before = task.track
+        source: TrackSource = "triage" if before is None else "escalation"
+        task.track, task.track_source, task.track_run_id = track, source, run.id
+        task.track_reason, task.updated_at = reason, utcnow()
+        db.add(task)
+        if track == "human":
+            self._notify("notify", run, "The Task moved to the human Track.")
+            return
+        db.flush()  # the ending Run is Completed before the next begins
+        project = get_project(db, task.project_id)
+        found = track_workflow.resolve(task, project, project_names(db), self._read_paths)
+        if found.workflow_id is None:
+            return  # the Card shows why
+        workflow = self._read_workflow(db, task, found.workflow_id)
+        assert workflow.document is not None
+        approval: dict[str, Any] = {}
+        if gate is not None:
+            approval = {
+                "approved_by_gate": gate.key,
+                "approved_answer": (gate.output or {}).get("answer"),
+                "approved_at": gate.finished_at,
+            }
+        follow = Run(
+            task_id=task.id,
+            workflow_id=workflow.id,
+            workflow_name=workflow.name,
+            workflow=workflow.document,
+            task_title=run.task_title,
+            issue_number=run.issue_number,
+            issue_url=run.issue_url,
+            issue_title=run.issue_title,
+            issue_body=run.issue_body,
+            issue_comments=run.issue_comments,
+            track=track,
+            track_source=source,
+            track_reason=reason,
+            carried_from_run_id=run.id,
+            model=run.model,  # the model chosen at Dispatch carries on, as it does to a Child Run
+            **approval,
+        )
+        db.add(follow)
+        db.flush()
+        run.follow_on_run_id = follow.id
+        self._begin_next(db, follow, task)
 
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. The
@@ -1363,6 +1647,19 @@ class Runs:
         )
         return [(a.questions or "", a.answer or "") for a in db.exec(query)]
 
+    def _steering_messages(
+        self, db: Session, run: Run, step_id: int
+    ) -> list[records.CarriedMessage]:
+        """The Steering messages of the Step's earlier Attempts, oldest first, and whether each
+        was Delivered. Those of other Steps are never carried over (ADR-0027).
+        """
+        query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
+        messages: list[records.CarriedMessage] = []
+        for a in db.exec(query):
+            directory = records.attempt_directory(run.id, step_id, a.number, a.conversation_id)
+            messages += records.steering_messages(directory)
+        return messages
+
     def _request(
         self,
         db: Session,
@@ -1371,10 +1668,15 @@ class Runs:
         step: dict[str, Any],
         values: dict[str, Any],
         rounds: list[tuple[str, str]],
+        steering: list[records.CarriedMessage],
     ) -> dict[str, Any]:
         project: Project = get_project(db, task.project_id)
         # The rounds are added after rendering, so that nothing in them is taken for a reference.
-        prompt = rendering.render(step.get("prompt", ""), values) + rendering.rounds_text(rounds)
+        prompt = (
+            rendering.render(step.get("prompt", ""), values)
+            + rendering.rounds_text(rounds)
+            + rendering.steering_text(steering)
+        )
         skill = step.get("skill")
         if skill:
             prompt = self._adapter.skill_invocation(skill) + prompt
@@ -1436,7 +1738,7 @@ class Runs:
                 self._wait_while_asking(run, step, attempt, questions)
                 return
             step.state, step.finished_at = "succeeded", utcnow()
-            self._begin_next(db, run, get_task(db, run.task_id), continuing=True)
+            self._after_output(db, run, step, continuing=True)
         elif result == "cancelled":
             attempt.state = "cancelled"
             step.state, step.finished_at = "cancelled", utcnow()
@@ -1552,7 +1854,7 @@ class Runs:
             step.finished_at = None
             self._wait_while_asking(run, step, last, questions)
         else:
-            self._begin_next(db, run, task)
+            self._after_output(db, run, step)
         db.commit()
         self._send_notifications()
         self._changed()
@@ -1830,6 +2132,11 @@ class Runs:
                 "child_workflow_unusable",
                 f"Workflow {name!r} has a Delegate step, and a Child Run may not delegate.",
             )
+        if files.declares_track(workflow.document):
+            raise _BadDelegation(
+                "child_workflow_unusable",
+                f"Workflow {name!r} declares `track`, and a Child Run may not change Track.",
+            )
         busy = unfinished_task_ids(db)
         marker = _comment_marker(run, creating.key)
         children = []
@@ -1894,6 +2201,7 @@ class Runs:
                 parent_run_id=run.id,
                 parent_step_key=step.key,
                 model=run.model,  # a Child Run runs with the model its parent was given
+                **track_workflow.run_fields(task),
                 blocked_by_run_id=None if child.blocker is None else begun[child.blocker],
                 approved_by_gate=plan.gate.key,
                 approved_answer=answer,
@@ -2258,6 +2566,13 @@ def _forget_cancels(db: SASession) -> None:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def step_definition(run: Run, step: Step) -> dict[str, Any]:
+    """The Step's definition as recorded on its row, or, for a Step with none recorded, the one in
+    the Run's copy of the Workflow.
+    """
+    return step.definition if step.definition is not None else _definition(run, step.key)
 
 
 def _next_definition(

@@ -355,6 +355,31 @@ def test_a_child_workflow_that_came_to_have_a_delegate_step_fails_the_step_at_ru
     assert [r["id"] for r in runs_of(client, project)] == [parent["id"]]
 
 
+def test_a_child_workflow_that_came_to_declare_a_track_fails_the_step_at_run_time(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, run = delegating(client, github, tmp_path, workflows, claude)
+    # Valid when Dispatched; the file was edited since.
+    write_workflow(
+        workflows,
+        "child",
+        "version: 1\nprojects: [mine]\nsteps:\n"
+        "  - id: build\n    type: agent\n"
+        "    track: {when: {size: [small]}, value: size, reason: why}\n"
+        "    output:\n      type: object\n      required: [size, why]\n      properties:\n"
+        "        size: {type: string, enum: [small, large]}\n"
+        "        why: {type: string}\n",
+    )
+
+    answer(client, run["id"], "go")
+    parent = finished(client, run["id"])
+
+    assert parent["state"] == "failed"
+    assert parent["steps"][-1]["failure_reason"] == "child_workflow_unusable"
+    assert "Track" in parent["steps"][-1]["failure_message"]
+    assert [r["id"] for r in runs_of(client, project)] == [parent["id"]]
+
+
 def test_a_child_task_that_already_has_an_unfinished_run_fails_the_step_and_begins_nothing(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:

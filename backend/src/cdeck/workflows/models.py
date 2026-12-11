@@ -6,9 +6,9 @@ from datetime import datetime
 from typing import Any, Literal
 
 from sqlalchemy import JSON, Column, Index, text
-from sqlmodel import Field, SQLModel, col
+from sqlmodel import AutoString, Field, SQLModel, col
 
-from cdeck.board.models import utcnow
+from cdeck.board.models import Track, TrackSource, utcnow
 
 RunState = Literal[
     "queued", "running", "at_gate", "at_join", "asking", "completed", "failed", "cancelled"
@@ -83,6 +83,21 @@ class Run(SQLModel, table=True):
     # Of a Child Run: what the user is told if its Issue was edited after cdeck wrote it, found
     # when its first step began; None if it was not (ADR-0024).
     issue_edit_note: str | None = None
+    # The Track the Task had when the Run began (None while untriaged), what set it (triage,
+    # escalation or override) and the reason given (ADR-0026).
+    track: Track | None = Field(default=None, sa_type=AutoString)
+    track_source: TrackSource | None = Field(default=None, sa_type=AutoString)
+    track_reason: str | None = None
+    # Of a Run that ended at a Step whose output named a Track (ADR-0026): the Track it named and
+    # the reason, and where it changed nothing, a note saying why. The Track it moved from is
+    # `track`. None for any other Run.
+    track_to: Track | None = Field(default=None, sa_type=AutoString)
+    track_to_reason: str | None = None
+    track_note: str | None = None
+    # The Run that began after this one ended at such a Step, and, of that Run, the Run whose
+    # Approval it carries over. No foreign key: a Run's id is given out again.
+    follow_on_run_id: int | None = None
+    carried_from_run_id: int | None = None
     # The model chosen at Dispatch for the Run's Agent steps, one of the Launcher's `models`, which
     # beats a step's own `model:`; None leaves each step to its `model:`, or the Default model.
     model: str | None = None
@@ -101,6 +116,12 @@ class Step(SQLModel, table=True):
     key: str  # its `id` in the Workflow file
     position: int  # in the order the Run recorded its Steps, from 0
     type: str
+    # The Step's definition as the Run recorded it, initialised from the Run's file copy. A Step
+    # that cdeck writes itself (a Gate) is defined only here; None for a Step recorded before this
+    # existed, whose definition is then read from the Run's file copy.
+    definition: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     state: str = "running"
     # What an Agent step returned, as its `output` schema describes.
     output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))

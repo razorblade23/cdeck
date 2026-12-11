@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from cdeck.board import workflow_listing
+from cdeck.board import projects, workflow_listing
 from cdeck.changes import publishes_itself
 from cdeck.routers.deps import ReadPathsDep, SessionDep
 from cdeck.workflows import editing
@@ -125,7 +125,9 @@ def rename_workflow_file(
     `unusable_name` or `name_taken`.
     """
     names = workflow_listing.project_names(session)
-    return editing.rename(file_id, body.new_id, body.version, names, read_paths)
+    renamed = editing.rename(file_id, body.new_id, body.version, names, read_paths)
+    projects.forget_picks_of(session, file_id, renamed.id)
+    return renamed
 
 
 @router.post("/{file_id}/duplicate", response_model=WorkflowFileRead, status_code=201)
@@ -140,9 +142,10 @@ def duplicate_workflow_file(
 
 
 @router.delete("/{file_id}", status_code=204)
-def delete_workflow_file(file_id: str, body: WorkflowDelete):
+def delete_workflow_file(file_id: str, body: WorkflowDelete, session: SessionDep):
     """Delete a Workflow file. Refused with `file_changed`."""
     editing.delete(file_id, body.version)
+    projects.forget_picks_of(session, file_id, None)
 
 
 # Publishing nothing: it changes nothing, and is asked again and again as one types.
