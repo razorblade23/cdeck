@@ -160,6 +160,27 @@ def test_nested_agent_configuration_fails_the_step_naming_the_files(
     assert step["ref_changes"] is None
 
 
+def test_nested_codex_and_agents_folders_fail_the_step_naming_the_files(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+
+    run = run_with_change(
+        client,
+        "build",
+        task,
+        claude,
+        tmp_path,
+        write_files={"pkg/.codex/hooks.json": "{}", "pkg/.agents/skills/x/SKILL.md": "x"},
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "pkg/.codex/hooks.json" in step["failure_message"]
+    assert "pkg/.agents/skills/x/SKILL.md" in step["failure_message"]
+
+
 def test_a_configuration_file_that_was_there_as_the_step_began_and_is_left_alone_passes(
     client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
 ) -> None:

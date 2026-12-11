@@ -140,9 +140,13 @@ def test_a_step_that_may_change_files_runs_in_the_directory_and_cannot_write_its
     assert settings["sandbox"]["filesystem"]["denyWrite"] == [
         str(repository / ".claude"),
         str(repository / ".mcp.json"),
+        str(repository / ".codex"),
+        str(repository / ".agents"),
     ]
     assert "Edit(**/.claude/**)" in settings["permissions"]["deny"]
     assert "Edit(**/.mcp.json)" in settings["permissions"]["deny"]
+    assert "Edit(**/.codex/**)" in settings["permissions"]["deny"]
+    assert "Edit(**/.agents/**)" in settings["permissions"]["deny"]
 
 
 def test_the_environment_is_cleaned_and_temporary_space_is_private(
