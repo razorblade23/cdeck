@@ -44,7 +44,12 @@ class FileContent:
     unsaveable_reason: str | None  # why it can't be saved from the web, if it can't
 
 
-def read(file_id: str, project_names: Collection[str], read_paths: ReadPathPolicy) -> FileContent:
+def read(
+    file_id: str,
+    project_names: Collection[str],
+    backend_names: Collection[str],
+    read_paths: ReadPathPolicy,
+) -> FileContent:
     """The file with this id as it is now."""
     path = _listed(file_id)
     data = _bytes(path)
@@ -54,16 +59,22 @@ def read(file_id: str, project_names: Collection[str], read_paths: ReadPathPolic
         file_name=path.name,
         version=_version(data),
         text=text,
-        error=files.read_path(path, project_names, read_paths).error,
+        error=files.read_path(path, project_names, backend_names, read_paths).error,
         unsaveable_reason=files.name_problem_of(file_id) or (NOT_TEXT if text is None else None),
     )
 
 
 def validate(
-    file_id: str, text: str, project_names: Collection[str], read_paths: ReadPathPolicy
+    file_id: str,
+    text: str,
+    project_names: Collection[str],
+    backend_names: Collection[str],
+    read_paths: ReadPathPolicy,
 ) -> files.WorkflowFile:
     """What the listing would make of the file were it saved with this text."""
-    return files.check(file_id, _with_plain_newlines(text), project_names, read_paths)
+    return files.check(
+        file_id, _with_plain_newlines(text), project_names, backend_names, read_paths
+    )
 
 
 def save(
@@ -75,6 +86,7 @@ def save(
     save_anyway: bool,
     confirm_widening: bool,
     project_names: Collection[str],
+    backend_names: Collection[str],
     read_paths: ReadPathPolicy,
 ) -> FileContent:
     """Write the text to the file with this id, which was read at `version`.
@@ -93,7 +105,7 @@ def save(
             raise _file_changed()
         if _text_of(current) is None and not overwrite:
             raise InvalidInput("not_text", NOT_TEXT)
-        error = validate(file_id, text, project_names, read_paths).error
+        error = validate(file_id, text, project_names, backend_names, read_paths).error
         if error is not None and not save_anyway:
             raise InvalidInput("invalid_workflow", "The Workflow is not valid.", error=error)
         if not confirm_widening:
@@ -102,7 +114,9 @@ def save(
             before = (
                 None
                 if on_disk is None
-                else files.check(file_id, on_disk, project_names, read_paths).document
+                else files.check(
+                    file_id, on_disk, project_names, backend_names, read_paths
+                ).document
             )
             _refuse_widening(
                 before, _with_plain_newlines(text), "The save widens a Grant or a Trigger."
@@ -110,7 +124,7 @@ def save(
         if b"\r\n" in current:
             text = _with_plain_newlines(text).replace("\n", "\r\n")
         _write(path, text.encode("utf-8"))
-        return read(file_id, project_names, read_paths)
+        return read(file_id, project_names, backend_names, read_paths)
 
 
 def create(
@@ -120,6 +134,7 @@ def create(
     template: str | None,
     confirm_widening: bool,
     project_names: Collection[str],
+    backend_names: Collection[str],
     read_paths: ReadPathPolicy,
 ) -> FileContent:
     """Make a new file with a Workflow for these Projects: the minimal valid one, or that of the
@@ -129,12 +144,14 @@ def create(
     with _writing:
         path = _new_path(file_id, files.EXTENSIONS[0])
         text = _minimal(projects) if template is None else _from_template(template, projects)
-        if (error := validate(file_id, text, project_names, read_paths).error) is not None:
+        if (
+            error := validate(file_id, text, project_names, backend_names, read_paths).error
+        ) is not None:
             raise InvalidInput("invalid_workflow", error, error=error)
         if not confirm_widening:
             _refuse_widening(None, text, "The new file has a Grant or a Trigger.")
         _make(path, text.encode("utf-8"))
-        return read(file_id, project_names, read_paths)
+        return read(file_id, project_names, backend_names, read_paths)
 
 
 def rename(
@@ -142,6 +159,7 @@ def rename(
     new_id: str,
     version: str,
     project_names: Collection[str],
+    backend_names: Collection[str],
     read_paths: ReadPathPolicy,
 ) -> FileContent:
     """Give the file, which was read at `version`, a new name with the same extension, and so
@@ -155,13 +173,14 @@ def rename(
             # Not `rename`, which would write over a file made meanwhile outside cdeck.
             _link(path, new_path)
             path.unlink()
-        return read(new_id, project_names, read_paths)
+        return read(new_id, project_names, backend_names, read_paths)
 
 
 def duplicate(
     file_id: str,
     new_id: str,
     project_names: Collection[str],
+    backend_names: Collection[str],
     read_paths: ReadPathPolicy,
 ) -> FileContent:
     """Copy the file as a new one with the same extension, its Trigger switched off so that the
@@ -186,7 +205,7 @@ def duplicate(
         with _reporting_failure():
             mode = path.stat().st_mode & 0o7777
         _make(new_path, copy.encode("utf-8"), mode)
-        return read(new_id, project_names, read_paths)
+        return read(new_id, project_names, backend_names, read_paths)
 
 
 def delete(file_id: str, version: str) -> None:

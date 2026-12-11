@@ -187,6 +187,7 @@
           "additionalProperties": false,
           "properties": { "minutes": { "type": "number", "exclusiveMinimum": 0 } }
         },
+        "backend": { "$ref": "#/$defs/name", "description": "A Backend set in cdeck's Settings, never an address. Left out, the step runs on Claude." },
         "model": { "$ref": "#/$defs/agent/properties/model" },
         "fails_on": { "$ref": "#/$defs/agent/properties/fails_on" },
         "ask": { "$ref": "#/$defs/agent/properties/ask" },

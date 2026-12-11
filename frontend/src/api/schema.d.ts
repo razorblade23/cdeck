@@ -815,7 +815,8 @@ export interface paths {
         /**
          * Run On Track
          * @description `▷ Run`: Dispatch the Workflow picked for the Task's Track (Triage while untriaged). It is
-         *     refused, with no fallback, where the Track is `human` or the pick is empty or unusable.
+         *     refused, with no fallback, where the Track is `human` or the pick is empty or unusable. A model
+         *     the Agent doesn't offer is refused with InvalidInput `unknown_model`, and begins nothing.
          */
         post: operations["run_on_track_api_tasks__task_id__track_run_post"];
         delete?: never;
@@ -1222,6 +1223,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Backends
+         * @description The Backends set in cdeck's settings, and the cap on local Attempts.
+         */
+        get: operations["list_backends_api_backends_get"];
+        put?: never;
+        /** Add Backend */
+        post: operations["add_backend_api_backends_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backends/local-cap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Local Cap */
+        put: operations["set_local_cap_api_backends_local_cap_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backends/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Backend
+         * @description Replace the Backend, which may be renamed: Workflows naming the old name become invalid.
+         */
+        put: operations["edit_backend_api_backends__name__put"];
+        post?: never;
+        /** Remove Backend */
+        delete: operations["remove_backend_api_backends__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1344,6 +1404,38 @@ export interface components {
             can_steer: boolean;
             /** Steering */
             steering?: string | null;
+        };
+        /** BackendRead */
+        BackendRead: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /** Model */
+            model: string;
+            /** Context Size */
+            context_size: number;
+        };
+        /** BackendWrite */
+        BackendWrite: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /** Model */
+            model: string;
+            /**
+             * Context Size
+             * @default 16384
+             */
+            context_size: number;
+        };
+        /** BackendsRead */
+        BackendsRead: {
+            /** Backends */
+            backends: components["schemas"]["BackendRead"][];
+            /** Local Cap */
+            local_cap: number;
         };
         /** BoardRead */
         BoardRead: {
@@ -1570,6 +1662,14 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             usage: components["schemas"]["UsageRead"] | null;
+        };
+        /** LocalCapSet */
+        LocalCapSet: {
+            /**
+             * Cap
+             * @description 1 or more
+             */
+            cap: number;
         };
         /** ModelRead */
         ModelRead: {
@@ -4753,6 +4853,154 @@ export interface operations {
                 "application/json": components["schemas"]["DefaultModelSet"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_backends_api_backends_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackendsRead"];
+                };
+            };
+        };
+    };
+    add_backend_api_backends_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackendWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackendRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_local_cap_api_backends_local_cap_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalCapSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_backend_api_backends__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackendWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackendRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_backend_api_backends__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {

@@ -2,6 +2,7 @@
 
 from sqlmodel import Session, select
 
+from cdeck.board.backends import backend_names
 from cdeck.board.models import Project, Task
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
@@ -17,6 +18,13 @@ def unusable_reason(workflow: WorkflowFile, task: Task, project: Project) -> str
         reasons.append("It uses the Issue, and this is a Local Task.")
     if workflow.changes_files and not project.parallel_sessions:
         reasons.append("It has a step that changes files, and Parallel Sessions are off.")
+    if workflow.backends:
+        # Until local running exists (ADR-0028), a Model step naming a Backend is not run, and
+        # never on Claude in its place.
+        reasons.append(
+            f"It has a Model step on the Backend {workflow.backends[0]!r}, and cdeck can't run"
+            " a step on a local Backend yet."
+        )
     return " ".join(reasons) or None
 
 
@@ -34,6 +42,6 @@ def workflows_for(
     assert project is not None
     return [
         (workflow, unusable_reason(workflow, task, project))
-        for workflow in files.read_all(project_names(session), read_paths)
+        for workflow in files.read_all(project_names(session), backend_names(session), read_paths)
         if workflow.names_project(project.name)
     ]

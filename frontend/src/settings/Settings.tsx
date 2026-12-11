@@ -10,9 +10,10 @@ import {
   useStarterSkills,
   type Skill,
 } from './api'
+import { Backends } from './Backends'
 
 /**
- * The Settings page: the global Default model, and the skills Claude Code lists, globally and for
+ * The Settings page: the global Default model, the Backends, and the skills Claude Code lists, globally and for
  * each of these Projects, each to be switched on or off as a Starter skill. `onClose` goes back
  * to the board.
  */
@@ -24,6 +25,7 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
       <h1>Settings</h1>
       <button onClick={onClose}>Back to board</button>
       <DefaultModel />
+      <Backends />
       <h2>Starter skills</h2>
       <p>
         Switch on the Claude Code skills you want as Starter skills. They are listed by Claude Code

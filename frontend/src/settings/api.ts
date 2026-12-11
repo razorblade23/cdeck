@@ -1,12 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiGet, apiPost, apiPut } from '../api/client'
+import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
 import { MODELS_KEY } from '../tasks/api'
+import { SHEET_KEY } from '../workflows/api'
+import { FILE_KEY } from '../workflows/fileRequests'
 
 export type Skill = components['schemas']['SkillRead']
 export type StarterSkill = components['schemas']['StarterSkillRead']
 export type StarterSkillSet = components['schemas']['StarterSkillSet']
 export type DefaultModelSet = components['schemas']['DefaultModelSet']
+
+export type Backend = components['schemas']['BackendRead']
+export type BackendWrite = components['schemas']['BackendWrite']
+export type Backends = components['schemas']['BackendsRead']
+
+export const BACKENDS_KEY = ['backends']
+// The Workflows page shows a file as invalid or valid by the Backends set, so it is read again.
+const WORKFLOWS_KEYS = [['workflows'], ['tasks'], ['projects'], [FILE_KEY], [SHEET_KEY]]
 
 export const SKILL_LISTING_KEY = 'skill-listing'
 const STARTER_SKILLS_KEY = ['starter-skills']
@@ -73,3 +83,36 @@ export function useSetDefaultModel() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: MODELS_KEY }),
   })
 }
+
+/** The Backends set in cdeck's settings, and the cap on local Attempts. */
+export function useBackends() {
+  return useQuery({ queryKey: BACKENDS_KEY, queryFn: () => apiGet<Backends>('/backends') })
+}
+
+function useChangedBackends<T>(mutationFn: (variables: T) => Promise<unknown>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: () =>
+      Promise.all(
+        [BACKENDS_KEY, ...WORKFLOWS_KEYS].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      ),
+  })
+}
+
+export const useAddBackend = () =>
+  useChangedBackends((body: BackendWrite) => apiPost<Backend>('/backends', body))
+
+/** Replaces the Backend called `name`, which the body may rename. */
+export const useEditBackend = () =>
+  useChangedBackends((v: { name: string; body: BackendWrite }) =>
+    apiPut<Backend>(`/backends/${encodeURIComponent(v.name)}`, v.body),
+  )
+
+export const useRemoveBackend = () =>
+  useChangedBackends((name: string) => apiDelete(`/backends/${encodeURIComponent(name)}`))
+
+export const useSetLocalCap = () =>
+  useChangedBackends((cap: number) => apiPut<void>('/backends/local-cap', { cap }))

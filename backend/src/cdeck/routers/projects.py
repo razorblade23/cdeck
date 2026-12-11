@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
 from sqlmodel import col, select
 
-from cdeck.board import projects, sync, track_workflow, workflow_listing
+from cdeck.board import backends, projects, sync, track_workflow, workflow_listing
 from cdeck.board.models import Task
 from cdeck.routers.deps import (
     ChangedDep,
@@ -146,11 +146,12 @@ def read_track_picks(project_id: int, session: SessionDep, read_paths: ReadPaths
     """What `▷ Run` would do for each Task of the Project, read from the picked files now."""
     project = projects.get_project(session, project_id)
     names = workflow_listing.project_names(session)
+    backend_names = backends.backend_names(session)
     cache: dict[str, files.WorkflowFile | None] = {}
     tasks = session.exec(select(Task).where(Task.project_id == project_id).order_by(col(Task.id)))
     found = []
     for task in tasks:
-        outcome = track_workflow.resolve(task, project, names, read_paths, cache)
+        outcome = track_workflow.resolve(task, project, names, backend_names, read_paths, cache)
         found.append(
             TrackPickRead(
                 task_id=task.id,

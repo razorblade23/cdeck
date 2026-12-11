@@ -24,6 +24,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import default_model, track_workflow
+from cdeck.board.backends import backend_names
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project, require_repo
@@ -524,7 +525,9 @@ class Runs:
         """Forget a gain that can't begin a Run, leaving a note on the Task's Card if it has one."""
         code, message = problem
         if task is not None:
-            workflow = files.read(firing.workflow_id, project_names(db), self._read_paths)
+            workflow = files.read(
+                firing.workflow_id, project_names(db), backend_names(db), self._read_paths
+            )
             db.add(
                 TriggerNote(
                     task_id=task.id,
@@ -607,7 +610,7 @@ class Runs:
 
     def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
         project = get_project(db, task.project_id)
-        workflow = files.read(workflow_id, project_names(db), self._read_paths)
+        workflow = files.read(workflow_id, project_names(db), backend_names(db), self._read_paths)
         if workflow is None or not workflow.names_project(project.name):
             raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
         reason = unusable_reason(workflow, task, project)
@@ -1471,7 +1474,7 @@ class Runs:
         assert run.id is not None
         project = get_project(db, task.project_id)
         found = track_workflow.resolve(
-            task, project, project_names(db), self._read_paths, track=track
+            task, project, project_names(db), backend_names(db), self._read_paths, track=track
         )
         workflow = found.workflow_name or f"none ({found.refusal_reason})"
         message = (
@@ -1536,7 +1539,9 @@ class Runs:
             return
         db.flush()  # the ending Run is Completed before the next begins
         project = get_project(db, task.project_id)
-        found = track_workflow.resolve(task, project, project_names(db), self._read_paths)
+        found = track_workflow.resolve(
+            task, project, project_names(db), backend_names(db), self._read_paths
+        )
         if found.workflow_id is None:
             return  # the Card shows why
         workflow = self._read_workflow(db, task, found.workflow_id)
@@ -2120,7 +2125,7 @@ class Runs:
         task = get_task(db, run.task_id)
         project = get_project(db, task.project_id)
         name = definition["workflow"]
-        workflow = files.read(name, project_names(db), self._read_paths)
+        workflow = files.read(name, project_names(db), backend_names(db), self._read_paths)
         if workflow is None:
             raise _BadDelegation("child_workflow_unusable", f"There is no Workflow {name!r}.")
         if workflow.error is not None:

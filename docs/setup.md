@@ -72,6 +72,19 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_RUN_OBSERVER_ENABLED` | `true` | `true` or `false` | Whether cdeck looks at unfinished Runs to carry them on. With `false`, a Run doesn't move past an Agent step that has ended, a Queued step is not started later, an Issue step is not written and a Done Task's Worktree is not removed when its cancelled step stops, so leave it on. |
 | `CDECK_RUN_OBSERVER_INTERVAL_SECONDS` | `1` | Above 0, at most 3600 | The pause between two of those looks. |
 
+### Backends
+
+Unlike the settings above, Backends are set in cdeck's Settings page (Backends), saved at once and read by every browser, with no restart. A Backend is a named model server on this machine or another, such as [Ollama](https://ollama.com), that a [Model step](workflows/spec.md) may run on instead of Claude (ADR-0028).
+
+| Field | Default | What it is |
+| --- | --- | --- |
+| Name | none | What a Model step's `backend:` names. Letters, digits, `_` and `-`, starting with a letter, and not `claude`. |
+| Address | none | The base URL, such as `http://localhost:11434`. It is never written in a Workflow file. |
+| Model | none | The model the server runs, such as `gemma4:e4b`. |
+| Context size | `16384` | The tokens of context the model is given. |
+
+Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). Running a Step on a Backend is not built yet, so a Workflow that names one is refused at Dispatch.
+
 ## Under systemd
 
 By default (`KillMode=control-group`), stopping a service also kills a tmux server that the service started, and every Session with it. To keep Sessions alive when cdeck stops or restarts, set this in the unit:
