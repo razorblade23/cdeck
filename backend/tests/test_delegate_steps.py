@@ -9,7 +9,7 @@ import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from run_helpers import approved_text, dispatched, finished, get_run
+from run_helpers import approved_text, dispatched, finished, get_run, models_given
 from test_creating_issue_steps import ITEMS, answer, tasks_by_number
 from test_projects import make_project
 from test_run_cancelling import wait_for_supervisor_to_end
@@ -100,6 +100,7 @@ def delegating(
     *children: dict,
     after: str = "",
     plan: list | None = None,
+    model: str | None = None,
 ) -> tuple[dict, dict]:
     """A Linked Task on issue 1 and a Run of the Workflow that delegates, At its first Gate with
     the list planned. Returns the Project and the Run.
@@ -112,7 +113,7 @@ def delegating(
     write_workflow(workflows, "child", CHILD)
     write_workflow(workflows, "flow", PARENT + after)
     plan_then(claude, *children, plan=plan)
-    run = dispatched(client, task["id"], "flow", approved_text("the big one"))
+    run = dispatched(client, task["id"], "flow", approved_text("the big one"), model)
     at_gate = finished(client, run["id"], timeout=60)
     assert at_gate["state"] == "at_gate", at_gate
     return project, at_gate
@@ -244,6 +245,20 @@ def test_each_child_runs_in_turn_on_the_text_cdeck_wrote(
         assert item["body"] in prompt
 
 
+def test_each_child_run_runs_with_the_model_its_parent_was_dispatched_with(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, run = delegating(client, github, tmp_path, workflows, claude, model="sonnet")
+    answer(client, run["id"], "go")
+    parent = finished(client, run["id"])
+
+    done = [finished(client, c["id"], timeout=60) for c in children_of(client, parent)]
+
+    assert [c["state"] for c in done] == ["completed"] * 3
+    assert [c["model"] for c in done] == ["sonnet"] * 3
+    assert models_given(claude) == ["sonnet"] * 4  # the plan, then each child's build
+
+
 def test_an_issue_edited_before_its_child_begins_still_begins_it_and_leaves_a_note(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
@@ -337,6 +352,31 @@ def test_a_child_workflow_that_came_to_have_a_delegate_step_fails_the_step_at_ru
     assert parent["state"] == "failed"
     assert parent["steps"][-1]["failure_reason"] == "child_workflow_unusable"
     assert "Delegate" in parent["steps"][-1]["failure_message"]
+    assert [r["id"] for r in runs_of(client, project)] == [parent["id"]]
+
+
+def test_a_child_workflow_that_came_to_declare_a_track_fails_the_step_at_run_time(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, run = delegating(client, github, tmp_path, workflows, claude)
+    # Valid when Dispatched; the file was edited since.
+    write_workflow(
+        workflows,
+        "child",
+        "version: 1\nprojects: [mine]\nsteps:\n"
+        "  - id: build\n    type: agent\n"
+        "    track: {when: {size: [small]}, value: size, reason: why}\n"
+        "    output:\n      type: object\n      required: [size, why]\n      properties:\n"
+        "        size: {type: string, enum: [small, large]}\n"
+        "        why: {type: string}\n",
+    )
+
+    answer(client, run["id"], "go")
+    parent = finished(client, run["id"])
+
+    assert parent["state"] == "failed"
+    assert parent["steps"][-1]["failure_reason"] == "child_workflow_unusable"
+    assert "Track" in parent["steps"][-1]["failure_message"]
     assert [r["id"] for r in runs_of(client, project)] == [parent["id"]]
 
 

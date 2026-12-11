@@ -7,7 +7,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import now_holds
 from cdeck.board.errors import InvalidInput, RuleViolation
-from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
+from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
     end_session,
@@ -27,6 +27,7 @@ from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
 from cdeck.workflows import cancelling
+from cdeck.workflows.runs import unfinished_task_ids
 
 DONE_WINDOW = timedelta(days=14)
 HANDOFF_NOTE_MAX_LENGTH = 500  # characters
@@ -412,6 +413,27 @@ def set_handoff_note(session: Session, task_id: int, text: str) -> Task:
     lock_out_other_changes(session)  # the note must not change before this one is saved
     task = get_task(session, task_id)
     task.write_handoff_note(text or None, is_excerpt=False, by_user=True, at=utcnow())
+    session.add(task)
+    session.commit()
+    session.refresh(task)
+    return task
+
+
+def set_track(session: Session, task_id: int, track: Track | None, reason: str | None) -> Task:
+    """Set, change or clear the Task's Track as the user's own act (ADR-0026). It begins no Run and
+    needs no Gate, even when it moves up, and is refused while the Task has an unfinished Run.
+    Clearing it leaves the Task untriaged, with no source and no reason.
+    """
+    lock_out_other_changes(session)  # no Run may begin before the Track is saved
+    task = get_task(session, task_id)
+    if task.id in unfinished_task_ids(session):
+        raise RuleViolation("run_unfinished", "This Task has an unfinished Run.")
+    reason = (reason or "").strip() or None
+    task.track = track
+    task.track_source = "override" if track is not None else None
+    task.track_run_id = None
+    task.track_reason = reason if track is not None else None
+    task.updated_at = utcnow()
     session.add(task)
     session.commit()
     session.refresh(task)

@@ -1,10 +1,10 @@
 # Breaking down big Issues
 
-How a Breakdown takes one big Issue to a reviewed stack of branches, with you answering a few questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml) is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
+How a Breakdown takes one big Issue to a reviewed stack of branches, with you answering a few questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
 
 ## The idea
 
-An Issue goes in. What comes out is either a short answer (wontfix, needs a human, blocked), or a set of branches that implement it, each tied to its own sub-issue, ready for you to review and open as draft Pull requests.
+A large Issue goes in, already routed here by [Triage](README.md#triageyaml). What comes out is a set of branches that implement it, each tied to its own sub-issue, ready for you to review and open as draft Pull requests. If the spec shows the Issue isn't large after all, the Agent escalates to another Track instead.
 
 Your attention goes to three places only:
 
@@ -18,7 +18,6 @@ Everything else, including labelling, posting, creating Issues, running the chil
 
 | Stage | Step kind | In `breakdown.yaml`? |
 | --- | --- | --- |
-| Triage: is this worth doing, and by whom? | Agent, read-only, `ask:` | Yes |
 | Spec: goal, acceptance criteria, what changes, test plan | Agent, read-only, `ask:` | Yes |
 | Spec Gate, then post the spec on the Issue | Gate, Issue | Yes |
 | Decompose: the spec as small, testable sub-issues with blockers | Agent, read-only | Yes |
@@ -29,7 +28,7 @@ Everything else, including labelling, posting, creating Issues, running the chil
 | Review the whole stack against the spec | Agent, read-only | Yes |
 | Tell you it's ready | Notify | Yes |
 
-Small Issues skip the middle: triage's `ready_for_agent` still goes straight to `/implement`, as now. Only an Issue triage marks as too big for one step (a new outcome, `needs_spec`) takes the long path.
+Triage is its own Workflow, `triage.yaml`. Triage routes a small Issue to the `small` Track's Workflow and only an Issue it routes to `large` begins this one.
 
 ## The files
 
@@ -42,93 +41,79 @@ projects: [cdeck]
 trigger: { label: agent }
 
 steps:
-  - id: triage
+  - id: spec
     type: agent
     skill: mattpocock-skills:triage
     changes_files: false
-    prompt: "..."
-    output: { ... outcome: [ready_for_agent, needs_spec, needs_info, ready_for_human, wontfix, blocked] ... }
-    ask: { when: { outcome: [needs_info] }, questions: comment }
+    prompt: |
+      Write a spec for the Issue: goal, acceptance criteria, the files you expect to change,
+      and a test plan. Ask only what you can't decide, with a recommended answer each.
+      If the Issue is not large after all, return escalate with the Track it needs.
+      {{ issue }}
+    output: { ... outcome: [done, needs_info, escalate], required: [outcome, spec, track, reason] ... }
+    ask: { when: { outcome: [needs_info] }, questions: spec }
+    track: { when: { outcome: [escalate] }, value: track, reason: reason }
 
-  - id: route
+  - id: spec-gate
+    type: gate
+    message: "{{ task.title }}: spec ready. Post it and plan the work?"
+    answers: [go, no]
+
+  - id: spec-decided
     type: condition
-    value: triage.outcome
+    value: spec-gate.answer
     cases:
-      needs_spec:
-        - id: spec
+      go:
+        - { id: post-spec, type: issue, comment: "{{ spec.spec }}" }
+
+        - id: decompose
           type: agent
           changes_files: false
           prompt: |
-            Write a spec for the Issue: goal, acceptance criteria, the files you expect to change,
-            and a test plan. Ask only what you can't decide, with a recommended answer each.
-            {{ issue }}
-          output: { ... required: [outcome, spec] ... }
-          ask: { when: { outcome: [needs_info] }, questions: spec }
+            Split the spec into sub-issues an Agent can each finish and test alone.
+            Give each a title, a body with its acceptance criteria, and `blocked_by`
+            (the index of one earlier item it builds on, if any).
+            Each body must stand alone: its acceptance criteria and the context it needs.
+            {{ spec.spec }}
+          output: { ... required: [subtasks] ... }
 
-        - id: spec-gate
+        - id: plan-gate
           type: gate
-          message: "{{ task.title }}: spec ready. Post it and plan the work?"
+          message: "{{ task.title }}: the Sub-issues are listed above. Create and run them?"
           answers: [go, no]
 
-        - id: spec-decided
+        - id: plan-decided
           type: condition
-          value: spec-gate.answer
+          value: plan-gate.answer
           cases:
             go:
-              - { id: post-spec, type: issue, comment: "{{ spec.spec }}" }
-
-              - id: decompose
+              - id: create-subtasks
+                type: issue
+                create: { from: decompose.subtasks, add: [ready-for-agent], max: 8 }
+              - id: build
+                type: delegate
+                tasks: create-subtasks
+                workflow: implement
+                approved_by: plan-gate
+              - id: wait
+                type: join
+                delegate: build
+              - id: review
                 type: agent
                 changes_files: false
+                grants: [python]
                 prompt: |
-                  Split the spec into sub-issues an Agent can each finish and test alone.
-                  Give each a title, a body with its acceptance criteria, and `blocked_by`
-                  (the index of one earlier item it builds on, if any).
-                  Each body must stand alone: its acceptance criteria and the context it needs.
+                  Review the stack of branches against the spec. Report gaps, not style.
                   {{ spec.spec }}
-                output: { ... required: [subtasks] ... }
-
-              - id: plan-gate
-                type: gate
-                message: "{{ task.title }}: the Sub-issues are listed above. Create and run them?"
-                answers: [go, no]
-
-              - id: plan-decided
-                type: condition
-                value: plan-gate.answer
-                cases:
-                  go:
-                    - id: create-subtasks
-                      type: issue
-                      create: { from: decompose.subtasks, add: [ready-for-agent], max: 8 }
-                    - id: build
-                      type: delegate
-                      tasks: create-subtasks
-                      workflow: implement
-                      approved_by: plan-gate
-                    - id: wait
-                      type: join
-                      delegate: build
-                    - id: review
-                      type: agent
-                      changes_files: false
-                      grants: [python]
-                      prompt: |
-                        Review the stack of branches against the spec. Report gaps, not style.
-                        {{ spec.spec }}
-                        {{ wait.summaries }}
-                      output: { ... required: [verdict, findings] ... }
-                    - id: tell-done
-                      type: notify
-                      message: "{{ task.title }}: the children are {{ wait.outcome }}, review says {{ review.verdict }}. {{ review.findings }}"
-                  no: []
-                otherwise: []
+                  {{ wait.summaries }}
+                output: { ... verdict: [matches, gaps, escalate], required: [verdict, findings, track, reason] ... }
+                track: { when: { verdict: [escalate] }, value: track, reason: reason }
+              - id: tell-done
+                type: notify
+                message: "{{ task.title }}: the children are {{ wait.outcome }}, review says {{ review.verdict }}. {{ review.findings }}"
             no: []
           otherwise: []
-
-      ready_for_agent:
-        # as in triage.yaml: Gate, post the brief, /implement
-      # needs_info, ready_for_human, wontfix, blocked: as in triage.yaml
+      no: []
     otherwise: []
 ```
 

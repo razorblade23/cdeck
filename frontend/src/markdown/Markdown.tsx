@@ -1,6 +1,8 @@
 import { useId, type MouseEvent } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import { rehypePlugins, remarkPlugins, remarkRehypeOptions } from './markdown'
+import { mermaidSource } from './mermaid'
+import { MermaidDiagram } from './Mermaid'
 
 /**
  * An in-page link scrolls to its target without navigating: a fragment navigation would push
@@ -20,10 +22,20 @@ function scrollToFragment(event: MouseEvent<HTMLDivElement>) {
   document.getElementById(id)?.scrollIntoView()
 }
 
+/** A fenced `mermaid` block is a diagram; every other block renders as react-markdown would. */
+const components: Components = {
+  pre({ node, ...props }) {
+    const block = <pre {...props} />
+    const source = node ? mermaidSource(node) : null
+    return source === null ? block : <MermaidDiagram source={source}>{block}</MermaidDiagram>
+  },
+}
+
 /**
  * GitHub-flavoured markdown, rendered in the browser and sanitized. The one component for every
  * surface that renders markdown; see docs/markdown.md. Images are never loaded: each is a link.
  * Relative links resolve against `baseUrl`, a Linked Task's Issue URL; without one they are text.
+ * A `mermaid` block is drawn as a diagram, with Mermaid loaded on first use.
  */
 export function Markdown({ text, baseUrl }: { text: string; baseUrl?: string }) {
   const idPrefix = useId()
@@ -33,6 +45,7 @@ export function Markdown({ text, baseUrl }: { text: string; baseUrl?: string }) 
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins(idPrefix, baseUrl)}
         remarkRehypeOptions={remarkRehypeOptions(idPrefix)}
+        components={components}
       >
         {text}
       </ReactMarkdown>

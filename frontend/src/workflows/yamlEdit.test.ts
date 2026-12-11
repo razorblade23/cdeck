@@ -5,7 +5,7 @@ import { parse } from 'yaml'
 import { type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
 
 const triage = readFileSync(
-  new URL('../../../docs/workflows/triage.yaml', import.meta.url),
+  new URL('./fixtures/pipeline.yaml', import.meta.url),
   'utf8',
 )
 

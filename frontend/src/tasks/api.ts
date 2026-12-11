@@ -214,6 +214,16 @@ export function useSetHandoffNote(
   })
 }
 
+/** Set, change or clear (with `track: null`) a Task's Track, as your own act. */
+export function useSetTrack(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { track: Task['track']; reason?: string | null }) =>
+      apiPut<Task>(`/tasks/${taskId}/track`, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
 /**
  * Where a Task's Pull request stands, which asks GitHub whether its branch has one. It is read
  * afresh whenever the view using it appears, and again when `unfinishedRun` changes, which the

@@ -786,6 +786,21 @@ header:has(.phone-sessions-menu) {
   color: var(--muted);
 }
 
+/* What you told the step: set apart from the Agent's own lines, dimmed while still Pending. */
+.run-log [data-kind='steering'] {
+  border-left: 3px solid var(--accent, currentColor);
+  padding-left: 0.5rem;
+}
+
+.run-log [data-kind='steering'][data-state='Pending'] {
+  opacity: 0.7;
+}
+
+.run-log [data-kind='steering'][data-state='Not delivered'] {
+  opacity: 0.7;
+  text-decoration: line-through;
+}
+
 .run-log [data-kind='permission_denial'] {
   font-family: monospace;
   color: var(--warning);
@@ -1328,6 +1343,15 @@ button.step-card[aria-expanded='true'] {
   padding: 0.5rem 0.75rem;
   overflow-x: auto;
   overflow-wrap: normal;
+}
+
+.markdown :where(.mermaid-diagram) {
+  margin: 0.5rem 0;
+  overflow-x: auto;
+}
+
+.markdown :where(.mermaid-diagram > svg) {
+  display: block;
 }
 
 .markdown :where(pre code) {

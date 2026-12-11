@@ -5,7 +5,7 @@ import { addStep, deleteStep, deletionWarning, moveStep, type Reshaped } from '.
 import { readStepTree, stepAt, type StepList } from './stepTree.ts'
 
 const triage = readFileSync(
-  new URL('../../../docs/workflows/triage.yaml', import.meta.url),
+  new URL('./fixtures/pipeline.yaml', import.meta.url),
   'utf8',
 )
 

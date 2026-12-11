@@ -23,6 +23,7 @@ class Launch:
     task_id: int
     working_dir: str
     conversation: Conversation
+    model: str | None = None  # the `model` it was launched with
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,7 @@ class FakeSessionHost:
         self._live: dict[int, datetime] = {}
         self._reported: dict[int, ReportedState] = {}
         self._conversations: dict[int, str] = {}
+        self._models: dict[int, str] = {}  # each live Session's model, unless it has none
         self._usage: dict[int, Usage] = {}
         self._shared: set[int] = set()
         # The exchange of each live Session's last finished turn, by Task id, and those of ended
@@ -141,8 +143,11 @@ class FakeSessionHost:
         working_dir: str,
         conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
+        model: str | None = None,
     ) -> None:
         self.open(task_id)
+        if model is not None:
+            self._models[task_id] = model
         self.live_at_launches.append(sorted(self._live))
         during_open, self.during_open = self.during_open, None
         during_launch, self.during_launch = self.during_launch, None
@@ -157,7 +162,7 @@ class FakeSessionHost:
             raise SessionHostError(self.launch_failure, output=self.launch_output)
         if task_id not in self._live:
             raise SessionHostError("The Session was stopped while Claude Code was starting.")
-        self.launches.append(Launch(task_id, working_dir, conversation))
+        self.launches.append(Launch(task_id, working_dir, conversation, model))
         if after_launch is not None:
             after_launch()
 
@@ -167,6 +172,7 @@ class FakeSessionHost:
         self._live[task_id] = started_at or datetime.now(UTC)
         self._reported.pop(task_id, None)  # a new Session has reported nothing
         self._conversations.pop(task_id, None)
+        self._models.pop(task_id, None)
         self._usage.pop(task_id, None)
         self._shared.discard(task_id)
 
@@ -262,6 +268,7 @@ class FakeSessionHost:
                 self._conversations.get(task_id),
                 self._usage.get(task_id),
                 task_id in self._shared,
+                model=self._models.get(task_id),
             )
             for task_id, started in self._live.items()
         ]

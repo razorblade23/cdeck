@@ -1,6 +1,6 @@
 import { useDialogProps } from '../dialogProps'
 import { useBackToClose } from '../navigation'
-import { useDispatch, useSheet, type ApprovedIssue } from './api'
+import { useDispatch, useSheet, useTrackRun, type ApprovedIssue } from './api'
 import {
   closeDispatchSheet,
   openRunDrawer,
@@ -25,19 +25,24 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
   const dialogProps = useDialogProps('10%')
   useBackToClose(closeDispatchSheet)
   const sheet = useSheet(target.taskId, target.workflowId)
-  const dispatch = useDispatch(target.taskId)
+  const byHand = useDispatch(target.taskId)
+  const onTrack = useTrackRun(target.taskId)
+  const dispatch = target.why === undefined ? byHand : onTrack
 
   function submit() {
     if (!sheet.data) return
-    dispatch.mutate(
-      { workflowId: target.workflowId, approved: sheet.data.approved ?? null },
-      {
-        onSuccess: (run) => {
-          closeDispatchSheet()
-          openRunDrawer(run.id)
-        },
+    const approved = sheet.data.approved ?? null
+    const done = {
+      onSuccess: (run: { id: number }) => {
+        closeDispatchSheet()
+        openRunDrawer(run.id)
       },
-    )
+    }
+    if (target.why === undefined) {
+      byHand.mutate({ workflowId: target.workflowId, approved }, done)
+    } else {
+      onTrack.mutate({ approved }, done)
+    }
   }
 
   return (
@@ -64,6 +69,11 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
         {sheet.error && <p role="alert">{sheet.error.message}</p>}
         {sheet.data && (
           <>
+            {target.why !== undefined && (
+              <p role="note" style={{ overflowWrap: 'anywhere' }}>
+                Runs <strong>{sheet.data.name}</strong>. Track: {target.why}
+              </p>
+            )}
             {sheet.data.description && <p className="muted">{sheet.data.description}</p>}
             <section aria-label="Steps" className="run-stack">
               <h3 className="run-heading">Steps</h3>
