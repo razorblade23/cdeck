@@ -59,6 +59,7 @@ class ClaudeCodeStepAdapter:
     """What cdeck asks of the adapter for an Agent step outside the supervisor's run of it."""
 
     display_name = "Claude Code"
+    gives_conversation_id = True  # `claude --session-id` is given one before launch
     credential_paths = CREDENTIAL_PATHS
 
     @property

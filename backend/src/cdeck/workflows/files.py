@@ -428,8 +428,8 @@ def _meaning_problem(
 CLAUDE_CODE = "claude-code"
 CODEX = "codex"
 _AGENT_NAMES = {CLAUDE_CODE: "Claude Code", CODEX: "Codex"}
-# The Agents that have a step adapter, and so can run an Agent step. Codex joins when it has one.
-STEP_AGENTS = frozenset({CLAUDE_CODE})
+# The Agents that have a step adapter, and so can run an Agent step.
+STEP_AGENTS = frozenset({CLAUDE_CODE, CODEX})
 # The limits each Agent refuses: Claude Code reports spend and turns, Codex tokens only.
 _REFUSED_LIMITS = {CLAUDE_CODE: ("tokens",), CODEX: ("usd", "turns")}
 

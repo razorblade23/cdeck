@@ -7,7 +7,7 @@ Card, counts toward the WIP limit or stops a Session, so nothing here touches th
 
 import logging
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import partial
@@ -81,6 +81,13 @@ _Item = tuple[str, str, int | None]  # title, body, the index of the item that b
 
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
 DEFAULT_CODEX_TOKENS = 2_000_000
+
+
+def _agent_of_step(run: Run, definition: dict[str, Any]) -> str:
+    """The key of the Agent a step of the Run is run by: only an Agent step may name one."""
+    if definition["type"] != "agent":
+        return files.CLAUDE_CODE
+    return files.agent_of(run.workflow, definition)
 
 
 def default_limits(agent: str) -> dict[str, Any]:
@@ -385,6 +392,7 @@ class Runs:
         *,
         read_paths: ReadPathPolicy,
         local_adapter: LocalModelStepAdapter | None = None,
+        agent_adapters: Mapping[str, StepAdapter] | None = None,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
@@ -395,9 +403,14 @@ class Runs:
         (ADR-0017); None holds nothing. `read_paths` is what the read paths of a Grant are held to,
         when its file is read and again when a step is about to start (ADR-0013).
         `local_adapter` is the one a Model step on a local Backend is run by (ADR-0028).
+        `adapter` runs the steps of Claude Code, and `agent_adapters` those of the other Agents by
+        key (ADR-0030).
         """
         self._engine = engine
-        self._adapter = adapter
+        self._adapters: dict[str, StepAdapter] = {
+            files.CLAUDE_CODE: adapter,
+            **(agent_adapters or {}),
+        }
         self._local_adapter = local_adapter or LocalModelStepAdapter()
         self._git = git
         self._changed = changed
@@ -1411,6 +1424,12 @@ class Runs:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
             return
+        agent = _agent_of_step(run, definition)
+        if agent not in self._adapters:
+            self._fail_step(
+                run, step, "agent_not_available", f"There is no step adapter for {agent}."
+            )
+            return
         waiting = self._waits_for(db, run, task, definition, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):
             waiting = ("worktree", None)
@@ -1459,8 +1478,11 @@ class Runs:
         attempt = Attempt(
             step_id=step.id,
             number=number,
-            agent=files.agent_of(run.workflow, definition),
-            conversation_id=request["conversation_id"],
+            agent=agent,
+            # An Agent that makes its own id gives it later, in its output (see `_apply`).
+            conversation_id=(
+                request["conversation_id"] if self._adapters[agent].gives_conversation_id else None
+            ),
             token_limit=request["limits"].get("tokens"),
             directory=str(directory),
             backend=(request.get("backend") or {}).get("name"),
@@ -1477,7 +1499,7 @@ class Runs:
             adapter_path = (
                 self._local_adapter.module_path
                 if local_steps.ran_locally(attempt)
-                else self._adapter.module_path
+                else self._adapters[agent].module_path
             )
             attempt.supervisor_pid = records.start_supervisor(directory, adapter_path)
         except OSError as error:
@@ -1764,8 +1786,7 @@ class Runs:
         query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
         messages: list[records.CarriedMessage] = []
         for a in db.exec(query):
-            directory = records.attempt_directory(run.id, step_id, a.number, a.conversation_id)
-            messages += records.steering_messages(directory)
+            messages += records.steering_messages(Path(a.directory))
         return messages
 
     def _request(
@@ -1785,13 +1806,14 @@ class Runs:
             + rendering.rounds_text(rounds)
             + rendering.steering_text(steering)
         )
+        adapter = self._adapters[_agent_of_step(run, step)]
         skill = step.get("skill")  # a Model step has none
         if skill:
-            prompt = self._adapter.skill_invocation(skill) + prompt
+            prompt = adapter.skill_invocation(skill) + prompt
         backend = self._backend(db, step)
         return {
             "format": 1,
-            "conversation_id": self._adapter.new_conversation_id(),
+            "conversation_id": adapter.new_conversation_id(),
             "prompt": prompt,
             "skill": skill,
             # Where a Session of the Task would run: its Worktree, which a step that changes
@@ -1801,7 +1823,7 @@ class Runs:
             "grants": merged_grants(run.workflow, step.get("grants", [])),
             "output_schema": step.get("output"),
             "limits": {
-                **default_limits(files.agent_of(run.workflow, step)),
+                **default_limits(_agent_of_step(run, step)),
                 **step.get("limits", {}),
             },
             # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
@@ -1837,6 +1859,8 @@ class Runs:
         assert step is not None
         facts = outcome.get("facts") or {}
         attempt.record_facts(facts)
+        if attempt.conversation_id is None and attempt.backend is None:
+            attempt.conversation_id = facts.get("conversation_id")  # which Codex gives late
         attempt.finished_at = utcnow()
         result = outcome.get("result")
         found = None if result == "cancelled" else self._findings(db, run, step, attempt)

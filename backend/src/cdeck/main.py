@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
-from cdeck.agents.registry import CLAUDE_CODE, Agent, claude_code_agent
+from cdeck.agents.registry import CLAUDE_CODE, CODEX, Agent, claude_code_agent, codex_agent
 from cdeck.board import (
     handoff_pickup,
     image_cleanup,
@@ -237,9 +237,11 @@ def create_app(
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.agents = (
-        dict(agents) if agents is not None else {CLAUDE_CODE: claude_code_agent(settings)}
+        dict(agents)
+        if agents is not None
+        else {CLAUDE_CODE: claude_code_agent(settings), CODEX: codex_agent(settings)}
     )
-    agent = app.state.agents[CLAUDE_CODE]  # the only Agent used so far
+    agent = app.state.agents[CLAUDE_CODE]  # the only Agent that Sessions use so far
     app.state.launcher = agent.require_launcher()
     app.state.session_host = session_host or TmuxSessionHost(app.state.launcher)
     app.state.condenser = agent.require_condenser()
@@ -247,9 +249,15 @@ def create_app(
     app.state.git = git or GitCli()
     app.state.terminals = terminal.Terminals()
     app.state.step_adapter = agent.require_step_adapter()
+    # What each Agent that can run a step keeps its login in, which no Grant may read.
+    step_adapters = {k: a.step_adapter for k, a in app.state.agents.items() if a.step_adapter}
     app.state.read_paths = ReadPathPolicy(
         database_file=database_file(app.state.engine),
-        agent_paths=app.state.step_adapter.credential_paths,
+        agent_paths={
+            path: allowed
+            for adapter in step_adapters.values()
+            for path, allowed in adapter.credential_paths.items()
+        },
         runtime_paths=runtime_paths,
     )
     app.state.runs = Runs(
@@ -261,6 +269,7 @@ def create_app(
         github=app.state.github,
         session_host=app.state.session_host,
         agent_step_limit=settings.agent_step_limit,
+        agent_adapters=step_adapters,
         plan_hold_percent=settings.plan_hold_percent,
         read_paths=app.state.read_paths,
         sync=lambda project_id: sync.sync_in_background(
