@@ -22,7 +22,7 @@ Local Attempts don't count towards the Plan threshold (ADR-0017) or the Claude A
 
 ## Approval
 
-A Track chosen by a local Backend does not pass the Run's Approval on (an exception to ADR-0026). The Task gets its Track and the reason, and you Dispatch the Track's Workflow yourself. A small model's misroute therefore never starts implementation unread.
+A Track chosen by a local Backend does not pass the Run's Approval on (an exception to ADR-0026). Nor does one chosen by the Claude fallback Attempt after a local Attempt failed: the Step was meant to run locally, and its fallback only proposes, the same as the local model does. The Task gets its Track and the reason, and you Dispatch the Track's Workflow yourself. A small model's misroute therefore never starts implementation unread.
 
 ## Considered Options
 
