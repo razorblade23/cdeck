@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAgentName } from '../agents/api'
 import { useNarrowScreen } from '../layout'
 import type { Project } from '../projects/api'
 import { useModels } from '../tasks/api'
@@ -13,12 +14,13 @@ import {
 import { Backends } from './Backends'
 
 /**
- * The Settings page: the global Default model, the Backends, and the skills Claude Code lists, globally and for
- * each of these Projects, each to be switched on or off as a Starter skill. `onClose` goes back
+ * The Settings page: the global Default model, the Backends, and the skills the Agent lists,
+ * globally and for each of these Projects, each to be switched on or off as a Starter skill. `onClose` goes back
  * to the board.
  */
 export function Settings({ projects, onClose }: { projects: Project[]; onClose: () => void }) {
   const narrow = useNarrowScreen()
+  const agent = useAgentName()
   return (
     // In the phone layout, controls big enough to tap.
     <div className={narrow ? 'phone-column' : undefined} style={{ maxWidth: '40rem' }}>
@@ -28,7 +30,7 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
       <Backends />
       <h2>Starter skills</h2>
       <p>
-        Switch on the Claude Code skills you want as Starter skills. They are listed by Claude Code
+        Switch on the {agent} skills you want as Starter skills. They are listed by {agent}
         as you open each section.
       </p>
       <section aria-labelledby="global-skills">
@@ -97,6 +99,7 @@ function ProjectSkills({ project }: { project: Project }) {
  */
 function SkillList({ projectId }: { projectId: number | null }) {
   const listing = useSkillListing(projectId)
+  const agent = useAgentName()
   const saved = useStarterSkills()
   const on = new Set(saved.data?.filter((s) => s.project_id === projectId).map((s) => s.name))
   const listed: Skill[] | undefined = listing.data
@@ -109,7 +112,7 @@ function SkillList({ projectId }: { projectId: number | null }) {
 
   return (
     <>
-      {listing.isPending && <p role="status">Asking Claude Code for its skills…</p>}
+      {listing.isPending && <p role="status">Asking {agent} for its skills…</p>}
       {listing.error && (
         <p role="alert" style={{ overflowWrap: 'anywhere' }}>
           Could not list the skills: {listing.error.message}
@@ -126,8 +129,8 @@ function SkillList({ projectId }: { projectId: number | null }) {
           {listed && rows.length === 0 && (
             <p>
               {projectId === null
-                ? 'Claude Code lists no skills.'
-                : 'Claude Code lists no skills of this Project’s own.'}
+                ? `${agent} lists no skills.`
+                : `${agent} lists no skills of this Project’s own.`}
             </p>
           )}
           <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: '1rem' }}>
@@ -148,6 +151,7 @@ function SkillRow(props: {
   on: boolean
   missing: boolean
 }) {
+  const agent = useAgentName()
   const set = useSetStarterSkill()
   return (
     <li style={{ overflowWrap: 'anywhere' }}>
@@ -164,7 +168,7 @@ function SkillRow(props: {
       </label>
       {props.missing && (
         <small className="warning" style={{ display: 'block' }}>
-          <strong>Missing</strong>: Claude Code no longer lists it.
+          <strong>Missing</strong>: {agent} no longer lists it.
         </small>
       )}
       {props.description && (
