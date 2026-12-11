@@ -239,11 +239,9 @@ def create_app(
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.agents = (
-        dict(agents)
-        if agents is not None
-        else {CLAUDE_CODE: claude_code_agent(settings), CODEX: codex_agent(settings)}
+        dict(agents) if agents is not None else {CLAUDE_CODE: claude_code_agent(settings)}
     )
-    agent = app.state.agents[CLAUDE_CODE]  # the only Agent that Sessions use so far
+    agent = app.state.agents[CLAUDE_CODE]  # the only Agent used so far, but for Agent steps
     app.state.launcher = agent.require_launcher()
     app.state.session_host = session_host or TmuxSessionHost(app.state.launcher)
     app.state.condenser = agent.require_condenser()
@@ -252,7 +250,9 @@ def create_app(
     app.state.terminals = terminal.Terminals()
     app.state.step_adapter = agent.require_step_adapter()
     # What each Agent that can run a step keeps its login in, which no Grant may read.
-    step_adapters = {k: a.step_adapter for k, a in app.state.agents.items() if a.step_adapter}
+    # Codex has only its step adapter built, so it is not yet among the Agents Start offers.
+    step_agents = {CODEX: codex_agent(settings), **app.state.agents}
+    step_adapters = {k: a.step_adapter for k, a in step_agents.items() if a.step_adapter}
     app.state.read_paths = ReadPathPolicy(
         database_file=database_file(app.state.engine),
         agent_paths={
