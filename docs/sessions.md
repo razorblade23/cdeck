@@ -53,7 +53,13 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves them. **Back to board** leaves the page.
+**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default model** and say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
+
+### Default model
+
+The **Default model** section comes first. Its list offers **Claude Code's own**, which leaves the choice to Claude Code and your own settings, then each model Claude Code offers: Opus, Sonnet and Haiku. A change is saved at once. The Default model is what a Task or a Workflow runs with when its model is left on **Default**, so wherever a model is chosen, **Default** says what it stands for, such as **Default (Opus)**, or **Default (Claude Code's own)** with none set. Those labels follow a change straight away.
+
+### Starter skills
 
 The page has a **Global** section and one for each Project that isn't archived, which you expand by its name. Each skill has a box to switch it on or off:
 
@@ -63,7 +69,7 @@ The page has a **Global** section and one for each Project that isn't archived, 
 
 A Project's Starter skills are kept when you archive it or change its working directory. One that Claude Code no longer lists is shown first, marked **Missing**, and can be switched off. If a Project's skill turns up in the global list, the global box takes over: once cdeck has seen it there, it removes that name from every Project's Starter skills, and the skill is a Starter skill only if switched on under **Global**.
 
-### How skills are listed
+#### How skills are listed
 
 Skills are listed as you open a section, and not again by themselves: **Global** as the page opens, a Project each time you expand it, which lists the global skills too, to tell the two apart. Nothing is listed for a Project you haven't expanded. To list again, leave the page and come back, or collapse the Project and expand it. If listing fails, the section says why, shows the Starter skills saved for it and lets you switch them off.
 

@@ -8,6 +8,7 @@ import {
 import { useCallback } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
+import type { Models } from './modelChoices'
 import type { PullRequestState } from './pullRequest'
 
 export type Task = components['schemas']['TaskRead']
@@ -410,5 +411,15 @@ export function useMoveTask(projectId: number | null, allDone = false) {
       if (context?.previous) queryClient.setQueryData(key, context.previous)
     },
     onSettled: refetchBoards,
+  })
+}
+
+export const MODELS_KEY = ['models']
+
+/** The models each Agent offers, and the global Default model. */
+export function useModels() {
+  return useQuery({
+    queryKey: MODELS_KEY,
+    queryFn: () => apiGet<Models>('/models'),
   })
 }

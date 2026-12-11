@@ -1,11 +1,20 @@
 import { useState } from 'react'
 import { useNarrowScreen } from '../layout'
 import type { Project } from '../projects/api'
-import { useSetStarterSkill, useSkillListing, useStarterSkills, type Skill } from './api'
+import { useModels } from '../tasks/api'
+import { defaultModelOptions, fromOptionValue, optionValue } from '../tasks/modelChoices'
+import {
+  useSetDefaultModel,
+  useSetStarterSkill,
+  useSkillListing,
+  useStarterSkills,
+  type Skill,
+} from './api'
 
 /**
- * The Settings page: the skills Claude Code lists, globally and for each of these Projects, each
- * to be switched on or off as a Starter skill. `onClose` goes back to the board.
+ * The Settings page: the global Default model, and the skills Claude Code lists, globally and for
+ * each of these Projects, each to be switched on or off as a Starter skill. `onClose` goes back
+ * to the board.
  */
 export function Settings({ projects, onClose }: { projects: Project[]; onClose: () => void }) {
   const narrow = useNarrowScreen()
@@ -14,20 +23,56 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
     <div className={narrow ? 'phone-column' : undefined} style={{ maxWidth: '40rem' }}>
       <h1>Settings</h1>
       <button onClick={onClose}>Back to board</button>
+      <DefaultModel />
+      <h2>Starter skills</h2>
       <p>
         Switch on the Claude Code skills you want as Starter skills. They are listed by Claude Code
         as you open each section.
       </p>
       <section aria-labelledby="global-skills">
-        <h2 id="global-skills">Global</h2>
+        <h3 id="global-skills">Global</h3>
         <SkillList projectId={null} />
       </section>
-      <h2>Projects</h2>
+      <h3>Projects</h3>
       {projects.length === 0 && <p>No Projects.</p>}
       {projects.map((p) => (
         <ProjectSkills key={p.id} project={p} />
       ))}
     </div>
+  )
+}
+
+/**
+ * The global Default model, which a Start or a Dispatch left on Default runs with. A change is
+ * saved at once.
+ */
+function DefaultModel() {
+  const models = useModels()
+  const set = useSetDefaultModel()
+  // While a change is saved, it shows, rather than the setting it replaces.
+  const value = set.isPending ? set.variables : (models.data?.default_model ?? null)
+
+  return (
+    <section aria-labelledby="default-model">
+      <h2 id="default-model">Default model</h2>
+      <p>The model a Task or a Workflow runs with when you leave its model on Default.</p>
+      {models.error && <p role="alert">Could not load the models: {models.error.message}</p>}
+      {models.data && (
+        <select
+          aria-labelledby="default-model"
+          value={optionValue(value)}
+          disabled={set.isPending}
+          onChange={(e) => set.mutate(fromOptionValue(e.target.value))}
+        >
+          {defaultModelOptions(models.data, value).map((option) => (
+            <option key={optionValue(option.value)} value={optionValue(option.value)}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      )}
+      {set.error && <p role="alert">Could not save the Default model: {set.error.message}</p>}
+    </section>
   )
 }
 
