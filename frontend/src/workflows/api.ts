@@ -3,6 +3,7 @@ import { apiGet, apiPost } from '../api/client'
 import {
   acceptRun,
   answerRun,
+  dispatchRun,
   getIssueChange,
   getRunIssue,
   replyToAsking,
@@ -92,11 +93,12 @@ export function useTrackRun(taskId: number) {
 export function useDispatch(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { workflowId: string; approved: ApprovedIssue | null }) =>
-      apiPost<Run>(`/tasks/${taskId}/runs`, {
-        workflow_id: vars.workflowId,
-        approved: vars.approved,
-      }),
+    mutationFn: (vars: {
+      workflowId: string
+      approved: ApprovedIssue | null
+      /** The chosen model, or null (or left out) for Default. */
+      model?: string | null
+    }) => dispatchRun(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

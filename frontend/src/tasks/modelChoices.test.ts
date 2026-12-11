@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultModelOptions, modelGroups, NO_MODEL, optionValue } from './modelChoices.ts'
+import { defaultModelOptions, modelGroups, NO_MODEL, optionValue, runModelLine } from './modelChoices.ts'
 
 const claude = {
   agent: 'Claude Code',
@@ -71,4 +71,17 @@ test('the Default model setting still offers a saved model no Agent lists', () =
 test('a select’s value stands for no model with an empty string', () => {
   assert.equal(optionValue(null), NO_MODEL)
   assert.equal(optionValue('opus'), 'opus')
+})
+
+test('a Run’s model line names its model by label', () => {
+  assert.equal(runModelLine({ default_model: null, agents: [claude] }, 'sonnet'), 'Model: Sonnet')
+})
+
+test('a Run’s model line falls back to the id for an unlisted model, or before the models load', () => {
+  assert.equal(runModelLine({ default_model: null, agents: [claude] }, 'gone'), 'Model: gone')
+  assert.equal(runModelLine(undefined, 'sonnet'), 'Model: sonnet')
+})
+
+test('a Run Dispatched with Default has no model line', () => {
+  assert.equal(runModelLine({ default_model: 'opus', agents: [claude] }, null), null)
 })

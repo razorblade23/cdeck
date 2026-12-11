@@ -1,19 +1,26 @@
-import { useDialogProps } from '../dialogProps'
-import { useBackToClose } from '../navigation'
-import { useDispatch, useSheet, useTrackRun, type ApprovedIssue } from './api'
+import { useState } from "react";
+import { useDialogProps } from "../dialogProps";
+import { ModelPicker } from "../tasks/ModelPicker";
+import { useBackToClose } from "../navigation";
+import { useDispatch, useSheet, useTrackRun, type ApprovedIssue } from "./api";
 import {
   closeDispatchSheet,
   openRunDrawer,
   useDispatchSheetTarget,
   type SheetTarget,
-} from './overlays'
-import { outlineRows } from './runView'
+} from "./overlays";
+import { outlineRows } from "./runView";
 
 /** The sheet that picking a Workflow opens, if one is open. */
 export function DispatchSheetHost() {
-  const target = useDispatchSheetTarget()
-  if (!target) return null
-  return <DispatchSheet key={`${target.taskId}:${target.workflowId}`} target={target} />
+  const target = useDispatchSheetTarget();
+  if (!target) return null;
+  return (
+    <DispatchSheet
+      key={`${target.taskId}:${target.workflowId}`}
+      target={target}
+    />
+  );
 }
 
 /**
@@ -22,26 +29,28 @@ export function DispatchSheetHost() {
  * Issue no longer says it.
  */
 function DispatchSheet({ target }: { target: SheetTarget }) {
-  const dialogProps = useDialogProps('10%')
-  useBackToClose(closeDispatchSheet)
-  const sheet = useSheet(target.taskId, target.workflowId)
-  const byHand = useDispatch(target.taskId)
-  const onTrack = useTrackRun(target.taskId)
-  const dispatch = target.why === undefined ? byHand : onTrack
+  const dialogProps = useDialogProps("10%");
+  useBackToClose(closeDispatchSheet);
+  const sheet = useSheet(target.taskId, target.workflowId);
+  const byHand = useDispatch(target.taskId);
+  const onTrack = useTrackRun(target.taskId);
+  const dispatch = target.why === undefined ? byHand : onTrack;
+  // Not remembered: each opening of the sheet starts at Default. A Run on the Track takes none.
+  const [model, setModel] = useState<string | null>(null);
 
   function submit() {
-    if (!sheet.data) return
-    const approved = sheet.data.approved ?? null
+    if (!sheet.data) return;
+    const approved = sheet.data.approved ?? null;
     const done = {
       onSuccess: (run: { id: number }) => {
-        closeDispatchSheet()
-        openRunDrawer(run.id)
+        closeDispatchSheet();
+        openRunDrawer(run.id);
       },
-    }
+    };
     if (target.why === undefined) {
-      byHand.mutate({ workflowId: target.workflowId, approved }, done)
+      byHand.mutate({ workflowId: target.workflowId, approved, model }, done);
     } else {
-      onTrack.mutate({ approved }, done)
+      onTrack.mutate({ approved }, done);
     }
   }
 
@@ -52,29 +61,33 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
       {...dialogProps}
       style={{
         ...dialogProps.style,
-        ...(dialogProps.className === undefined && { width: 'min(36rem, calc(100% - 1rem))' }),
+        ...(dialogProps.className === undefined && {
+          width: "min(36rem, calc(100% - 1rem))",
+        }),
       }}
     >
       <form
         onSubmit={(e) => {
-          e.preventDefault()
-          submit()
+          e.preventDefault();
+          submit();
         }}
         className="run-stack"
       >
         <h2 className="run-heading">
-          {sheet.data?.name ?? 'Workflow'} on “{target.taskTitle}”
+          {sheet.data?.name ?? "Workflow"} on “{target.taskTitle}”
         </h2>
         {sheet.isPending && <p>Reading…</p>}
         {sheet.error && <p role="alert">{sheet.error.message}</p>}
         {sheet.data && (
           <>
             {target.why !== undefined && (
-              <p role="note" style={{ overflowWrap: 'anywhere' }}>
+              <p role="note" style={{ overflowWrap: "anywhere" }}>
                 Runs <strong>{sheet.data.name}</strong>. Track: {target.why}
               </p>
             )}
-            {sheet.data.description && <p className="muted">{sheet.data.description}</p>}
+            {sheet.data.description && (
+              <p className="muted">{sheet.data.description}</p>
+            )}
             <section aria-label="Steps" className="run-stack">
               <h3 className="run-heading">Steps</h3>
               <ol className="run-outline">
@@ -84,8 +97,11 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
                       <small className="muted">if {row.branch}</small>
                     ) : (
                       <>
-                        <strong>{row.key}</strong> <small className="muted">{row.type}</small>
-                        {row.detail && <small className="run-detail"> {row.detail}</small>}
+                        <strong>{row.key}</strong>{" "}
+                        <small className="muted">{row.type}</small>
+                        {row.detail && (
+                          <small className="run-detail"> {row.detail}</small>
+                        )}
                       </>
                     )}
                   </li>
@@ -93,6 +109,19 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
               </ol>
             </section>
             <ApprovedText approved={sheet.data.approved} />
+            {target.why === undefined && (
+              <div className="run-stack">
+                <ModelPicker
+                  value={model}
+                  onChange={setModel}
+                  disabled={dispatch.isPending}
+                />
+                <small className="muted">
+                  A chosen model is used by every Agent step of this Run, over
+                  the step’s own. Default leaves each step its own.
+                </small>
+              </div>
+            )}
           </>
         )}
         {dispatch.error && <p role="alert">{dispatch.error.message}</p>}
@@ -111,33 +140,38 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
         </div>
       </form>
     </dialog>
-  )
+  );
 }
 
 /** The text of the Issue as the Run will be given it, which is what Dispatching approves. */
 export function ApprovedText({ approved }: { approved: ApprovedIssue | null }) {
   if (!approved) {
-    return <p className="muted">A Local Task: the Steps are given its title and body as they are.</p>
+    return (
+      <p className="muted">
+        A Local Task: the Steps are given its title and body as they are.
+      </p>
+    );
   }
   return (
     <section aria-label="Text you approve" className="run-stack">
       <h3 className="run-heading">Text you approve</h3>
       <p className="muted">
-        This is text from the Issue, which anyone may have written. Dispatching approves it exactly
-        as it is here. If the Issue changes first, nothing starts.
+        This is text from the Issue, which anyone may have written. Dispatching
+        approves it exactly as it is here. If the Issue changes first, nothing
+        starts.
       </p>
       <pre className="run-plain" aria-label="Title">
         {approved.title}
       </pre>
       <pre className="run-plain" aria-label="Body">
-        {approved.body || '(no body)'}
+        {approved.body || "(no body)"}
       </pre>
       {approved.comments?.map((comment, index) => (
         <figure key={index} className="run-comment" aria-label="Comment">
-          <figcaption>{comment.author ?? 'unknown author'}</figcaption>
+          <figcaption>{comment.author ?? "unknown author"}</figcaption>
           <pre className="run-plain">{comment.text}</pre>
         </figure>
       ))}
     </section>
-  )
+  );
 }

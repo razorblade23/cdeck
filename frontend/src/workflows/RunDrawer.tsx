@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { PullRequestSection } from '../tasks/PullRequestSection'
+import { useModels } from '../tasks/api'
+import { runModelLine } from '../tasks/modelChoices'
 import { useBackToClose } from '../navigation'
 import { useNarrowScreen } from '../layout'
 import { LAYERS } from '../layers'
@@ -106,6 +108,8 @@ function RunView({ run }: { run: Run }) {
   const note = cancelledNote(run)
   const waiting = queuedReason(run)
   const total = totalCost(run.steps)
+  const models = useModels()
+  const modelLine = runModelLine(models.data, run.model)
   return (
     <>
       <header className="run-bar">
@@ -155,6 +159,7 @@ function RunView({ run }: { run: Run }) {
         {note && <p className="muted">{note}</p>}
         {waiting && <p className="muted">{waiting}</p>}
         {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
+        {modelLine && <p className="muted">{modelLine}</p>}
         <RunLinksSection run={run} />
         {earlier.length > 1 && (
           <select
