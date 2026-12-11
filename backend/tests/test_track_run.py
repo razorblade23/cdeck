@@ -15,8 +15,9 @@ def pick(client: TestClient, project_id: int, **picks: str | None):
     return client.patch(f"/api/projects/{project_id}", json={"track_workflows": picks})
 
 
-def track_run(client: TestClient, task_id: int):
-    return client.post(f"/api/tasks/{task_id}/track-run", json={})
+def track_run(client: TestClient, task_id: int, model: str | None = None):
+    body = {} if model is None else {"model": model}
+    return client.post(f"/api/tasks/{task_id}/track-run", json=body)
 
 
 def set_track(client: TestClient, task_id: int, track: str | None, reason: str | None = None):
@@ -104,6 +105,47 @@ def test_run_begins_the_workflow_picked_for_the_tasks_track(
         "override",
         "one file",
     )
+
+
+def test_run_with_a_model_stores_it_on_the_run(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    minimal(workflows, "tri", "mine")
+    pick(client, project["id"], triage="tri")
+    task = make_task(client, project["id"])
+
+    response = track_run(client, task["id"], "sonnet")
+
+    assert response.status_code == 201, response.text
+    assert response.json()["model"] == "sonnet"
+    assert get_run(client, response.json()["id"])["model"] == "sonnet"
+
+
+def test_run_without_a_model_leaves_the_runs_model_unset(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    minimal(workflows, "tri", "mine")
+    pick(client, project["id"], triage="tri")
+    task = make_task(client, project["id"])
+
+    assert track_run(client, task["id"]).json()["model"] is None
+
+
+def test_run_with_a_model_the_agent_does_not_offer_is_refused_and_begins_no_run(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    minimal(workflows, "tri", "mine")
+    pick(client, project["id"], triage="tri")
+    task = make_task(client, project["id"])
+
+    response = track_run(client, task["id"], "gpt-9")
+
+    assert response.status_code == 422, response.text
+    assert response.json()["reason"] == "unknown_model"
+    assert client.get(f"/api/tasks/{task['id']}/runs").json() == []
 
 
 def test_run_on_an_untriaged_task_begins_triage_and_records_no_track(

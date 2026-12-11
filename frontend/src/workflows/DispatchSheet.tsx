@@ -35,7 +35,7 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
   const byHand = useDispatch(target.taskId);
   const onTrack = useTrackRun(target.taskId);
   const dispatch = target.why === undefined ? byHand : onTrack;
-  // Not remembered: each opening of the sheet starts at Default. A Run on the Track takes none.
+  // Not remembered: each opening of the sheet starts at Default.
   const [model, setModel] = useState<string | null>(null);
 
   function submit() {
@@ -50,7 +50,7 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
     if (target.why === undefined) {
       byHand.mutate({ workflowId: target.workflowId, approved, model }, done);
     } else {
-      onTrack.mutate({ approved }, done);
+      onTrack.mutate({ approved, model }, done);
     }
   }
 
@@ -109,19 +109,20 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
               </ol>
             </section>
             <ApprovedText approved={sheet.data.approved} />
-            {target.why === undefined && (
-              <div className="run-stack">
-                <ModelPicker
-                  value={model}
-                  onChange={setModel}
-                  disabled={dispatch.isPending}
-                />
-                <small className="muted">
-                  A chosen model is used by every Agent step of this Run, over
-                  the step’s own. Default leaves each step its own.
-                </small>
-              </div>
-            )}
+            <div className="run-stack">
+              <ModelPicker
+                value={model}
+                onChange={setModel}
+                disabled={dispatch.isPending}
+              />
+              <small className="muted">
+                A chosen model is used by every Agent step of this Run, over the
+                step’s own.
+                {target.why !== undefined &&
+                  " It also reaches the follow-on Run after a Track change."}{" "}
+                Default leaves each step its own.
+              </small>
+            </div>
           </>
         )}
         {dispatch.error && <p role="alert">{dispatch.error.message}</p>}

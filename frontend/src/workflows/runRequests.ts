@@ -15,6 +15,16 @@ export const dispatchRun = (
     ...(vars.model != null && { model: vars.model }),
   })
 
+/** `▷ Run`: Dispatch the Workflow picked for the Task's Track. A chosen model goes with it. */
+export const runOnTrack = (
+  taskId: number,
+  vars: { approved: ApprovedIssue | null; model?: string | null },
+) =>
+  apiPost<Run>(`/tasks/${taskId}/track-run`, {
+    approved: vars.approved,
+    ...(vars.model != null && { model: vars.model }),
+  })
+
 export const retryRun = (
   runId: number,
   vars: {

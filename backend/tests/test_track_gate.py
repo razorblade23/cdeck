@@ -47,6 +47,21 @@ def test_a_move_up_holds_the_run_at_a_gate_cdeck_adds_with_the_track_unchanged(
     assert [o["key"] for o in run["outline"]] == ["triage", "tell"]  # the file's copy
 
 
+def test_the_follow_on_run_begun_by_go_inherits_the_runs_model(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    set_track(client, task["id"], "trivial")
+    returns(claude, "large", "Bigger than it looked.", outcome="escalate")
+    run = finished(client, dispatched(client, task["id"], "triage", model="sonnet")["id"])
+    assert run["state"] == "at_gate"
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    follow = get_run(client, get_run(client, run["id"])["follow_on"]["run_id"])
+    assert follow["model"] == "sonnet"
+
+
 def test_go_changes_the_track_completes_the_run_and_begins_the_follow_on_approved_by_it(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
