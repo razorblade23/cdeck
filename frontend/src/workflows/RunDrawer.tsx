@@ -48,6 +48,7 @@ import {
   recommendedReply,
   recommendedBlocked,
   refusedReply,
+  combineView,
   failureDock,
   gateDock,
   isUnfinished,
@@ -570,6 +571,7 @@ function AskingDockBody({
 }
 
 function StepEntry({ run, step }: { run: Run; step: RunStep }) {
+  const combined = combineView(step)
   return (
     <li data-state={step.state}>
       <div>
@@ -582,6 +584,18 @@ function StepEntry({ run, step }: { run: Run; step: RunStep }) {
         <p className="muted">
           took <strong>{step.branch}</strong>
         </p>
+      )}
+      {combined && (
+        <div>
+          <p className="muted">
+            combined onto <strong>{combined.branch}</strong>
+          </p>
+          <ul aria-label="Combined Sub-issues">
+            {combined.combined.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
       )}
       {step.failure_message &&<p className="run-failure">{step.failure_message}</p>}
       {step.output && (

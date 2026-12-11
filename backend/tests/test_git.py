@@ -19,7 +19,7 @@ import pytest
 from fake_git import FakeGit
 from git_repository import GitRepositories, git
 
-from cdeck.git import Git, GitCli, GitError, NewWorktree
+from cdeck.git import Git, GitCli, GitError, MergeConflict, NewWorktree
 
 
 @pytest.fixture(autouse=True)
@@ -2147,3 +2147,138 @@ def test_a_deleted_worktree_stopped_in_git_am_keeps_its_head(real: World) -> Non
 
     assert real.branches() == before | {rescue_name(worktree): head}
     assert real.worktrees() == []
+
+
+# Merging commits onto the branch a Worktree has checked out
+
+
+def commit_own(world: World, worktree: Path, label: str) -> None:
+    """Commit in the Worktree something no other commit is: git gives commits made alike in one
+    second the same id.
+    """
+    if isinstance(world.repositories, GitRepositories):
+        (worktree / f"{label}.txt").write_text(label)
+        git(worktree, "add", f"{label}.txt")
+        git(worktree, "commit", "--quiet", "-m", label)
+    else:
+        world.repositories.commit(worktree)
+
+
+def branch_worktree(world: World, name: str, base: str | None = None) -> tuple[Path, str]:
+    """A Worktree on a new branch that has one commit of its own, and that commit."""
+    made_ = world.adapter.add_worktree(str(world.repository), name, base)
+    commit_own(world, Path(made_.path), name)
+    return Path(made_.path), world.repositories.head_of(Path(made_.path))
+
+
+def head_of_branch(world: World, branch: str) -> str:
+    return world.repositories.branches_of(world.repository)[branch]
+
+
+def test_a_chain_of_commits_is_merged_by_fast_forwarding_to_the_last(world: World) -> None:
+    _, first = branch_worktree(world, "first")
+    _, second = branch_worktree(world, "second", first)
+    target = Path(world.adapter.add_worktree(str(world.repository), "target").path)
+    began = world.repositories.head_of(target)
+
+    merged = world.adapter.merge_commits(str(target), [first, second])
+
+    assert merged == [first, second]
+    assert world.repositories.head_of(target) == second != began
+    assert head_of_branch(world, "target") == second
+
+
+def test_the_leaves_of_a_forest_are_merged_in_list_order_onto_what_the_branch_holds(
+    world: World,
+) -> None:
+    _, one = branch_worktree(world, "one")
+    _, two = branch_worktree(world, "two")
+    target = Path(world.adapter.add_worktree(str(world.repository), "target").path)
+    commit_own(world, target, "own")
+    own = world.repositories.head_of(target)
+
+    merged = world.adapter.merge_commits(str(target), [one, two])
+
+    assert merged == [one, two]
+    for kept in (own, one, two):
+        assert world.adapter.branch_contains(str(world.repository), "target", kept)
+    assert head_of_branch(world, "one") == one
+    assert head_of_branch(world, "two") == two
+
+
+def test_no_commits_change_nothing(world: World) -> None:
+    target = Path(world.adapter.add_worktree(str(world.repository), "target").path)
+    began = world.repositories.head_of(target)
+
+    assert world.adapter.merge_commits(str(target), []) == []
+    assert world.repositories.head_of(target) == began
+
+
+def test_commits_the_branch_already_holds_change_nothing(world: World) -> None:
+    _, one = branch_worktree(world, "one")
+    target = Path(world.adapter.add_worktree(str(world.repository), "target", one).path)
+    began = world.repositories.head_of(target)
+
+    assert world.adapter.merge_commits(str(target), [one]) == []
+    assert world.repositories.head_of(target) == began
+
+
+def test_merging_changes_no_branch_but_the_one_checked_out(world: World) -> None:
+    _, one = branch_worktree(world, "one")
+    _, two = branch_worktree(world, "two")
+    target = Path(world.adapter.add_worktree(str(world.repository), "target").path)
+    before = world.repositories.branches_of(world.repository)
+
+    world.adapter.merge_commits(str(target), [one, two])
+
+    after = world.repositories.branches_of(world.repository)
+    assert {k: v for k, v in after.items() if k != "target"} == {
+        k: v for k, v in before.items() if k != "target"
+    }
+    assert after["target"] != before["target"]
+
+
+def edit(worktree: Path, text: str) -> str:
+    """Commit a change of `shared.txt` in the Worktree, and the commit."""
+    (worktree / "shared.txt").write_text(text)
+    git(worktree, "add", "shared.txt")
+    git(worktree, "commit", "--quiet", "-m", text)
+    return git(worktree, "rev-parse", "HEAD")
+
+
+def test_a_conflict_changes_nothing_and_names_the_commit_and_the_files(real: World) -> None:
+    one = Path(real.adapter.add_worktree(str(real.repository), "one").path)
+    two = Path(real.adapter.add_worktree(str(real.repository), "two").path)
+    clean = Path(real.adapter.add_worktree(str(real.repository), "clean").path)
+    first, second = edit(one, "one\n"), edit(two, "two\n")
+    commit_own(real, clean, "clean")
+    clean_commit = real.repositories.head_of(clean)
+    target = Path(real.adapter.add_worktree(str(real.repository), "target").path)
+    began = real.repositories.head_of(target)
+    before = real.repositories.branches_of(real.repository)
+
+    with pytest.raises(MergeConflict) as raised:
+        real.adapter.merge_commits(str(target), [clean_commit, first, second])
+
+    assert raised.value.commit == second
+    assert raised.value.paths == ["shared.txt"]
+    assert real.repositories.head_of(target) == began
+    assert real.repositories.branches_of(real.repository) == before
+    assert git(target, "status", "--porcelain") == ""
+
+
+def test_a_fake_conflict_changes_nothing(tmp_path: Path) -> None:
+    fake = FakeGit(tmp_path / "worktrees")
+    fake.make_repository(tmp_path / "repository")
+    world = World(fake, fake.worktrees_directory, tmp_path / "repository", tmp_path, fake)
+    _, clean = branch_worktree(world, "clean")
+    _, clash = branch_worktree(world, "clash")
+    target = Path(fake.add_worktree(str(world.repository), "target").path)
+    began = fake.head_of(target)
+    fake.conflicts[clash] = ["shared.txt"]
+
+    with pytest.raises(MergeConflict) as raised:
+        fake.merge_commits(str(target), [clean, clash])
+
+    assert (raised.value.commit, raised.value.paths) == (clash, ["shared.txt"])
+    assert fake.head_of(target) == began

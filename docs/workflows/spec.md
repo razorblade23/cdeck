@@ -46,6 +46,7 @@ A tree. Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`
 - **gate:** `message` and `answers` (at least one, no default), both required. Later Steps read `{{ <gate>.answer }}` and `{{ <gate>.note }}` (ADR-0016).
 - **delegate:** `tasks`, `workflow` and `approved_by`, all required. Begins a Child Run on each Task a creating Issue step made (see [Delegating](#delegating-adr-0024)).
 - **join:** `delegate`, required: the id of a Delegate step that comes before it on every path. The Run waits for that step's Child Runs (see [Joining](#joining-adr-0024)). Later Steps and Conditions read `{{ <join>.outcome }}` and `{{ <join>.summaries }}`.
+- **combine:** `join`, required: the id of a Join step that comes before it on every path. cdeck, with no Agent, merges the Completed Child Runs' branches onto the Parent Task's branch (see [Combining](#combining-adr-0029)). Later Steps read `{{ <combine>.combined }}`, `{{ <combine>.branch }}` and `{{ <combine>.tip }}`.
 
 ### Creating Sub-issues (ADR-0023)
 
@@ -109,6 +110,25 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
 - The step's result has `outcome` and `summaries`. `outcome` is `completed` when every Child Run Completed, and `some_cancelled` when any was Cancelled, by you or by cdeck (for instance because its Task reached Done, or was deleted). `summaries` lists the `summary` that the last Agent step of each Child Run gave, in the order of the list, leaving out a Child Run that has none. A template writes the list one item to a line.
 - A Condition may read `<join>.outcome`; its cases are `completed` and `some_cancelled`.
 - **Cancel.** Cancelling a Run At a Join cancels its unfinished Child Runs, as for any Parent Run.
+
+### Combining (ADR-0029)
+
+A Combine step gathers the work of a Breakdown onto the Parent Task's own branch, so that the Parent Task holds all of it in one place.
+
+```yaml
+- id: combine
+  type: combine
+  join: wait             # the id of the Join step
+```
+
+- `join` must name a Join step that comes before the Combine step on every path. A file where it doesn't is invalid, with the reason stated, so that combining never runs while a Child Run may still be committing.
+- cdeck does the work itself, in the Parent Task's Worktree. The step is not an Agent step: it runs no Agent and takes no place under the cap of one Agent step. It pushes nothing and writes nothing to GitHub; you open the Pull request yourself.
+- If the Parent Task has no Worktree the step makes one by the usual rule, from the freshly fetched default branch. It waits, as an Agent step that changes files does, for a cancelled step of the Task to stop, for the Task's Session to end and for a Worktree to be made (`queued_for` `stopping`, `session` or `worktree`). With Parallel Sessions off it fails with `parallel_sessions_off`.
+- It merges, in list order, the commit each Completed Child Run ended with, leaving out any that another Completed child's branch already holds, so only the ends of the stack are merged. A merge is an ordinary one: it fast-forwards where it can, so a chain of stacked children fast-forwards to the last, and otherwise makes a merge commit. Nothing is rebased, cherry-picked or squashed, no child's branch is touched, and commits already on the Parent Task's branch stay. If a child's branch no longer holds the commit its Run Completed with, the step fails with `base_unavailable` and merges nothing.
+- The merge is all or nothing. If a branch does not merge cleanly the step fails with `combine_conflict`, naming the commit and the files that clash, and the Parent Task's branch is left as it was.
+- If the branch already holds every commit, the step succeeds having merged nothing.
+- The step's result has `combined`, `branch` and `tip`. `combined` lists each Completed Child Run, in list order, as `{index, task_id, run_id, issue_number, title}`. `branch` is the Parent Task's branch and `tip` its commit after combining.
+- The Run drawer shows the step with its branch and the Sub-issues it combined. The Card names the step only while it runs.
 
 ### Asking (ADR-0021)
 

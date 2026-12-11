@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import uuid4
@@ -20,6 +21,16 @@ logger = logging.getLogger(__name__)
 
 class GitError(Exception):
     """git could not do what it was asked. The message is meant for the user."""
+
+
+class MergeConflict(GitError):
+    """`merge_commits` stopped at a commit that does not merge cleanly, having changed nothing."""
+
+    def __init__(self, commit: str, into: str, paths: list[str]) -> None:
+        super().__init__(f"Merging {commit} onto {into} conflicts in: {', '.join(paths)}.")
+        self.commit = commit  # the one that did not merge
+        self.into = into  # the commit the branch was at when it did not
+        self.paths = paths  # the files that clash, as git names them
 
 
 @dataclass(frozen=True)
@@ -169,6 +180,19 @@ class Git(Protocol):
     def push_branch(self, worktree: str, branch: str) -> None:
         """Push the branch to the remote `origin` as it is, under its own name, never forcing:
         a remote branch that has diverged refuses it. Raises GitError, saying why, if it fails.
+        """
+        ...
+
+    def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
+        """Merge the commits, in order, onto the branch the Worktree, given its top directory,
+        has checked out, all or nothing, and the commits it merged. A commit the branch already
+        holds is skipped. A merge is an ordinary one: it fast-forwards where the branch is an
+        ancestor of the commit, and otherwise makes a merge commit. Nothing is rebased,
+        cherry-picked or squashed, and no branch but the checked-out one is changed.
+
+        Raises MergeConflict, naming the commit and the files that clash, if one does not merge
+        cleanly, and GitError if git fails otherwise. Either way the branch and the Worktree are
+        left as they were, files that were changed and not committed aside.
         """
         ...
 
@@ -367,6 +391,34 @@ class GitCli:
         base = self._default_branch_ref(worktree)
         counted = _query(worktree, "rev-list", "--count", f"{base}..refs/heads/{branch}")
         return int(counted.strip())
+
+    def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
+        start = _query(worktree, "rev-parse", "HEAD").strip()
+        merged: list[str] = []
+        try:
+            for commit in commits:
+                if not _query(worktree, "rev-list", "--max-count=1", commit, "--not", "HEAD"):
+                    continue  # the branch holds it already
+                into = _query(worktree, "rev-parse", "HEAD").strip()
+                try:
+                    _run(
+                        worktree,
+                        *_identity(worktree),
+                        "merge",
+                        "--no-edit",
+                        commit,
+                        timeout_seconds=self._add_timeout_seconds,
+                    )
+                except _Refused as error:
+                    clashing = _query(worktree, "diff", "--name-only", "--diff-filter=U")
+                    if paths := clashing.splitlines():
+                        raise MergeConflict(commit, into, paths) from error
+                    raise
+                merged.append(commit)
+        except GitError:
+            _undo_merges(worktree, start)
+            raise
+        return merged
 
     def push_branch(self, worktree: str, branch: str) -> None:
         ref = f"refs/heads/{branch}"
@@ -1034,6 +1086,29 @@ def _remove(worktree: NewWorktree, *, force: int, ref_timeout_seconds: float) ->
             path,
             worktree.branch,
         )
+
+
+def _identity(directory: str) -> list[str]:
+    """Options that give a merge commit an author where git has none configured."""
+    try:
+        _query(directory, "config", "user.name")
+        _query(directory, "config", "user.email")
+    except GitError:
+        return ["-c", "user.name=cdeck", "-c", "user.email=cdeck@localhost"]
+    return []
+
+
+def _undo_merges(worktree: str, start: str) -> None:
+    """Put the branch back at `start`, ending a merge that stopped half way first. Files that were
+    changed and not committed are kept: if they are in the way, nothing is reset, and that is
+    logged.
+    """
+    with contextlib.suppress(GitError):
+        _query(worktree, "merge", "--abort")
+    try:
+        _query(worktree, "reset", "--keep", start)
+    except GitError:
+        logger.exception("Could not put %s back at %s after a merge failed", worktree, start)
 
 
 def _query(directory: str, *args: str) -> str:

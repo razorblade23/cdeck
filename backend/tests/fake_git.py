@@ -1,12 +1,12 @@
 import contextlib
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
-from cdeck.git import GitError, NewWorktree, deleted_by_hand
+from cdeck.git import GitError, MergeConflict, NewWorktree, deleted_by_hand
 
 
 @dataclass
@@ -68,6 +68,16 @@ class FakeGit:
         self.commits_on_add = False
         # The commit each commit made on a Worktree's branch followed, by that commit.
         self._parents: dict[str, str] = {}
+        # The commit a merge commit joined to the one it followed, by the merge commit.
+        self._joined: dict[str, str] = {}
+        # Set, by commit, to the files that clash when a merge of that commit is to make a merge
+        # commit, which then fails as a conflict does.
+        self.conflicts: dict[str, list[str]] = {}
+        # Every commit `merge_commits` merged, in order, as (the Worktree's top directory, the
+        # commit).
+        self.merged: list[tuple[str, str]] = []
+        # Set to make every merge fail with this message.
+        self.merge_failure: str | None = None
 
     def make_repository(self, directory: Path) -> None:
         """Make the directory the main checkout of a repository with one commit."""
@@ -100,9 +110,41 @@ class FakeGit:
 
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         tip = self.branches.get((self._shared(directory), branch))
-        while tip is not None and tip != commit:
-            tip = self._parents.get(tip)
-        return tip is not None
+        return tip is not None and commit in self._history(tip)
+
+    def _history(self, tip: str) -> set[str]:
+        """The commit and every one it follows, merged ones too."""
+        found: set[str] = set()
+        waiting = [tip]
+        while waiting:
+            commit = waiting.pop()
+            if commit not in found:
+                found.add(commit)
+                waiting += [p for p in (self._parents.get(commit), self._joined.get(commit)) if p]
+        return found
+
+    def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
+        key = self.worktrees.get(Path(worktree).resolve())
+        if key is None:
+            raise GitError(f"{worktree} is not a working Worktree.")
+        if self.merge_failure is not None:
+            raise GitError(self.merge_failure)
+        tip, merged = self.branches[key], []
+        for commit in commits:
+            if commit in self._history(tip):
+                continue
+            if tip in self._history(commit):
+                tip = commit  # a fast-forward
+            else:
+                if commit in self.conflicts:
+                    raise MergeConflict(commit, tip, self.conflicts[commit])
+                made = self._new_commit()
+                self._parents[made], self._joined[made] = tip, commit
+                tip = made
+            merged.append(commit)
+        self.branches[key] = tip  # only now: a failure above changed nothing
+        self.merged += [(worktree, commit) for commit in merged]
+        return merged
 
     def make_branch(self, repository: Path, branch: str) -> None:
         root = repository.resolve()
