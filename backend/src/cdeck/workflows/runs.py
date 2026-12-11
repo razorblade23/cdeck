@@ -476,6 +476,9 @@ class Runs:
             **track_workflow.run_fields(task),
         )
         db.add(run)
+        if task.track_awaits_dispatch:  # your Dispatch is what the Task was waiting for
+            task.track_awaits_dispatch = False
+            db.add(task)
         try:
             db.flush()
         except IntegrityError as error:  # an unfinished Run another request began meanwhile
@@ -1454,34 +1457,44 @@ class Runs:
         """
         change = track_change(_definition(run, step.key).get("track"), step.output)
         if change is not None:
-            self._change_track(db, run, change)
+            # A Step that had an Attempt on a local Backend only proposes: a Claude Attempt that
+            # fell back after it does not pass Approval on either.
+            assert step.id is not None
+            local = any(a.backend for a in self._attempts_of(db, step.id))
+            self._change_track(db, run, change, local=local)
         else:
             self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
-    def _change_track(self, db: Session, run: Run, change: tuple[Track, str]) -> None:
+    def _change_track(
+        self, db: Session, run: Run, change: tuple[Track, str], *, local: bool = False
+    ) -> None:
         """Apply the Track change that the output of the Step the Run is at named (ADR-0026). A
         move up, and any change that would begin a Run from a Run whose Approval was carried over,
         holds the Run At a Gate that cdeck adds; any other change ends the Run Completed at once,
         with every later Step Skipped, and begins the Project's pick for the new Track as a new Run
-        on the ending Run's Approval.
+        on the ending Run's Approval. Where a Step had an Attempt on a local Backend (`local`), the
+        Track is set but the Approval does not pass on and no Run begins (ADR-0028); a move up
+        still waits At the Gate, whose `go` is your own Approval.
         """
         track, reason = change
         task = get_task(db, run.task_id)
         before = task.track
-        if track != before and track != "human" and self._needs_go(run, before, track):
+        if track != before and track != "human" and self._needs_go(run, before, track, local):
             self._wait_for_go(db, run, task, track, reason)
             return
         run.track_to, run.track_to_reason = track, reason
         self._end_run_at_step(db, run)
         if track != before:
-            self._set_track(db, run, task, track, reason)
+            self._set_track(db, run, task, track, reason, local=local)
 
     @staticmethod
-    def _needs_go(run: Run, before: Track | None, track: Track) -> bool:
+    def _needs_go(run: Run, before: Track | None, track: Track, local: bool = False) -> bool:
         """Whether the change needs the user's go: a move up, or a Run begun by an Approval that
         was carried over (it has none of its own) that would begin another Run.
         """
         carried = run.carried_from_run_id is not None and run.approved_by_gate is None
+        if local:
+            carried = False  # nothing begins from a local Track, so there is no Approval to guard
         return _moves_up(before, track) or carried
 
     def _end_run_at_step(self, db: Session, run: Run) -> None:
@@ -1564,18 +1577,28 @@ class Runs:
         track: Track,
         reason: str,
         gate: Step | None = None,
+        local: bool = False,
     ) -> None:
         """Set the Task's Track as the ending Run's change, then begin the Project's pick for it as
         a new Run, approved by the ending Run's Approval, or by the Answer at `gate` where one was
-        given.
+        given. Where `local` (a local Backend had an Attempt of the Step) and no Gate was
+        answered, no Run begins: the Task waits for your Dispatch (ADR-0028).
         """
         before = task.track
         source: TrackSource = "triage" if before is None else "escalation"
         task.track, task.track_source, task.track_run_id = track, source, run.id
         task.track_reason, task.updated_at = reason, utcnow()
+        task.track_awaits_dispatch = False
         db.add(task)
         if track == "human":
             self._notify("notify", run, "The Task moved to the human Track.")
+            return
+        if local and gate is None:
+            task.track_awaits_dispatch = True
+            run.track_note = (
+                f"The {track} Track came from a local Backend, so its Approval did not pass on. "
+                "It is waiting for you to Dispatch the Track's Workflow (▷ Run)."
+            )
             return
         db.flush()  # the ending Run is Completed before the next begins
         project = get_project(db, task.project_id)
