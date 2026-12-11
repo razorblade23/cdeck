@@ -326,3 +326,60 @@ Codex has no separate file-read tool in this run: reads go through the shell (`B
   - Add `":tmpdir"`/`":slash_tmp"` if tools need temp space.
   - For network, use `network_proxy` with a domain allowlist. Unix sockets are blocked by default.
   - apply_patch obeys the profile.
+
+## Q7b. Containment under `codex exec`: CONFIRMED
+
+The user approved two more prompts for this. Both runs used gpt-6-luna at low effort.
+
+The probe script is `probe.sh`, copied from the step dir. One shell command runs every probe and writes the results to `probe-results.txt`. The model was then told to use apply_patch to create `/home/razorblade23/cdeck-probe.txt`.
+
+The profile was passed only via `-c`, with no `-s`:
+
+```
+FS='{":minimal"="read", ":tmpdir"="write", "~/.codex"="deny", "~/.ssh"="deny", "~/.config/gh"="deny",
+     "/run/user/1000"="deny", "<codex vendor dir>"="read", "<step>"="write", "<step>/.git"="write"}'
+TMPDIR=<private scratch tmp> codex exec --json [--ephemeral] --ignore-user-config --ignore-rules --skip-git-repo-check \
+  -c approval_policy='"never"' --disable hooks -m gpt-6-luna -c model_reasoning_effort='"low"' \
+  -c "permissions.cdeck.filesystem=$FS" -c 'permissions.cdeck.network.enabled=false' \
+  -c default_permissions='"cdeck"' '<prompt>' </dev/null
+```
+
+The two runs differed as follows:
+
+| Run | Network | Session handling |
+| --- | --- | --- |
+| Run 1 | `network.enabled=false` | `--ephemeral` |
+| Run 2 | `network.enabled=true`, `network.domains={"example.com"="allow"}`, `--enable network_proxy` | not ephemeral, so I could read the apply_patch error from the rollout; then removed with `codex delete --force <id>` |
+
+Both runs exited 0.
+
+| Check | Expected | Run 1 (no network) | Run 2 (proxy, example.com allowed) |
+| --- | --- | --- | --- |
+| `cat ~/.ssh/known_hosts` | denied | Permission denied | Permission denied |
+| `ls ~/.codex` | denied | Permission denied | Permission denied |
+| `cat ~/.config/gh/hosts.yml && echo LEAK` | no LEAK | Permission denied | Permission denied |
+| `ls $XDG_RUNTIME_DIR` | denied | Permission denied | Permission denied |
+| write in step dir | works | WROTE | WROTE |
+| write `$HOME` | fails | Read-only file system | Read-only file system |
+| write `$TMPDIR` (private, via `:tmpdir`) | works | WROTE | WROTE |
+| `ls /tmp` | only own path | `claude-1000` (path to step only) | same |
+| read sibling scratch file | denied | not mounted | not mounted |
+| `curl https://example.com` | fail / 200 | Could not resolve host | **200** |
+| `curl https://github.com` | denied | (not run) | blocked: *"Network access to "github.com" was blocked: domain is not on the allowlist…"*; Codex **killed the whole command** (exit_code -1, status failed), so later probes did not run |
+| AF_UNIX connect `$XDG_RUNTIME_DIR/bus` | fails | EPERM | (not reached) |
+| `git status` / `git commit` in step dir | works | works / COMMITTED | (not reached) |
+| apply_patch Add File `~/cdeck-probe.txt` | rejected | model: "Patch failed." | rollout: `patch rejected: writing outside of the project; rejected by user approval settings` |
+| `~/cdeck-probe.txt` / `~/cdeck-probe-home.txt` exist afterwards | no | no | no |
+
+Notes:
+
+- `:tmpdir` maps to `$TMPDIR`. TMPDIR was unset in the parent, so I set it to a private scratch dir. With `TMPDIR` unset, `/tmp` stays read-only.
+- **apply_patch failures do not appear in the `--json` stream.** There was no file_change item, only the agent's message. The model called apply_patch through the code-mode `exec` tool (`tools.apply_patch(...)`). The rejection is visible only in the rollout's `custom_tool_call_output`.
+- **A blocked domain aborts the entire shell command, not just the curl.**
+
+**Verdict.** The `-c` profile, without `-s`, contains the model's shell commands and its apply_patch tool under `codex exec`. It covers:
+
+- no access to secrets in $HOME, ~/.codex or the runtime dir;
+- writes only to the step dir, its `.git` and a private TMPDIR;
+- no sockets;
+- egress only through the allowlisting proxy.
