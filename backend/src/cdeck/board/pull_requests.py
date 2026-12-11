@@ -15,7 +15,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import occupancy
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step
 from cdeck.workflows.runs import unfinished_task_ids
 
 
@@ -158,7 +158,11 @@ def _last_summary(db: Session, task_id: int) -> str | None:
     query = (
         select(Step.output)
         .join(Run, col(Run.id) == Step.run_id)
-        .where(Run.task_id == task_id, Step.type == "agent", col(Step.output).is_not(None))
+        .where(
+            Run.task_id == task_id,
+            col(Step.type).in_(ATTEMPT_STEP_TYPES),
+            col(Step.output).is_not(None),
+        )
         .order_by(col(Step.id).desc())
     )
     for output in db.exec(query):

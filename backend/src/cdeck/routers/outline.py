@@ -21,6 +21,8 @@ def _detail(step: dict[str, Any]) -> str | None:
     match step["type"]:
         case "agent":
             return step.get("skill")
+        case "model":
+            return step.get("model")
         case "condition":
             return step["value"]
         case "gate" | "notify":

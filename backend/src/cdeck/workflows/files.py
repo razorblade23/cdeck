@@ -376,7 +376,7 @@ def _meaning_problem(
     for path, step in steps:
         if "track" in step and (problem := _track_problem(step, path)) is not None:
             return problem
-    agents = frozenset(step["id"] for _, step in steps if step["type"] == "agent")
+    agents = frozenset(step["id"] for _, step in steps if step["type"] in ("agent", "model"))
     if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
         return problem
     for path, step in steps:
@@ -440,7 +440,7 @@ def _reference_problem(
             for inside, branch in _branches(step, path):
                 if problem := _reference_problem(branch, inside, known, agents):
                     return problem
-        elif step["type"] == "agent":
+        elif step["type"] in ("agent", "model"):
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
             known[step["id"]] = {"answer": {"enum": step["answers"]}, "note": {}}

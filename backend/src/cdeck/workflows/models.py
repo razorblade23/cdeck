@@ -18,6 +18,9 @@ StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "s
 WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit", "blocker"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
+# The kinds of Step that put a model to work as an Attempt: an Agent step and a Model step.
+ATTEMPT_STEP_TYPES = ("agent", "model")
+
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
 UNFINISHED_RUN_STATES: tuple[RunState, ...] = (
     "queued",

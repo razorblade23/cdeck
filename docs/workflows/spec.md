@@ -33,9 +33,10 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 ### Steps
 
-A tree. Every Step has a unique `id` and a `type`: `agent`, `condition`, `issue`, `notify`, `gate`, `delegate` or `join`.
+A tree. Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `notify`, `gate`, `delegate` or `join`.
 
 - **agent:** optional `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits` of `minutes`, `usd` and `turns`, by default 30 minutes, 5 USD and no turn limit. A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself. It may declare [`ask`](#asking-adr-0021).
+- **model:** one prompt to Claude and one structured answer, with no tools (ADR-0028). It has `prompt:`, a required `output:` (as an Agent step's), `model`, `limits` of `minutes` only (30 by default), `fails_on`, `ask` and `track`, which act as on an Agent step. It has no `skill`, `changes_files`, `grants`, or `usd` and `turns` limits, and `backend` is not accepted yet: it always runs on Claude. Later Steps read `{{ <step>.<field> }}` of its output as of an Agent step's.
 - **condition:** `value:` names one earlier value, matched exactly against `cases:`, with a required `otherwise` (it may be empty). No expressions. After a branch the Run carries on with what follows the Condition. There are no jumps and no `end`.
 - **issue:** adds or removes labels and posts a comment on the Task's Issue, at least one of the three, literal labels only, and nothing else (ADR-0010).
   Instead of those, an issue step may **create** a list as Sub-issues (see [Creating Sub-issues](#creating-sub-issues-adr-0023)).
@@ -192,6 +193,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   4. none, so the step is given no `--model` and the Agent picks its own.
 
   A model chosen at Dispatch therefore beats the step's `model:`. Dispatch refuses a model the Agent doesn't offer (`unknown_model`) and begins no Run. A triggered Run has no chosen model. The Handoff note's model and the skill listing are not affected.
+- A Model step is carried out as an Agent step is: Claude Code headless under the supervisor, with an Attempt record (ADR-0019) that the Run drawer and inspector show alike. It is given no tool (`--tools ""`) and starts in an empty directory, so it needs no Worktree and never changes files. It takes a place under the cap and is held by the Plan limits like an Agent step, takes the model by the order above, and is not offered Steering.
 - A step has no Session state and leaves the Handoff note alone. You can Resume its conversation in a Session only after its Run has ended, after a confirmation (ADR-0011, ADR-0013).
 
 ## Screens

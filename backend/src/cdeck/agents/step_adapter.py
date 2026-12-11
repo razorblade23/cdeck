@@ -20,6 +20,7 @@ intent, never an Agent's flags:
 - `output_schema`: a JSON Schema with a top-level object, or None
 - `limits`: `minutes`, `usd` and `turns`, any but the first two possibly None
 - `model`: or None
+- `no_tools`: true for a Model step, which is given no tool at all (ADR-0028); absent means false
 """
 
 from collections.abc import Mapping, Sequence

@@ -105,7 +105,10 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
 
-    tools = [*TOOLS, *(WEB_TOOLS if grants.get("web_tools") else ())]
+    # A Model step (ADR-0028) is given no tool at all, and with nothing to read has no use for
+    # the working directory.
+    no_tools = bool(request.get("no_tools"))
+    tools = [] if no_tools else [*TOOLS, *(WEB_TOOLS if grants.get("web_tools") else ())]
     argv = [
         claude,
         "-p",
@@ -128,9 +131,9 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         ",".join(tools),
         "--session-id",
         request["conversation_id"],
-        "--add-dir",
-        directory,
     ]
+    if not no_tools:
+        argv += ["--add-dir", directory]
     if limits.get("usd"):
         argv += ["--max-budget-usd", str(limits["usd"])]
     if limits.get("turns"):

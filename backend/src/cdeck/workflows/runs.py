@@ -54,6 +54,7 @@ from cdeck.workflows import (
     triggers,
 )
 from cdeck.workflows.models import (
+    ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,
     Attempt,
     Run,
@@ -303,7 +304,9 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     """
     if run.state != "asking":
         return None
-    query = select(Step).where(Step.run_id == run.id, Step.type == "agent", Step.state == "waiting")
+    query = select(Step).where(
+        Step.run_id == run.id, col(Step.type).in_(ATTEMPT_STEP_TYPES), Step.state == "waiting"
+    )
     step = db.exec(query).first()
     if step is None:
         return None
@@ -722,7 +725,7 @@ class Runs:
             raise _already_has_a_run() from error
         definition = _definition(run, step.key)
         self._forget_notifications()
-        if step.type == "agent":
+        if step.type in ATTEMPT_STEP_TYPES:
             self._launch(
                 db,
                 run,
@@ -959,7 +962,9 @@ class Runs:
         if run.state != "queued":
             return None
         query = select(Step).where(
-            Step.run_id == run.id, Step.type == "agent", Step.state == "running"
+            Step.run_id == run.id,
+            col(Step.type).in_(ATTEMPT_STEP_TYPES),
+            Step.state == "running",
         )
         return db.exec(query).first()
 
@@ -988,7 +993,7 @@ class Runs:
         task = get_task(db, task_id)
         project = get_project(db, task.project_id)
         if (
-            definition.get("changes_files", True)
+            _changes_files(definition)
             and project.parallel_sessions
             and needs_new_worktree(project, task)
             and self._waits_for(db, run, task) is None
@@ -1192,7 +1197,7 @@ class Runs:
         task = get_task(db, run.task_id)
         if self._held_up_by(db, run, task) is not None:
             return False
-        if not _definition(run, step.key).get("changes_files", True):
+        if not _changes_files(_definition(run, step.key)):
             return True
         project = get_project(db, task.project_id)
         if not project.parallel_sessions:
@@ -1316,7 +1321,7 @@ class Runs:
         if problem is None:
             run.end_commit = tip
             return True
-        agents = [s for s in steps if s.type == "agent" and s.state == "succeeded"]
+        agents = [s for s in steps if s.type in ATTEMPT_STEP_TYPES and s.state == "succeeded"]
         self._fail_step(run, (agents or steps)[-1], *problem)
         return False
 
@@ -1338,7 +1343,7 @@ class Runs:
         """
         assert run.id is not None and step.id is not None
         project = get_project(db, task.project_id)
-        changes_files = definition.get("changes_files", True)
+        changes_files = _changes_files(definition)
         if changes_files and not project.parallel_sessions:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
@@ -1677,7 +1682,7 @@ class Runs:
             + rendering.rounds_text(rounds)
             + rendering.steering_text(steering)
         )
-        skill = step.get("skill")
+        skill = step.get("skill")  # a Model step has none
         if skill:
             prompt = self._adapter.skill_invocation(skill) + prompt
         return {
@@ -1688,11 +1693,12 @@ class Runs:
             # Where a Session of the Task would run: its Worktree, which a step that changes
             # files always has (see `_launch`).
             "directory": session_directory(self._git, project, task, None),
-            "changes_files": step.get("changes_files", True),
+            "changes_files": _changes_files(step),
             "grants": merged_grants(run.workflow, step.get("grants", [])),
             "output_schema": step.get("output"),
             "limits": {**DEFAULT_LIMITS, **step.get("limits", {})},
             "model": self._model(db, run, step),
+            "no_tools": step["type"] == "model",
         }
 
     @staticmethod
@@ -1780,7 +1786,7 @@ class Runs:
         """What changed since the Attempt began, or None if it was not one that is checked: a step
         that may not change files, or an Attempt made before the checks were.
         """
-        if not _definition(run, step.key).get("changes_files", True):
+        if not _changes_files(_definition(run, step.key)):
             return None
         if attempt.refs_before is None or attempt.configuration_before is None:
             return None
@@ -2364,7 +2370,11 @@ def _summary_of(db: Session, run: Run) -> str | None:
     """The `summary` the last Agent step of the Run gave, or None where it gave none."""
     query = (
         select(Step)
-        .where(Step.run_id == run.id, Step.type == "agent", Step.state == "succeeded")
+        .where(
+            Step.run_id == run.id,
+            col(Step.type).in_(ATTEMPT_STEP_TYPES),
+            Step.state == "succeeded",
+        )
         .order_by(col(Step.position).desc())
     )
     step = db.exec(query).first()
@@ -2561,6 +2571,13 @@ def _sub_issue_body(text: str, run_id: int | None, parent: int, marker: str) -> 
 
 def _forget_cancels(db: SASession) -> None:
     db.info.pop(cancelling.NOTIFY_KEY, None)
+
+
+def _changes_files(definition: dict[str, Any]) -> bool:
+    """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
+    which has no tools, never does.
+    """
+    return definition["type"] == "agent" and definition.get("changes_files", True)
 
 
 def _definition(run: Run, key: str) -> dict[str, Any]:
