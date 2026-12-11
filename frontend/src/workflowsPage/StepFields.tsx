@@ -69,3 +69,22 @@ export function IssueFields({ source, step }: Props<'issue'>) {
     </>
   )
 }
+
+/** A Delegate step is shown as it is written; its fields are edited in the YAML view. */
+export function DelegateFields({ step }: Props<'delegate'>) {
+  return (
+    <small className="muted">
+      Sub-issues from {step.tasks || 'Not set'}, run on {step.workflow || 'Not set'}, approved by{' '}
+      {step.approvedBy || 'Not set'}. Edit it in the YAML view.
+    </small>
+  )
+}
+
+/** A Join step is shown as it is written; its field is edited in the YAML view. */
+export function JoinFields({ step }: Props<'join'>) {
+  return (
+    <small className="muted">
+      Waits for {step.delegate || 'Not set'}. Edit it in the YAML view.
+    </small>
+  )
+}

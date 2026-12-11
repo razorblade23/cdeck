@@ -1,5 +1,6 @@
 import { branchHolds, type PlacedError } from '../workflows/errorPlace'
-import type { Branch, StepKind, StepList, TreeStep } from '../workflows/stepTree'
+import type { AddableKind } from '../workflows/stepOps'
+import type { Branch, StepList, TreeStep } from '../workflows/stepTree'
 import { AddStep } from './AddStep'
 import { StepCard } from './StepCard'
 
@@ -8,7 +9,7 @@ export type Opening = {
   open: TreeStep | null
   onOpen: (step: TreeStep) => void
   /** Add a Step at the end of a list, or give why not. */
-  onAdd: (list: StepList, kind: StepKind) => string | null
+  onAdd: (list: StepList, kind: AddableKind) => string | null
   /** Whether the file is being saved, when nothing is changed. */
   readOnly: boolean
 }

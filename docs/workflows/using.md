@@ -234,8 +234,11 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Notify step | its message |
 | Gate | its message and answers |
 | Issue step | the labels to add, the labels to remove and the comment |
+| Combine step | its **Join**, chosen among the Join steps that come before it on every path |
+| Delegate and Join steps | nothing: the tree shows them, and the YAML view edits them |
 
 - A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md). A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed. A new Model step starts empty and shows its errors at the field they are about, like any Step.
+- A new Combine step starts with no Join. Its picker lists only the Join steps before it in its list, or in a list that holds the Condition it is in; a Join inside a branch is not offered to a step after the Condition. With none to offer it says "No Join before this step".
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
 - Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of an Issue step's lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.

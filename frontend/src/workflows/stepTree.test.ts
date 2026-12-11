@@ -276,3 +276,32 @@ test('a Model step is a kind of Step, with the Backend it names', () => {
     { id: 'bare', kind: 'model', backend: null, model: null },
   ])
 })
+
+const breakdown = readFileSync(
+  new URL('../../../docs/workflows/breakdown.yaml', import.meta.url),
+  'utf8',
+)
+
+test('Delegate, Join and Combine steps are read with what they name', () => {
+  const tree = read(`steps:
+  - { id: d, type: delegate, tasks: make, workflow: implement, approved_by: ok }
+  - { id: j, type: join, delegate: d }
+  - { id: c, type: combine, join: j }
+  - { id: bare, type: combine }
+`)
+  assert.deepEqual(
+    tree.steps.map(essentials),
+    [
+      { id: 'd', kind: 'delegate', tasks: 'make', workflow: 'implement', approvedBy: 'ok' },
+      { id: 'j', kind: 'join', delegate: 'd' },
+      { id: 'c', kind: 'combine', join: 'j' },
+      { id: 'bare', kind: 'combine', join: null },
+    ],
+  )
+})
+
+test('the Breakdown Workflow, with its Delegate and Join steps, is read', () => {
+  const kinds = all(read(breakdown)).map((step) => step.kind)
+  assert.ok(kinds.includes('delegate'))
+  assert.ok(kinds.includes('join'))
+})
