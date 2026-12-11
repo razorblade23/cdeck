@@ -25,6 +25,8 @@ from uuid import uuid4
 FORMAT = 1
 GENTLE_SECONDS = 30.0  # SIGINT is Codex's interrupt, after which it exits
 TERM_SECONDS = 10.0
+POLL_SECONDS = 0.5  # how often the supervisor asks `poll` how many tokens the step has used
+TAIL_BYTES = 64 * 1024  # how much of the end of the conversation file is read for its last total
 SUMMARY_LENGTH = 160
 PROFILE = "cdeck"
 # Where Codex keeps its login and your conversations, which no Grant may read but for what inside
@@ -145,6 +147,7 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "gentle_signal": "SIGINT",  # Codex interrupts its turn, and exits
         "gentle_seconds": GENTLE_SECONDS,
         "term_seconds": TERM_SECONDS,
+        "poll_seconds": POLL_SECONDS,
         "cleanup_empty_files": git_locks if common else [],
         "cleanup_directories": [temporary],
     }
@@ -406,6 +409,98 @@ def _denial_events(thread_id: str) -> list[dict[str, Any]]:
     return [{"kind": "permission_denial", **denial} for denial in _denials(thread_id)]
 
 
+def token_totals(path: str) -> dict[str, int] | None:
+    """The tokens a conversation has used so far, from the last `token_count` its file records:
+    Codex's running totals over every model call, as `total`, `input` (which includes the
+    `cache_read` ones), `output` and `reasoning`. None where the file has none yet or can't be
+    read. Only the end of the file is read, since the last total is the one that counts.
+    """
+    try:
+        with open(path, "rb") as file:
+            size = file.seek(0, os.SEEK_END)
+            length = TAIL_BYTES
+            while True:
+                start = max(0, size - length)
+                file.seek(start)
+                data = file.read(size - start)
+                # The first line of a piece cut from the middle may be half a line.
+                lines = data.split(b"\n")[1:] if start > 0 else data.split(b"\n")
+                for line in reversed(lines):
+                    if b"token_count" in line and (found := _totals_of(line)) is not None:
+                        return found
+                if start == 0:
+                    return None
+                length *= 4
+    except OSError:
+        return None
+
+
+def _totals_of(line: bytes) -> dict[str, int] | None:
+    record = _json(line.decode("utf-8", errors="replace"))
+    payload = record.get("payload") if record else None
+    if not isinstance(payload, dict) or payload.get("type") != "token_count":
+        return None
+    info = payload.get("info")
+    usage = info.get("total_token_usage") if isinstance(info, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    numbers = {
+        name: int(usage[key])
+        for name, key in (
+            ("input", "input_tokens"),
+            ("output", "output_tokens"),
+            ("cache_read", "cached_input_tokens"),
+            ("reasoning", "reasoning_output_tokens"),
+            ("total", "total_tokens"),
+        )
+        if isinstance(usage.get(key), int | float)
+    }
+    if "total" not in numbers:
+        if "input" not in numbers and "output" not in numbers:
+            return None
+        numbers["total"] = numbers.get("input", 0) + numbers.get("output", 0)
+    return numbers
+
+
+def conversation_token_totals(thread_id: str) -> dict[str, int] | None:
+    """`token_totals` of the conversation Codex made under this id, or None."""
+    path = _conversation_file(thread_id)
+    return token_totals(path) if path else None
+
+
+def poll(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """What the supervisor asks every `poll_seconds` while the step runs: the tokens used so far,
+    as a `tokens_used` event when they have changed, and, once they pass `limits.tokens`, an event
+    that ends the step. Codex's stream gives no total until a turn ends, but its conversation
+    file records one after each model call, so the step overshoots by at most one.
+    """
+    thread_id = request.get("_thread_id")
+    if not thread_id:
+        return []
+    path = request.get("_conversation_file") or _conversation_file(str(thread_id))
+    if not path:
+        return []
+    request["_conversation_file"] = path  # found once, not searched for again
+    totals = token_totals(path)
+    if totals is None:
+        return []
+    events: list[dict[str, Any]] = []
+    if totals["total"] != request.get("_tokens_used"):
+        request["_tokens_used"] = totals["total"]
+        events.append({"kind": "tokens_used", "used": totals["total"]})
+    limit = (request.get("limits") or {}).get("tokens")
+    if isinstance(limit, int) and totals["total"] > limit:
+        events.append(
+            {
+                "kind": "note",
+                "text": f"The step used {totals['total']:,} tokens, past its limit of {limit:,}.",
+                "stop": True,
+                "ended_by": "token_limit",
+            }
+        )
+    return events
+
+
 # --- the judge -----------------------------------------------------------------------------
 
 
@@ -433,6 +528,7 @@ def judge(
         and isinstance(i.get("text"), str)
     ]
     structured = _structured(messages[-1]) if messages else None
+    totals = conversation_token_totals(str(thread_id or ""))
     facts = {
         "conversation_id": thread_id,
         "structured_output": structured,
@@ -441,6 +537,7 @@ def judge(
         "duration_ms": None,
         "cost_usd": None,
         "tokens": _sum_tokens(completed),
+        "tokens_used": (totals or {}).get("total"),
         "permission_denials": _denials(str(thread_id or "")),
         "plan_limits_start": None,
         "plan_limits": None,
@@ -460,6 +557,10 @@ def judge(
         return outcome("cancelled")
     if ended_by == "time_limit":
         return outcome("failed", "time_limit")
+    if ended_by == "token_limit":
+        used, limit = facts["tokens_used"], (request.get("limits") or {}).get("tokens")
+        detail = f"{used:,} tokens used" if used is not None else "tokens used past it"
+        return outcome("failed", "token_limit", message=f"{detail}, limit {limit:,}.")
     last = next((e for e in reversed(events) if _ends_turn(e)), None)
     if last is None or last.get("type") != "turn.completed":
         problem = _error_text(events) or _tail(stderr)

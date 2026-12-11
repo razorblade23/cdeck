@@ -27,12 +27,16 @@ The adapter has three functions, and a fourth if the Agent takes messages while 
 
 - `build(request, attempt_directory) -> spec`: a dict with `argv`, `env`, `cwd`, `stdin` (text, or
   None), `close_stdin_on` (the `kind` of the event that closes stdin once the parser reports it,
-  or None to close it right after `stdin` is written), `gentle_signal` (a signal's name),
+  or None to close it right after `stdin` is written), `poll_seconds` (optional, how often to call
+  the adapter's `poll`), `gentle_signal` (a signal's name),
   `gentle_seconds` and `term_seconds` (how long each of the first two stages of ending the step
   waits), `cleanup_empty_files` (paths of empty files the Agent may leave behind, to be removed
   if they are still empty) and `cleanup_directories`.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
-  the step at once.
+  the step at once, as `stopped` unless it names another reason in `ended_by`, which `judge` is
+  then given.
+- `poll(request) -> events`, optional: called every `poll_seconds` while the step runs, for what
+  the Agent's output doesn't show, such as a count kept in a file. Its events are as `parse`'s.
 - `message(text, message_id) -> str`: what to write to the Agent's stdin for a Steering message,
   which the Agent's output echoes as a `user_message` event holding `message_id`. An adapter
   without it says in `status.json` that the supervisor takes no Steering messages.
@@ -162,6 +166,7 @@ def run(directory: str, adapter_path: str) -> None:
         return
 
     stop = threading.Event()
+    stop_reason = ["stopped"]  # what `judge` is told ended the step, if an event ended it
     with (
         open(path("raw.jsonl"), "a", encoding="utf-8") as raw,
         open(path("events.jsonl"), "a", encoding="utf-8") as events,
@@ -292,6 +297,8 @@ def run(directory: str, adapter_path: str) -> None:
                 for event in found:
                     record(event)
                     if event.get("stop"):
+                        if not stop.is_set():
+                            stop_reason[0] = str(event.get("ended_by") or "stopped")
                         stop.set()
                     # The echo of a Steering message is what makes it Delivered.
                     if event.get("kind") == "user_message":
@@ -309,13 +316,29 @@ def run(directory: str, adapter_path: str) -> None:
         minutes = (request.get("limits") or {}).get("minutes")
         deadline = time.monotonic() + minutes * 60 if minutes else None
         ended_by = None
+        poll = getattr(adapter, "poll", None)
+        poll_every = float(spec.get("poll_seconds") or 1.0)
+        next_poll = time.monotonic()
         while process.poll() is None:
+            if callable(poll) and time.monotonic() >= next_poll:
+                next_poll = time.monotonic() + poll_every
+                try:
+                    found = poll(request)
+                except Exception as error:  # a failed look must not end the step
+                    found = [{"kind": "note", "text": f"The step could not be watched: {error}"}]
+                    poll = None
+                for event in found:
+                    record(event)
+                    if event.get("stop"):
+                        if not stop.is_set():
+                            stop_reason[0] = str(event.get("ended_by") or "stopped")
+                        stop.set()
             if deadline is not None and time.monotonic() >= deadline:
                 ended_by = "time_limit"
             elif os.path.exists(path("cancel")):
                 ended_by = "cancelled"
             elif stop.is_set():
-                ended_by = "stopped"
+                ended_by = stop_reason[0]
             if ended_by:
                 _end(process, spec)
                 break

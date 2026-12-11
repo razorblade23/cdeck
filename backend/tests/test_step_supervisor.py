@@ -583,3 +583,29 @@ def test_a_steering_file_that_vanishes_while_the_directory_is_scanned_is_skipped
     supervisor.run(str(directory), str(ADAPTER))  # in this process, to reach its os.stat
 
     assert records.read_json(directory, "outcome.json") is not None
+
+
+def test_an_adapter_that_polls_is_asked_while_the_step_runs_and_an_event_it_gives_can_end_it(
+    tmp_path: Path,
+) -> None:
+    adapter = tmp_path / "adapter.py"
+    adapter.write_text(
+        ADAPTER.read_text()
+        + """
+
+def poll(request):
+    return [{"kind": "note", "text": "enough", "stop": True, "ended_by": "token_limit"}]
+"""
+    )
+    directory = tmp_path / "attempt"
+    records.write_request(
+        directory, {"limits": {"minutes": 1}, "argv": python("import time; time.sleep(60)")}
+    )
+    records.start_supervisor(directory, str(adapter))
+    deadline = time.monotonic() + 30
+    while (outcome := records.read_json(directory, "outcome.json")) is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+
+    assert outcome["reason"] == "token_limit"
+    assert any(e.get("text") == "enough" for e in records.read_events(directory))

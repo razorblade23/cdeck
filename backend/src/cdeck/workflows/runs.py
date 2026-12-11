@@ -108,6 +108,7 @@ FAILURE_TEXT = {
     "sandbox_unavailable": "The sandbox could not be used, so nothing was run.",
     "time_limit": "The step ran out of time.",
     "spend_limit": "The step reached its spend limit.",
+    "token_limit": "The step reached its token limit.",
     "turn_limit": "The step reached its limit of turns.",
     "interrupted": "The step was interrupted before it finished, such as by a reboot.",
     "stopped_by_plan_limit": "The Agent could not go on because a Plan limit was reached.",

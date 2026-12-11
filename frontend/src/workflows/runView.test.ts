@@ -141,6 +141,45 @@ test('a turn limit, where there is one, is shown', () => {
   assert.equal(figures.turns, '3 of 10 turns')
 })
 
+const codexAttempt = {
+  cost_usd: null,
+  turns: null,
+  duration_ms: 90_000,
+  limits: { minutes: 30, tokens: 2_000_000 },
+  token_limit: 2_000_000,
+  tokens_used: 12_345,
+  tokens: null,
+}
+
+test('a Codex Attempt shows its tokens beside the token limit and its cost as not reported', () => {
+  assert.deepEqual(attemptFigures(codexAttempt), {
+    time: '1 min 30 s of 30 min',
+    spend: 'cost not reported',
+    turns: 'turns not reported',
+    tokens: '12,345 of 2,000,000 tokens',
+  })
+})
+
+test('a running Codex Attempt that has not been read yet has tokens unknown against the limit', () => {
+  const figures = attemptFigures({ ...codexAttempt, tokens_used: null })
+  assert.equal(figures.tokens, 'unknown of 2,000,000 tokens')
+})
+
+test('a finished Codex Attempt adds the tokens Codex reported by kind', () => {
+  const figures = attemptFigures({ ...codexAttempt, tokens: { input: 100, output: 15 } })
+  assert.equal(figures.tokens, '12,345 of 2,000,000 tokens · 100 in · 15 out')
+})
+
+test('the cost of a Run with Codex Attempts says Codex cost is not reported, never $0', () => {
+  const codex = { cost_usd: null, state: 'succeeded', token_limit: 2_000_000 }
+  const claude = { cost_usd: 0.5, state: 'succeeded', token_limit: null }
+  assert.equal(totalCost([{ attempts: [codex] }]), 'Total cost not reported')
+  assert.equal(
+    totalCost([{ attempts: [codex, claude] }]),
+    'Total cost $0.50 (estimate) · Codex cost not reported',
+  )
+})
+
 const steps = (...attempts: [number | null, string?][][]) =>
   attempts.map((of) => ({
     attempts: of.map(([cost_usd, state = 'succeeded']) => ({ cost_usd, state })),

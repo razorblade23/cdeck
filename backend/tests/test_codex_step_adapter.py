@@ -705,3 +705,181 @@ def test_a_step_cancelled_is_interrupted_with_sigint_first(codex: Path, tmp_path
 
     assert outcome["result"] == "cancelled"
     assert outcome["facts"]["conversation_id"] == THREAD
+
+
+# --- the token limit -----------------------------------------------------------------------
+
+
+def conversation_path(home: Path) -> Path:
+    return home / ".codex" / "sessions" / "2026" / "12" / "11" / f"rollout-2026-{THREAD}.jsonl"
+
+
+def test_the_last_token_count_of_a_conversation_file_gives_its_running_totals(
+    tmp_path: Path,
+) -> None:
+    path = rollout_of(
+        tmp_path,
+        {"type": "session_meta"},
+        stand_in_codex.token_count(1_000),
+        {"type": "event_msg", "payload": {"type": "agent_message"}},
+        stand_in_codex.token_count(2_500, input_tokens=2_400),
+    )
+
+    totals = stepping.token_totals(str(path))
+
+    assert totals == {
+        "total": 2_500,
+        "input": 2_400,
+        "output": 5,
+        "cache_read": 0,
+        "reasoning": 0,
+    }
+
+
+def test_a_conversation_file_with_no_token_count_or_none_at_all_gives_no_totals(
+    tmp_path: Path,
+) -> None:
+    path = rollout_of(tmp_path, {"type": "session_meta"}, {"payload": {"type": "token_count"}})
+
+    assert stepping.token_totals(str(path)) is None
+    assert stepping.token_totals(str(tmp_path / "missing.jsonl")) is None
+
+
+def test_a_total_without_total_tokens_is_input_and_output(tmp_path: Path) -> None:
+    record = stand_in_codex.token_count(0)
+    del record["payload"]["info"]["total_token_usage"]["total_tokens"]
+    record["payload"]["info"]["total_token_usage"]["input_tokens"] = 40
+    path = rollout_of(tmp_path, record)
+
+    assert (stepping.token_totals(str(path)) or {})["total"] == 45
+
+
+def test_only_the_end_of_a_large_conversation_file_is_read_unless_the_total_is_further_back(
+    tmp_path: Path,
+) -> None:
+    filler = {"type": "response_item", "payload": {"output": "x" * 5_000}}
+    path = rollout_of(tmp_path, stand_in_codex.token_count(77), *[filler] * 100)
+
+    assert path.stat().st_size > stepping.TAIL_BYTES
+    assert (stepping.token_totals(str(path)) or {})["total"] == 77
+
+
+def test_the_totals_are_found_by_the_conversation_id(codex: Path, tmp_path: Path) -> None:
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(321))
+
+    assert (stepping.conversation_token_totals(THREAD) or {})["total"] == 321
+    assert stepping.conversation_token_totals("someone-else") is None
+
+
+def test_polling_reports_the_tokens_used_when_they_change_and_stops_nothing_under_the_limit(
+    codex: Path, tmp_path: Path
+) -> None:
+    path = rollout_of(tmp_path / "home", stand_in_codex.token_count(900))
+    req = request(Path("/x"), limits={"minutes": 30, "tokens": 1_000})
+
+    assert stepping.poll(req) == []  # no thread yet
+    parsed(stand_in_codex.thread_started(THREAD), req)
+
+    assert stepping.poll(req) == [{"kind": "tokens_used", "used": 900}]
+    assert stepping.poll(req) == []  # unchanged
+    with open(path, "a") as file:
+        file.write(json.dumps(stand_in_codex.token_count(1_000)) + "\n")
+    assert stepping.poll(req) == [{"kind": "tokens_used", "used": 1_000}]  # at the limit
+
+
+def test_polling_ends_the_step_once_the_tokens_pass_the_limit(codex: Path, tmp_path: Path) -> None:
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(1_001))
+    req = request(Path("/x"), limits={"minutes": 30, "tokens": 1_000})
+    parsed(stand_in_codex.thread_started(THREAD), req)
+
+    events = stepping.poll(req)
+
+    assert events[0] == {"kind": "tokens_used", "used": 1_001}
+    assert events[1]["stop"] is True and events[1]["ended_by"] == "token_limit"
+
+
+def test_without_a_token_limit_polling_never_stops_the_step(codex: Path, tmp_path: Path) -> None:
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(10**9))
+    req = request(Path("/x"), limits={"minutes": 30})
+    parsed(stand_in_codex.thread_started(THREAD), req)
+
+    assert not any(e.get("stop") for e in stepping.poll(req))
+
+
+def test_a_step_ended_for_its_tokens_failed_as_the_token_limit_with_the_tokens_used(
+    codex: Path, tmp_path: Path
+) -> None:
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(1_500))
+    lines = [json.dumps(stand_in_codex.thread_started(THREAD))]
+
+    outcome = stepping.judge(
+        lines, 143, "token_limit", "", request(Path("/x"), limits={"minutes": 3, "tokens": 1_000})
+    )
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "token_limit")
+    assert outcome["facts"]["tokens_used"] == 1_500
+    assert outcome["facts"]["cost_usd"] is None
+    assert "1,500" in outcome["message"] and "1,000" in outcome["message"]
+
+
+def test_a_finished_step_gives_the_tokens_its_conversation_file_counted(
+    codex: Path, tmp_path: Path
+) -> None:
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(640))
+    lines = [
+        json.dumps(e)
+        for e in (stand_in_codex.thread_started(THREAD), stand_in_codex.turn_completed())
+    ]
+
+    outcome = stepping.judge(lines, 0, None, "", request(Path("/x")))
+
+    assert outcome["facts"]["tokens_used"] == 640
+
+
+def test_the_supervisor_ends_a_step_whose_conversation_file_grows_past_the_limit(
+    codex: Path, tmp_path: Path
+) -> None:
+    path = conversation_path(tmp_path / "home")
+    stand_in_codex.script(
+        codex,
+        lines=[stand_in_codex.thread_started(THREAD)],
+        rollouts={str(path): [{"type": "session_meta"}]},
+        grow={str(path): [stand_in_codex.token_count(n) for n in (300, 700, 1_200, 5_000)]},
+        grow_pause=0.3,
+        wait_for=str(tmp_path / "never"),  # it would otherwise go on, as a long step does
+        exit_code=1,
+    )
+    directory = tmp_path / "attempt"
+
+    started = time.monotonic()
+    outcome = supervised(
+        directory, limits={"minutes": 30, "usd": None, "turns": None, "tokens": 1_000}
+    )
+
+    assert time.monotonic() - started < 25
+    assert (outcome["result"], outcome["reason"]) == ("failed", "token_limit")
+    assert outcome["facts"]["conversation_id"] == THREAD
+    used = [e["used"] for e in records.read_events(directory) if e["kind"] == "tokens_used"]
+    assert used[-1] >= 1_200 and used == sorted(used)
+    assert outcome["facts"]["tokens_used"] >= 1_200  # the call that passed it is counted
+    assert outcome["facts"]["cost_usd"] is None
+
+
+def test_a_step_under_its_token_limit_is_left_alone(codex: Path, tmp_path: Path) -> None:
+    path = conversation_path(tmp_path / "home")
+    stand_in_codex.script(
+        codex,
+        lines=[
+            stand_in_codex.thread_started(THREAD),
+            stand_in_codex.agent_message('{"ok": true}'),
+            stand_in_codex.turn_completed(),
+        ],
+        grow={str(path): [stand_in_codex.token_count(n) for n in (300, 700)]},
+        grow_pause=0.2,
+        last_message='{"ok": true}',
+    )
+
+    outcome = supervised(tmp_path / "attempt", limits={"minutes": 30, "tokens": 1_000})
+
+    assert outcome["result"] == "succeeded"
+    assert outcome["facts"]["tokens_used"] == 700
