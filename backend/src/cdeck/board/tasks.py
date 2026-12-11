@@ -432,6 +432,7 @@ def set_track(session: Session, task_id: int, track: Track | None, reason: str |
     task.track = track
     task.track_source = "override" if track is not None else None
     task.track_run_id = None
+    task.track_awaits_dispatch = False
     task.track_reason = reason if track is not None else None
     task.updated_at = utcnow()
     session.add(task)

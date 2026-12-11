@@ -17,6 +17,7 @@ from threading import Event, Lock
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from cdeck.board import backends
 from cdeck.board.errors import DomainError
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import (
@@ -298,7 +299,9 @@ def _apply(
     detector = triggers.Detector(
         session,
         project,
-        triggers.live_triggers(project.name, project_names(session), read_paths),
+        triggers.live_triggers(
+            project.name, project_names(session), backends.backend_names(session), read_paths
+        ),
         utcnow(),
         read_at,
     )

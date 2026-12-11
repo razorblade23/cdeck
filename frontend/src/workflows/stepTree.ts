@@ -39,6 +39,7 @@ export type Branch = StepList & { name: string; otherwise: boolean }
 
 export type StepContent =
   | { kind: 'agent'; skill: string | null; changesFiles: boolean; grants: string[] }
+  | { kind: 'model'; backend: string | null; model: string | null }
   | { kind: 'condition'; value: string | null; branches: Branch[] }
   | { kind: 'issue'; add: string[]; remove: string[]; comment: string | null }
   | { kind: 'notify'; message: string | null }
@@ -48,7 +49,7 @@ export type TreeStep = StepContent & { id: string; path: Path; range: SourceRang
 
 export type StepKind = StepContent['kind']
 
-const KINDS: StepKind[] = ['agent', 'condition', 'issue', 'notify', 'gate']
+const KINDS: StepKind[] = ['agent', 'model', 'condition', 'issue', 'notify', 'gate']
 
 export type TreeReading = { tree: StepList; reason: null } | { tree: null; reason: string }
 
@@ -189,6 +190,8 @@ function readSteps(document: Document): StepList {
         }
         return { kind, skill: one('skill'), changesFiles: changes, grants: many('grants') }
       }
+      case 'model':
+        return { kind, backend: one('backend'), model: one('model') }
       case 'condition':
         return { kind, value: one('value'), branches: branches(map, path, where) }
       case 'issue':

@@ -2,6 +2,7 @@
 
 from sqlmodel import Session, select
 
+from cdeck.board.backends import backend_names
 from cdeck.board.models import Project, Task
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
@@ -34,6 +35,6 @@ def workflows_for(
     assert project is not None
     return [
         (workflow, unusable_reason(workflow, task, project))
-        for workflow in files.read_all(project_names(session), read_paths)
+        for workflow in files.read_all(project_names(session), backend_names(session), read_paths)
         if workflow.names_project(project.name)
     ]

@@ -38,6 +38,8 @@ from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from hook_events import Session
 from process_cleanup import end_processes
+from run_helpers import GOOD_OUTPUT
+from stand_in_ollama import StandInOllama
 from test_projects import make_project
 from test_sync import REPO, make_synced_project
 from tmux_server import STAND_IN, Tmux, project_dir
@@ -214,3 +216,20 @@ def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory = stand_in_claude.install(tmp_path / "stand-in-bin")
     monkeypatch.setenv("PATH", stand_in_claude.in_path(directory))
     return directory
+
+
+@pytest.fixture
+def ollama(claude: Path) -> Iterator[StandInOllama]:
+    """A stand-in Ollama, with the stand-in `claude` on PATH too, so that a test can see that
+    nothing ran on Claude.
+    """
+    server = StandInOllama()
+    server.start()
+    server.answer(GOOD_OUTPUT)
+    # A local Attempt that fails is followed by one on Claude (ADR-0028), which here fails too, so
+    # that these tests end with the local Attempt's failure: test_local_fallback.py is for it.
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result({"outcome": "?"})]
+    )
+    yield server
+    server.stop()

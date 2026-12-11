@@ -8,11 +8,14 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import link, moved
 from run_helpers import approved_text, dispatched, finished, get_run
+from sqlmodel import Session, select
 from test_projects import make_project
 from test_sync import REPO, sync
 from test_sync_timer import wait_until
 from test_tasks import board
 from workflow_helpers import listed, write_workflow
+
+from cdeck.board.models import Task
 
 GATE = """\
 version: 1
@@ -189,6 +192,24 @@ def test_a_label_you_add_begins_a_run_holding_the_issue_text_and_the_trigger(
     assert detail["trigger_label"] == "needs-triage"
     changed = client.get(f"/api/runs/{run['id']}/issue-change").json()
     assert changed == {"changed": False}  # the copy is the Issue's title, body and visible Comments
+
+
+def test_a_triggered_run_ends_a_tasks_waiting_for_your_dispatch(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    with Session(client.app.state.engine) as db:  # a local Backend's Track is waiting for you
+        task = db.exec(select(Task)).one()
+        task.track_awaits_dispatch = True
+        db.add(task)
+        db.commit()
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert len(runs_of(client, project)) == 1
+    assert task_of(client, project, 1)["track_awaits_dispatch"] is False
 
 
 def test_a_dispatched_run_records_no_trigger(

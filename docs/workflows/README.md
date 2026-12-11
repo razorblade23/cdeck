@@ -5,13 +5,14 @@ repository. Copy one there, set `projects:` to the name of your Project, and it 
 `▷ Workflow` on a Task of that Project. The format is in [`spec.md`](spec.md). In the browser,
 **New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) `triage.yaml`.
 
-There is one reference Workflow per [Track](tracks.md). Copy the ones you want, then pick them in
+There is one reference Workflow per [Track](tracks.md), and a local variant of Triage. Copy the ones you want, then pick them in
 the Project's settings: `triage.yaml` for Triage, `trivial.yaml` for `trivial`, `small.yaml` for
 `small` and `breakdown.yaml` for `large`. `implement.yaml` is the Workflow of the Child Runs of
 `breakdown.yaml` and is not picked. The `trivial`, `small` and `breakdown` files need Parallel
 Sessions on for the Project, because `/implement` changes files in the Task's Worktree. Where
-they are off the file is listed as unusable and can't be Dispatched. `triage.yaml` changes no
-files and has no such need.
+they are off the file is listed as unusable and can't be Dispatched. `triage.yaml` and
+`triage-local.yaml` change no files and have no such need. Pick `triage-local.yaml` instead of
+`triage.yaml` only where a [Backend](../setup.md#backends) is set.
 
 The labels `bug`, `enhancement`, `needs-triage`, `needs-info` and `ready-for-agent` must exist in
 the repository. An Issue step that names a missing label fails before it writes anything; what
@@ -49,6 +50,29 @@ Its other outcomes:
 
 A reply to questions posted on the Issue is a new Issue Comment. Dispatch the Workflow again for a
 new Run; a Run that has Completed leaves the Task free for it.
+
+## triage-local.yaml
+
+[`triage-local.yaml`](triage-local.yaml) is `triage.yaml` with the Agent step replaced by one
+[Model step](spec.md) on `backend: local`: one call to a small local model, with no tools and no
+`/triage` skill, so it reads only the Issue text. Its prompt is the revised one from
+[Local models for triage](../research/local-triage.md), and its output schema, `ask:` and
+`track:` rules and branches are the same as `triage.yaml`'s. Set up a Backend named `local` first
+([Backends](../setup.md#backends), and Ollama at `Nice=10`); until then the file is invalid and
+the Workflows page says so.
+
+What differs from `triage.yaml` in use:
+
+- A failed local call (Backend not answering, the time limit, an answer that doesn't fit the
+  schema, a prompt too long) is [followed once by a call on Claude](spec.md#fall-back-to-claude),
+  with Haiku unless you chose a model at Dispatch.
+- Local calls are counted by their own cap, one at a time by default, and wait for no Claude step.
+- **A Track it chooses waits for you.** The Task gets the Track and the reason, the Run
+  is Completed, and no follow-on Run begins, even when your Dispatch of Triage was the Approval. That
+  holds for a Track chosen by the Claude fallback as well. `▷ Run` on the Card then begins the
+  Workflow of that Track ([Tracks](tracks.md#what-approves-the-next-run)).
+- It cannot tell that an Issue is a duplicate or already built, and the research found it right on
+  about 80% of Issues, sending the rest to a bigger Track, so read its Track before you Dispatch it.
 
 ## trivial.yaml
 

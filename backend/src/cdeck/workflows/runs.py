@@ -9,7 +9,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -22,8 +22,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
+from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import default_model, track_workflow
+from cdeck.board import backends, default_model, track_workflow
+from cdeck.board.backends import backend_names
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project, require_repo
@@ -47,6 +49,7 @@ from cdeck.workflows import (
     cancelling,
     checks,
     files,
+    local_steps,
     occupancy,
     plan_hold,
     records,
@@ -54,6 +57,7 @@ from cdeck.workflows import (
     triggers,
 )
 from cdeck.workflows.models import (
+    ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,
     Attempt,
     Run,
@@ -119,6 +123,9 @@ FAILURE_TEXT = {
     ),
     "checks_unavailable": "Branches, tags and Agent configuration could not be checked.",
     "read_path_refused": "A Grant of the step names a path that no step may read.",
+    "backend_not_set": "The Backend the step names is not in the settings any more.",
+    "backend_not_answering": "The Backend did not answer.",
+    "prompt_too_long": "The prompt does not fit the Backend's context, with room for the answer.",
 }
 
 
@@ -303,7 +310,9 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     """
     if run.state != "asking":
         return None
-    query = select(Step).where(Step.run_id == run.id, Step.type == "agent", Step.state == "waiting")
+    query = select(Step).where(
+        Step.run_id == run.id, col(Step.type).in_(ATTEMPT_STEP_TYPES), Step.state == "waiting"
+    )
     step = db.exec(query).first()
     if step is None:
         return None
@@ -350,6 +359,7 @@ class Runs:
         plan_hold_percent: int | None = None,
         *,
         read_paths: ReadPathPolicy,
+        local_adapter: LocalModelStepAdapter | None = None,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
@@ -359,9 +369,11 @@ class Runs:
         no Task has a Session. `plan_hold_percent` holds a step while a Plan limit is at or above it
         (ADR-0017); None holds nothing. `read_paths` is what the read paths of a Grant are held to,
         when its file is read and again when a step is about to start (ADR-0013).
+        `local_adapter` is the one a Model step on a local Backend is run by (ADR-0028).
         """
         self._engine = engine
         self._adapter = adapter
+        self._local_adapter = local_adapter or LocalModelStepAdapter()
         self._git = git
         self._changed = changed
         self._steer_lock = threading.Lock()
@@ -459,6 +471,9 @@ class Runs:
             **track_workflow.run_fields(task),
         )
         db.add(run)
+        if task.track_awaits_dispatch:  # your Dispatch is what the Task was waiting for
+            task.track_awaits_dispatch = False
+            db.add(task)
         try:
             db.flush()
         except IntegrityError as error:  # an unfinished Run another request began meanwhile
@@ -521,7 +536,9 @@ class Runs:
         """Forget a gain that can't begin a Run, leaving a note on the Task's Card if it has one."""
         code, message = problem
         if task is not None:
-            workflow = files.read(firing.workflow_id, project_names(db), self._read_paths)
+            workflow = files.read(
+                firing.workflow_id, project_names(db), backend_names(db), self._read_paths
+            )
             db.add(
                 TriggerNote(
                     task_id=task.id,
@@ -581,6 +598,9 @@ class Runs:
                 **track_workflow.run_fields(task),
             )
             db.add(run)
+            if task.track_awaits_dispatch:  # a Trigger you began is your Approval
+                task.track_awaits_dispatch = False
+                db.add(task)
             db.delete(firing)
             try:
                 db.flush()
@@ -604,7 +624,7 @@ class Runs:
 
     def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
         project = get_project(db, task.project_id)
-        workflow = files.read(workflow_id, project_names(db), self._read_paths)
+        workflow = files.read(workflow_id, project_names(db), backend_names(db), self._read_paths)
         if workflow is None or not workflow.names_project(project.name):
             raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
         reason = unusable_reason(workflow, task, project)
@@ -714,6 +734,7 @@ class Runs:
             run.issue_comments = issue.as_comments()
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.output = step.ref_changes = None
+        step.fallback_note = None  # a Retry starts on the Step's own Backend
         run.state, run.finished_at = "running", None
         try:
             db.flush()
@@ -722,7 +743,7 @@ class Runs:
             raise _already_has_a_run() from error
         definition = _definition(run, step.key)
         self._forget_notifications()
-        if step.type == "agent":
+        if step.type in ATTEMPT_STEP_TYPES:
             self._launch(
                 db,
                 run,
@@ -955,11 +976,13 @@ class Runs:
         return db.exec(query).first() is not None
 
     def _waiting_step(self, db: Session, run: Run) -> Step | None:
-        """The Agent step a Queued Run waits to start, if there is one."""
+        """The Agent step or Model step a Queued Run waits to start, if there is one."""
         if run.state != "queued":
             return None
         query = select(Step).where(
-            Step.run_id == run.id, Step.type == "agent", Step.state == "running"
+            Step.run_id == run.id,
+            col(Step.type).in_(ATTEMPT_STEP_TYPES),
+            Step.state == "running",
         )
         return db.exec(query).first()
 
@@ -976,22 +999,23 @@ class Runs:
             db.rollback()
 
     def _start_waiting(self, db: Session, run: Run, step: Step) -> bool:
-        """Start the Attempt the Agent step waits to start, as soon as nothing holds it up: its
-        Task has no Session, there is room under the cap that no older Queued Run could use and a
-        step that changes files has its Task's Worktree, which is made now if it has none.
+        """Start the Attempt that the Agent step or Model step waits to start, as soon as nothing
+        holds it up: its Task has no Session, there is room under the cap that no older Queued
+        Run could use and a step that changes files has its Task's Worktree, which is made now if
+        it has none.
         Whether anything changed.
         """
         assert run.id is not None and step.id is not None
         run_id, step_id, task_id = run.id, step.id, run.task_id
-        definition = _definition(run, step.key)
+        definition = local_steps.carried_out_by(_definition(run, step.key), step)
         failure: tuple[str, str] | None = None
         task = get_task(db, task_id)
         project = get_project(db, task.project_id)
         if (
-            definition.get("changes_files", True)
+            _changes_files(definition)
             and project.parallel_sessions
             and needs_new_worktree(project, task)
-            and self._waits_for(db, run, task) is None
+            and self._waits_for(db, run, task, definition) is None
         ):
             try:
                 self._make_worktree(db, task, run)
@@ -1058,7 +1082,7 @@ class Runs:
             or run.issue_number is None
             or step.position != 0
             or self._github is None
-            or self._waits_for(db, run, task) is not None
+            or self._waits_for(db, run, task, step_definition(run, step)) is not None
             or self._attempts_of(db, step.id) != []
         ):
             return None
@@ -1167,14 +1191,14 @@ class Runs:
             self._making_worktrees.discard(project_id)
 
     def _waits_for(
-        self, db: Session, run: Run, task: Task, *, continuing: bool = False
+        self, db: Session, run: Run, task: Task, definition: dict[str, Any], *, continuing=False
     ) -> tuple[WaitingFor, str | None] | None:
-        """What the Run's Agent step waits for before it takes a place under the cap, as
+        """What the Run's step (an Agent step or a Model step) waits for before it takes a place, as
         `_held_up_by` gives it; None if it may take one now. A free place that an older Queued Run
         could use is that Run's, so this one waits for the cap too, unless it is `continuing`
-        straight on from its last Agent step.
+        straight on from its last step.
         """
-        waiting = self._held_up_by(db, run, task)
+        waiting = self._held_up_by(db, run, task, definition)
         if waiting is None and not continuing and self._older_run_could_start(db, run):
             return "cap", None
         return waiting
@@ -1190,9 +1214,14 @@ class Runs:
         if step is None:
             return False
         task = get_task(db, run.task_id)
-        if self._held_up_by(db, run, task) is not None:
+        if (
+            self._held_up_by(
+                db, run, task, local_steps.carried_out_by(_definition(run, step.key), step)
+            )
+            is not None
+        ):
             return False
-        if not _definition(run, step.key).get("changes_files", True):
+        if not _changes_files(_definition(run, step.key)):
             return True
         project = get_project(db, task.project_id)
         if not project.parallel_sessions:
@@ -1206,20 +1235,26 @@ class Runs:
         )
 
     def _held_up_by(
-        self, db: Session, run: Run, task: Task
+        self, db: Session, run: Run, task: Task, definition: dict[str, Any]
     ) -> tuple[WaitingFor, str | None] | None:
-        """What an Agent step of the Run waits for, `blocker` (the Child Run it builds on has not
-        Completed), `stopping`, `cap`, `session` or `plan_limit`, and for the last when the limit
-        resets (UTC text); None if nothing holds it. A Run held up by its blocker takes no place
-        and holds up no other.
+        """What an Agent step or Model step of the Run waits for, `blocker` (the Child Run it
+        builds on has not Completed), `stopping`, `cap`, `session` or `plan_limit`, and for the
+        last when the limit resets (UTC text); None if nothing holds it. A Run held up by its
+        blocker takes no place and holds up no other. A Model step on a local Backend is held by
+        the cap on local Attempts, not the Agent step cap, and never by the Plan limits
+        (ADR-0028).
         """
+        local = local_steps.names_backend(definition)
         if run.blocked_by_run_id is not None:
             blocker = db.get(Run, run.blocked_by_run_id)
             if blocker is None or blocker.state != "completed":
                 return "blocker", None
         if occupancy.has_stopping_step(db, task.id):  # first: the cap may well have room
             return "stopping", None
-        if occupancy.running_step_count(db) >= self._agent_step_limit:
+        if local:
+            if occupancy.running_step_count(db, local=True) >= backends.get_local_cap(db):
+                return "cap", None
+        elif occupancy.running_step_count(db) >= self._agent_step_limit:
             return "cap", None
         if self._session_host is not None:
             try:
@@ -1227,7 +1262,7 @@ class Runs:
                     return "session", None
             except UpstreamFailure:  # it can't be told that there is none
                 return "session", None
-        if self._plan_hold_percent is not None:
+        if self._plan_hold_percent is not None and not local:
             readings = plan_hold.current_readings(db, self._session_host)
             if (reading := plan_hold.holding(readings, self._plan_hold_percent)) is not None:
                 return "plan_limit", reading.resets_at.isoformat()
@@ -1243,7 +1278,7 @@ class Runs:
 
     def _begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
         """Reach the Run's next Step, or complete it if there is none. `continuing` says that an
-        Agent step has just succeeded and the Run goes straight on by itself, so the next one it
+        step has just succeeded and the Run goes straight on by itself, so the next one it
         reaches may take the free place ahead of older Queued Runs.
         """
         assert run.id is not None
@@ -1316,7 +1351,7 @@ class Runs:
         if problem is None:
             run.end_commit = tip
             return True
-        agents = [s for s in steps if s.type == "agent" and s.state == "succeeded"]
+        agents = [s for s in steps if s.type in ATTEMPT_STEP_TYPES and s.state == "succeeded"]
         self._fail_step(run, (agents or steps)[-1], *problem)
         return False
 
@@ -1333,17 +1368,18 @@ class Runs:
         *,
         continuing: bool = False,
     ) -> None:
-        """Begin Attempt `number` of an Agent step, in a conversation of its own, under its
-        limits as the Workflow gives them with `limits` raised or set over them.
+        """Begin Attempt `number` of an Agent step or Model step, in a conversation of its own,
+        under its limits as the Workflow gives them with `limits` raised or set over them.
         """
         assert run.id is not None and step.id is not None
+        definition = local_steps.carried_out_by(definition, step)
         project = get_project(db, task.project_id)
-        changes_files = definition.get("changes_files", True)
+        changes_files = _changes_files(definition)
         if changes_files and not project.parallel_sessions:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
             return
-        waiting = self._waits_for(db, run, task, continuing=continuing)
+        waiting = self._waits_for(db, run, task, definition, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):
             waiting = ("worktree", None)
         if waiting is not None:
@@ -1369,10 +1405,17 @@ class Runs:
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
+        except _BackendNotSet as error:
+            self._fail_step(run, step, "backend_not_set", str(error))
+            return
         except RuleViolation as error:  # the Task's Worktree can't be used
             self._fail_step(run, step, "worktree_failed", error.message)
             return
+        if local_steps.awaits_fallback(step):
+            request["model"] = local_steps.fallback_model(run, definition)
         request["limits"] = {**request["limits"], **limits}
+        if local_steps.request_is_local(request):  # which has no spend or turns to limit
+            request["limits"] = {**request["limits"], "usd": None, "turns": None}
         before: tuple[dict[str, str], dict[str, str]] | None = None
         if changes_files:
             try:
@@ -1386,14 +1429,23 @@ class Runs:
             number=number,
             conversation_id=request["conversation_id"],
             directory=str(directory),
+            backend=(request.get("backend") or {}).get("name"),
+            model=request["model"],
+            note=step.fallback_note,
             limits=request["limits"],
             refs_before=before[0] if before else None,
             configuration_before=before[1] if before else None,
         )
         db.add(attempt)
+        step.fallback_note = None  # the Attempt has it now
         try:
             records.write_request(directory, request)
-            attempt.supervisor_pid = records.start_supervisor(directory, self._adapter.module_path)
+            adapter_path = (
+                self._local_adapter.module_path
+                if local_steps.ran_locally(attempt)
+                else self._adapter.module_path
+            )
+            attempt.supervisor_pid = records.start_supervisor(directory, adapter_path)
         except OSError as error:
             attempt.state, attempt.reason = "failed", "error_result"
             attempt.finished_at = utcnow()
@@ -1406,34 +1458,44 @@ class Runs:
         """
         change = track_change(_definition(run, step.key).get("track"), step.output)
         if change is not None:
-            self._change_track(db, run, change)
+            # A Step that had an Attempt on a local Backend only proposes: a Claude Attempt that
+            # fell back after it does not pass Approval on either.
+            assert step.id is not None
+            local = local_steps.any_ran_locally(self._attempts_of(db, step.id))
+            self._change_track(db, run, change, local=local)
         else:
             self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
-    def _change_track(self, db: Session, run: Run, change: tuple[Track, str]) -> None:
+    def _change_track(
+        self, db: Session, run: Run, change: tuple[Track, str], *, local: bool = False
+    ) -> None:
         """Apply the Track change that the output of the Step the Run is at named (ADR-0026). A
         move up, and any change that would begin a Run from a Run whose Approval was carried over,
         holds the Run At a Gate that cdeck adds; any other change ends the Run Completed at once,
         with every later Step Skipped, and begins the Project's pick for the new Track as a new Run
-        on the ending Run's Approval.
+        on the ending Run's Approval. Where a Step had an Attempt on a local Backend (`local`), the
+        Track is set but the Approval does not pass on and no Run begins (ADR-0028); a move up
+        still waits At the Gate, whose `go` is your own Approval.
         """
         track, reason = change
         task = get_task(db, run.task_id)
         before = task.track
-        if track != before and track != "human" and self._needs_go(run, before, track):
+        if track != before and track != "human" and self._needs_go(run, before, track, local):
             self._wait_for_go(db, run, task, track, reason)
             return
         run.track_to, run.track_to_reason = track, reason
         self._end_run_at_step(db, run)
         if track != before:
-            self._set_track(db, run, task, track, reason)
+            self._set_track(db, run, task, track, reason, local=local)
 
     @staticmethod
-    def _needs_go(run: Run, before: Track | None, track: Track) -> bool:
+    def _needs_go(run: Run, before: Track | None, track: Track, local: bool = False) -> bool:
         """Whether the change needs the user's go: a move up, or a Run begun by an Approval that
         was carried over (it has none of its own) that would begin another Run.
         """
         carried = run.carried_from_run_id is not None and run.approved_by_gate is None
+        if local:
+            carried = False  # nothing begins from a local Track, so there is no Approval to guard
         return _moves_up(before, track) or carried
 
     def _end_run_at_step(self, db: Session, run: Run) -> None:
@@ -1466,7 +1528,7 @@ class Runs:
         assert run.id is not None
         project = get_project(db, task.project_id)
         found = track_workflow.resolve(
-            task, project, project_names(db), self._read_paths, track=track
+            task, project, project_names(db), backend_names(db), self._read_paths, track=track
         )
         workflow = found.workflow_name or f"none ({found.refusal_reason})"
         message = (
@@ -1516,22 +1578,34 @@ class Runs:
         track: Track,
         reason: str,
         gate: Step | None = None,
+        local: bool = False,
     ) -> None:
         """Set the Task's Track as the ending Run's change, then begin the Project's pick for it as
         a new Run, approved by the ending Run's Approval, or by the Answer at `gate` where one was
-        given.
+        given. Where `local` (a local Backend had an Attempt of the Step) and no Gate was
+        answered, no Run begins: the Task waits for your Dispatch (ADR-0028).
         """
         before = task.track
         source: TrackSource = "triage" if before is None else "escalation"
         task.track, task.track_source, task.track_run_id = track, source, run.id
         task.track_reason, task.updated_at = reason, utcnow()
+        task.track_awaits_dispatch = False
         db.add(task)
         if track == "human":
             self._notify("notify", run, "The Task moved to the human Track.")
             return
+        if local and gate is None:
+            task.track_awaits_dispatch = True
+            run.track_note = (
+                f"The {track} Track came from a local Backend, so its Approval did not pass on. "
+                "It is waiting for you to Dispatch the Track's Workflow (▷ Run)."
+            )
+            return
         db.flush()  # the ending Run is Completed before the next begins
         project = get_project(db, task.project_id)
-        found = track_workflow.resolve(task, project, project_names(db), self._read_paths)
+        found = track_workflow.resolve(
+            task, project, project_names(db), backend_names(db), self._read_paths
+        )
         if found.workflow_id is None:
             return  # the Card shows why
         workflow = self._read_workflow(db, task, found.workflow_id)
@@ -1677,9 +1751,10 @@ class Runs:
             + rendering.rounds_text(rounds)
             + rendering.steering_text(steering)
         )
-        skill = step.get("skill")
+        skill = step.get("skill")  # a Model step has none
         if skill:
             prompt = self._adapter.skill_invocation(skill) + prompt
+        backend = self._backend(db, step)
         return {
             "format": 1,
             "conversation_id": self._adapter.new_conversation_id(),
@@ -1688,12 +1763,28 @@ class Runs:
             # Where a Session of the Task would run: its Worktree, which a step that changes
             # files always has (see `_launch`).
             "directory": session_directory(self._git, project, task, None),
-            "changes_files": step.get("changes_files", True),
+            "changes_files": _changes_files(step),
             "grants": merged_grants(run.workflow, step.get("grants", [])),
             "output_schema": step.get("output"),
             "limits": {**DEFAULT_LIMITS, **step.get("limits", {})},
-            "model": self._model(db, run, step),
+            # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
+            "model": backend.model if backend else self._model(db, run, step),
+            "backend": asdict(backend) if backend else None,
+            "no_tools": step["type"] == "model",
         }
+
+    @staticmethod
+    def _backend(db: Session, step: dict[str, Any]) -> backends.Backend | None:
+        """The local Backend a Model step names, as set now; None for a step on Claude. Raises
+        _BackendNotSet if it has been removed since the Workflow file was checked.
+        """
+        name = step.get("backend")
+        if name is None:
+            return None
+        found = next((b for b in backends.list_backends(db) if b.name == name), None)
+        if found is None:
+            raise _BackendNotSet(f"There is no Backend {name!r} in the settings.")
+        return found
 
     @staticmethod
     def _model(db: Session, run: Run, step: dict[str, Any]) -> str | None:
@@ -1720,6 +1811,8 @@ class Runs:
             definition = _definition(run, step.key)
             if (problem := schema_problem(definition.get("output"), output)) is not None:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
+                if self._fall_back(db, run, step, attempt, problem):
+                    return
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
                 return
             step.output = output
@@ -1764,7 +1857,29 @@ class Runs:
             message = outcome.get("message")
             if result == "stopped_by_plan_limit" and attempt.reset:
                 message = f"It resets at {attempt.reset}."
+            if self._fall_back(db, run, step, attempt, message):
+                return
             self._fail_step(run, step, reason, _joined(message, note))
+
+    def _fall_back(
+        self, db: Session, run: Run, step: Step, attempt: Attempt, message: str | None
+    ) -> bool:
+        """Follow a local Attempt that failed for one of `local_steps.FALLBACK_REASONS` with one
+        Attempt of the same Step on Claude, with a note on why, as the Queue and the caps allow
+        (ADR-0028).
+        Whether it was begun. An Attempt on Claude, and so a failed fallback, is never followed.
+        """
+        if not local_steps.is_followed_by_fallback(attempt):
+            return False
+        assert attempt.reason is not None
+        why = " ".join(part for part in (FAILURE_TEXT.get(attempt.reason), message) if part)
+        step.fallback_note = local_steps.fallback_note(attempt, why)
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+        )
+        task = get_task(db, run.task_id)
+        self._launch(db, run, task, step, _definition(run, step.key), steps, attempt.number + 1, {})
+        return True
 
     # --- the checks after a step that changes files (ADR-0013) ---------------------------
 
@@ -1780,7 +1895,7 @@ class Runs:
         """What changed since the Attempt began, or None if it was not one that is checked: a step
         that may not change files, or an Attempt made before the checks were.
         """
-        if not _definition(run, step.key).get("changes_files", True):
+        if not _changes_files(_definition(run, step.key)):
             return None
         if attempt.refs_before is None or attempt.configuration_before is None:
             return None
@@ -2114,7 +2229,7 @@ class Runs:
         task = get_task(db, run.task_id)
         project = get_project(db, task.project_id)
         name = definition["workflow"]
-        workflow = files.read(name, project_names(db), self._read_paths)
+        workflow = files.read(name, project_names(db), backend_names(db), self._read_paths)
         if workflow is None:
             raise _BadDelegation("child_workflow_unusable", f"There is no Workflow {name!r}.")
         if workflow.error is not None:
@@ -2361,10 +2476,14 @@ _ENDED_RUN_STATES = ("completed", "cancelled")
 
 
 def _summary_of(db: Session, run: Run) -> str | None:
-    """The `summary` the last Agent step of the Run gave, or None where it gave none."""
+    """The `summary` the last Agent step or Model step of the Run gave, or None if none."""
     query = (
         select(Step)
-        .where(Step.run_id == run.id, Step.type == "agent", Step.state == "succeeded")
+        .where(
+            Step.run_id == run.id,
+            col(Step.type).in_(ATTEMPT_STEP_TYPES),
+            Step.state == "succeeded",
+        )
         .order_by(col(Step.position).desc())
     )
     step = db.exec(query).first()
@@ -2373,6 +2492,10 @@ def _summary_of(db: Session, run: Run) -> str | None:
 
 
 class _LabelMissing(Exception):
+    pass
+
+
+class _BackendNotSet(Exception):
     pass
 
 
@@ -2561,6 +2684,13 @@ def _sub_issue_body(text: str, run_id: int | None, parent: int, marker: str) -> 
 
 def _forget_cancels(db: SASession) -> None:
     db.info.pop(cancelling.NOTIFY_KEY, None)
+
+
+def _changes_files(definition: dict[str, Any]) -> bool:
+    """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
+    which has no tools, never does.
+    """
+    return definition["type"] == "agent" and definition.get("changes_files", True)
 
 
 def _definition(run: Run, key: str) -> dict[str, Any]:

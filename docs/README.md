@@ -25,7 +25,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 ## Workflows
 
 - [Using Workflows](workflows/using.md): Dispatch, the Run drawer, Gates, Asking, the Workflows page, Triggers and Plan limits.
-- [Example Workflows](workflows/README.md)
+- [Example Workflows](workflows/README.md): one per Track, and a local Triage.
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
 - [Tracks](workflows/tracks.md): how much process a Task gets, and which Workflow each Project runs for it.
 - [Breaking down big Issues](workflows/breakdown.md): from an Issue to a stack of branches, through a spec, Sub-issues and Child Runs.
@@ -35,3 +35,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Glossary](../GLOSSARY.md): the project's terms.
 - [Architecture decision records](adr/)
 - [Agent conventions](agents/): the issue tracker, triage labels and domain docs.
+
+## Research
+
+- [Local models for triage](research/local-triage.md): whether a model in Ollama on the dev server can set a Track (#384).

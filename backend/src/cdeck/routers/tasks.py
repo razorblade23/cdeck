@@ -57,6 +57,7 @@ class TaskRead(BaseModel):
     track_source: TrackSource | None  # None while untriaged
     track_run_id: int | None  # the Run that set it, when one did
     track_reason: str | None
+    track_awaits_dispatch: bool = False  # a local Backend chose it; waiting for your ▷ Run
     has_unfinished_run: bool = (
         False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
     )

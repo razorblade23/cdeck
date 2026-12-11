@@ -3,7 +3,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from cdeck.board import task_lookup, workflow_listing
+from cdeck.board import backends, task_lookup, workflow_listing
 from cdeck.routers.deps import ReadPathsDep, SessionDep
 from cdeck.workflows import files, triggers
 
@@ -59,7 +59,7 @@ def list_all_workflows(session: SessionDep, read_paths: ReadPathsDep):
     its error.
     """
     names = workflow_listing.project_names(session)
-    found = files.read_all(names, read_paths)
+    found = files.read_all(names, backends.backend_names(session), read_paths)
     trigger_states = triggers.states_across_projects(found, names)
     return [
         WorkflowOverviewRead(

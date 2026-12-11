@@ -12,12 +12,19 @@ export function trackLabel(task: Pick<Task, 'track'>): string {
 
 /** Where the Track came from, with the reason; null for a Task without a Track. */
 export function trackSourceText(
-  task: Pick<Task, 'track' | 'track_source' | 'track_reason' | 'track_run_id'>,
+  task: Pick<
+    Task,
+    'track' | 'track_source' | 'track_reason' | 'track_run_id' | 'track_awaits_dispatch'
+  >,
 ): string | null {
   if (task.track === null || task.track_source === null) return null
   const who =
     task.track_source === 'override' ? 'you' : `${task.track_source} in Run #${task.track_run_id}`
-  return task.track_reason ? `Set by ${who}: ${task.track_reason}` : `Set by ${who}`
+  const set = task.track_reason ? `Set by ${who}: ${task.track_reason}` : `Set by ${who}`
+  // A local Backend's Track starts no Run (ADR-0028): the Card says it is waiting on you.
+  return task.track_awaits_dispatch
+    ? `${set}. Chosen by a local Backend, so it is waiting for your Dispatch (▷ Run)`
+    : set
 }
 
 /** Whether the Track can be overridden: not while the Task has an unfinished Run. */

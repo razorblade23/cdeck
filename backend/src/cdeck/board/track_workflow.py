@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session
 
-from cdeck.board import workflow_listing
+from cdeck.board import backends, workflow_listing
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task, Track, pick_label
 from cdeck.workflows import files
@@ -43,6 +43,7 @@ def resolve(
     task: Task,
     project: Project,
     names: set[str],
+    backend_names: set[str],
     read_paths: ReadPathPolicy,
     cache: dict[str, files.WorkflowFile | None] | None = None,
     track: Track | None = None,
@@ -68,7 +69,7 @@ def resolve(
     if cache is not None and pick in cache:
         workflow = cache[pick]
     else:
-        workflow = files.read(pick, names, read_paths)
+        workflow = files.read(pick, names, backend_names, read_paths)
         if cache is not None:
             cache[pick] = workflow
     if workflow is None or not workflow.names_project(project.name):
@@ -89,4 +90,10 @@ def resolve(
 def read_for(session: Session, task: Task, read_paths: ReadPathPolicy) -> TrackPick:
     project = session.get(Project, task.project_id)
     assert project is not None
-    return resolve(task, project, workflow_listing.project_names(session), read_paths)
+    return resolve(
+        task,
+        project,
+        workflow_listing.project_names(session),
+        backends.backend_names(session),
+        read_paths,
+    )

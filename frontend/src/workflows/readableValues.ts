@@ -31,7 +31,7 @@ function made(step: Mapping): ReadableValue[] {
       { step: id, field: 'note', choices: null },
     ]
   }
-  if (step.type !== 'agent') return []
+  if (step.type !== 'agent' && step.type !== 'model') return []
   const output = mapping(step.output)
   const required = list(output.required)
   return Object.entries(mapping(output.properties)).map(([field, schema]) => ({
@@ -60,7 +60,7 @@ export function readableValues(text: string, path: Path): ReadableValue[] {
   for (let depth = 1; depth < path.length; ) {
     const index = path[depth] as number
     for (const step of steps.slice(0, index).map(mapping)) {
-      if (step.type === 'agent' || step.type === 'gate') known.set(String(step.id), made(step))
+      if (step.type === 'agent' || step.type === 'model' || step.type === 'gate') known.set(String(step.id), made(step))
     }
     const step = mapping(steps[index])
     const otherwise = path[depth + 1] === 'otherwise'

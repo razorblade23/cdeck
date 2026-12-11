@@ -67,6 +67,7 @@ begins it.
 | up, such as `trivial` → `small` | **yes**, one cdeck adds | your `go` at that Gate |
 | → `human` | no | no Run begins; you are notified (the Notification names the Task only; the Agent's reason is in the Run drawer) |
 | → the Track it already has | no | no Run begins |
+| any change by a Step that had an Attempt on a local Backend, unless it moves up | no | no Run begins; you Dispatch it (see below) |
 
 The Gate for moving up is not in any file, so no Workflow can leave it out. It shows the old Track,
 the new one, the reason and the Workflow that would run. It appears in the Run drawer's dock like
@@ -74,6 +75,14 @@ any Gate, notifies, counts in `◆ n` and is listed among Runs At a Gate, and on
 cdeck. `go` changes the Track, Completes the Run and begins the follow-on Run, which records your
 `go` as its Approval. `no` leaves the Track as it was and Completes the Run, with a note. The reason
 is text from an Agent and is shown as such.
+
+**A Track chosen on a local Backend waits for you** (ADR-0028, an exception to ADR-0026). Where a
+Step had an Attempt on a local Backend, including one that failed and was followed by a Claude
+Attempt, the Task gets the Track and its reason, but the Run's Approval does not pass on and no
+follow-on Run begins. The Run's note and the Card say the Track came from a local Backend and is
+waiting for your Dispatch (`▷ Run`), which then works as for any Track and ends the waiting, as does
+overriding the Track. A move up still needs the Gate cdeck adds, and your `go` there is your own
+Approval.
 
 An Approval carries over **once**. Your `go` is an Approval of its own, so a Run it began may carry
 it over once more. A Run begun by a carried-over Approval needs the Gate for any

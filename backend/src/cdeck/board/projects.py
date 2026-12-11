@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
+from cdeck.board import backends
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import PICK_KEYS, Project, Task, pick_label, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
@@ -216,10 +217,11 @@ def check_picks(
     """
     project = get_project(session, project_id)
     names = project_names(session)
+    backend_names = backends.backend_names(session)
     for key, workflow_id in picks.items():
         if workflow_id is None:
             continue
-        workflow = files.read(workflow_id, names, read_paths)
+        workflow = files.read(workflow_id, names, backend_names, read_paths)
         if workflow is None or not workflow.names_project(project.name) or workflow.error:
             raise InvalidInput(
                 "track_pick_invalid",

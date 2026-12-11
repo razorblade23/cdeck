@@ -70,10 +70,11 @@
       "required": ["id", "type"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["agent", "condition", "issue", "notify", "gate", "delegate", "join"] }
+        "type": { "enum": ["agent", "model", "condition", "issue", "notify", "gate", "delegate", "join"] }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
+        { "if": { "properties": { "type": { "const": "model" } } }, "then": { "$ref": "#/$defs/model" } },
         { "if": { "properties": { "type": { "const": "condition" } } }, "then": { "$ref": "#/$defs/condition" } },
         { "if": { "properties": { "type": { "const": "issue" } } }, "then": { "$ref": "#/$defs/issue" } },
         { "if": { "properties": { "type": { "const": "notify" } } }, "then": { "$ref": "#/$defs/notify" } },
@@ -169,6 +170,28 @@
           },
           "description": "When the output names a Track for the Task (ADR-0026). Not allowed in a Workflow that a Delegate step runs."
         }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["output"],
+      "description": "One prompt to Claude with no tools, answered with one structured `output` (ADR-0028). Its only limit is time.",
+      "properties": {
+        "id": true,
+        "type": true,
+        "prompt": { "type": "string" },
+        "output": { "$ref": "#/$defs/agent/properties/output" },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "minutes": { "type": "number", "exclusiveMinimum": 0 } }
+        },
+        "backend": { "$ref": "#/$defs/name", "description": "A Backend set in cdeck's Settings, never an address. Left out, the step runs on Claude." },
+        "model": { "$ref": "#/$defs/agent/properties/model" },
+        "fails_on": { "$ref": "#/$defs/agent/properties/fails_on" },
+        "ask": { "$ref": "#/$defs/agent/properties/ask" },
+        "track": { "$ref": "#/$defs/agent/properties/track" }
       }
     },
     "condition": {

@@ -69,6 +69,7 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
     'fails_on',
     'ask',
   ],
+  model: ['prompt', 'output', 'limits', 'backend', 'model', 'fails_on', 'ask'],
   condition: ['value', 'cases'],
   notify: ['message'],
   gate: ['message', 'answers'],

@@ -149,6 +149,7 @@ export function formatDuration(milliseconds: number | null): string {
 }
 
 type AttemptSource = {
+  backend?: string | null
   cost_usd: number | null
   turns: number | null
   duration_ms: number | null
@@ -173,8 +174,9 @@ export function attemptFigures(attempt: AttemptSource): {
   const turns = attempt.turns ?? 0
   return {
     time: of(formatDuration(attempt.duration_ms), typeof minutes === 'number' ? `${minutes} min` : null),
-    spend:
-      attempt.cost_usd === null
+    spend: attempt.backend
+      ? 'none (local)'
+      : attempt.cost_usd === null
         ? of('unknown', typeof maxUsd === 'number' ? usd(maxUsd) : null)
         : `${of(usd(attempt.cost_usd), typeof maxUsd === 'number' ? usd(maxUsd) : null)} (estimate)`,
     turns:
@@ -185,16 +187,21 @@ export function attemptFigures(attempt: AttemptSource): {
   }
 }
 
-type CostedStep = { attempts: { cost_usd: number | null; state: string }[] }
+type CostedStep = {
+  attempts: { cost_usd: number | null; state: string; backend?: string | null }[]
+}
 
 /**
  * The estimated cost of a Run over every Attempt of its Steps; null where there are none. Where
  * some cost isn't known the sum is only a minimum, and says why: an Attempt is still running, so
- * its cost isn't due yet, or it ended without one being reported.
+ * its cost isn't due yet, or it ended without one being reported. An Attempt on a local Backend
+ * costs none, which is not unknown.
  */
 export function totalCost(steps: CostedStep[]): string | null {
-  const attempts = steps.flatMap((step) => step.attempts)
-  if (attempts.length === 0) return null
+  const all = steps.flatMap((step) => step.attempts)
+  if (all.length === 0) return null
+  const attempts = all.filter((a) => !a.backend)
+  if (attempts.length === 0) return 'Total cost none (local)'
   const known = attempts.flatMap((a) => (a.cost_usd === null ? [] : [a.cost_usd]))
   if (known.length === 0) return 'Total cost unknown'
   const sum = `${usd(known.reduce((total, cost) => total + cost, 0))} (estimate)`

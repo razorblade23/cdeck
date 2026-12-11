@@ -19,6 +19,7 @@ function reshaped(text: string, edit: Edit, open: Path | null): Reshaped {
 /** The fields a new Step is written with, all empty. An Agent or Issue step needs none. */
 const EMPTY_FIELDS: Record<StepKind, Record<string, Value>> = {
   agent: {},
+  model: {},
   condition: { value: '', cases: {}, otherwise: [] },
   issue: {},
   notify: { message: '' },

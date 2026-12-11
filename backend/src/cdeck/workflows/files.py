@@ -87,6 +87,8 @@ class WorkflowFile:
     # What the Workflow needs of the Task it runs on, which only a valid file can say.
     uses_issue: bool = False
     changes_files: bool = False
+    # The Backends its Model steps name, in order of first use; none where all run on Claude.
+    backends: tuple[str, ...] = ()
     # The label of the file's Trigger, if it has one, and whether it is switched on (ADR-0018).
     trigger_label: str | None = None
     trigger_enabled: bool = True
@@ -109,10 +111,12 @@ def schema() -> dict[str, Any]:
     return json.loads((Path(__file__).parent / "schema.json").read_text())
 
 
-def read_all(project_names: Collection[str], read_paths: ReadPathPolicy) -> list[WorkflowFile]:
+def read_all(
+    project_names: Collection[str], backend_names: Collection[str], read_paths: ReadPathPolicy
+) -> list[WorkflowFile]:
     """Every Workflow file, in order of file name, read now."""
     ordered = sorted(listed_paths().values(), key=lambda p: p.name)
-    return [read_path(p, project_names, read_paths) for p in ordered]
+    return [read_path(p, project_names, backend_names, read_paths) for p in ordered]
 
 
 def listed_paths() -> dict[str, Path]:
@@ -131,7 +135,10 @@ def listed_paths() -> dict[str, Path]:
 
 
 def read(
-    file_id: str, project_names: Collection[str], read_paths: ReadPathPolicy
+    file_id: str,
+    project_names: Collection[str],
+    backend_names: Collection[str],
+    read_paths: ReadPathPolicy,
 ) -> WorkflowFile | None:
     """The Workflow file with this id, read now, or None where there is none."""
     if not _ID.fullmatch(file_id):
@@ -139,19 +146,22 @@ def read(
     for extension in EXTENSIONS:
         path = workflows_directory() / f"{file_id}{extension}"
         if path.is_file():
-            return read_path(path, project_names, read_paths)
+            return read_path(path, project_names, backend_names, read_paths)
     return None
 
 
 def read_path(
-    path: Path, project_names: Collection[str], read_paths: ReadPathPolicy
+    path: Path,
+    project_names: Collection[str],
+    backend_names: Collection[str],
+    read_paths: ReadPathPolicy,
 ) -> WorkflowFile:
     file_id = path.stem
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return _invalid(file_id, None, name_problem_of(file_id) or _unreadable(_first_line(error)))
-    return check(file_id, text, project_names, read_paths)
+    return check(file_id, text, project_names, backend_names, read_paths)
 
 
 def compose(text: str) -> yaml.Node | None:
@@ -160,7 +170,11 @@ def compose(text: str) -> yaml.Node | None:
 
 
 def check(
-    file_id: str, text: str, project_names: Collection[str], read_paths: ReadPathPolicy
+    file_id: str,
+    text: str,
+    project_names: Collection[str],
+    backend_names: Collection[str],
+    read_paths: ReadPathPolicy,
 ) -> WorkflowFile:
     """What the file with this id would be if it held this text, whose newlines are `\\n`."""
     # Told before anything wrong with the content, as a renaming is needed whatever it holds.
@@ -175,7 +189,7 @@ def check(
     if name_problem:
         return _invalid(file_id, document, name_problem)
     if problem := _schema_problem(document) or _meaning_problem(
-        file_id, document, project_names, read_paths
+        file_id, document, project_names, backend_names, read_paths
     ):
         return _invalid(file_id, document, problem.message, _locate(document, problem.path))
     return WorkflowFile(
@@ -186,6 +200,7 @@ def check(
         error=None,
         uses_issue=_uses_issue(document["steps"]),
         changes_files=_changes_files(document["steps"]),
+        backends=_backends(document["steps"]),
         trigger_label=document.get("trigger", {}).get("label"),
         trigger_enabled=document.get("trigger", {}).get("enabled", True),
         document=document,
@@ -313,7 +328,11 @@ def _where(path: Iterator | Any) -> str:
 
 
 def _meaning_problem(
-    file_id: str, document: dict, project_names: Collection[str], read_paths: ReadPathPolicy
+    file_id: str,
+    document: dict,
+    project_names: Collection[str],
+    backend_names: Collection[str],
+    read_paths: ReadPathPolicy,
 ) -> _Problem | None:
     """What is wrong with a file that the schema allows: names that don't resolve, and paths that
     no Step may be given.
@@ -371,12 +390,19 @@ def _meaning_problem(
                 (*path, "output", "required"),
             )
     for path, step in steps:
+        if "backend" in step and step["backend"] not in backend_names:
+            return _Problem(
+                f"Step {step['id']!r}: `backend` names {step['backend']!r}, which is not a Backend"
+                " set in Settings. A Model step that names none runs on Claude.",
+                (*path, "backend"),
+            )
+    for path, step in steps:
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
     for path, step in steps:
         if "track" in step and (problem := _track_problem(step, path)) is not None:
             return problem
-    agents = frozenset(step["id"] for _, step in steps if step["type"] == "agent")
+    agents = frozenset(step["id"] for _, step in steps if step["type"] in ("agent", "model"))
     if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
         return problem
     for path, step in steps:
@@ -440,7 +466,7 @@ def _reference_problem(
             for inside, branch in _branches(step, path):
                 if problem := _reference_problem(branch, inside, known, agents):
                     return problem
-        elif step["type"] == "agent":
+        elif step["type"] in ("agent", "model"):
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
             known[step["id"]] = {"answer": {"enum": step["answers"]}, "note": {}}
@@ -809,6 +835,10 @@ def _uses_issue(steps: list[dict]) -> bool:
         if any(m.group(1).strip() == "issue" for t in texts for m in REFERENCE.finditer(t)):
             return True
     return False
+
+
+def _backends(steps: list[dict]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(s["backend"] for s in walk(steps) if "backend" in s))
 
 
 def _changes_files(steps: list[dict]) -> bool:
