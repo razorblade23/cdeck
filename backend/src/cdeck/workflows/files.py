@@ -415,6 +415,10 @@ def _meaning_problem(
             return problem
         if step["type"] == "join" and (problem := _join_problem(document["steps"], step, path)):
             return problem
+        if step["type"] == "combine" and (
+            problem := _combine_problem(document["steps"], step, path)
+        ):
+            return problem
     return None
 
 
@@ -472,6 +476,8 @@ def _reference_problem(
             known[step["id"]] = {"answer": {"enum": step["answers"]}, "note": {}}
         elif step["type"] == "join":
             known[step["id"]] = {"outcome": {"enum": list(JOIN_OUTCOMES)}, "summaries": {}}
+        elif step["type"] == "combine":
+            known[step["id"]] = {"combined": {}, "left_out": {}, "branch": {}, "tip": {}}
     return None
 
 
@@ -565,6 +571,21 @@ def _join_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None
             f"Step {step['id']!r}: `delegate` names {step['delegate']!r}, which must be a "
             "Delegate step that comes before it.",
             (*path, "delegate"),
+        )
+    return None
+
+
+def _combine_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with a Combine step: it must name a Join step certain to have run before it,
+    so that no Child Run is still committing when it merges.
+    """
+    certain = _certain_before(steps, step["id"], set()) or set()
+    named = next((s for s in walk(steps) if s["id"] == step["join"]), None)
+    if named is None or named["type"] != "join" or named["id"] not in certain:
+        return _Problem(
+            f"Step {step['id']!r}: `join` names {step['join']!r}, which must be a Join step "
+            "that comes before it on every path.",
+            (*path, "join"),
         )
     return None
 

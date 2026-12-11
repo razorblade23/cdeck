@@ -1,10 +1,10 @@
 # Breaking down big Issues
 
-How a Breakdown takes one big Issue to a reviewed stack of branches, with you answering a few questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
+How a Breakdown takes one big Issue to one reviewed, combined branch, with you answering a few questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
 
 ## The idea
 
-A large Issue goes in, already routed here by [Triage](README.md#triageyaml). What comes out is a set of branches that implement it, each tied to its own sub-issue, ready for you to review and open as draft Pull requests. If the spec shows the Issue isn't large after all, the Agent escalates to another Track instead.
+A large Issue goes in, already routed here by [Triage](README.md#triageyaml). What comes out is one branch that holds the work of every sub-issue, ready for you to review and open as one Pull request. Each sub-issue is built on its own branch first, and a Combine step merges them. If the spec shows the Issue isn't large after all, the Agent escalates to another Track instead.
 
 Your attention goes to three places only:
 
@@ -25,7 +25,8 @@ Everything else, including labelling, posting, creating Issues, running the chil
 | Create the sub-issues | Issue with `create:` | Yes |
 | Implement each sub-issue in its own Worktree | Delegate | Yes |
 | Wait for all of them | Join | Yes |
-| Review the whole stack against the spec | Agent, read-only | Yes |
+| Combine the children's branches onto the Parent Task's branch | Combine | Yes |
+| Review the combined branch against the spec | Agent, read-only | Yes |
 | Tell you it's ready | Notify | Yes |
 
 Triage is its own Workflow, `triage.yaml`. Triage routes a small Issue to the `small` Track's Workflow and only an Issue it routes to `large` begins this one.
@@ -98,39 +99,52 @@ steps:
               - id: wait
                 type: join
                 delegate: build
+              - id: combine
+                type: combine
+                join: wait
               - id: review
                 type: agent
                 changes_files: false
                 grants: [python]
                 prompt: |
-                  Review the stack of branches against the spec. Report gaps, not style.
+                  Review the combined branch against the spec. Report gaps, not style.
                   {{ spec.spec }}
                   {{ wait.summaries }}
                 output: { ... verdict: [matches, gaps, escalate], required: [verdict, findings, track, reason] ... }
                 track: { when: { verdict: [escalate] }, value: track, reason: reason }
-              - id: tell-done
-                type: notify
-                message: "{{ task.title }}: the children are {{ wait.outcome }}, review says {{ review.verdict }}. {{ review.findings }}"
+              - id: told
+                type: condition
+                value: wait.outcome
+                cases:
+                  some_cancelled:
+                    - id: tell-left-out
+                      type: notify
+                      message: "... these Sub-issues were cancelled and are not in it:\n{{ combine.left_out }} ..."
+                otherwise:
+                  - id: tell-done
+                    type: notify
+                    message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }}"
             no: []
           otherwise: []
       no: []
     otherwise: []
 ```
 
-Templates have no filters, so the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. `wait.summaries` is the Join's `summaries` (see the [spec](spec.md#joining-adr-0024)).
+A list of Sub-issue entries, as `combine.combined` and `combine.left_out` are, is written one `#<issue number> <title>` to a line. Templates have no filters or `if`, so the Notify message that names the left-out Sub-issues sits behind a Condition on the Join's `outcome`: only a Cancelled child is left out, and `some_cancelled` is how the Join says so. Likewise the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. `wait.summaries` is the Join's `summaries` (see the [spec](spec.md#joining-adr-0024)).
 
 ## What is built, and what is not
 
-All of the stages above are built: one `go` at the plan Gate creates the Sub-issues, runs each in its own Worktree, one child at a time, waits for them, reviews the stack read-only against the spec and notifies you. A Parent Run waiting on its children is At a Join.
+All of the stages above are built: one `go` at the plan Gate creates the Sub-issues, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, and the Notify message names those Sub-issues. The review then reads that one combined branch read-only against the spec, and you open one Pull request for the whole Breakdown. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
 
 Each is its own decision, for later:
 
-- Children with several blockers, which needs merging branches.
+- Children with several blockers. ADR-0029 merges branches, but the creating Issue step still refuses them.
+- Letting an Agent resolve a conflict that fails the Combine step.
 - Running children side by side, which needs lifting ADR-0012's cap of one Agent step.
 - A review step allowed to fix what it finds.
 
 ## Decisions on the open questions
 
-- **The spec stays a Comment only.** It lives as a Comment on the Issue and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch, and each Sub-issue body stands alone, so a Child Run never needs the spec.
-- **One blocker per item for now.** An item names at most one earlier item it builds on. Splits that need a graph wait for merging branches, which needs its own ADR.
+- **The spec stays a Comment only.** It lives as a Comment on the Issue and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch until the Combine step gives it one, and each Sub-issue body stands alone, so a Child Run never needs the spec.
+- **One blocker per item for now.** An item names at most one earlier item it builds on. Splits that need a graph wait for the creating Issue step to accept several blockers.
 - **The Join waits on an Asking child.** The child's own Notification is how you are asked. Only a Failed child holds the Join, and any Cancelled child counts toward `some_cancelled`.

@@ -22,6 +22,7 @@ import {
   STEERING_LIMIT,
   cancelQuestion,
   cardRunLinks,
+  combineView,
   runLinks,
   cancelledNote,
   isUnfinished,
@@ -327,6 +328,17 @@ test('a Failed Run pins the reason, the Step to retry from and its limits', () =
   assert.equal(dock?.stepKey, 'implement')
   assert.equal(dock?.reason, 'The step reached its spend limit.')
   assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '' })
+})
+
+test('a Failed Run whose Combine step conflicted pins the branches and files in its reason', () => {
+  const run = failedRun('combine')
+  const message =
+    'The Child Runs\' branches do not merge: nothing was changed. ' +
+    'Merging cdeck/2-a onto cdeck/1-parent conflicts in: a.txt, b/c.txt.'
+  Object.assign(run.steps[1], { failure_reason: 'combine_conflict', failure_message: message })
+  const dock = failureDock(run)
+  assert.equal(dock?.stepKey, 'implement')
+  assert.equal(dock?.reason, message)
 })
 
 test('a Run that did not fail has no dock, and a Step with no Attempt has no limits to raise', () => {
@@ -871,4 +883,49 @@ test('the drawer reads quickly only while a running Attempt has a Pending messag
   assert.equal(steeringPending(run('running', 'delivered')), false)
   assert.equal(steeringPending(run('running', null)), false)
   assert.equal(steeringPending(run('failed', 'pending')), false)
+})
+
+test('a Combine step shows its branch and the Sub-issues it combined', () => {
+  const step = {
+    type: 'combine',
+    output: {
+      branch: 'cdeck/7-the-big-one',
+      tip: 'abc',
+      combined: [
+        { index: 0, task_id: 2, run_id: 3, issue_number: 12, title: 'First piece' },
+        { index: 1, task_id: 3, run_id: 4, issue_number: 13, title: 'Second piece' },
+      ],
+    },
+  }
+  assert.deepEqual(combineView(step), {
+    branch: 'cdeck/7-the-big-one',
+    combined: ['#12 First piece', '#13 Second piece'],
+    leftOut: [],
+  })
+})
+
+test('a Combine step lists the Cancelled Sub-issues it left out', () => {
+  const step = {
+    type: 'combine',
+    output: {
+      branch: 'cdeck/7-the-big-one',
+      combined: [{ index: 1, task_id: 3, run_id: 4, issue_number: 13, title: 'Second piece' }],
+      left_out: [{ index: 0, task_id: 2, run_id: 3, issue_number: 12, title: 'First piece' }],
+    },
+  }
+  assert.deepEqual(combineView(step)?.leftOut, ['#12 First piece'])
+})
+
+test('only a Combine step with a result has a combined view', () => {
+  assert.equal(combineView({ type: 'join', output: { branch: 'x', combined: [] } }), null)
+  assert.equal(combineView({ type: 'combine', output: null }), null)
+  assert.equal(combineView({ type: 'combine' }), null)
+})
+
+test('a Card shows the Combine step by name while it runs, and only then', () => {
+  assert.equal(cardRunLine({ ...summary('running'), step_key: 'combine' })?.text, 'combine')
+  assert.equal(
+    cardRunLine({ ...summary('completed'), step_key: 'combine' })?.text,
+    'Last Run: Completed',
+  )
 })

@@ -30,6 +30,12 @@ test('a Task that may not be given one gets the action disabled, with the reason
   assert.deepEqual(offer, { kind: 'disabled', reason: 'The Worktree of this Task is gone.' })
 })
 
+test('a Parent Task whose Run is unfinished gets the action disabled', () => {
+  const reason = 'This Task has an unfinished Run: wait for it to end.'
+  const offer = pullRequestOffer(state({ disabled_reason: reason, body: 'Closes #5\nCloses #7' }))
+  assert.deepEqual(offer, { kind: 'disabled', reason })
+})
+
 test('an eligible Task gets the action', () => {
   assert.deepEqual(pullRequestOffer(state()), { kind: 'open' })
 })

@@ -60,3 +60,20 @@ test('a Model step card says where it runs', () => {
     ],
   )
 })
+
+test('Delegate, Join and Combine cards say what they name', () => {
+  assert.deepEqual(
+    facts(`
+  - { id: d, type: delegate, tasks: make, workflow: implement, approved_by: ok }
+  - { id: j, type: join, delegate: d }
+  - { id: c, type: combine, join: j }
+  - { id: e, type: combine }
+`),
+    [
+      ['Delegate step', 'Sub-issues from: make', 'Workflow: implement', 'Approved by: ok'],
+      ['Join step', 'Waits for: d'],
+      ['Combine step', 'Joins: j'],
+      ['Combine step', 'Joins: Not set'],
+    ],
+  )
+})

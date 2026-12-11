@@ -184,8 +184,8 @@ The long path for an Issue too big for one step: a spec, a list of Sub-issues, a
 _Avoid_: Pipeline, decomposition
 
 **Step**:
-One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue or creates Sub-issues of it, a Delegate step begins Child Runs, a Join step waits for them, a Notify step sends a Notification, and a Gate waits for you.
-_Avoid_: Block, node, action
+One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue or creates Sub-issues of it, a Delegate step begins Child Runs, a Join step waits for them, a Combine step gathers their work onto its own Task's branch, a Notify step sends a Notification, and a Gate waits for you.
+_Avoid_: Block, node, action, merge step (merging is what happens to a Pull request)
 
 **Grant**:
 A named block in a Workflow file that widens what the Agent steps naming it may reach. A Step's Grants add up, and none may read a place known to hold credentials, cdeck's own files or a runtime directory.
@@ -245,6 +245,9 @@ _Avoid_: Sub-run, nested run
 
 **Parent Run**:
 A Run that began Child Runs. It stays about its own Task, and waits for them only at a Join step.
+
+**Parent Task**:
+The Task a Parent Run is about. A Combine step gives it a branch that holds its Child Runs' work.
 
 **Follow-on Run**:
 The Run cdeck begins of the Workflow a Project picks for a Task's new Track, when a Run ends by setting or changing that Track. It holds the Issue text of the Run before it, and runs with the model chosen at Dispatch, carried over from the Run before it, if one was chosen.

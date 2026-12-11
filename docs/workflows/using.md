@@ -106,6 +106,8 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
 
+For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Sub-issue, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary. The button stays disabled while the Run is unfinished, and the Pull request is still a draft against the default branch. See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
+
 A Child Run's drawer starts with a link to its Parent Run and says which Answer approved it. A Parent Run's drawer lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
 
 What needs you is pinned at the bottom.
@@ -144,7 +146,7 @@ A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks t
 - The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
 - A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
 
-The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Sub-issues, runs the `implement` Workflow on each as a stack, waits At a Join, and has a read-only Agent step review the stack against the spec, which stays a Comment on the Issue, before it Notifies you. Nothing opens Pull requests: that stays yours.
+The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Sub-issues, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and has a read-only Agent step review that branch against the spec, which stays a Comment on the Issue, before it Notifies you. Nothing opens Pull requests: that stays yours, and it is one for the whole Breakdown.
 
 ## Asking
 
@@ -234,8 +236,11 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Notify step | its message |
 | Gate | its message and answers |
 | Issue step | the labels to add, the labels to remove and the comment |
+| Combine step | its **Join**, chosen among the Join steps that come before it on every path |
+| Delegate and Join steps | nothing: the tree shows them, and the YAML view edits them |
 
 - A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md). A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed. A new Model step starts empty and shows its errors at the field they are about, like any Step.
+- A new Combine step starts with no Join. Its picker lists only the Join steps before it in its list, or in a list that holds the Condition it is in; a Join inside a branch is not offered to a step after the Condition. With none to offer it says "No Join before this step".
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
 - Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of an Issue step's lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.

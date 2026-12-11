@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 from uuid import uuid4
 
 from jsonschema import Draft202012Validator
@@ -41,7 +41,7 @@ from cdeck.board.worktrees import (
     session_directory,
 )
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError
+from cdeck.git import BranchNotRestored, Git, GitError, MergeConflict
 from cdeck.github import GitHub, GitHubError, GitHubFeatureUnavailable
 from cdeck.session_host import SessionHost
 from cdeck.workflows import (
@@ -108,10 +108,20 @@ FAILURE_TEXT = {
     "children_not_listed": "The step it hands over has no list of Tasks that were created.",
     "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
+    "combine_conflict": "The Child Runs' branches do not merge: nothing was changed.",
+    "branch_not_restored": (
+        "A merge failed and the Parent Task's branch could not be put back as it was: it may "
+        "hold some of the merges."
+    ),
+    "worktree_dirty": (
+        "The Parent Task's Worktree has unfinished work: nothing was merged. Commit or discard "
+        "it, then Retry."
+    ),
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
     "worktree_failed": "The Task's Worktree could not be made or used.",
     "base_unavailable": (
-        "The Worktree could not be made from the branch of the Child Run this one builds on."
+        "A branch the step needs, a Child Run's, is gone, can't be read or no longer holds the "
+        "commit that Run Completed with."
     ),
     "nothing_committed": (
         "The Child Run finished with no commit ahead of the branch it began from. The Agent "
@@ -127,6 +137,10 @@ FAILURE_TEXT = {
     "backend_not_answering": "The Backend did not answer.",
     "prompt_too_long": "The prompt does not fit the Backend's context, with room for the answer.",
 }
+
+
+# The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
+_CARRIED_OUT_STEP_TYPES = ("issue", "delegate", "combine")
 
 
 def unfinished_task_ids(db: Session) -> set[int]:
@@ -930,6 +944,8 @@ class Runs:
             if (pending := self._running_issue_step(db, run_id)) is not None:
                 if pending.type == "delegate":
                     return self._carry_out_delegate_step(db, run, pending)
+                if pending.type == "combine":
+                    return self._carry_out_combine_step(db, run, pending)
                 return self._carry_out_issue_step(db, run, pending)
             if attempt is None and (waiting := self._waiting_step(db, run)) is not None:
                 return self._start_waiting(db, run, waiting)
@@ -1256,22 +1272,27 @@ class Runs:
                 return "cap", None
         elif occupancy.running_step_count(db) >= self._agent_step_limit:
             return "cap", None
-        if self._session_host is not None:
-            try:
-                if task.id in live_task_ids(self._session_host):
-                    return "session", None
-            except UpstreamFailure:  # it can't be told that there is none
-                return "session", None
+        if self._session_holds(task):
+            return "session", None
         if self._plan_hold_percent is not None and not local:
             readings = plan_hold.current_readings(db, self._session_host)
             if (reading := plan_hold.holding(readings, self._plan_hold_percent)) is not None:
                 return "plan_limit", reading.resets_at.isoformat()
         return None
 
+    def _session_holds(self, task: Task) -> bool:
+        """Whether the Task has a Session, or may have: it can't be told that there is none."""
+        if self._session_host is None:
+            return False
+        try:
+            return task.id in live_task_ids(self._session_host)
+        except UpstreamFailure:
+            return True
+
     def _running_issue_step(self, db: Session, run_id: int) -> Step | None:
         query = select(Step).where(
             Step.run_id == run_id,
-            col(Step.type).in_(("issue", "delegate")),
+            col(Step.type).in_(_CARRIED_OUT_STEP_TYPES),
             Step.state == "running",
         )
         return db.exec(query).first()
@@ -1317,7 +1338,7 @@ class Runs:
             else:
                 break
         db.flush()
-        if definition["type"] in ("issue", "delegate"):
+        if definition["type"] in _CARRIED_OUT_STEP_TYPES:
             return  # carried out when the Run is next looked at, with no transaction open
         self._launch(db, run, task, step, definition, steps, 1, {}, continuing=continuing)
 
@@ -2189,6 +2210,143 @@ class Runs:
         self._send_notifications()
         return True
 
+    # --- Combine steps (ADR-0029) -------------------------------------------------------------
+
+    def _carry_out_combine_step(self, db: Session, run: Run, step: Step) -> bool:
+        """Merge the branches of the Completed Child Runs onto the Parent Task's branch, in its
+        Worktree, made now if it has none, and carry the Run on, or fail the step. Whether
+        anything changed.
+
+        The step waits like an Agent step that changes files: for a cancelled step of the Task to
+        stop, for the Task's Session to end and for the Project's turn to make the Worktree. It
+        runs no Agent, so it takes no place under the cap. The merge is made while the write lock
+        is held, so that a Cancel waits for it and never meets half of it.
+        """
+        definition = _definition(run, step.key)
+        task = get_task(db, run.task_id)
+        project = get_project(db, task.project_id)
+        waiting: WaitingFor | None = None
+        failure: tuple[str, str | None] | None = None
+        if not project.parallel_sessions:
+            failure = ("parallel_sessions_off", None)
+        elif occupancy.has_stopping_step(db, task.id):
+            waiting = "stopping"
+        elif self._session_holds(task):
+            waiting = "session"
+        elif needs_new_worktree(project, task):
+            try:
+                self._make_worktree(db, task, run)
+            except TurnTaken:
+                db.rollback()
+                waiting = "worktree"
+            except RuleViolation as error:
+                failure = ("worktree_failed", error.message)
+        lock_out_other_changes(db)
+        self._forget_notifications()
+        db.refresh(run)
+        db.refresh(step)
+        if run.state not in ("queued", "running") or step.state != "running":
+            db.rollback()
+            return False
+        output: dict[str, Any] | None = None
+        if failure is None and waiting is None:
+            try:  # as the database is now, which a request may have changed meanwhile
+                output = self._combine(db, run, definition, get_task(db, run.task_id), project)
+            except _BadCombine as error:
+                failure = (error.reason, str(error))
+        if waiting is not None:
+            if (run.state, step.waiting_for) == ("queued", waiting):
+                db.rollback()
+                return False
+            run.state, step.waiting_for, step.waiting_reset = "queued", waiting, None
+        elif failure is not None:
+            step.clear_waiting()
+            self._fail_step(run, step, *failure)
+        else:
+            step.clear_waiting()
+            step.output = output
+            step.state, step.finished_at = "succeeded", utcnow()
+            run.state = "running"
+            self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
+        return True
+
+    def _combine(
+        self, db: Session, run: Run, definition: dict[str, Any], task: Task, project: Project
+    ) -> dict[str, Any]:
+        """Merge, in list order, the tips of the Completed Child Runs of the Delegate step the
+        Join names that no other Completed child's tip holds, onto the Task's branch, and what
+        the step gives: `combined`, `left_out`, `branch` and `tip`. Raises `_BadCombine`, having
+        changed nothing, naming why it can't.
+        """
+        directory = project.working_dir
+        join = _definition(run, definition["join"])
+        listed = self._listed_children(db, run, join["delegate"])
+        children = [
+            (index, child)
+            for index, child in listed
+            if child is not None and child.state == "completed"
+        ]
+        # Cancelled children, and those whose Run is gone, are left out.
+        left_out = [
+            (index, child) for index, child in listed if child is None or child.state == "cancelled"
+        ]
+        found: list[_ChildTip] = []
+        for index, child in children:
+            branch = (get_task(db, child.task_id).worktree_branch) if child.task_id else None
+            tip = child.end_commit
+            try:
+                held = bool(branch and tip and self._git.branch_contains(directory, branch, tip))
+            except GitError as error:
+                raise _BadCombine(
+                    "base_unavailable", f"The branch {branch} could not be read: {error}"
+                ) from error
+            if not held or branch is None or tip is None:
+                raise _BadCombine(
+                    "base_unavailable",
+                    f"The branch {branch or '(none)'} of Issue #{child.issue_number} no longer "
+                    "holds the commit its Run Completed with.",
+                )
+            found.append(_ChildTip(index, child, branch, tip))
+        try:
+            leaves = [
+                mine.tip
+                for mine in found
+                if not any(
+                    self._git.commit_contains(directory, other.tip, mine.tip)
+                    and (other.tip != mine.tip or other.index < mine.index)
+                    for other in found
+                    if other.index != mine.index
+                )
+            ]
+            assert task.worktree_path is not None and task.worktree_branch is not None
+            unfinished = self._git.unfinished_work(task.worktree_path)
+            if unfinished is not None:
+                raise _BadCombine(
+                    "worktree_dirty",
+                    f"The Worktree of {task.worktree_branch}: {unfinished}",
+                )
+            self._git.merge_commits(task.worktree_path, leaves)
+            tip = self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
+        except MergeConflict as error:
+            child_branch = next((c.branch for c in found if c.tip == error.commit), error.commit)
+            raise _BadCombine(
+                "combine_conflict",
+                f"Merging {child_branch} onto {task.worktree_branch} conflicts in: "
+                f"{', '.join(error.paths)}.",
+            ) from error
+        except BranchNotRestored as error:
+            raise _BadCombine("branch_not_restored", str(error)) from error
+        except GitError as error:
+            raise _BadCombine("worktree_failed", str(error)) from error
+        return {
+            "combined": [_combined_entry(c.index, c.run) for c in found],
+            "left_out": [_combined_entry(index, child) for index, child in left_out],
+            "branch": task.worktree_branch,
+            "tip": tip,
+        }
+
     def _children_have_ended(self, db: Session, run: Run, step: Step) -> bool:
         children = self._children_of(db, run, _definition(run, step.key)["delegate"])
         return all(c is None or c.state in _ENDED_RUN_STATES for c in children)
@@ -2197,8 +2355,14 @@ class Runs:
         """The Child Runs a Delegate step began, in the order of its list; None for one that is
         gone, as the Run's id is given out again and may now be another's.
         """
+        return [child for _, child in self._listed_children(db, run, delegate_key)]
+
+    def _listed_children(
+        self, db: Session, run: Run, delegate_key: str
+    ) -> list[tuple[int, Run | None]]:
+        """`_children_of`, each with its place in the list the Sub-issues were made from."""
         step = db.exec(select(Step).where(Step.run_id == run.id, Step.key == delegate_key)).one()
-        found: list[Run | None] = []
+        found: list[tuple[int, Run | None]] = []
         for began in (step.output or {}).get("runs", []):
             child = db.get(Run, began["run_id"])
             ours = (
@@ -2206,7 +2370,7 @@ class Runs:
                 and child.parent_run_id == run.id
                 and child.parent_step_key == delegate_key
             )
-            found.append(child if ours else None)
+            found.append((began["index"], child if ours else None))
         return found
 
     def _plan_delegation(self, db: Session, run: Run, definition: dict[str, Any]) -> "_Delegation":
@@ -2517,6 +2681,46 @@ class _RunEnded(Exception):
 
 class _BadDelegation(Exception):
     """A Delegate step can't begin its Child Runs: `reason` is a code."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class _ChildTip(NamedTuple):
+    """A Completed Child Run a Combine step merges: its place in the list, the Run, its Task's
+    branch and the commit the Run Completed with.
+    """
+
+    index: int
+    run: Run
+    branch: str
+    tip: str
+
+
+def _combined_entry(index: int, child: Run | None) -> dict[str, Any]:
+    """How a Combine step lists a Child Run it combined or left out; one whose Run is gone has
+    only its place.
+    """
+    if child is None:
+        return {
+            "index": index,
+            "task_id": None,
+            "run_id": None,
+            "issue_number": None,
+            "title": None,
+        }
+    return {
+        "index": index,
+        "task_id": child.task_id,
+        "run_id": child.id,
+        "issue_number": child.issue_number,
+        "title": child.issue_title or child.task_title,
+    }
+
+
+class _BadCombine(Exception):
+    """A Combine step can't merge: `reason` is a code."""
 
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)

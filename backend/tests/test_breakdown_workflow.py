@@ -32,6 +32,7 @@ SUBTASKS = [
     {"title": "Second", "body": "Do B on top of A.", "blocked_by": 0},
 ]
 STAY = {"track": "small", "reason": "-"}
+SUMMARY = {"outcome": "done", "summary": "built"}
 SKILLS = ["mattpocock-skills:triage", "mattpocock-skills:implement"]
 
 
@@ -68,9 +69,22 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert "acceptance criteria" in prompt
     assert "context" in prompt
     assert steps["post-spec"]["comment"] == "{{ spec.spec }}"
-    # The plan Gate's "go" creates, delegates, joins, reviews read-only, then notifies.
+    # The plan Gate's "go" creates, delegates, joins, combines, reviews read-only, then notifies.
     go = steps["plan-decided"]["cases"]["go"]
-    assert [s["type"] for s in go] == ["issue", "delegate", "join", "agent", "notify"]
+    assert [s["type"] for s in go] == [
+        "issue",
+        "delegate",
+        "join",
+        "combine",
+        "agent",
+        "condition",
+    ]
+    assert steps["combine"]["join"] == "wait"
+    assert "combined branch" in steps["review"]["prompt"]
+    # Only a Cancelled child is left out, and only then does the message name them.
+    assert steps["told"]["value"] == "wait.outcome"
+    assert "{{ combine.left_out }}" in steps["tell-left-out"]["message"]
+    assert "left_out" not in steps["tell-done"]["message"]
     assert steps["build"]["workflow"] == "implement"
     assert steps["build"]["approved_by"] == "plan-gate"
     assert steps["review"]["changes_files"] is False
@@ -185,7 +199,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     children = [get_run(client, c["run_id"]) for c in done["children"]]
     assert [c["state"] for c in children] == ["completed", "completed"]
     assert [c["workflow_id"] for c in children] == ["implement", "implement"]
-    first_work, second_work = git.added
+    first_work, second_work, _parent_work = git.added  # the parent's is made for the Combine step
     assert first_work.base == git.default_base(str(repository))
     assert second_work.base == git.branches_of(repository)[first_work.branch]
     assert [c["base"] for c in children] == [None, second_work.base]
@@ -197,7 +211,86 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert "built B" in prompt
     assert took(done)["wait"] == "succeeded"
     assert took(done)["tell-done"] == "succeeded"
-    assert "review says matches" in [json.loads(p)["text"] for _, p in push_sender.sent][-1]
+    # The children's branches were combined onto the Parent Task's branch, in its Worktree.
+    parent = client.get(f"/api/tasks/{task['id']}").json()
+    combine = next(s for s in done["steps"] if s["key"] == "combine")
+    assert combine["output"]["branch"] == parent["worktree_branch"]
+    assert combine["output"]["left_out"] == []
+    assert [c["title"] for c in combine["output"]["combined"]] == ["First", "Second"]
+    assert git.worktrees[Path(parent["worktree_path"]).resolve()][1] == parent["worktree_branch"]
+    assert [worktree for worktree, _ in git.merged] == [parent["worktree_path"]]
+    assert "combined branch" in prompt
+    # ...and the review read that Worktree, where the combined branch is checked out: a step that
+    # may not change files is given its working directory as the one directory it is added.
+    argv = seen["argv"]
+    assert argv[argv.index("--add-dir") + 1] == parent["worktree_path"]
+    message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
+    assert "review says matches" in message
+    assert "cancelled" not in message
+    wait_for_supervisor_to_end(client)
+
+
+def test_a_cancelled_child_is_named_in_the_notify_message(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    git.commits_on_add = True
+    task = installed(client, github, tmp_path, workflows)
+    built = {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUMMARY)]}
+    review = {"verdict": "gaps", "findings": "B is missing.", "track": "human", "reason": "-"}
+    stand_in_claude.script(
+        claude,
+        sequence=[
+            {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)]}
+            for r in (
+                {"outcome": "done", "spec": SPEC, **STAY},
+                {
+                    "subtasks": [
+                        {"title": "First", "body": "Do A."},
+                        {"title": "Second", "body": "B."},
+                    ]
+                },
+            )
+        ]
+        + [
+            {"lines": [stand_in_claude.init(skills=SKILLS)], "hang": True},
+            built,
+            {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(review)]},
+        ],
+    )
+    run = dispatched(client, task["id"], "breakdown", approved_text("Big thing", "Many parts."))
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+    joined = settle(client, run["id"], "at_join")
+    first = joined["children"][0]
+    # The first child's Agent is hanging before it is cancelled: the third call, after the plan's.
+    deadline = time.monotonic() + 30
+    while len(stand_in_claude.calls(claude)) < 3:
+        client.app.state.runs.look()
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    first_issue = get_run(client, first["run_id"])["issue_number"]
+    assert client.post(f"/api/runs/{first['run_id']}/cancel").status_code == 200
+    wait_for_supervisor_to_end(client)
+
+    done = settle(client, run["id"], "completed")
+
+    combine = next(s for s in done["steps"] if s["key"] == "combine")
+    assert [c["title"] for c in combine["output"]["left_out"]] == ["First"]
+    assert [c["title"] for c in combine["output"]["combined"]] == ["Second"]
+    assert took(done)["tell-left-out"] == "succeeded"
+    message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
+    assert f"#{first_issue} First" in message
+    assert "Second" not in message
+    assert "#" in message and "Review says gaps" in message
     wait_for_supervisor_to_end(client)
 
 

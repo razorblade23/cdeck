@@ -622,6 +622,31 @@ type LinkSource = {
   state: string
 }
 
+/** What the Run drawer says of a Combine step that Completed: the branch and what it holds. */
+export type CombineView = { branch: string; combined: string[]; leftOut: string[] }
+
+type CombineSource = { type: string; output?: { [key: string]: unknown } | null }
+
+type CombineEntry = { issue_number?: number | null; title?: string }
+
+const combineLine = (c: CombineEntry) =>
+  `${c.issue_number != null ? `#${c.issue_number} ` : ''}${c.title ?? ''}`.trim()
+
+/**
+ * The branch a Combine step merged onto, the Sub-issues it combined and the ones it left out, each
+ * as `#number title`; null for any other step, and for a Combine step with no result yet.
+ */
+export function combineView(step: CombineSource): CombineView | null {
+  const output = step.output
+  if (step.type !== 'combine' || !output || typeof output.branch !== 'string') return null
+  const lines = (list: unknown) => (Array.isArray(list) ? list.map(combineLine) : [])
+  return {
+    branch: output.branch,
+    combined: lines(output.combined),
+    leftOut: lines(output.left_out),
+  }
+}
+
 /** What a Run says of the Runs it is linked to: its Parent Run, its Approval and its Child Runs. */
 export type RunLinks = {
   parent: { runId: number; text: string } | null

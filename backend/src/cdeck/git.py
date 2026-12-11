@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import uuid4
@@ -20,6 +21,29 @@ logger = logging.getLogger(__name__)
 
 class GitError(Exception):
     """git could not do what it was asked. The message is meant for the user."""
+
+
+class MergeConflict(GitError):
+    """`merge_commits` stopped at a commit that does not merge cleanly, having changed nothing."""
+
+    def __init__(self, commit: str, into: str, paths: list[str]) -> None:
+        super().__init__(f"Merging {commit} onto {into} conflicts in: {', '.join(paths)}.")
+        self.commit = commit  # the one that did not merge
+        self.into = into  # the commit the branch was at when it did not
+        self.paths = paths  # the files that clash, as git names them
+
+
+class BranchNotRestored(GitError):
+    """`merge_commits` failed, and putting the branch back at the commit it began at failed too:
+    the branch may hold some of the merges.
+    """
+
+    def __init__(self, start: str) -> None:
+        super().__init__(
+            f"A merge failed and the branch could not be put back at {start}: it may hold some "
+            "of the merges. Check the Worktree by hand."
+        )
+        self.start = start  # the commit the branch began at
 
 
 @dataclass(frozen=True)
@@ -74,6 +98,12 @@ class Git(Protocol):
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         """Whether the local branch is there and the commit is on it, as its tip or in its
         history. False for a branch that is gone or a commit the repository lacks.
+        """
+        ...
+
+    def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
+        """Whether the commit is `tip` or in its history. False for a commit the repository
+        lacks.
         """
         ...
 
@@ -172,6 +202,19 @@ class Git(Protocol):
         """
         ...
 
+    def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
+        """Merge the commits, in order, onto the branch the Worktree, given its top directory,
+        has checked out, all or nothing, and the commits it merged. A commit the branch already
+        holds is skipped. A merge is an ordinary one: it fast-forwards where the branch is an
+        ancestor of the commit, and otherwise makes a merge commit. Nothing is rebased,
+        cherry-picked or squashed, and no branch but the checked-out one is changed.
+
+        Raises MergeConflict, naming the commit and the files that clash, if one does not merge
+        cleanly, and GitError if git fails otherwise. Either way the branch and the Worktree are
+        left as they were, files that were changed and not committed aside.
+        """
+        ...
+
     def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
         """Remove the Worktree, given its top directory, with the files git ignores in it, through
         the repository its `.git` file leads to. No branch is changed or removed.
@@ -259,6 +302,13 @@ class GitCli:
             return not _same_path(_places(directory).repository, _places(other).repository)
         except GitError:
             return False
+
+    def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
+        try:
+            _query(directory, "merge-base", "--is-ancestor", commit, tip)
+        except GitError:
+            return False
+        return True
 
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         if not _has_branch(directory, branch):
@@ -367,6 +417,34 @@ class GitCli:
         base = self._default_branch_ref(worktree)
         counted = _query(worktree, "rev-list", "--count", f"{base}..refs/heads/{branch}")
         return int(counted.strip())
+
+    def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
+        start = _query(worktree, "rev-parse", "HEAD").strip()
+        merged: list[str] = []
+        try:
+            for commit in commits:
+                if not _query(worktree, "rev-list", "--max-count=1", commit, "--not", "HEAD"):
+                    continue  # the branch holds it already
+                into = _query(worktree, "rev-parse", "HEAD").strip()
+                try:
+                    _run(
+                        worktree,
+                        *_identity(worktree),
+                        "merge",
+                        "--no-edit",
+                        commit,
+                        timeout_seconds=self._add_timeout_seconds,
+                    )
+                except _Refused as error:
+                    clashing = _query(worktree, "diff", "--name-only", "--diff-filter=U")
+                    if paths := clashing.splitlines():
+                        raise MergeConflict(commit, into, paths) from error
+                    raise
+                merged.append(commit)
+        except GitError:
+            _undo_merges(worktree, start)
+            raise
+        return merged
 
     def push_branch(self, worktree: str, branch: str) -> None:
         ref = f"refs/heads/{branch}"
@@ -1034,6 +1112,30 @@ def _remove(worktree: NewWorktree, *, force: int, ref_timeout_seconds: float) ->
             path,
             worktree.branch,
         )
+
+
+def _identity(directory: str) -> list[str]:
+    """Options that give a merge commit an author where git has none configured."""
+    try:
+        _query(directory, "config", "user.name")
+        _query(directory, "config", "user.email")
+    except GitError:
+        return ["-c", "user.name=cdeck", "-c", "user.email=cdeck@localhost"]
+    return []
+
+
+def _undo_merges(worktree: str, start: str) -> None:
+    """Put the branch back at `start`, ending a merge that stopped half way first. Files that were
+    changed and not committed are kept: if they are in the way, nothing is reset, and that is
+    logged and raised as `BranchNotRestored`.
+    """
+    with contextlib.suppress(GitError):
+        _query(worktree, "merge", "--abort")
+    try:
+        _query(worktree, "reset", "--keep", start)
+    except GitError as error:
+        logger.exception("Could not put %s back at %s after a merge failed", worktree, start)
+        raise BranchNotRestored(start) from error
 
 
 def _query(directory: str, *args: str) -> str:

@@ -15,6 +15,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import occupancy
+from cdeck.workflows.combining import completed_combine, entries, entry_text
 from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step
 from cdeck.workflows.runs import unfinished_task_ids
 
@@ -144,13 +145,31 @@ def _remember(db: Session, task_id: int, url: str | None) -> None:
 
 
 def _default_body(db: Session, task: Task) -> str:
-    """`Closes #N` for a Linked Task, then the summary the last Agent step's output has, if any."""
+    """`Closes #N` for a Linked Task, then the summary the last Agent step's output has, if any.
+    For a Parent Task whose latest Run has a Completed Combine step (ADR-0029), the combined
+    Sub-issues are closed too and listed, with those left out under "Not included".
+    """
+    combine = completed_combine(db, task.id)
+    closes = [task.issue_number] if task.issue_number is not None else []
     parts = []
-    if task.issue_number is not None:
-        parts.append(f"Closes #{task.issue_number}")
+    if combine is not None:
+        combined = entries(combine.get("combined"))
+        left_out = entries(combine.get("left_out"))
+        closes += [e["issue_number"] for e in combined if isinstance(e.get("issue_number"), int)]
+    if closes:
+        parts.append("\n".join(f"Closes #{number}" for number in closes))
+    if combine is not None:
+        if combined:
+            parts.append(_titles("Combined Sub-issues", combined))
+        if left_out:
+            parts.append(_titles("Not included", left_out))
     if (summary := _last_summary(db, task.id)) is not None:
         parts.append(summary)
     return "\n\n".join(parts)
+
+
+def _titles(heading: str, listed: list[dict]) -> str:
+    return "\n".join([f"{heading}:", *(f"- {text}" for e in listed if (text := entry_text(e)))])
 
 
 def _last_summary(db: Session, task_id: int) -> str | None:

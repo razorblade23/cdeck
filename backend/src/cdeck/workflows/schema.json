@@ -70,7 +70,7 @@
       "required": ["id", "type"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["agent", "model", "condition", "issue", "notify", "gate", "delegate", "join"] }
+        "type": { "enum": ["agent", "model", "condition", "issue", "notify", "gate", "delegate", "join", "combine"] }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
@@ -80,7 +80,8 @@
         { "if": { "properties": { "type": { "const": "notify" } } }, "then": { "$ref": "#/$defs/notify" } },
         { "if": { "properties": { "type": { "const": "gate" } } }, "then": { "$ref": "#/$defs/gate" } },
         { "if": { "properties": { "type": { "const": "delegate" } } }, "then": { "$ref": "#/$defs/delegate" } },
-        { "if": { "properties": { "type": { "const": "join" } } }, "then": { "$ref": "#/$defs/join" } }
+        { "if": { "properties": { "type": { "const": "join" } } }, "then": { "$ref": "#/$defs/join" } },
+        { "if": { "properties": { "type": { "const": "combine" } } }, "then": { "$ref": "#/$defs/combine" } }
       ]
     },
     "agent": {
@@ -290,6 +291,19 @@
         "delegate": {
           "$ref": "#/$defs/name",
           "description": "The id of an earlier Delegate step. The Run waits, At a Join, until each of its Child Runs is Completed or Cancelled."
+        }
+      }
+    },
+    "combine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["join"],
+      "properties": {
+        "id": true,
+        "type": true,
+        "join": {
+          "$ref": "#/$defs/name",
+          "description": "The id of a Join step that comes before it on every path. cdeck, with no Agent, then merges the branches of the Completed Child Runs onto the Parent Task's branch."
         }
       }
     },
