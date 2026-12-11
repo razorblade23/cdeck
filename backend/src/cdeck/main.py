@@ -35,6 +35,7 @@ from cdeck.routers import (
     dispatch_sheet,
     events,
     ideas,
+    models,
     project_runs,
     projects,
     pull_requests,
@@ -78,6 +79,7 @@ api.include_router(pull_requests.router)
 api.include_router(project_runs.router)
 api.include_router(dispatch_sheet.router)
 api.include_router(trigger_notes.router)
+api.include_router(models.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:

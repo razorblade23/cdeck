@@ -5,7 +5,7 @@ import sys
 from itertools import count
 from pathlib import Path
 
-from cdeck.agents.launcher import AgentCommand, Launch
+from cdeck.agents.launcher import AgentCommand, Launch, ModelChoice
 
 # Run in a Session in the Agent's place. It writes down how it was run, then, as an adapter's
 # programs inside a Session do, reports through `cdeck.agents.reporting`, and stays until the
@@ -51,11 +51,13 @@ class FakeLauncher:
 
     display_name = "Stand-in Agent"
     max_prompt_bytes = 2000
+    models = (ModelChoice("stand-in-large", "Large"), ModelChoice("stand-in-small", "Small"))
 
     def __init__(self, directory: Path | None = None, program: str = STAND_IN_AGENT) -> None:
         self._directory = directory  # where the stand-in writes down how it was run
         self._program = program
         self._ids = count(1)
+        self.models_launched: list[str | None] = []  # each launch's `Launch.model`, in order
 
     @property
     def record(self) -> Path:
@@ -72,6 +74,7 @@ class FakeLauncher:
         return f"use {skill}: "
 
     def command(self, launch: Launch) -> AgentCommand:
+        self.models_launched.append(launch.model)
         conversation = launch.conversation
         prompt = getattr(conversation, "prompt", None)
         argv = [

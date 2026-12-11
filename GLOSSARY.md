@@ -149,6 +149,10 @@ To open a Session with a new conversation for a Task, moving the Task into Now.
 A skill of the Agent that you have switched on to be offered at Start, which then opens the new conversation.
 _Avoid_: Template, preset
 
+**Default model**:
+The global setting, chosen on the Settings page, that the model picker's "Default" choice resolves to. When it is unset, the Agent's own model is used, as Claude Code's own setting or last model used.
+_Avoid_: Global model, fallback model
+
 **Resume**:
 To open a Session that continues a conversation of the Task, its last one or that of an ended Run's Agent step, moving the Task into Now.
 _Avoid_: Restart, reopen
@@ -162,6 +166,18 @@ _Avoid_: Kill, close
 **Workflow**:
 A sequence of Steps, with branches, that you write in a file for cdeck to carry out on a Task. It names the Projects it applies to.
 _Avoid_: Pipeline, automation, definition
+
+**Track**:
+How much process a Task gets: `trivial`, `small` or `large`, in that order, or `human`, which stands apart and gets no Workflow. Its Project picks the Workflow each Track runs. Triage sets it, an Agent step may Escalate it, and you may override it while the Task has no Unfinished Run. A Task without one is untriaged.
+_Avoid_: Size, tier, lane, priority
+
+**Triage**:
+The Workflow a Project picks to run on an untriaged Task, which ends by setting its Track.
+_Avoid_: Intake, sorting
+
+**Escalate**:
+To move a Task to another Track from inside a Run, which ends that Run. Moving up passes a Gate; moving down or to `human` does not.
+_Avoid_: Promote (which turns an Idea into Tasks), reroute
 
 **Breakdown**:
 The long path for an Issue too big for one step: a spec, a list of Sub-issues, and a Child Run on each.
@@ -196,7 +212,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself, or, for a Child Run, your Answer at the Gate where you saw the list it came from. What cdeck or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself, or, for a Child Run, your Answer at the Gate where you saw the list it came from. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it; moving up needs your Answer at a Gate. What cdeck or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
@@ -253,6 +269,14 @@ _Avoid_: Resume (which opens a Session), rerun
 **Attempt**:
 One carrying out of an Agent step. A Step has one, and another for each Retry and for each Answer to its questions, each with its own conversation, record, cost and limits.
 _Avoid_: Try, execution
+
+**Steer**:
+To send a running Agent step a Steering message. Only you can, in cdeck, and only while the step's current Attempt is running. It never widens what the step may do.
+_Avoid_: Answer (which replies to a Gate or an Asking Run), prompt, nudge, interrupt
+
+**Steering message**:
+Your short text to a running Agent step, which the Agent reads once its current tool call finishes, without the step restarting. It is Delivered, or Not delivered if the Attempt ended first, and any later Attempt of the same Step is given it either way. Not an Answer: it starts no Attempt and settles nothing.
+_Avoid_: Answer, comment, prompt
 
 **Accept**:
 To let a Run carry on past an Agent step that failed only because branches or tags changed, taking those changes as they are.

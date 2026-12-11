@@ -15,12 +15,13 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.agents.launcher import Launcher
-from cdeck.board import now_holds
+from cdeck.board import default_model, now_holds
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
+    ReportedConversation,
     end_session,
     end_session_storing_conversation,
     read_reported_conversations,
@@ -384,11 +385,21 @@ def _openable_task(db: Session, task_id: int) -> tuple[Task, Project]:
 
 
 @dataclass(frozen=True)
+class _Opening:
+    """What a Session is to hold, and the model it is to run with: one of the Launcher's `models`,
+    or None for the Agent's own choice. The Task keeps both once the Session opens.
+    """
+
+    conversation: Conversation
+    model: str | None
+
+
+@dataclass(frozen=True)
 class _Prepared:
     """What was made ready for a Session before any turn or lock was taken."""
 
     # Says, under the write lock, what the Session is to hold, or refuses the Task.
-    choose_conversation: Callable[[Task], Conversation]
+    choose: Callable[[Task], _Opening]
     # The Task's Column before making ready, given if that was slow, so that a move made
     # meanwhile can be told.
     column_as_requested: str | None = None
@@ -425,6 +436,7 @@ def start_session(
     task_id: int,
     options: OpenOptions = OpenOptions(),
     starter_skill: str | None = None,
+    model: str | None = None,
 ) -> Task:
     """Start: open a Session with a new conversation for a Task, which `starter_skill`, if given,
     opens. See `_open_session`.
@@ -432,8 +444,15 @@ def start_session(
     The skill must be a Starter skill for the Task's Project. Whether the Agent still has it is
     not checked.
 
+    The Session runs with `model`, or with None the Default model, if one is set (see
+    `default_model.resolve`). The Task keeps that, as it does the conversation, for Resume. A
+    model the Agent doesn't offer is refused with InvalidInput `unknown_model` before anything
+    else is done.
+
     The Comments of a Linked Task's Issue are read from GitHub first, which can take a while.
     """
+    if model is not None:
+        default_model.check_model(launcher, model)
 
     def prepare(asked_for: Task) -> _Prepared:
         issue_url = asked_for.issue_url
@@ -442,13 +461,14 @@ def start_session(
             column = asked_for.column
             comments = read_comments_for_start(db, github, task_id)
 
-        def new_conversation(task: Task) -> Conversation:
+        def new_conversation(task: Task) -> _Opening:
             if starter_skill is not None:
                 _ensure_offered(db, task, starter_skill)
             # The Task may have been linked or unlinked while GitHub was read.
             found = comments if task.issue_url == issue_url else None
             prompt = starting_prompt(launcher, task, found, starter_skill)
-            return NewConversation(launcher.new_conversation_id(), prompt)
+            conversation = NewConversation(launcher.new_conversation_id(), prompt)
+            return _Opening(conversation, default_model.resolve(db, model))
 
         return _Prepared(new_conversation, column)
 
@@ -464,7 +484,9 @@ def resume_session(
     task_id: int,
     options: OpenOptions = OpenOptions(),
 ) -> Task:
-    """Resume: open a Session that continues a Task's last conversation. See `_open_session`."""
+    """Resume: open a Session that continues a Task's last conversation, with the model it was
+    started with, as the Task keeps it. See `_open_session`.
+    """
     return _open_session(
         db,
         host,
@@ -489,10 +511,11 @@ def resume_attempt(
 ) -> Task:
     """Resume the conversation of an Agent step's Attempt, once its Run has ended (ADR-0011,
     ADR-0013): as for any Resume, in the Task's Worktree or directory, with the Task moving into
-    Now. Refused while the Run is unfinished. The Session is the Task's from then on.
+    Now. Refused while the Run is unfinished. The Session is the Task's from then on, and runs
+    with the Run's model, which the Task then keeps.
     """
 
-    def ended_run_task_id() -> tuple[int, str]:
+    def ended_run() -> tuple[Run, str]:
         attempt = db.get(Attempt, attempt_id)
         step = db.get(Step, attempt.step_id) if attempt else None
         run = db.get(Run, step.run_id) if step else None
@@ -504,28 +527,30 @@ def resume_attempt(
                 "This Run has not ended, so its conversation can't be Resumed yet.",
                 run_id=run_id,
             )
-        return run.task_id, attempt.conversation_id
+        return run, attempt.conversation_id
 
-    task_id, _ = ended_run_task_id()
+    run, _ = ended_run()
+    task_id = run.task_id
 
-    def choose(_: Task) -> Conversation:
+    def choose(_: Task) -> _Opening:
         # Again under the write lock, as the Run may have changed since.
-        return ResumedConversation(ended_run_task_id()[1])
+        run, conversation_id = ended_run()
+        return _Opening(ResumedConversation(conversation_id), run.model)
 
     return _open_session(
         db, host, launcher, git, changed, task_id, lambda _: _Prepared(choose), options
     )
 
 
-def _last_conversation(task: Task) -> Conversation:
-    """The Task's last conversation, refusing a Task that has had none."""
+def _last_conversation(task: Task) -> _Opening:
+    """The Task's last conversation, with its model, refusing a Task that has had none."""
     if task.conversation_id is None:
         raise RuleViolation(
             "nothing_to_resume",
             "There is nothing to Resume: this Task has no earlier conversation.",
             task_id=task.id,
         )
-    return ResumedConversation(task.conversation_id)
+    return _Opening(ResumedConversation(task.conversation_id), task.model)
 
 
 @contextmanager
@@ -553,7 +578,8 @@ def _open_session(
     prepare: Callable[[Task], _Prepared],
     options: OpenOptions,
 ) -> Task:
-    """Open a Session for a Task, moving the Task into Now and storing its conversation's id.
+    """Open a Session for a Task, moving the Task into Now and storing its conversation's id and
+    the model it runs with.
 
     `prepare` is given the Task as first read, before any turn or lock is taken, so it is the place
     for what takes long. It returns what then says what the Session is to hold, and, if it was
@@ -612,7 +638,7 @@ def _open_session(
             get_same_task(db, task_id, identity)
             task, project = _openable_task(db, task_id)
             refuse_while_step_runs(db, task_id, "open a Session on it")
-            conversation = prepared.choose_conversation(task)
+            opening = prepared.choose(task)
             if states.error is not None:
                 raise _launch_failed(states.error)
             to_stop = _sessions_to_stop(db, states, task, project, options.stop_session_task_ids)
@@ -657,7 +683,13 @@ def _open_session(
                     to_tidy.append(other_task_id)
                 try:
                     # Whoever takes the write lock next finds the Session live.
-                    host.launch(task_id, working_dir, conversation, on_open=give_up_lock)
+                    host.launch(
+                        task_id,
+                        working_dir,
+                        opening.conversation,
+                        on_open=give_up_lock,
+                        model=opening.model,
+                    )
                 except SessionHostError as error:  # which leaves no Session behind
                     raise _launch_failed(str(error), error.output) from error
                 except BaseException:  # anything else may leave one
@@ -682,7 +714,8 @@ def _open_session(
                         options.swap_destination,
                         agent_name=launcher.display_name,
                     )
-                task.conversation_id = conversation.id
+                task.conversation_id = opening.conversation.id
+                task.model = opening.model
                 if adopted is not None:
                     task.worktree_path = adopted.path
                     task.worktree_branch = adopted.branch
@@ -749,7 +782,7 @@ def _worktree_attempt(db: Session, git: Git, task_id: int) -> Iterator[_Worktree
         attempt.discard()
 
 
-def _roll_back_and_store(db: Session, unstored: dict[int, str]) -> None:
+def _roll_back_and_store(db: Session, unstored: dict[int, ReportedConversation]) -> None:
     """Give up the write lock, undoing what is uncommitted, then store the conversations in a
     transaction of their own. Those stored are taken out of `unstored`.
 

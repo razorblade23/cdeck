@@ -27,6 +27,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Using Workflows](workflows/using.md): Dispatch, the Run drawer, Gates, Asking, the Workflows page, Triggers and Plan limits.
 - [Example Workflows](workflows/README.md)
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
+- [Tracks](workflows/tracks.md): how much process a Task gets, and which Workflow each Project runs for it.
 - [Breaking down big Issues](workflows/breakdown.md): from an Issue to a stack of branches, through a spec, Sub-issues and Child Runs.
 
 ## Design

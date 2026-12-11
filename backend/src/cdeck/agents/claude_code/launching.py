@@ -10,7 +10,13 @@ from uuid import uuid4
 from cdeck.agents.claude_code import session_hook, session_status_line
 from cdeck.agents.claude_code.program import find_claude
 from cdeck.agents.claude_code.session_status_line import SETTING_SOURCES
-from cdeck.agents.launcher import AgentCommand, Conversation, Launch, ResumedConversation
+from cdeck.agents.launcher import (
+    AgentCommand,
+    Conversation,
+    Launch,
+    ModelChoice,
+    ResumedConversation,
+)
 from cdeck.agents.reporting import ExchangeDestination
 from cdeck.session_errors import SessionHostError
 
@@ -27,11 +33,18 @@ COLOUR_ENVIRONMENT = {"COLORTERM": "truecolor", "CLAUDE_CODE_TMUX_TRUECOLOR": "1
 class ClaudeCodeLauncher:
     """Launches `claude`, run as `claude_command`. `claude_args` is a string of extra `claude`
     arguments, split as a shell would split it but run by none. A `--settings` among them is
-    combined with cdeck's own.
+    combined with cdeck's own. A `--model` among them is replaced by a launch's model, if it has
+    one.
     """
 
     display_name = "Claude Code"
     max_prompt_bytes = MAX_ARGUMENT_BYTES  # the prompt is passed as one argument
+    # `claude --model` aliases, which follow the latest model of each.
+    models = (
+        ModelChoice("opus", "Opus"),
+        ModelChoice("sonnet", "Sonnet"),
+        ModelChoice("haiku", "Haiku"),
+    )
 
     def __init__(self, *, claude_args: str = "", claude_command: str = "claude") -> None:
         self._claude_command = claude_command
@@ -46,6 +59,11 @@ class ClaudeCodeLauncher:
     def command(self, launch: Launch) -> AgentCommand:
         claude = find_claude(self._claude_command)
         given, claude_args = _take_option(self._claude_args, "--settings")
+        model_args: list[str] = []
+        if launch.model is not None:
+            _, claude_args = _take_option(claude_args, "--model")
+            # Before the user's, which may hold a `--` that would make it no option.
+            model_args = ["--model", launch.model]
         sources = _setting_sources(claude_args)
         settings = _launch_settings(launch, given, sources)
         if given is not None and not session_status_line.is_inline(given):
@@ -55,6 +73,7 @@ class ClaudeCodeLauncher:
             claude,
             *("--settings", settings),
             *_conversation_args(launch.conversation),
+            *model_args,
             *claude_args,
         ]
         _check_arguments(argv)
@@ -71,7 +90,8 @@ def _conversation_args(conversation: Conversation) -> list[str]:
 
 def _take_option(claude_args: list[str], option: str) -> tuple[str | None, list[str]]:
     """The value of the option among the arguments, None if it has none, and the other arguments.
-    Claude Code heeds only the last `--settings` it is given, so cdeck's must be the only one.
+    Claude Code heeds only the last `--settings` or `--model` it is given, so cdeck's must be the
+    only one.
     """
     found, others = None, []
     words = iter(claude_args)

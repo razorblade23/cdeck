@@ -149,3 +149,26 @@ def test_a_step_run_leaves_the_handoff_note_alone(
     finished(client, dispatched(client, task["id"], "build")["id"])
 
     assert client.get(f"/api/tasks/{task['id']}").json()["handoff_note"] == noted["handoff_note"]
+
+
+def test_it_runs_with_the_runs_model_which_the_task_then_keeps(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+) -> None:
+    task, run = ended_run(client, workflows, claude, tmp_path)
+    with Session(client.app.state.engine) as db:
+        stored = db.get(Run, run["id"])
+        assert stored is not None
+        stored.model = "haiku"
+        db.add(stored)
+        db.commit()
+
+    assert resume_attempt(client, run).status_code == 200
+
+    assert session_host.launches[-1].model == "haiku"
+    session_host.end(task["id"])
+    assert client.post(f"/api/tasks/{task['id']}/resume", json={}).status_code == 200
+    assert session_host.launches[-1].model == "haiku"

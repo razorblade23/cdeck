@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { TerminalLink } from '../terminal/TerminalLink'
 import {
   launchOutput,
@@ -7,19 +8,26 @@ import {
   type Task,
 } from './api'
 import { CopyableText } from './CopyableText'
+import { ModelPicker } from './ModelPicker'
 import { SessionStateMarker } from './SessionStateMarker'
 
 /** What a Card or panel needs to offer Start and Resume. */
 export type Opening = {
   /** The Start or Resume under way, if any; no other can be asked for meanwhile. */
   pending: OpenSessionRequest | null
-  onOpenSession: (task: Pick<Task, 'id' | 'project_id'>, resume: boolean) => void
+  /** `model` is the one chosen for a Start, null for Default; a Resume takes none. */
+  onOpenSession: (
+    task: Pick<Task, 'id' | 'project_id'>,
+    resume: boolean,
+    model?: string | null,
+  ) => void
 }
 
 /**
  * A Task's Session, on its Card and in its panel: its Session state with the link to its
  * Terminal, the command that joins it and Stop, or else Start, or Resume and Start fresh for a Task
- * with a previous conversation. A Task in Done offers neither of those. When the Sessions can't be
+ * with a previous conversation, with a model picker for Start and Start fresh but not Resume. A
+ * Task in Done offers neither of those. When the Sessions can't be
  * queried, they are still offered and the refusal says why. `onCard`, for the shorter Card, leaves
  * the command out and puts the link and Stop on one row.
  */
@@ -55,6 +63,23 @@ export function SessionControls({
   }
   const offer = sessionOffer(task)
   if (offer === null) return null
+  return <OpenOffer task={task} offer={offer} opening={opening} />
+}
+
+/**
+ * Start, or Resume and Start fresh, with the model picker. The choice is held here alone, so it is
+ * Default again once the Session has opened and this has gone, and after a reload.
+ */
+function OpenOffer({
+  task,
+  offer,
+  opening,
+}: {
+  task: Task
+  offer: 'resume' | 'start'
+  opening: Opening
+}) {
+  const [model, setModel] = useState<string | null>(null)
   const { pending, onOpenSession } = opening
   const underWay = pending?.taskId === task.id ? pending : null
 
@@ -64,7 +89,7 @@ export function SessionControls({
         type="button"
         data-variant={variant}
         disabled={pending !== null}
-        onClick={() => onOpenSession(task, resume)}
+        onClick={() => onOpenSession(task, resume, resume ? null : model)}
         style={{ fontSize: '0.85rem' }}
       >
         {underWay?.resume === resume ? busyLabel : label}
@@ -73,7 +98,7 @@ export function SessionControls({
   }
 
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
       {offer === 'resume' ? (
         <>
           {button(true, 'Resume', 'Resuming…', 'primary')}
@@ -82,6 +107,7 @@ export function SessionControls({
       ) : (
         button(false, 'Start', 'Starting…', 'primary')
       )}
+      <ModelPicker value={model} onChange={setModel} disabled={pending !== null} />
     </div>
   )
 }
@@ -100,14 +126,14 @@ export function AttachCommand({
 
 /**
  * Why a Start or Resume was refused, with Claude Code's own message if it exited as soon as it
- * started, and Start fresh if `onStartFresh` offers it.
+ * started, and Start fresh with a model picker if `onStartFresh` offers it.
  */
 export function SessionError({
   error,
   onStartFresh,
 }: {
   error: Error
-  onStartFresh?: () => void
+  onStartFresh?: (model: string | null) => void
 }) {
   const output = launchOutput(error)
   return (
@@ -126,11 +152,20 @@ export function SessionError({
           {output}
         </pre>
       )}
-      {onStartFresh && (
-        <button type="button" onClick={onStartFresh} style={{ display: 'block', marginTop: 4 }}>
-          Start fresh
-        </button>
-      )}
+      {onStartFresh && <StartFresh onStartFresh={onStartFresh} />}
+    </div>
+  )
+}
+
+/** Start fresh beside a model picker of its own, whose choice goes when this does. */
+function StartFresh({ onStartFresh }: { onStartFresh: (model: string | null) => void }) {
+  const [model, setModel] = useState<string | null>(null)
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginTop: 4 }}>
+      <button type="button" onClick={() => onStartFresh(model)}>
+        Start fresh
+      </button>
+      <ModelPicker value={model} onChange={setModel} />
     </div>
   )
 }

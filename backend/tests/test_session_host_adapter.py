@@ -62,6 +62,20 @@ def test_another_agent_is_launched_reports_and_is_stopped(tmux: Tmux, tmp_path: 
     assert (exchange.task_id, exchange.prompt, exchange.reply) == (1, "Task: t", "stand-in reply")
 
 
+@pytest.mark.parametrize("model", ["stand-in-small", None])
+def test_a_session_runs_with_and_reports_the_model_it_was_launched_with(
+    tmux: Tmux, tmp_path: Path, model: str | None
+) -> None:
+    launcher = FakeLauncher(tmp_path)
+    host = host_of(tmux, launcher)
+
+    host.launch(1, str(project_dir(tmp_path)), NewConversation("chat:1", "Task: t"), model=model)
+
+    assert launcher.models_launched == [model]
+    [live] = host.live_sessions()
+    assert live.model == model
+
+
 def test_an_early_exit_names_the_agent(tmux: Tmux, tmp_path: Path) -> None:
     launcher = FakeLauncher(tmp_path, program="raise SystemExit(3)")
     host = host_of(tmux, launcher, watch_seconds=10)
