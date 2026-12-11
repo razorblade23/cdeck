@@ -15,6 +15,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import occupancy
+from cdeck.workflows.combining import completed_combine, entries, entry_text
 from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step
 from cdeck.workflows.runs import unfinished_task_ids
 
@@ -148,12 +149,12 @@ def _default_body(db: Session, task: Task) -> str:
     For a Parent Task whose latest Run has a Completed Combine step (ADR-0029), the combined
     Sub-issues are closed too and listed, with those left out under "Not included".
     """
-    combine = _completed_combine(db, task.id)
+    combine = completed_combine(db, task.id)
     closes = [task.issue_number] if task.issue_number is not None else []
     parts = []
     if combine is not None:
-        combined = _entries(combine.get("combined"))
-        left_out = _entries(combine.get("left_out"))
+        combined = entries(combine.get("combined"))
+        left_out = entries(combine.get("left_out"))
         closes += [e["issue_number"] for e in combined if isinstance(e.get("issue_number"), int)]
     if closes:
         parts.append("\n".join(f"Closes #{number}" for number in closes))
@@ -167,27 +168,8 @@ def _default_body(db: Session, task: Task) -> str:
     return "\n\n".join(parts)
 
 
-def _completed_combine(db: Session, task_id: int) -> dict | None:
-    """The output of the Combine step of the Task's latest Run, if that step succeeded."""
-    run_id = db.exec(
-        select(Run.id).where(Run.task_id == task_id).order_by(col(Run.id).desc())
-    ).first()
-    if run_id is None:
-        return None
-    output = db.exec(
-        select(Step.output).where(
-            Step.run_id == run_id, Step.type == "combine", Step.state == "succeeded"
-        )
-    ).first()
-    return output if isinstance(output, dict) else None
-
-
-def _entries(value: object) -> list[dict]:
-    return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
-
-
-def _titles(heading: str, entries: list[dict]) -> str:
-    return "\n".join([f"{heading}:", *(f"- {e.get('title', '')}" for e in entries)])
+def _titles(heading: str, listed: list[dict]) -> str:
+    return "\n".join([f"{heading}:", *(f"- {text}" for e in listed if (text := entry_text(e)))])
 
 
 def _last_summary(db: Session, task_id: int) -> str | None:

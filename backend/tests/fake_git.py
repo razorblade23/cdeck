@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
-from cdeck.git import GitError, MergeConflict, NewWorktree, deleted_by_hand
+from cdeck.git import BranchNotRestored, GitError, MergeConflict, NewWorktree, deleted_by_hand
 
 
 @dataclass
@@ -80,6 +80,9 @@ class FakeGit:
         self.merged: list[tuple[str, str]] = []
         # Set to make every merge fail with this message.
         self.merge_failure: str | None = None
+        # Set to a commit to make every merge fail as one whose branch could not be put back at
+        # it.
+        self.merge_failure_leaves_branch_unrestored: str | None = None
 
     def make_repository(self, directory: Path) -> None:
         """Make the directory the main checkout of a repository with one commit."""
@@ -114,6 +117,17 @@ class FakeGit:
         tip = self.branches.get((self._shared(directory), branch))
         return tip is not None and commit in self._history(tip)
 
+    def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
+        return commit in self._history(tip)
+
+    def merge_branch_into(self, repository: Path, branch: str, other: str) -> None:
+        """Have the branch hold what `other` holds, as one that was merged into it."""
+        root = repository.resolve()
+        old = self.branches[root, branch]
+        made = self._new_commit()
+        self._parents[made], self._joined[made] = old, self.branches[root, other]
+        self.branches[root, branch] = made
+
     def _history(self, tip: str) -> set[str]:
         """The commit and every one it follows, merged ones too."""
         found: set[str] = set()
@@ -134,6 +148,8 @@ class FakeGit:
             hook()
         if self.merge_failure is not None:
             raise GitError(self.merge_failure)
+        if self.merge_failure_leaves_branch_unrestored is not None:
+            raise BranchNotRestored(self.merge_failure_leaves_branch_unrestored)
         tip, merged = self.branches[key], []
         for commit in commits:
             if commit in self._history(tip):

@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 from uuid import uuid4
 
 from jsonschema import Draft202012Validator
@@ -41,7 +41,7 @@ from cdeck.board.worktrees import (
     session_directory,
 )
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError, MergeConflict
+from cdeck.git import BranchNotRestored, Git, GitError, MergeConflict
 from cdeck.github import GitHub, GitHubError, GitHubFeatureUnavailable
 from cdeck.session_host import SessionHost
 from cdeck.workflows import (
@@ -109,6 +109,10 @@ FAILURE_TEXT = {
     "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "combine_conflict": "The Child Runs' branches do not merge: nothing was changed.",
+    "branch_not_restored": (
+        "A merge failed and the Parent Task's branch could not be put back as it was: it may "
+        "hold some of the merges."
+    ),
     "worktree_dirty": (
         "The Parent Task's Worktree has unfinished work: nothing was merged. Commit or discard "
         "it, then Retry."
@@ -116,7 +120,8 @@ FAILURE_TEXT = {
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
     "worktree_failed": "The Task's Worktree could not be made or used.",
     "base_unavailable": (
-        "The Worktree could not be made from the branch of the Child Run this one builds on."
+        "A branch the step needs, a Child Run's, is gone, can't be read or no longer holds the "
+        "commit that Run Completed with."
     ),
     "nothing_committed": (
         "The Child Run finished with no commit ahead of the branch it began from. The Agent "
@@ -132,6 +137,10 @@ FAILURE_TEXT = {
     "backend_not_answering": "The Backend did not answer.",
     "prompt_too_long": "The prompt does not fit the Backend's context, with room for the answer.",
 }
+
+
+# The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
+_CARRIED_OUT_STEP_TYPES = ("issue", "delegate", "combine")
 
 
 def unfinished_task_ids(db: Session) -> set[int]:
@@ -1283,7 +1292,7 @@ class Runs:
     def _running_issue_step(self, db: Session, run_id: int) -> Step | None:
         query = select(Step).where(
             Step.run_id == run_id,
-            col(Step.type).in_(("issue", "delegate", "combine")),
+            col(Step.type).in_(_CARRIED_OUT_STEP_TYPES),
             Step.state == "running",
         )
         return db.exec(query).first()
@@ -1329,7 +1338,7 @@ class Runs:
             else:
                 break
         db.flush()
-        if definition["type"] in ("issue", "delegate", "combine"):
+        if definition["type"] in _CARRIED_OUT_STEP_TYPES:
             return  # carried out when the Run is next looked at, with no transaction open
         self._launch(db, run, task, step, definition, steps, 1, {}, continuing=continuing)
 
@@ -2279,12 +2288,11 @@ class Runs:
             for index, child in listed
             if child is not None and child.state == "completed"
         ]
+        # Cancelled children, and those whose Run is gone, are left out.
         left_out = [
-            (index, child)
-            for index, child in listed
-            if child is not None and child.state == "cancelled"
+            (index, child) for index, child in listed if child is None or child.state == "cancelled"
         ]
-        found: list[tuple[int, Run, str, str]] = []  # the place, the Run, its branch and its tip
+        found: list[_ChildTip] = []
         for index, child in children:
             branch = (get_task(db, child.task_id).worktree_branch) if child.task_id else None
             tip = child.end_commit
@@ -2300,16 +2308,16 @@ class Runs:
                     f"The branch {branch or '(none)'} of Issue #{child.issue_number} no longer "
                     "holds the commit its Run Completed with.",
                 )
-            found.append((index, child, branch, tip))
+            found.append(_ChildTip(index, child, branch, tip))
         try:
             leaves = [
-                tip
-                for index, _, _, tip in found
+                mine.tip
+                for mine in found
                 if not any(
-                    self._git.branch_contains(directory, other_branch, tip)
-                    and (other_tip != tip or other_index < index)
-                    for other_index, _, other_branch, other_tip in found
-                    if other_index != index
+                    self._git.commit_contains(directory, other.tip, mine.tip)
+                    and (other.tip != mine.tip or other.index < mine.index)
+                    for other in found
+                    if other.index != mine.index
                 )
             ]
             assert task.worktree_path is not None and task.worktree_branch is not None
@@ -2322,16 +2330,18 @@ class Runs:
             self._git.merge_commits(task.worktree_path, leaves)
             tip = self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
         except MergeConflict as error:
-            child_branch = next((b for _, _, b, t in found if t == error.commit), error.commit)
+            child_branch = next((c.branch for c in found if c.tip == error.commit), error.commit)
             raise _BadCombine(
                 "combine_conflict",
                 f"Merging {child_branch} onto {task.worktree_branch} conflicts in: "
                 f"{', '.join(error.paths)}.",
             ) from error
+        except BranchNotRestored as error:
+            raise _BadCombine("branch_not_restored", str(error)) from error
         except GitError as error:
             raise _BadCombine("worktree_failed", str(error)) from error
         return {
-            "combined": [_combined_entry(index, child) for index, child, _, _ in found],
+            "combined": [_combined_entry(c.index, c.run) for c in found],
             "left_out": [_combined_entry(index, child) for index, child in left_out],
             "branch": task.worktree_branch,
             "tip": tip,
@@ -2677,8 +2687,29 @@ class _BadDelegation(Exception):
         self.reason = reason
 
 
-def _combined_entry(index: int, child: Run) -> dict[str, Any]:
-    """How a Combine step lists a Child Run it combined or left out."""
+class _ChildTip(NamedTuple):
+    """A Completed Child Run a Combine step merges: its place in the list, the Run, its Task's
+    branch and the commit the Run Completed with.
+    """
+
+    index: int
+    run: Run
+    branch: str
+    tip: str
+
+
+def _combined_entry(index: int, child: Run | None) -> dict[str, Any]:
+    """How a Combine step lists a Child Run it combined or left out; one whose Run is gone has
+    only its place.
+    """
+    if child is None:
+        return {
+            "index": index,
+            "task_id": None,
+            "run_id": None,
+            "issue_number": None,
+            "title": None,
+        }
     return {
         "index": index,
         "task_id": child.task_id,

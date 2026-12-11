@@ -8,6 +8,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from cdeck.workflows.combining import entry_text
 from cdeck.workflows.files import REFERENCE
 from cdeck.workflows.records import CarriedMessage
 
@@ -79,7 +80,7 @@ def as_text(value: Any) -> str:
     how a Condition's value is matched against its cases.
     """
     if isinstance(value, dict) and "issue_number" in value and "title" in value:
-        return f"#{value['issue_number']} {value['title']}"
+        return entry_text(value)
     if isinstance(value, list):
         return "\n".join(as_text(item) for item in value)
     if isinstance(value, bool):

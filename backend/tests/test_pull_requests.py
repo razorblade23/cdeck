@@ -314,10 +314,24 @@ def test_a_combined_parents_body_closes_every_combined_issue(
 
     assert state(client, parent["id"])["body"] == (
         "Closes #5\nCloses #7\nCloses #9\n\n"
-        "Combined Sub-issues:\n- First part\n- Second part\n\n"
-        "Not included:\n- Third part\n\n"
+        "Combined Sub-issues:\n- #7 First part\n- #9 Second part\n\n"
+        "Not included:\n- #11 Third part\n\n"
         "Reviewed the stack."
     )
+
+
+def test_a_sub_issue_without_a_number_is_listed_by_title_and_one_that_is_gone_is_skipped(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    gone = {"index": 3, "task_id": None, "run_id": None, "issue_number": None, "title": None}
+    untracked = {**entry(2, 0, "Loose part"), "issue_number": None}
+    parent = combined_parent(client, session_host, git, github, project, [untracked, gone])
+
+    assert "Not included:\n- Loose part\n\n" in state(client, parent["id"])["body"]
 
 
 def test_a_combine_that_left_nothing_out_has_no_not_included_list(
@@ -334,7 +348,7 @@ def test_a_combine_that_left_nothing_out_has_no_not_included_list(
     assert "Not included" not in body
     assert body == (
         "Closes #5\nCloses #7\nCloses #9\n\n"
-        "Combined Sub-issues:\n- First part\n- Second part\n\n"
+        "Combined Sub-issues:\n- #7 First part\n- #9 Second part\n\n"
         "Reviewed the stack."
     )
 

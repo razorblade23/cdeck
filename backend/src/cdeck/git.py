@@ -33,6 +33,19 @@ class MergeConflict(GitError):
         self.paths = paths  # the files that clash, as git names them
 
 
+class BranchNotRestored(GitError):
+    """`merge_commits` failed, and putting the branch back at the commit it began at failed too:
+    the branch may hold some of the merges.
+    """
+
+    def __init__(self, start: str) -> None:
+        super().__init__(
+            f"A merge failed and the branch could not be put back at {start}: it may hold some "
+            "of the merges. Check the Worktree by hand."
+        )
+        self.start = start  # the commit the branch began at
+
+
 @dataclass(frozen=True)
 class NewWorktree:
     """A Worktree just made, with what it takes to undo that."""
@@ -85,6 +98,12 @@ class Git(Protocol):
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         """Whether the local branch is there and the commit is on it, as its tip or in its
         history. False for a branch that is gone or a commit the repository lacks.
+        """
+        ...
+
+    def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
+        """Whether the commit is `tip` or in its history. False for a commit the repository
+        lacks.
         """
         ...
 
@@ -283,6 +302,13 @@ class GitCli:
             return not _same_path(_places(directory).repository, _places(other).repository)
         except GitError:
             return False
+
+    def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
+        try:
+            _query(directory, "merge-base", "--is-ancestor", commit, tip)
+        except GitError:
+            return False
+        return True
 
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         if not _has_branch(directory, branch):
@@ -1101,14 +1127,15 @@ def _identity(directory: str) -> list[str]:
 def _undo_merges(worktree: str, start: str) -> None:
     """Put the branch back at `start`, ending a merge that stopped half way first. Files that were
     changed and not committed are kept: if they are in the way, nothing is reset, and that is
-    logged.
+    logged and raised as `BranchNotRestored`.
     """
     with contextlib.suppress(GitError):
         _query(worktree, "merge", "--abort")
     try:
         _query(worktree, "reset", "--keep", start)
-    except GitError:
+    except GitError as error:
         logger.exception("Could not put %s back at %s after a merge failed", worktree, start)
+        raise BranchNotRestored(start) from error
 
 
 def _query(directory: str, *args: str) -> str:

@@ -641,6 +641,81 @@ def test_a_child_whose_branch_moved_on_is_combined_at_the_commit_it_completed_wi
     )
 
 
+def test_a_tip_is_dropped_only_if_another_completed_tip_holds_it_not_a_branch_that_moved_on(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    hold_by_a_session(client, session_host, run)
+    completed_with = tips_of_children(client, git, tmp_path, run)
+    first, second, _ = children_of(client, run)
+    # The first child's branch moves on to include the second's: a fork, not a chain.
+    git.merge_branch_into(
+        tmp_path,
+        branch_of_task(client, first["task_id"]),
+        branch_of_task(client, second["task_id"]),
+    )
+    session_host.end(run["task_id"])
+
+    done = ended(client, run["id"])
+
+    assert done["state"] == "completed", done
+    assert [commit for _, commit in git.merged] == completed_with
+
+
+def test_a_child_whose_run_is_gone_is_left_out_with_only_its_place(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    hold_by_a_session(client, session_host, run)
+    tips = tips_of_children(client, git, tmp_path, run)
+    first = children_of(client, run)[0]
+    assert client.delete(f"/api/tasks/{first['task_id']}").status_code == 204
+    session_host.end(run["task_id"])
+
+    done = ended(client, run["id"])
+
+    assert done["state"] == "completed", done
+    output = step_of(done, "combine")["output"]
+    assert output["left_out"] == [
+        {"index": 0, "task_id": None, "run_id": None, "issue_number": None, "title": None}
+    ]
+    assert [c["index"] for c in output["combined"]] == [1, 2]
+    assert [commit for _, commit in git.merged] == tips[1:]
+
+
+def test_a_failed_rollback_fails_the_step_as_not_restored_not_as_a_conflict(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    hold_by_a_session(client, session_host, run)
+    git.merge_failure_leaves_branch_unrestored = "abc123"
+    session_host.end(run["task_id"])
+
+    failed = ended(client, run["id"])
+
+    step = step_of(failed, "combine")
+    assert (failed["state"], step["failure_reason"]) == ("failed", "branch_not_restored")
+    assert "abc123" in step["failure_message"]
+
+
 def test_a_child_whose_completed_commit_is_no_longer_on_its_branch_fails_the_step(
     client: TestClient,
     github: FakeGitHub,

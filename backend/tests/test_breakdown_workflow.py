@@ -220,6 +220,10 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert git.worktrees[Path(parent["worktree_path"]).resolve()][1] == parent["worktree_branch"]
     assert [worktree for worktree, _ in git.merged] == [parent["worktree_path"]]
     assert "combined branch" in prompt
+    # ...and the review read that Worktree, where the combined branch is checked out: a step that
+    # may not change files is given its working directory as the one directory it is added.
+    argv = seen["argv"]
+    assert argv[argv.index("--add-dir") + 1] == parent["worktree_path"]
     message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
     assert "review says matches" in message
     assert "cancelled" not in message

@@ -19,7 +19,7 @@ import pytest
 from fake_git import FakeGit
 from git_repository import GitRepositories, git
 
-from cdeck.git import Git, GitCli, GitError, MergeConflict, NewWorktree
+from cdeck.git import BranchNotRestored, Git, GitCli, GitError, MergeConflict, NewWorktree
 
 
 @pytest.fixture(autouse=True)
@@ -2175,6 +2175,20 @@ def head_of_branch(world: World, branch: str) -> str:
     return world.repositories.branches_of(world.repository)[branch]
 
 
+def test_a_commit_is_contained_by_a_tip_that_is_it_or_follows_it_and_not_by_one_before_it(
+    world: World,
+) -> None:
+    _, first = branch_worktree(world, "first")
+    _, second = branch_worktree(world, "second", first)
+    _, apart = branch_worktree(world, "apart")
+    here = str(world.repository)
+
+    assert world.adapter.commit_contains(here, second, first)
+    assert world.adapter.commit_contains(here, first, first)
+    assert not world.adapter.commit_contains(here, first, second)
+    assert not world.adapter.commit_contains(here, second, apart)
+
+
 def test_a_chain_of_commits_is_merged_by_fast_forwarding_to_the_last(world: World) -> None:
     _, first = branch_worktree(world, "first")
     _, second = branch_worktree(world, "second", first)
@@ -2265,6 +2279,32 @@ def test_a_conflict_changes_nothing_and_names_the_commit_and_the_files(real: Wor
     assert real.repositories.head_of(target) == began
     assert real.repositories.branches_of(real.repository) == before
     assert git(target, "status", "--porcelain") == ""
+
+
+def test_a_branch_that_cannot_be_put_back_is_a_different_failure_from_a_conflict(
+    real: World,
+) -> None:
+    one = Path(real.adapter.add_worktree(str(real.repository), "one").path)
+    two = Path(real.adapter.add_worktree(str(real.repository), "two").path)
+    clean = Path(real.adapter.add_worktree(str(real.repository), "clean").path)
+    first, second = edit(one, "one\n"), edit(two, "two\n")
+    commit_own(real, clean, "clean")
+    clean_commit = real.repositories.head_of(clean)
+    target = Path(real.adapter.add_worktree(str(real.repository), "target").path)
+    began = real.repositories.head_of(target)
+    # A hook edits a file the first merge brought in, so that putting the branch back would
+    # lose that edit and git refuses to.
+    hook = real.repository / ".git" / "hooks" / "post-merge"
+    hook.write_text("#!/bin/sh\necho edited >> clean.txt\n")
+    hook.chmod(0o755)
+
+    with pytest.raises(BranchNotRestored) as raised:
+        real.adapter.merge_commits(str(target), [clean_commit, first, second])
+
+    assert not isinstance(raised.value, MergeConflict)
+    assert raised.value.start == began
+    assert began in str(raised.value)
+    assert "could not be put back" in str(raised.value)
 
 
 def test_a_fake_conflict_changes_nothing(tmp_path: Path) -> None:
