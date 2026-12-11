@@ -123,14 +123,17 @@ Templates have no filters, so the plan Gate's message can't count the list. At a
 
 All of the stages above are built: one `go` at the plan Gate creates the Sub-issues, runs each in its own Worktree, one child at a time, waits for them, reviews the stack read-only against the spec and notifies you. A Parent Run waiting on its children is At a Join.
 
+Decided but not built yet: a Combine step after the Join that merges the Completed children's branches onto the Parent Task's branch, so that you open one draft Pull request for the whole Breakdown instead of one per Sub-issue ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md), [#395](https://github.com/razorblade23/cdeck/issues/395)). The review would then read that one branch.
+
 Each is its own decision, for later:
 
-- Children with several blockers, which needs merging branches.
+- Children with several blockers. ADR-0029 merges branches, but the creating Issue step still refuses them.
+- Letting an Agent resolve a conflict that fails the Combine step.
 - Running children side by side, which needs lifting ADR-0012's cap of one Agent step.
 - A review step allowed to fix what it finds.
 
 ## Decisions on the open questions
 
-- **The spec stays a Comment only.** It lives as a Comment on the Issue and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch, and each Sub-issue body stands alone, so a Child Run never needs the spec.
+- **The spec stays a Comment only.** It lives as a Comment on the Issue and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch until a Combine step gives it one, and each Sub-issue body stands alone, so a Child Run never needs the spec.
 - **One blocker per item for now.** An item names at most one earlier item it builds on. Splits that need a graph wait for merging branches, which needs its own ADR.
 - **The Join waits on an Asking child.** The child's own Notification is how you are asked. Only a Failed child holds the Join, and any Cancelled child counts toward `some_cancelled`.
