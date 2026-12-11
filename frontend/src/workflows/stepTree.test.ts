@@ -265,3 +265,14 @@ test('a file that is not the shape of a Workflow is not shown as a tree', () => 
 test('nesting too deep to read is said, not thrown', () => {
   assert.match(refused(`steps: ${'['.repeat(20000)}`), /./)
 })
+
+test('a Model step is a kind of Step, with the Backend it names', () => {
+  const tree = read(`steps:
+  - { id: size, type: model, backend: laptop }
+  - { id: bare, type: model }
+`)
+  assert.deepEqual(tree.steps.map(essentials), [
+    { id: 'size', kind: 'model', backend: 'laptop', model: null },
+    { id: 'bare', kind: 'model', backend: null, model: null },
+  ])
+})

@@ -4,6 +4,7 @@ export type StepCardView = { kind: string; facts: { label: string; value: string
 
 export const KIND_LABELS:Record<StepKind, string> = {
   agent: 'Agent step',
+  model: 'Model step',
   condition: 'Condition step',
   issue: 'Issue step',
   notify: 'Notify step',
@@ -25,6 +26,11 @@ function essentials(step: TreeStep): StepCardView['facts'] {
         fact('Skill', step.skill || 'None'),
         fact('Changes files', step.changesFiles ? 'Yes' : 'No'),
         fact('Grants', listed(step.grants, 'None')),
+      ]
+    case 'model':
+      return [
+        fact('Backend', step.backend || 'Claude'),
+        ...(step.model ? [fact('Model', step.model)] : []),
       ]
     case 'condition':
       return [fact('Reads', step.value || 'Not set')]

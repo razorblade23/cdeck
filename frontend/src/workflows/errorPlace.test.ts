@@ -155,3 +155,18 @@ test('the branches on the way to the Step are known to hold it', () => {
     [false, true, false],
   )
 })
+
+test('an error about a Model step is shown at the field of its panel', () => {
+  const model = readStepTree('steps:\n  - {id: m, type: model}\n').tree!
+  const slot = (...field: (string | number)[]) => {
+    const placed = placeError(model, 'Wrong.', { step: [0], field })
+    return panelSlot(placed)?.path.slice(2) ?? null
+  }
+  assert.deepEqual(slot('backend'), ['backend'])
+  assert.deepEqual(slot('output'), ['output'])
+  assert.deepEqual(slot('limits', 'minutes'), ['limits', 'minutes'])
+  assert.deepEqual(slot('model'), ['model'])
+  assert.deepEqual(slot('ask', 'questions'), ['ask', 'questions'])
+  // A Model step has no skill, changes_files or Grants.
+  assert.equal(slot('skill'), null)
+})

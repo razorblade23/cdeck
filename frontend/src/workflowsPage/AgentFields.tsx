@@ -53,7 +53,7 @@ const LIMIT_NAMES: Record<Limit, string> = {
   turns: 'Turns',
 }
 
-type Part = { source: Source; path: Path; agent: AgentStep }
+export type Part = { source: Source; path: Path; agent: AgentStep }
 
 export function AgentFields({ source, step }: Props<'agent'>) {
   const { path } = step
@@ -147,7 +147,7 @@ function Grants({ source, path, agent }: Part) {
   )
 }
 
-function Output({ source, path, agent }: Part) {
+export function Output({ source, path, agent }: Part) {
   const edits = useFieldEdits(source)
   return (
     <fieldset className="side-panel-list">
@@ -267,7 +267,7 @@ const fieldNames = (fields: OutputField[], named: Record<string, string[]>) => [
   ...new Set([...fields.map((field) => field.name), ...Object.keys(named)]),
 ]
 
-function FailsOn({ source, path, agent }: Part) {
+export function FailsOn({ source, path, agent }: Part) {
   const names = fieldNames(agent.output, agent.failsOn)
   return (
     <fieldset className="side-panel-list">
@@ -345,7 +345,7 @@ function Values({
   )
 }
 
-function Ask({ source, path, agent }: Part) {
+export function Ask({ source, path, agent }: Part) {
   const id = useId()
   const { edits, disabled, problem } = useControl(source, [...path, 'ask', 'questions'])
   const required = agent.output.filter((field) => field.required)

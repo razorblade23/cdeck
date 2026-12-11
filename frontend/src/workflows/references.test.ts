@@ -138,3 +138,17 @@ test('Escape closes an open list, and is left to the panel otherwise', () => {
   assert.equal(closesOffers('Escape', false), false)
   assert.equal(closesOffers('Enter', true), false)
 })
+
+test("a Model step's output is offered to the Steps after it, and its prompt takes references", () => {
+  const text = `steps:
+  - id: size
+    type: model
+    output:
+      type: object
+      required: [size]
+      properties: { size: { type: string, enum: [small, large] } }
+  - { id: after, type: notify }
+`
+  assert.ok(offeredReferences(text, ['steps', 1]).includes('size.size'))
+  assert.deepEqual(offersAt(text, ['steps', 1, 'prompt'], 'Is {{ si', 8), ['size.size'])
+})
