@@ -1756,6 +1756,11 @@ export interface components {
             /** Track Reason */
             track_reason: string | null;
             /**
+             * Track Awaits Dispatch
+             * @default false
+             */
+            track_awaits_dispatch: boolean;
+            /**
              * Has Unfinished Run
              * @default false
              */
@@ -2334,6 +2339,11 @@ export interface components {
             track_run_id: number | null;
             /** Track Reason */
             track_reason: string | null;
+            /**
+             * Track Awaits Dispatch
+             * @default false
+             */
+            track_awaits_dispatch: boolean;
             /**
              * Has Unfinished Run
              * @default false

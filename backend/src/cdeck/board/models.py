@@ -160,6 +160,9 @@ class Task(SQLModel, table=True):
     track_source: TrackSource | None = Field(default=None, sa_type=AutoString)
     track_run_id: int | None = None
     track_reason: str | None = None
+    # Whether a local Backend chose the Track, so no Run began from it and the Task waits for
+    # your Dispatch (ADR-0028). Cleared by an override or any Run beginning.
+    track_awaits_dispatch: bool = False
     # The model its last conversation was started with, one of the Launcher's `models`, which
     # Resume runs with; None to leave it to the Agent.
     model: str | None = None
