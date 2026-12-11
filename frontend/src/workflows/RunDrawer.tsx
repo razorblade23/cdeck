@@ -595,6 +595,16 @@ function StepEntry({ run, step }: { run: Run; step: RunStep }) {
               <li key={text}>{text}</li>
             ))}
           </ul>
+          {combined.leftOut.length > 0 && (
+            <>
+              <p className="muted">left out, Cancelled</p>
+              <ul aria-label="Left-out Sub-issues">
+                {combined.leftOut.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
       {step.failure_message &&<p className="run-failure">{step.failure_message}</p>}

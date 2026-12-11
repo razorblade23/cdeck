@@ -477,7 +477,7 @@ def _reference_problem(
         elif step["type"] == "join":
             known[step["id"]] = {"outcome": {"enum": list(JOIN_OUTCOMES)}, "summaries": {}}
         elif step["type"] == "combine":
-            known[step["id"]] = {"combined": {}, "branch": {}, "tip": {}}
+            known[step["id"]] = {"combined": {}, "left_out": {}, "branch": {}, "tip": {}}
     return None
 
 

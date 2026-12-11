@@ -2268,15 +2268,21 @@ class Runs:
     ) -> dict[str, Any]:
         """Merge, in list order, the tips of the Completed Child Runs of the Delegate step the
         Join names that no other Completed child's tip holds, onto the Task's branch, and what
-        the step gives: `combined`, `branch` and `tip`. Raises `_BadCombine`, having changed
-        nothing, naming why it can't.
+        the step gives: `combined`, `left_out`, `branch` and `tip`. Raises `_BadCombine`, having
+        changed nothing, naming why it can't.
         """
         directory = project.working_dir
         join = _definition(run, definition["join"])
+        listed = self._listed_children(db, run, join["delegate"])
         children = [
             (index, child)
-            for index, child in self._listed_children(db, run, join["delegate"])
+            for index, child in listed
             if child is not None and child.state == "completed"
+        ]
+        left_out = [
+            (index, child)
+            for index, child in listed
+            if child is not None and child.state == "cancelled"
         ]
         found: list[tuple[int, Run, str, str]] = []  # the place, the Run, its branch and its tip
         for index, child in children:
@@ -2325,16 +2331,8 @@ class Runs:
         except GitError as error:
             raise _BadCombine("worktree_failed", str(error)) from error
         return {
-            "combined": [
-                {
-                    "index": index,
-                    "task_id": child.task_id,
-                    "run_id": child.id,
-                    "issue_number": child.issue_number,
-                    "title": child.issue_title or child.task_title,
-                }
-                for index, child, _, _ in found
-            ],
+            "combined": [_combined_entry(index, child) for index, child, _, _ in found],
+            "left_out": [_combined_entry(index, child) for index, child in left_out],
             "branch": task.worktree_branch,
             "tip": tip,
         }
@@ -2677,6 +2675,17 @@ class _BadDelegation(Exception):
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason
+
+
+def _combined_entry(index: int, child: Run) -> dict[str, Any]:
+    """How a Combine step lists a Child Run it combined or left out."""
+    return {
+        "index": index,
+        "task_id": child.task_id,
+        "run_id": child.id,
+        "issue_number": child.issue_number,
+        "title": child.issue_title or child.task_title,
+    }
 
 
 class _BadCombine(Exception):
