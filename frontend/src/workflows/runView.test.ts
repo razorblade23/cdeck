@@ -645,6 +645,7 @@ test('a Queued Run on the Card says what it waits for', () => {
   for (const [queued_for, text] of [
     ['stopping', 'triage · waiting for a cancelled step to stop'],
     ['cap', 'triage · waiting for a free place'],
+    ['ceiling', 'triage · waiting for a free place across all Projects'],
     ['session', 'triage · waiting for its Session to end'],
     ['worktree', 'triage · waiting for its Worktree'],
     ['plan_limit', 'triage · waiting for the Plan limits'],
@@ -664,6 +665,10 @@ test('the drawer says why a Queued Run waits, and when a Plan limit resets', () 
     /cancelled Agent step on this Task is still stopping/,
   )
   assert.match(queuedReason({ state: 'queued', queued_for: 'cap' }, at) ?? '', /another Agent step/)
+  assert.match(
+    queuedReason({ state: 'queued', queued_for: 'ceiling' }, at) ?? '',
+    /As many Agent steps are running across all Projects as the ceiling allows/,
+  )
   assert.match(queuedReason({ state: 'queued', queued_for: 'session' }, at) ?? '', /Session/)
   const held = queuedReason(
     { state: 'queued', queued_for: 'plan_limit', queued_reset: '2027-01-15T08:00:00+00:00' },

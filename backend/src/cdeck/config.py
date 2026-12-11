@@ -32,9 +32,11 @@ class Settings(BaseSettings):
     # interrupted. It waits this long between two looks.
     run_observer_enabled: bool = True
     run_observer_interval_seconds: float = Field(default=1, gt=0, le=3600, allow_inf_nan=False)
-    # How many Agent steps may run at once across cdeck (Sessions don't count, ADR-0012). The
+    # How many Agent steps may run at once in each Project (Sessions don't count, ADR-0012). The
     # others wait Queued.
     agent_step_limit: int = Field(default=1, ge=1)
+    # How many may run at once across all Projects together. Off unless set.
+    agent_step_ceiling: int | None = Field(default=None, ge=1)
     # Holds an Agent step Queued while either Plan limit is at or above this percent (ADR-0017).
     # Off unless set.
     plan_hold_percent: int | None = Field(default=None, ge=1, le=100)
