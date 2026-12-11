@@ -11,11 +11,12 @@ from cdeck.agents.reporting import ExchangeDestination
 
 @dataclass(frozen=True)
 class NewConversation:
-    """A conversation that a launch begins, under an id the Agent's adapter made, by sending
-    `prompt`.
+    """A conversation that a launch begins, by sending `prompt`, under an id the Agent's adapter
+    made, or with none (`id` is None) for an Agent that makes its own, which the Session reports
+    once it is known.
     """
 
-    id: str  # opaque to all but the adapter
+    id: str | None  # opaque to all but the adapter
     prompt: str
 
 
@@ -67,6 +68,8 @@ class Launcher(Protocol):
     max_prompt_bytes: int  # the most a starting prompt may take, encoded in UTF-8
     models: tuple[ModelChoice, ...]  # what a launch may run with, in the order to offer them
 
+    # An adapter whose Agent makes its own conversation ids has no `new_conversation_id`; callers
+    # then begin a `NewConversation` with no id.
     def new_conversation_id(self) -> str:
         """An id for a new conversation, which no other conversation has. It holds no space or
         line break.

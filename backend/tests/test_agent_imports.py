@@ -11,9 +11,9 @@ import cdeck
 
 PACKAGE = Path(cdeck.__file__).parent
 ADAPTER = "cdeck.agents.claude_code"
-# App startup, which picks the Agent, and the files forwarding from the old paths of the adapter's
-# hook and status line programs.
-ALLOWED = {"main.py", "session_hook.py", "session_status_line.py"}
+# The Agent registry, which builds the Agents for app startup, and the files forwarding from the
+# old paths of the adapter's hook and status line programs.
+ALLOWED = {"agents/registry.py", "session_hook.py", "session_status_line.py"}
 
 
 def imported_names(source: str, package: list[str]) -> set[str]:
@@ -47,7 +47,7 @@ def adapter_importers(root: Path) -> set[str]:
     return found
 
 
-def test_only_app_startup_and_the_forwarding_files_import_the_claude_code_adapter() -> None:
+def test_only_the_agent_registry_and_the_forwarding_files_import_the_claude_code_adapter() -> None:
     assert adapter_importers(PACKAGE) - ALLOWED == set()
 
 

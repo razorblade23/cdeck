@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
 from functools import partial
 from threading import Event, Thread
@@ -8,14 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
-from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
-from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
-from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
-from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
-from cdeck.agents.condenser import Condenser
-from cdeck.agents.launcher import Launcher
-from cdeck.agents.skill_lister import SkillLister
-from cdeck.agents.step_adapter import StepAdapter
+from cdeck.agents.registry import CLAUDE_CODE, Agent, claude_code_agent
 from cdeck.board import (
     handoff_pickup,
     image_cleanup,
@@ -215,14 +208,13 @@ def create_app(
     session_host: SessionHost | None = None,
     push_sender: PushSender | None = None,
     git: Git | None = None,
-    condenser: Condenser | None = None,
-    skill_lister: SkillLister | None = None,
-    launcher: Launcher | None = None,
-    step_adapter: StepAdapter | None = None,
+    agents: Mapping[str, Agent] | None = None,
     runtime_paths: Sequence[str] = RUNTIME_PATHS,
 ) -> FastAPI:
-    """The app, wired to what it is given. `runtime_paths` are the runtime directories no Grant
-    may read, which only a test whose files are under one of them has reason to change.
+    """The app, wired to what it is given. `agents` are the Agents by key, Claude Code alone if
+    none are given; so far only Claude Code is used. Starting needs its launcher, condenser and
+    step adapter, and listing skills its skill lister. `runtime_paths` are the runtime directories
+    no Grant may read, which only a test whose files are under one of them has reason to change.
     """
     settings = settings or get_settings()
 
@@ -244,14 +236,17 @@ def create_app(
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
-    app.state.launcher = launcher or ClaudeCodeLauncher(claude_args=settings.claude_args)
+    app.state.agents = (
+        dict(agents) if agents is not None else {CLAUDE_CODE: claude_code_agent(settings)}
+    )
+    agent = app.state.agents[CLAUDE_CODE]  # the only Agent used so far
+    app.state.launcher = agent.require_launcher()
     app.state.session_host = session_host or TmuxSessionHost(app.state.launcher)
-    app.state.condenser = condenser or ClaudeCodeCondenser()
-    app.state.skill_lister = skill_lister or ClaudeCodeSkillLister()
+    app.state.condenser = agent.require_condenser()
     app.state.push_sender = push_sender or WebPushSender()
     app.state.git = git or GitCli()
     app.state.terminals = terminal.Terminals()
-    app.state.step_adapter = step_adapter or ClaudeCodeStepAdapter()
+    app.state.step_adapter = agent.require_step_adapter()
     app.state.read_paths = ReadPathPolicy(
         database_file=database_file(app.state.engine),
         agent_paths=app.state.step_adapter.credential_paths,

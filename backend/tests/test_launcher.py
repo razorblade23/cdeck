@@ -23,6 +23,7 @@ from tmux_server import Tmux
 
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.launcher import Launch, ModelChoice
+from cdeck.agents.registry import CLAUDE_CODE, claude_code_agent
 from cdeck.agents.reporting import ExchangeDestination
 from cdeck.config import Settings
 from cdeck.main import create_app
@@ -34,7 +35,8 @@ def client(
     tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
 ) -> Iterator[TestClient]:
     settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
-    app = create_app(settings, github=github, session_host=session_host, launcher=FakeLauncher())
+    agents = {CLAUDE_CODE: claude_code_agent(settings, launcher=FakeLauncher())}
+    app = create_app(settings, github=github, session_host=session_host, agents=agents)
     with TestClient(app) as client:
         yield client
 
@@ -193,3 +195,34 @@ def test_a_model_replaces_the_users_model_and_keeps_their_other_args(
         *("--model", "haiku"),
         *("--verbose", "--permission-mode", "plan"),
     ]
+
+
+class LauncherLearningItsIds:
+    """A launcher of an Agent that makes its own conversation ids, so has no
+    `new_conversation_id`.
+    """
+
+    display_name = "Id-learning Agent"
+    max_prompt_bytes = 2000
+    models = ()
+
+    def skill_invocation(self, skill: str) -> str:
+        return f"${skill} "
+
+
+def test_an_agent_that_learns_its_conversation_id_after_launch_is_started_without_one(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> None:
+    settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
+    launcher = LauncherLearningItsIds()
+    agents = {CLAUDE_CODE: claude_code_agent(settings, launcher=launcher)}
+    app = create_app(settings, github=github, session_host=session_host, agents=agents)
+    with TestClient(app) as client:
+        project = make_project(client, tmp_path)
+        task = make_task(client, project["id"], "t")
+
+        started(client, task["id"])
+
+        assert [launch.conversation for launch in session_host.launches] == [
+            NewConversation(None, "Task: t")
+        ]

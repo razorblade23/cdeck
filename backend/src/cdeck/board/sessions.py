@@ -467,7 +467,9 @@ def start_session(
             # The Task may have been linked or unlinked while GitHub was read.
             found = comments if task.issue_url == issue_url else None
             prompt = starting_prompt(launcher, task, found, starter_skill)
-            conversation = NewConversation(launcher.new_conversation_id(), prompt)
+            # An Agent that makes its own ids has no such method: the id is learnt after launch.
+            make_id = getattr(launcher, "new_conversation_id", None)
+            conversation = NewConversation(None if make_id is None else make_id(), prompt)
             return _Opening(conversation, default_model.resolve(db, model))
 
         return _Prepared(new_conversation, column)
@@ -720,7 +722,8 @@ def _open_session(
                         options.swap_destination,
                         agent_name=launcher.display_name,
                     )
-                task.conversation_id = opening.conversation.id
+                if opening.conversation.id is not None:
+                    task.conversation_id = opening.conversation.id
                 task.model = opening.model
                 if adopted is not None:
                     task.worktree_path = adopted.path

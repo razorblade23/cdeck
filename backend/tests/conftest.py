@@ -45,6 +45,7 @@ from test_sync import REPO, make_synced_project
 from tmux_server import STAND_IN, Tmux, project_dir
 from worktree_helpers import switched_on, updated
 
+from cdeck.agents.registry import CLAUDE_CODE, claude_code_agent
 from cdeck.config import Settings
 from cdeck.main import create_app
 
@@ -137,8 +138,9 @@ def client(
         runtime_paths=("/run",),
         github=github,
         session_host=session_host,
-        condenser=condenser,
-        skill_lister=skill_lister,
+        agents={
+            CLAUDE_CODE: claude_code_agent(settings, condenser=condenser, skill_lister=skill_lister)
+        },
         push_sender=push_sender,
         git=git,
     )
