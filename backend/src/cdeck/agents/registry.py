@@ -11,6 +11,7 @@ from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
 from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
+from cdeck.agents.codex.stepping import CodexStepAdapter
 from cdeck.agents.condenser import Condenser
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.skill_lister import SkillLister
@@ -19,6 +20,7 @@ from cdeck.board.errors import RuleViolation
 from cdeck.config import Settings
 
 CLAUDE_CODE = "claude-code"
+CODEX = "codex"
 
 
 class AgentLacks(RuleViolation):
@@ -75,5 +77,18 @@ def claude_code_agent(settings: Settings, **adapters: object) -> Agent:
         skill_lister=ClaudeCodeSkillLister(),
         condenser=ClaudeCodeCondenser(),
         step_adapter=ClaudeCodeStepAdapter(),
+    )
+    return replace(agent, **adapters)  # type: ignore[arg-type]
+
+
+def codex_agent(settings: Settings, **adapters: object) -> Agent:
+    """Codex, with the adapters built so far, any of which `adapters` replaces (for tests)."""
+    agent = Agent(
+        key=CODEX,
+        display_name=CodexStepAdapter.display_name,
+        newline_keys=("C-j",),
+        skill_prefix="$",
+        installed=shutil.which("codex") is not None,
+        step_adapter=CodexStepAdapter(),
     )
     return replace(agent, **adapters)  # type: ignore[arg-type]

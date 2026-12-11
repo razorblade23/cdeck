@@ -131,16 +131,12 @@ def test_a_step_may_name_another_agent_than_the_file(
     assert reason_of(client, tmp_path, workflows, text) is None
 
 
-def test_a_codex_step_is_refused_while_codex_has_no_step_adapter(
+def test_a_codex_step_is_accepted_now_that_codex_has_a_step_adapter(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
-    reason = reason_of(
-        client, tmp_path, workflows, HEAD + "steps:\n" + step("codex", limits="{tokens: 500}")
-    )
+    text = HEAD + "steps:\n" + step("codex", limits="{tokens: 500}")
 
-    assert reason is not None
-    assert "Codex" in reason
-    assert "Agent step" in reason
+    assert reason_of(client, tmp_path, workflows, text) is None
 
 
 def test_each_agent_has_its_default_limits() -> None:

@@ -1,0 +1,463 @@
+"""The Codex adapter's Agent step (ADR-0030, ADR-0019): the builder, parser and judge that the
+supervisor loads by path, and the small class cdeck uses to find them.
+
+Only the standard library may be imported here, as the supervisor loads this file on its own.
+
+The builder turns a request, which holds intent, into `codex exec --json` under a permission
+profile of its own, passed as `-c` overrides: ADR-0013's boundary as the containment prototype
+found it to hold under Codex's sandbox. The profile is never replaced by `-s`, which would
+discard it. Codex makes its own conversation id, which the stream gives with `thread.started`:
+the parser reports it as a `conversation` event, and the judge as the fact `conversation_id`.
+A step that dies before it has none, and so nothing to Resume.
+"""
+
+import glob
+import json
+import os
+import re
+import shutil
+import tempfile
+from collections import Counter
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+FORMAT = 1
+GENTLE_SECONDS = 30.0  # SIGINT is Codex's interrupt, after which it exits
+TERM_SECONDS = 10.0
+SUMMARY_LENGTH = 160
+PROFILE = "cdeck"
+# Where Codex keeps its login and your conversations, which no Grant may read.
+CREDENTIAL_PATHS: dict[str, tuple[str, ...]] = {"~/.codex": ()}
+FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
+SANDBOX_MESSAGE = re.compile(r"sandbox|bwrap", re.IGNORECASE)
+DENIED_PATCH = re.compile(r"patch rejected:[^\"\\\n]*", re.IGNORECASE)
+
+
+class AdapterError(Exception):
+    """The step can't be set up, for a reason worth showing."""
+
+
+class CodexStepAdapter:
+    """What cdeck asks of the adapter for an Agent step outside the supervisor's run of it."""
+
+    display_name = "Codex"
+    credential_paths = CREDENTIAL_PATHS
+    # Codex makes its own id and can't be given one: it comes in the stream, after launch.
+    gives_conversation_id = False
+
+    @property
+    def module_path(self) -> str:
+        """The file of the builder, parser and judge, which the supervisor loads."""
+        return __file__
+
+    def new_conversation_id(self) -> str:
+        """Not Codex's own id, which is learnt from the stream, but one for the Attempt's record."""
+        return str(uuid4())
+
+    def skill_invocation(self, skill: str) -> str:
+        return f"${skill} "
+
+
+# --- the builder ---------------------------------------------------------------------------
+
+
+def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
+    """What to run for the request: the command, its environment and directory, and what to
+    clean up after it.
+    """
+    codex = shutil.which("codex")
+    if codex is None:
+        raise AdapterError("codex is not installed or not on cdeck's PATH.")
+    directory = os.path.abspath(request["directory"])
+    changes_files = bool(request.get("changes_files"))
+    grants = request.get("grants") or {}
+
+    # Private, and Codex's only writable temporary space: its `:tmpdir` is whatever TMPDIR names.
+    temporary = tempfile.mkdtemp(prefix="cdeck-step-")
+    os.chmod(temporary, 0o700)
+    common, git_directory = _git_directories(directory)
+    filesystem = _filesystem(directory, changes_files, common, git_directory, codex)
+
+    last_message = os.path.join(attempt_directory, "last-message.txt")
+    argv = [
+        codex,
+        "exec",
+        "--json",
+        "--ignore-user-config",  # none of the user's plugins, MCP servers or settings
+        "--ignore-rules",
+        "--skip-git-repo-check",
+        "--disable",
+        "hooks",
+        "-c",
+        'approval_policy="never"',
+        "-c",
+        f"permissions.{PROFILE}.filesystem={_table(filesystem)}",
+        "-c",
+        f"permissions.{PROFILE}.network.enabled=false",
+        "-c",
+        f'default_permissions="{PROFILE}"',
+        "-c",
+        'web_search="disabled"',
+        "-o",
+        last_message,
+    ]
+    if request.get("output_schema"):
+        schema = os.path.join(attempt_directory, "output-schema.json")
+        with open(os.open(schema, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+            json.dump(request["output_schema"], file)
+        argv += ["--output-schema", schema]
+    if request.get("model"):
+        argv += ["-m", request["model"]]
+    argv.append("-")  # the prompt is read from stdin, not an argument that others could read
+
+    git_locks = [os.path.join(common, name) for name in ("config.lock", "config.worktree.lock")]
+    return {
+        "argv": argv,
+        "cwd": directory,
+        "env": _environment(temporary, codex, grants),
+        "stdin": request["prompt"],
+        "close_stdin_on": None,  # closed once the prompt is in
+        "gentle_signal": "SIGINT",  # Codex interrupts its turn, and exits
+        "gentle_seconds": GENTLE_SECONDS,
+        "term_seconds": TERM_SECONDS,
+        "cleanup_empty_files": git_locks if common else [],
+        "cleanup_directories": [temporary],
+    }
+
+
+def _table(entries: dict[str, str]) -> str:
+    """An inline TOML table of strings. A JSON string is a TOML basic string."""
+    return "{" + ", ".join(f"{json.dumps(k)}={json.dumps(v)}" for k, v in entries.items()) + "}"
+
+
+def _filesystem(
+    directory: str, changes_files: bool, common: str, git_directory: str, codex: str
+) -> dict[str, str]:
+    """The profile: what the step may read and write, which is nothing else. `:minimal` leaves
+    out the home directory, and Codex's own files are named so that they stay out whatever a
+    Grant adds.
+    """
+    home = os.path.expanduser("~")
+    profile = {":minimal": "read", ":tmpdir": "write"}
+    for vendor in _vendor_directories(codex):  # bwrap runs Codex itself inside the sandbox
+        profile[vendor] = "read"
+    # Named though `:minimal` leaves them out, so that nothing a Grant adds can reach them. Only
+    # those that exist, as bwrap fails on a denied path that doesn't.
+    secrets = [
+        os.path.join(home, ".codex"),
+        os.environ.get("CODEX_HOME"),
+        os.environ.get("XDG_RUNTIME_DIR"),
+    ]
+    for path in secrets:
+        if path and os.path.isdir(path):
+            profile[os.path.abspath(path)] = "deny"
+    access = "write" if changes_files else "read"
+    profile[directory] = access
+    # Git's own directory under a writable root is protected, so a step that commits is given it.
+    for git in (common, git_directory):
+        if git:
+            profile[git] = access
+    if changes_files:
+        # Read but never written, even where they don't exist yet. Not `deny`, which also hides
+        # them from the step and makes bwrap fail where they are missing.
+        for name in (".codex", ".agents"):
+            profile[os.path.join(directory, name)] = "read"
+    return profile
+
+
+def _vendor_directories(codex: str) -> list[str]:
+    """The directories of the Codex program itself, which the sandbox must be able to read: the
+    `vendor` directory of its package, which npm puts inside it or beside it, or the directory of
+    a program that is not a script.
+    """
+    real = Path(codex).resolve()
+    package = real.parent.parent
+    patterns = (
+        str(package / "node_modules" / "@openai" / "codex-*" / "vendor"),
+        str(package.parent / "codex-*" / "vendor"),
+        str(package / "vendor"),
+    )
+    found = [path for pattern in patterns for path in sorted(glob.glob(pattern))]
+    return found or [str(real.parent)]
+
+
+def _environment(temporary: str, codex: str, grants: dict[str, Any]) -> dict[str, str]:
+    """All the Agent inherits: no `TMUX`, no API keys, no tokens, nothing that was in cdeck's own
+    environment but what Codex needs to find its login and its own interpreter.
+    """
+    home = os.path.expanduser("~")
+    path = [os.path.dirname(codex), *(os.path.expanduser(entry) for entry in FALLBACK_PATH)]
+    environment = {
+        "HOME": home,
+        "USER": os.environ.get("USER", ""),
+        "LANG": os.environ.get("LANG", "C.UTF-8"),
+        "PATH": os.pathsep.join(path),
+        "TMPDIR": temporary,
+        "CODEX_HOME": os.environ.get("CODEX_HOME", ""),
+    }
+    return {name: value for name, value in environment.items() if value}
+
+
+def _git_directories(directory: str) -> tuple[str, str]:
+    """The `.git` directory shared by the working directory's Worktrees and, for a Worktree, its
+    own directory inside it; ('', '') without git, and the second '' for a plain repository.
+    """
+    try:
+        dot_git = Path(directory) / ".git"
+        if dot_git.is_dir():
+            return str(dot_git), ""
+        pointer = dot_git.read_text(encoding="utf-8").strip()
+        git_dir = Path(directory, pointer.removeprefix("gitdir:").strip()).resolve()
+        common = git_dir / "commondir"
+        if common.is_file():
+            return str((git_dir / common.read_text(encoding="utf-8").strip()).resolve()), str(
+                git_dir
+            )
+        return str(git_dir), ""
+    except (OSError, ValueError):
+        return "", ""
+
+
+# --- the parser ----------------------------------------------------------------------------
+
+
+def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
+    """cdeck's own events for one line of `codex exec --json`. A line that isn't an event, or is
+    of a kind not known, gives none.
+    """
+    event = _json(line)
+    if event is None:
+        return []
+    kind = event.get("type")
+    if kind == "thread.started" and event.get("thread_id"):
+        request["_thread_id"] = str(event["thread_id"])
+        return [
+            {"kind": "note", "text": "Codex started."},
+            {"kind": "conversation", "id": str(event["thread_id"])},
+        ]
+    if kind == "item.completed" and isinstance(event.get("item"), dict):
+        return _item_events(event["item"])
+    if kind == "turn.completed":
+        events = _denial_events(str(request.get("_thread_id") or ""))
+        events.append({"kind": "usage", "cost_usd": None, "turns": None, "tokens": _tokens(event)})
+        events.append({"kind": "turn_result"})
+        return events
+    if kind in ("turn.failed", "error"):
+        return [{"kind": "note", "text": _error_message(event) or "Codex reported an error."}]
+    return []
+
+
+def _item_events(item: dict[str, Any]) -> list[dict[str, Any]]:
+    kind = item.get("type")
+    if kind == "agent_message" and item.get("text"):
+        return [{"kind": "text", "text": str(item["text"])}]
+    if kind == "command_execution":
+        failed = item.get("status") == "failed" or item.get("exit_code") not in (0, None)
+        return [
+            {
+                "kind": "tool_use",
+                "id": item.get("id"),
+                "name": "Bash",
+                "summary": _summary("Bash", str(item.get("command", ""))),
+            },
+            {"kind": "tool_result", "id": item.get("id"), "status": "error" if failed else "ok"},
+        ]
+    if kind == "file_change":
+        changes = [c for c in item.get("changes") or [] if isinstance(c, dict)]
+        paths = ", ".join(str(c.get("path", "")) for c in changes)
+        return [
+            {
+                "kind": "tool_use",
+                "id": item.get("id"),
+                "name": "Patch",
+                "summary": _summary("Patch", paths),
+            },
+            {
+                "kind": "tool_result",
+                "id": item.get("id"),
+                "status": "error" if item.get("status") == "failed" else "ok",
+            },
+        ]
+    if kind == "error" and item.get("message"):
+        return [{"kind": "note", "text": str(item["message"])}]
+    return []
+
+
+def _json(line: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(line)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _summary(name: str, detail: str) -> str:
+    """One line on what a tool was asked to do."""
+    text = " ".join(f"{name} {detail}".split())
+    return text if len(text) <= SUMMARY_LENGTH else text[: SUMMARY_LENGTH - 1] + "…"
+
+
+def _tokens(turn: dict[str, Any]) -> dict[str, int] | None:
+    """The tokens of a turn. Codex's `input_tokens` includes the cached ones."""
+    usage = turn.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    return {
+        name: int(usage[key])
+        for name, key in (
+            ("input", "input_tokens"),
+            ("output", "output_tokens"),
+            ("cache_read", "cached_input_tokens"),
+            ("reasoning", "reasoning_output_tokens"),
+        )
+        if isinstance(usage.get(key), int | float)
+    }
+
+
+def _error_message(event: dict[str, Any]) -> str | None:
+    error = event.get("error")
+    message = error.get("message") if isinstance(error, dict) else event.get("message")
+    return _tail(message) if isinstance(message, str) and message else None
+
+
+def _conversation_file(thread_id: str) -> str | None:
+    """Where Codex keeps the conversation, which holds what its stream leaves out."""
+    if not thread_id or not re.fullmatch(r"[0-9A-Za-z-]+", thread_id):
+        return None
+    home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+    pattern = os.path.join(glob.escape(home), "sessions", "**", f"rollout-*-{thread_id}.jsonl")
+    found = sorted(glob.glob(pattern, recursive=True))
+    return found[-1] if found else None
+
+
+def _denials(thread_id: str) -> list[dict[str, Any]]:
+    """The patches the sandbox refused, which Codex's stream doesn't show but its conversation
+    file does, in the output it gave back to the model.
+    """
+    path = _conversation_file(thread_id)
+    if path is None:
+        return []
+    denials: list[dict[str, Any]] = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            for line in file:
+                record = _json(line)
+                payload = record.get("payload") if record else None
+                if not isinstance(payload, dict) or not str(payload.get("type", "")).endswith(
+                    "_call_output"
+                ):
+                    continue
+                output = payload.get("output")
+                text = output if isinstance(output, str) else json.dumps(output)
+                for match in DENIED_PATCH.finditer(text):
+                    denials.append({"tool": "apply_patch", "summary": _summary("", match.group(0))})
+    except OSError:
+        return []
+    return denials
+
+
+def _denial_events(thread_id: str) -> list[dict[str, Any]]:
+    return [{"kind": "permission_denial", **denial} for denial in _denials(thread_id)]
+
+
+# --- the judge -----------------------------------------------------------------------------
+
+
+def judge(
+    lines: list[str],
+    exit_code: int | None,
+    ended_by: str | None,
+    stderr: str,
+    request: dict[str, Any],
+) -> dict[str, Any]:
+    """How the Attempt ended, from what the Agent printed and how it exited. Codex exits with 1
+    for every failure, so the exit code decides nothing: a step succeeded when its turn completed,
+    with the structured output asked for.
+    """
+    events = [e for e in (_json(line) for line in lines) if e is not None]
+    thread_id = next((e["thread_id"] for e in events if e.get("type") == "thread.started"), None)
+    completed = [e for e in events if e.get("type") == "turn.completed"]
+    messages = [
+        i["text"]
+        for e in events
+        if e.get("type") == "item.completed"
+        for i in [e.get("item")]
+        if isinstance(i, dict)
+        and i.get("type") == "agent_message"
+        and isinstance(i.get("text"), str)
+    ]
+    structured = _structured(messages[-1]) if messages else None
+    facts = {
+        "conversation_id": thread_id,
+        "structured_output": structured,
+        "final_text": messages[-1] if messages else None,
+        "turns": None,  # Codex reports none, nor a cost, which stays unknown and never $0
+        "duration_ms": None,
+        "cost_usd": None,
+        "tokens": _sum_tokens(completed),
+        "permission_denials": _denials(str(thread_id or "")),
+        "plan_limits_start": None,
+        "plan_limits": None,
+    }
+
+    def outcome(kind: str, reason: str | None = None, **more: Any) -> dict[str, Any]:
+        return {
+            "format": FORMAT,
+            "result": kind,
+            "reason": reason,
+            "reset": more.pop("reset", None),
+            "message": more.pop("message", None),
+            "facts": facts,
+        }
+
+    if ended_by == "cancelled":
+        return outcome("cancelled")
+    if ended_by == "time_limit":
+        return outcome("failed", "time_limit")
+    last = next((e for e in reversed(events) if _ends_turn(e)), None)
+    if last is None or last.get("type") != "turn.completed":
+        problem = _error_text(events) or _tail(stderr)
+        if SANDBOX_MESSAGE.search(problem or ""):
+            return outcome("failed", "sandbox_unavailable", message=problem)
+        if last is None and (exit_code is None or exit_code < 0 or exit_code in (130, 137, 143)):
+            return outcome("failed", "interrupted")
+        return outcome("failed", "error_result", message=problem)
+    if request.get("output_schema") and not isinstance(structured, dict):
+        return outcome("failed", "no_structured_output")
+    return outcome("succeeded")
+
+
+def _ends_turn(event: dict[str, Any]) -> bool:
+    return event.get("type") in ("turn.completed", "turn.failed")
+
+
+def _structured(text: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _sum_tokens(turns: list[dict[str, Any]]) -> dict[str, int] | None:
+    total: Counter[str] = Counter()
+    found = False
+    for turn in turns:
+        tokens = _tokens(turn)
+        if tokens is not None:
+            found = True
+            total.update(tokens)
+    return dict(total) if found else None
+
+
+def _error_text(events: list[dict[str, Any]]) -> str | None:
+    for event in reversed(events):
+        if event.get("type") in ("turn.failed", "error") and (message := _error_message(event)):
+            return message
+    return None
+
+
+def _tail(text: str, length: int = 500) -> str:
+    text = text.strip()
+    return text if len(text) <= length else "…" + text[-length:]
