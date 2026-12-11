@@ -1,0 +1,118 @@
+# Tracks
+
+How much process a Task gets is set once per Project, not per Run. Each Task has a **Track**, and
+each Project picks the Workflow that every Track runs. Decisions and their reasons are in
+[ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md). Terms are
+those of `GLOSSARY.md`.
+
+## The Tracks
+
+| Track | Meant for | Workflow |
+| --- | --- | --- |
+| *untriaged* | a Task nobody has sorted yet | the Project's **Triage** Workflow |
+| `trivial` | a typo or one-line fix an Agent can just do | the Project's pick, typically without a Gate |
+| `small` | a change that needs a brief, then an Agent | the Project's pick, typically one Gate on the brief |
+| `large` | an Issue too big for one step: the [Breakdown](breakdown.md) | the Project's pick |
+| `human` | work for you, not an Agent | none: a Notification only |
+
+`trivial`, `small` and `large` are ordered: moving towards `large` is moving **up**. `human` stands
+apart. Moving to it is never up.
+
+## The Project's picks
+
+A Project's settings have one picker each for Triage, `trivial`, `small` and `large`, each listing
+the Workflows that name the Project. The Gates a Track has are the Gates of the Workflow picked for
+it: to trust a Track more, pick or edit a Workflow with fewer Gates.
+
+A Track can't run when its picker is empty, or when its Workflow is invalid or no longer names the
+Project when a Run would begin. Its Cards then say why, and nothing falls back to another Workflow.
+Renaming or deleting a picked file empties the picker, and the Project shows a warning.
+
+This applies to a file renamed or deleted through the web: every pick of any Project that names it
+(Triage or any Track) is emptied, and the Project's settings show a warning saying which picks were
+cleared and why. The warning stays until a pick is next changed and saved. Picks naming other
+Workflows are untouched. A file removed or renamed outside cdeck is not noticed until a Run would
+begin: its pick stays, and the Track shows as refused with the reason on the Card, with nothing
+falling back to another Workflow.
+
+## Setting and changing a Track
+
+- **Triage** sets the first Track. Its Agent step declares `track:` (see the
+  [spec](spec.md#tracks-adr-0026)), and when its output names a Track, the Run ends there as
+  Completed and the Track's Workflow begins as a new Run.
+- **An Agent step may Escalate** a Task with the same declaration, typically on an `escalate`
+  outcome with a Track and a reason. The Run ends at that step.
+- **You may override** it on the Card while the Task has no Unfinished Run: set it, change it, or
+  clear it back to untriaged, which skips or repeats triage. An override begins nothing and is
+  recorded with the source `override` (shown as set by you), with an optional reason.
+
+The Track is kept only in cdeck. Nothing writes it to GitHub, and labels on the Issue don't change
+it.
+
+## What approves the next Run
+
+The Run drawer of a Run that ended with a Track change shows "from → to" and the reason, and links
+the ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
+before it, and records its Track, what set it (`triage` for an untriaged Task, otherwise `escalation`)
+and which Run's Approval it carries over. If the Project's pick for the new Track is empty or
+unusable, the Track still changes, no Run begins, and the Card shows why. A Trigger on the Triage
+Workflow carries its Approval over like a Dispatch does.
+
+| Change made by a Run | Gate | The next Run is approved by |
+| --- | --- | --- |
+| untriaged → any Track | no | the ending Run's own Approval |
+| down, such as `large` → `small` | no | the ending Run's own Approval |
+| up, such as `trivial` → `small` | **yes**, one cdeck adds | your `go` at that Gate |
+| → `human` | no | no Run begins; you are notified (the Notification names the Task only; the Agent's reason is in the Run drawer) |
+| → the Track it already has | no | no Run begins |
+
+The Gate for moving up is not in any file, so no Workflow can leave it out. It shows the old Track,
+the new one, the reason and the Workflow that would run. It appears in the Run drawer's dock like
+any Gate, notifies, counts in `◆ n` and is listed among Runs At a Gate, and only you answer it, in
+cdeck. `go` changes the Track, Completes the Run and begins the follow-on Run, which records your
+`go` as its Approval. `no` leaves the Track as it was and Completes the Run, with a note. The reason
+is text from an Agent and is shown as such.
+
+An Approval carries over **once**. Your `go` is an Approval of its own, so a Run it began may carry
+it over once more. A Run begun by a carried-over Approval needs the Gate for any
+Track change that would begin another Run, so a Task can't bounce between Tracks on one Dispatch.
+
+A Child Run never changes Track. A Workflow that declares `track:` can't be a Delegate step's target.
+
+## Running a Task
+
+`▷ Run` on the Card begins the Workflow picked for the Task's Track, or Triage when the Task is
+untriaged. **Run another Workflow…** still Dispatches any Workflow of the Project by hand. A Trigger
+works as before: a Trigger on the Triage Workflow, such as `needs-triage`, begins triage, and its
+Approval carries over to the Track's Workflow.
+
+Every Run records the Track it runs under and what set it (triage, escalation or override), and
+the Run drawer's header shows "Track · why", or *untriaged*. A Run dispatched by hand records the
+Task's Track too. The reason is text from an Agent or from you, and is shown as text only.
+
+A Project's settings have one picker for Triage and one each for `trivial`, `small` and `large`,
+each listing only the valid Workflows that name the Project; `human` has none. The picks are saved
+through the Project's settings and read back together. A pick is checked again whenever a Run would
+begin, as the file may have changed since it was saved. `▷ Run` is refused, server-side too, when:
+
+- the Track is `human`;
+- the pick is empty;
+- the picked file is invalid, or no longer exists or names the Project;
+- the Task can't use it (a Local Task for a Workflow that reads the Issue, or Parallel Sessions off
+  for one that changes files).
+
+## The reference Workflows
+
+The reference files in this folder have one Workflow per Track, described in
+[Example Workflows](README.md):
+
+- `triage.yaml`: `/triage` only. It sets the Track on its `routed` outcome, and handles `needs_info`,
+  `wontfix` and `blocked`.
+- `trivial.yaml`: `/implement` at once, with no Gate.
+- `small.yaml`: a brief, a Gate on posting it, then `/implement`.
+- `breakdown.yaml`, picked for `large`: the spec, the plan Gate, Sub-issues, Child Runs, the Join
+  and the review, without the triage part.
+- `implement.yaml`: the Child Runs' Workflow. It declares no `track:`.
+
+The `implement`, `spec` and `review` steps of the Track Workflows have an `escalate` outcome, wired
+to `track:`.

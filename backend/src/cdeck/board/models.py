@@ -8,6 +8,18 @@ from sqlmodel import AutoString, Field, SQLModel
 ColumnName = Literal["now", "next", "later", "done"]
 COLUMNS: tuple[ColumnName, ...] = get_args(ColumnName)
 IssueState = Literal["open", "closed"]
+# The Tracks (ADR-0026), `trivial < small < large` in that order, with `human` apart.
+Track = Literal["trivial", "small", "large", "human"]
+TRACKS: tuple[Track, ...] = get_args(Track)
+# What set a Task's Track: Triage, a later Run moving it (escalation), or your override.
+TrackSource = Literal["triage", "escalation", "override"]
+# What a Project picks a Workflow for: Triage, and each Track but `human`, which runs none.
+PICK_KEYS = ("triage", "trivial", "small", "large")
+
+
+def pick_label(key: str) -> str:
+    """How a Project's pick is named in a sentence: "Triage" or "the small Track"."""
+    return "Triage" if key == "triage" else f"the {key} Track"
 
 
 def utcnow() -> datetime:
@@ -21,11 +33,25 @@ class Project(SQLModel, table=True):
     github_repo: str | None = None
     archived: bool = False
     parallel_sessions: bool = False  # the Parallel Sessions switch
+    # The Workflow (file id) picked for Triage and for each Track but `human` (ADR-0026); empty
+    # for none. Whether a pick is usable is read afresh from its file whenever a Run would begin.
+    triage_workflow: str | None = None
+    trivial_workflow: str | None = None
+    small_workflow: str | None = None
+    large_workflow: str | None = None
+    # Left when a Workflow file renamed or deleted through the web emptied a pick; it stays until
+    # the picks are next saved.
+    track_pick_warning: str | None = None
     # Sync status: the last Sync that succeeded, and the latest one's error if it failed.
     last_synced_at: datetime | None = None
     last_sync_error: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def track_workflows(self) -> dict[str, str | None]:
+        """The four picks together, by `triage` and Track name."""
+        return {key: getattr(self, f"{key}_workflow") for key in PICK_KEYS}
 
 
 class Dismissal(SQLModel, table=True):
@@ -128,6 +154,12 @@ class Task(SQLModel, table=True):
     # The Pull request last known for the Worktree's branch, only a cache of what GitHub shows
     # (ADR-0020): None until one was opened or found.
     pull_request_url: str | None = None
+    # The Track (ADR-0026); None means untriaged. Where it came from is the Run that set it and
+    # its reason, or the user and their optional reason; all empty while untriaged.
+    track: Track | None = Field(default=None, sa_type=AutoString)
+    track_source: TrackSource | None = Field(default=None, sa_type=AutoString)
+    track_run_id: int | None = None
+    track_reason: str | None = None
     # The model its last conversation was started with, one of the Launcher's `models`, which
     # Resume runs with; None to leave it to the Agent.
     model: str | None = None

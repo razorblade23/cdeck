@@ -286,6 +286,7 @@ def test_the_log_is_stored_and_readable_with_tool_calls_and_denials(
         "tool_result",
         "permission_denial",
         "usage",
+        "turn_result",
     ]
     assert events[1]["summary"] == "Bash gh issue view 1"
     assert events[2]["status"] == "error"

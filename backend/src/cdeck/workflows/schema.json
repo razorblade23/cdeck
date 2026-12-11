@@ -140,6 +140,34 @@
             }
           },
           "description": "When the output means the step has questions only you can answer. The Run is then Asking, and your Answer runs the step again."
+        },
+        "track": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["when", "value", "reason"],
+          "properties": {
+            "when": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string" }
+              },
+              "description": "Output fields and the values that mean the step sets the Task's Track, such as {outcome: [sized]}. Each field is a required enum of `output`, and each value one of it."
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The required enum field of `output` that names the Track. Every value of the enum is a Track: trivial, small, large or human."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The required text field of `output` that holds why."
+            }
+          },
+          "description": "When the output names a Track for the Task (ADR-0026). Not allowed in a Workflow that a Delegate step runs."
         }
       }
     },

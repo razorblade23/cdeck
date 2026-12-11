@@ -15,6 +15,11 @@ import {
   attemptRound,
   cardRunLine,
   describeEvent,
+  logLines,
+  steeringPending,
+  steeringComposer,
+  steeringProblem,
+  STEERING_LIMIT,
   cancelQuestion,
   cardRunLinks,
   runLinks,
@@ -32,6 +37,7 @@ import {
   queuedReason,
   runStateLabel,
   totalCost,
+  trackChangeView,
   type OutlineSource,
 } from './runView.ts'
 
@@ -388,10 +394,47 @@ test('a Run At a Gate pins its message and answers, and no other Run pins a Gate
     message: 'Post it?',
     answers: ['go', 'no'],
     delegations: [],
+    trackChange: null,
   })
   assert.equal(gateDock({ state: 'running', gate: null }), null)
   assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
   assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
+})
+
+test('the Gate for a Track change shows the old and new Track, the reason and the Workflow', () => {
+  const dock = gateDock({
+    state: 'at_gate',
+    gate: {
+      step_key: 'cdeck:track',
+      message: 'Move the Task?',
+      answers: ['go', 'no'],
+      track_change: {
+        from_track: 'trivial',
+        to_track: 'large',
+        reason: '{{ issue }} <b>big</b>',
+        workflow_name: 'Breakdown',
+      },
+    },
+  })
+
+  assert.deepEqual(dock?.trackChange, {
+    change: 'trivial → large',
+    reason: '{{ issue }} <b>big</b>',
+    workflow: 'Breakdown',
+  })
+  assert.deepEqual(dock?.answers, ['go', 'no'])
+})
+
+test('a Track change from untriaged with no usable Workflow says so', () => {
+  const view = trackChangeView({
+    from_track: null,
+    to_track: 'small',
+    reason: 'x',
+    workflow_name: null,
+  })
+
+  assert.equal(view.change, 'untriaged → small')
+  assert.equal(view.workflow, 'none: no Workflow can run for it')
 })
 
 test('an Answer is one of the Gate answers, and its note is optional and trimmed', () => {
@@ -732,4 +775,88 @@ test('a Child Run cancelled for its blocker says so, and a waiting one says what
   const waiting = queuedReason({ state: 'queued', queued_for: 'blocker' }) ?? ''
   assert.match(waiting, /Cancelled too/)
   assert.match(waiting, /Fails, this waits for its Retry/)
+})
+
+test('the composer shows only while the Attempt can be steered and no message is Pending', () => {
+  assert.equal(steeringComposer({ can_steer: true, steering: null }), true)
+  assert.equal(steeringComposer({ can_steer: true, steering: 'delivered' }), true)
+  assert.equal(steeringComposer({ can_steer: true, steering: 'pending' }), false)
+  assert.equal(steeringComposer({ can_steer: false, steering: null }), false)
+  assert.equal(steeringComposer({ can_steer: false, steering: 'delivered' }), false)
+})
+
+test('a Steering message is refused before sending when empty or over the limit', () => {
+  assert.equal(steeringProblem('Use the helper'), null)
+  assert.equal(steeringProblem('x'.repeat(STEERING_LIMIT)), null)
+  assert.equal(steeringProblem(`  ${'x'.repeat(STEERING_LIMIT)}  `), null)
+  assert.equal(steeringProblem('  \n'), 'Write a message to send.')
+  assert.equal(
+    steeringProblem('x'.repeat(STEERING_LIMIT + 1)),
+    'A Steering message can have at most 2000 characters; this one has 2001.',
+  )
+})
+
+test('a Steering message shows in line with the activity, Pending until it is Delivered', () => {
+  const at = (n: number) => `2026-01-01T00:00:0${n}Z`
+  const time = (utc: string) => `at ${utc.slice(17, 19)}`
+  const events = [
+    { kind: 'text', text: 'Looking.', at: at(0) },
+    { kind: 'steering_sent', id: 'a', text: 'Use the helper', at: at(1) },
+    { kind: 'steering_delivered', id: 'a', text: 'Use the helper', at: at(2) },
+    { kind: 'steering_sent', id: 'b', text: 'And the schema', at: at(3) },
+    { kind: 'user_message', id: 'b', at: at(3) },
+  ]
+
+  assert.deepEqual(logLines(events, time), [
+    { kind: 'text', text: 'Looking.' },
+    { kind: 'steering', text: 'You: Use the helper', time: 'at 01', state: 'Delivered' },
+    { kind: 'steering', text: 'You: And the schema', time: 'at 03', state: 'Pending' },
+  ])
+})
+
+test('a Steering message the step ended without taking in shows as Not delivered', () => {
+  const at = (n: number) => `2026-01-01T00:00:0${n}Z`
+  const time = (utc: string) => `at ${utc.slice(17, 19)}`
+  const events = [
+    { kind: 'steering_sent', id: 'a', text: 'Use the helper', at: at(1) },
+    { kind: 'steering_not_delivered', id: 'a', text: 'Use the helper', at: at(2) },
+    { kind: 'steering_not_delivered', id: 'b', text: 'Too late', at: at(3) },
+  ]
+
+  assert.deepEqual(logLines(events, time), [
+    { kind: 'steering', text: 'You: Use the helper', time: 'at 01', state: 'Not delivered' },
+    { kind: 'steering', text: 'You: Too late', time: 'at 03', state: 'Not delivered' },
+  ])
+})
+
+test('the composer does not show on an Attempt whose latest message was Not delivered', () => {
+  assert.equal(steeringComposer({ can_steer: false, steering: 'not_delivered' }), false)
+})
+
+test('on an Attempt that has ended, a message with no closing event shows as Not delivered', () => {
+  const sent = { kind: 'steering_sent', id: 'a', text: 'Use the helper', at: '2026-01-01T00:00:01Z' }
+  const time = () => 'then'
+
+  assert.equal(logLines([sent], time)[0].state, 'Pending')
+  assert.equal(logLines([sent], time, true)[0].state, 'Not delivered')
+})
+
+test('a message the Agent took in stays Delivered on an Attempt that has ended', () => {
+  const events = [
+    { kind: 'steering_sent', id: 'a', text: 'Hi', at: '2026-01-01T00:00:01Z' },
+    { kind: 'steering_delivered', id: 'a', text: 'Hi', at: '2026-01-01T00:00:02Z' },
+  ]
+
+  assert.equal(logLines(events, () => '', true)[0].state, 'Delivered')
+})
+
+test('the drawer reads quickly only while a running Attempt has a Pending message', () => {
+  const run = (state: string, steering: string | null) => ({
+    steps: [{ attempts: [{ state, steering }] }],
+  })
+
+  assert.equal(steeringPending(run('running', 'pending')), true)
+  assert.equal(steeringPending(run('running', 'delivered')), false)
+  assert.equal(steeringPending(run('running', null)), false)
+  assert.equal(steeringPending(run('failed', 'pending')), false)
 })

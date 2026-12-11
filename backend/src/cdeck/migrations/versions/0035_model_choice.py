@@ -1,14 +1,14 @@
 """Let a Task and a Run keep the model chosen for them, and keep the Default model.
 
-Revision ID: 0029
-Revises: 0028
+Revision ID: 0035
+Revises: 0034
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0029"
-down_revision = "0028"
+revision = "0035"
+down_revision = "0034"
 branch_labels = None
 depends_on = None
 

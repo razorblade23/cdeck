@@ -5,7 +5,7 @@ import { parseDocument } from 'yaml'
 import { readStepTree, type StepList, type TreeStep } from './stepTree.ts'
 
 const triage = readFileSync(
-  new URL('../../../docs/workflows/triage.yaml', import.meta.url),
+  new URL('./fixtures/pipeline.yaml', import.meta.url),
   'utf8',
 )
 

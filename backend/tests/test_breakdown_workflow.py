@@ -1,6 +1,6 @@
 """The shipped Breakdown Workflow and its implement Workflow: spec, spec Gate, post, decompose, a
 plan Gate whose go creates the Sub-issues, runs them as a stack, joins and reviews
-(docs/workflows/breakdown.md)."""
+(docs/workflows/breakdown.md). Triage is a Workflow of its own; this one is picked for `large`."""
 
 import json
 import shutil
@@ -31,8 +31,8 @@ SUBTASKS = [
     {"title": "First", "body": "Do A.\n\nAcceptance: A works."},
     {"title": "Second", "body": "Do B on top of A.", "blocked_by": 0},
 ]
+STAY = {"track": "small", "reason": "-"}
 SKILLS = ["mattpocock-skills:triage", "mattpocock-skills:implement"]
-BIG = {"outcome": "needs_spec", "category": "enhancement", "comment": "Big."}
 
 
 def steps_of(text: str) -> dict[str, dict]:
@@ -53,9 +53,8 @@ def steps_of(text: str) -> dict[str, dict]:
 def test_the_file_has_the_shape_it_promises() -> None:
     steps = steps_of(SHIPPED.read_text())
 
-    outcomes = steps["triage"]["output"]["properties"]["outcome"]["enum"]
-    assert {"needs_spec", "ready_for_agent", "needs_info", "ready_for_human"} <= set(outcomes)
-    assert {"wontfix", "blocked"} <= set(outcomes)
+    assert "triage" not in steps
+    assert "escalate" in steps["spec"]["output"]["properties"]["outcome"]["enum"]
     assert steps["spec"]["changes_files"] is False
     assert steps["spec"]["ask"]["when"] == {"outcome": ["needs_info"]}
     assert steps["decompose"]["changes_files"] is False
@@ -155,8 +154,10 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     task = installed(client, github, tmp_path, workflows)
     repository = tmp_path / "repository"
     built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
-    review = {"verdict": "matches", "findings": "Nothing missing."}
-    script(claude, BIG, {"outcome": "done", "spec": SPEC}, {"subtasks": SUBTASKS}, *built, review)
+    review = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
+    script(
+        claude, {"outcome": "done", "spec": SPEC, **STAY}, {"subtasks": SUBTASKS}, *built, review
+    )
     run = dispatched(client, task["id"], "breakdown", approved_text("Big thing", "Many parts."))
     gated = at_a_gate(client, run["id"])
     assert gated["gate"]["step_key"] == "spec-gate"
@@ -210,7 +211,7 @@ def test_no_at_either_gate_completes_without_going_further(
     claude: Path,
 ) -> None:
     task = installed(client, github, tmp_path, workflows)
-    script(claude, BIG, {"outcome": "done", "spec": SPEC}, {"subtasks": SUBTASKS})
+    script(claude, {"outcome": "done", "spec": SPEC, **STAY}, {"subtasks": SUBTASKS})
     run = dispatched(client, task["id"], "breakdown", approved_text("Big thing", "Many parts."))
     at_a_gate(client, run["id"])
     if gate == "plan-gate":
@@ -224,16 +225,3 @@ def test_no_at_either_gate_completes_without_going_further(
     assert took(done).get("create-subtasks", "skipped") == "skipped"
     writes = [w[0] for w in github.writes]
     assert writes == ([] if gate == "spec-gate" else ["post_comment"])
-
-
-def test_a_small_issue_still_goes_to_the_implement_gate(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    task = installed(client, github, tmp_path, workflows)
-    script(claude, {"outcome": "ready_for_agent", "category": "bug", "comment": "Brief."})
-    run = dispatched(client, task["id"], "breakdown", approved_text("Big thing", "Many parts."))
-
-    gated = at_a_gate(client, run["id"])
-
-    assert gated["gate"]["step_key"] == "approve"
-    assert github.writes == []

@@ -1,0 +1,26 @@
+import type { Task } from './api'
+
+export type Track = NonNullable<Task['track']>
+
+/** The Tracks you may set, in order, with `human` apart at the end. */
+export const TRACK_CHOICES: readonly Track[] = ['trivial', 'small', 'large', 'human']
+
+/** What a Card shows for a Task's Track: its name, or `untriaged` without one. */
+export function trackLabel(task: Pick<Task, 'track'>): string {
+  return task.track ?? 'untriaged'
+}
+
+/** Where the Track came from, with the reason; null for a Task without a Track. */
+export function trackSourceText(
+  task: Pick<Task, 'track' | 'track_source' | 'track_reason' | 'track_run_id'>,
+): string | null {
+  if (task.track === null || task.track_source === null) return null
+  const who =
+    task.track_source === 'override' ? 'you' : `${task.track_source} in Run #${task.track_run_id}`
+  return task.track_reason ? `Set by ${who}: ${task.track_reason}` : `Set by ${who}`
+}
+
+/** Whether the Track can be overridden: not while the Task has an unfinished Run. */
+export function offersTrackOverride(task: Pick<Task, 'has_unfinished_run'>): boolean {
+  return !task.has_unfinished_run
+}

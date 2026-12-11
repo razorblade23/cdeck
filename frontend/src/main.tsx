@@ -2,13 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { SLOW_POLL_MS } from './polling'
 import { Root } from './Root.tsx'
 import { handleShownNotifications } from './webPush/shownNotifications'
 import { renewSubscription } from './webPush/subscription'
-
-// Changes are pushed to the page (see useLiveUpdates). Should that connection break, this slow
-// poll keeps the board moving.
-const SLOW_POLL_MS = 60_000
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchInterval: SLOW_POLL_MS } },
