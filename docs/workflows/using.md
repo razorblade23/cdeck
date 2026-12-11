@@ -229,11 +229,13 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Step | What you can edit |
 | --- | --- |
 | Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on` and `ask` |
+| Model step | prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on` and `ask`. Not `track:`, which only the YAML view edits |
 | Condition step | the value it reads and its cases, [as below](#a-conditions-value-and-cases) |
 | Notify step | its message |
 | Gate | its message and answers |
 | Issue step | the labels to add, the labels to remove and the comment |
 
+- A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md). A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed. A new Model step starts empty and shows its errors at the field they are about, like any Step.
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
 - Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of an Issue step's lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
@@ -242,7 +244,7 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 
 #### Offered values
 
-Typing `{{` in a prompt, a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name. Choosing one writes the whole reference, such as `{{ triage.comment }}`.
+Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name. Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 
 - `issue` and `task.title` are always listed.
 - `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases). A reference needs no `enum` or required field.

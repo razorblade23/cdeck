@@ -47,3 +47,16 @@ test('a card says what is not set yet, and leaves out what an Issue step does no
     ],
   )
 })
+
+test('a Model step card says where it runs', () => {
+  assert.deepEqual(
+    facts(`
+  - { id: a, type: model, backend: laptop, model: qwen3 }
+  - { id: b, type: model }
+`),
+    [
+      ['Model step', 'Backend: laptop', 'Model: qwen3'],
+      ['Model step', 'Backend: Claude'],
+    ],
+  )
+})

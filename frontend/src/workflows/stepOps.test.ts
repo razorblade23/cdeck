@@ -39,6 +39,7 @@ test('a Step of each kind is added before another, in a nested branch', () => {
   const before = '        - id: tell-questions\n'
   const written = {
     agent: '',
+    model: '',
     condition: '          value: ""\n          cases: {}\n          otherwise: []\n',
     issue: '',
     notify: '          message: ""\n',
