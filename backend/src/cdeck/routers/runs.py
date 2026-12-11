@@ -98,6 +98,10 @@ class AttemptRead(BaseModel):
     reset: str | None  # when the Plan limit that stopped it resets
     conversation_id: str
     limits: dict[str, Any]
+    # The local Backend it ran on (ADR-0028), None for an Attempt on Claude, and the model it ran
+    # with. Where there is a Backend, the cost is none and `cost_usd` is None for that reason.
+    backend: str | None = None
+    model: str | None = None
     cost_usd: float | None  # an estimate; None for a step that ended before it was reported
     turns: int | None
     duration_ms: int | None

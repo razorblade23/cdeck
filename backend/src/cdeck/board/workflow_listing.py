@@ -18,13 +18,6 @@ def unusable_reason(workflow: WorkflowFile, task: Task, project: Project) -> str
         reasons.append("It uses the Issue, and this is a Local Task.")
     if workflow.changes_files and not project.parallel_sessions:
         reasons.append("It has a step that changes files, and Parallel Sessions are off.")
-    if workflow.backends:
-        # Until local running exists (ADR-0028), a Model step naming a Backend is not run, and
-        # never on Claude in its place.
-        reasons.append(
-            f"It has a Model step on the Backend {workflow.backends[0]!r}, and cdeck can't run"
-            " a step on a local Backend yet."
-        )
     return " ".join(reasons) or None
 
 

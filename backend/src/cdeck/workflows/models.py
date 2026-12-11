@@ -169,6 +169,10 @@ class Attempt(SQLModel, table=True):
     conversation_id: str
     directory: str  # of its record
     supervisor_pid: int | None = None
+    # The local Backend it ran on (ADR-0028), None for one on Claude, and the model it ran with,
+    # None where it was left to the Agent. A local Attempt costs none, which is not unknown.
+    backend: str | None = None
+    model: str | None = None
     # The limits it ran under, `minutes`, `usd` and `turns`.
     limits: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
     # As the Agent reported, an estimate: None for a step that ended before it said.
@@ -222,6 +226,7 @@ class StoppingAgent(SQLModel, table=True):
     task_id: int | None = Field(default=None, index=True)
     supervisor_pid: int
     directory: str  # of the Attempt's record, by which its supervisor is told from other processes
+    backend: str | None = None  # the local Backend it ran on, which has its own cap
 
 
 class OwnLabel(SQLModel, table=True):

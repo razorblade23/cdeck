@@ -179,6 +179,7 @@ def _note_stopping(db: Session, task_id: int, attempt: Attempt) -> None:
             task_id=task_id,
             supervisor_pid=attempt.supervisor_pid,
             directory=attempt.directory,
+            backend=attempt.backend,
         )
     )
 

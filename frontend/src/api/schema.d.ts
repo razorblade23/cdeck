@@ -1372,6 +1372,10 @@ export interface components {
             limits: {
                 [key: string]: unknown;
             };
+            /** Backend */
+            backend?: string | null;
+            /** Model */
+            model?: string | null;
             /** Cost Usd */
             cost_usd: number | null;
             /** Turns */

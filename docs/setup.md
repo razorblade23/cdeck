@@ -83,7 +83,7 @@ Unlike the settings above, Backends are set in cdeck's Settings page (Backends),
 | Model | none | The model the server runs, such as `gemma4:e4b`. |
 | Context size | `16384` | The tokens of context the model is given. |
 
-Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). Running a Step on a Backend is not built yet, so a Workflow that names one is refused at Dispatch.
+Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). The cap counts only Attempts on local Backends; the Claude Agent step cap (`CDECK_AGENT_STEP_LIMIT`) is separate. Attempts on a Backend don't wait for the Plan limits.
 
 ## Under systemd
 

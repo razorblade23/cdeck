@@ -228,21 +228,6 @@ def test_a_workflow_naming_a_backend_that_is_not_set_is_not_dispatched_on_claude
     assert stand_in_claude.calls(claude) == []
 
 
-def test_dispatching_a_model_step_that_names_a_backend_is_refused_until_local_running_exists(
-    client: TestClient, tmp_path: Path, workflows: Path
-) -> None:
-    add(client)
-    task, entry = entry_for(client, tmp_path, workflows)
-
-    response = dispatch(client, task["id"], "flow")
-
-    assert is_valid(client)
-    assert "local" in entry["unusable_reason"]
-    assert response.status_code == 409
-    assert response.json()["reason"] == "workflow_unusable"
-    assert "local" in response.json()["message"]
-
-
 def test_the_workflows_page_lists_the_file_with_the_error(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:

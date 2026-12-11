@@ -9,7 +9,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -22,8 +22,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
+from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import default_model, track_workflow
+from cdeck.board import backends, default_model, track_workflow
 from cdeck.board.backends import backend_names
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
@@ -121,6 +122,9 @@ FAILURE_TEXT = {
     ),
     "checks_unavailable": "Branches, tags and Agent configuration could not be checked.",
     "read_path_refused": "A Grant of the step names a path that no step may read.",
+    "backend_not_set": "The Backend the step names is not in the settings any more.",
+    "backend_not_answering": "The Backend did not answer.",
+    "prompt_too_long": "The prompt does not fit the Backend's context, with room for the answer.",
 }
 
 
@@ -999,7 +1003,7 @@ class Runs:
             _changes_files(definition)
             and project.parallel_sessions
             and needs_new_worktree(project, task)
-            and self._waits_for(db, run, task) is None
+            and self._waits_for(db, run, task, definition) is None
         ):
             try:
                 self._make_worktree(db, task, run)
@@ -1066,7 +1070,7 @@ class Runs:
             or run.issue_number is None
             or step.position != 0
             or self._github is None
-            or self._waits_for(db, run, task) is not None
+            or self._waits_for(db, run, task, step_definition(run, step)) is not None
             or self._attempts_of(db, step.id) != []
         ):
             return None
@@ -1175,14 +1179,14 @@ class Runs:
             self._making_worktrees.discard(project_id)
 
     def _waits_for(
-        self, db: Session, run: Run, task: Task, *, continuing: bool = False
+        self, db: Session, run: Run, task: Task, definition: dict[str, Any], *, continuing=False
     ) -> tuple[WaitingFor, str | None] | None:
         """What the Run's Agent step waits for before it takes a place under the cap, as
         `_held_up_by` gives it; None if it may take one now. A free place that an older Queued Run
         could use is that Run's, so this one waits for the cap too, unless it is `continuing`
         straight on from its last Agent step.
         """
-        waiting = self._held_up_by(db, run, task)
+        waiting = self._held_up_by(db, run, task, definition)
         if waiting is None and not continuing and self._older_run_could_start(db, run):
             return "cap", None
         return waiting
@@ -1198,7 +1202,7 @@ class Runs:
         if step is None:
             return False
         task = get_task(db, run.task_id)
-        if self._held_up_by(db, run, task) is not None:
+        if self._held_up_by(db, run, task, _definition(run, step.key)) is not None:
             return False
         if not _changes_files(_definition(run, step.key)):
             return True
@@ -1214,20 +1218,25 @@ class Runs:
         )
 
     def _held_up_by(
-        self, db: Session, run: Run, task: Task
+        self, db: Session, run: Run, task: Task, definition: dict[str, Any]
     ) -> tuple[WaitingFor, str | None] | None:
         """What an Agent step of the Run waits for, `blocker` (the Child Run it builds on has not
         Completed), `stopping`, `cap`, `session` or `plan_limit`, and for the last when the limit
         resets (UTC text); None if nothing holds it. A Run held up by its blocker takes no place
-        and holds up no other.
+        and holds up no other. A Model step on a local Backend is held by the cap on local
+        Attempts, not the Agent step cap, and never by the Plan limits (ADR-0028).
         """
+        local = "backend" in definition
         if run.blocked_by_run_id is not None:
             blocker = db.get(Run, run.blocked_by_run_id)
             if blocker is None or blocker.state != "completed":
                 return "blocker", None
         if occupancy.has_stopping_step(db, task.id):  # first: the cap may well have room
             return "stopping", None
-        if occupancy.running_step_count(db) >= self._agent_step_limit:
+        if local:
+            if occupancy.running_step_count(db, local=True) >= backends.get_local_cap(db):
+                return "cap", None
+        elif occupancy.running_step_count(db) >= self._agent_step_limit:
             return "cap", None
         if self._session_host is not None:
             try:
@@ -1235,7 +1244,7 @@ class Runs:
                     return "session", None
             except UpstreamFailure:  # it can't be told that there is none
                 return "session", None
-        if self._plan_hold_percent is not None:
+        if self._plan_hold_percent is not None and not local:
             readings = plan_hold.current_readings(db, self._session_host)
             if (reading := plan_hold.holding(readings, self._plan_hold_percent)) is not None:
                 return "plan_limit", reading.resets_at.isoformat()
@@ -1351,7 +1360,7 @@ class Runs:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
             return
-        waiting = self._waits_for(db, run, task, continuing=continuing)
+        waiting = self._waits_for(db, run, task, definition, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):
             waiting = ("worktree", None)
         if waiting is not None:
@@ -1377,10 +1386,15 @@ class Runs:
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
+        except _BackendNotSet as error:
+            self._fail_step(run, step, "backend_not_set", str(error))
+            return
         except RuleViolation as error:  # the Task's Worktree can't be used
             self._fail_step(run, step, "worktree_failed", error.message)
             return
         request["limits"] = {**request["limits"], **limits}
+        if request.get("backend"):  # which has no spend or turns to limit
+            request["limits"] = {**request["limits"], "usd": None, "turns": None}
         before: tuple[dict[str, str], dict[str, str]] | None = None
         if changes_files:
             try:
@@ -1394,6 +1408,8 @@ class Runs:
             number=number,
             conversation_id=request["conversation_id"],
             directory=str(directory),
+            backend=(request.get("backend") or {}).get("name"),
+            model=request["model"],
             limits=request["limits"],
             refs_before=before[0] if before else None,
             configuration_before=before[1] if before else None,
@@ -1401,7 +1417,12 @@ class Runs:
         db.add(attempt)
         try:
             records.write_request(directory, request)
-            attempt.supervisor_pid = records.start_supervisor(directory, self._adapter.module_path)
+            adapter_path = (
+                LocalModelStepAdapter().module_path
+                if attempt.backend
+                else self._adapter.module_path
+            )
+            attempt.supervisor_pid = records.start_supervisor(directory, adapter_path)
         except OSError as error:
             attempt.state, attempt.reason = "failed", "error_result"
             attempt.finished_at = utcnow()
@@ -1690,6 +1711,7 @@ class Runs:
         skill = step.get("skill")  # a Model step has none
         if skill:
             prompt = self._adapter.skill_invocation(skill) + prompt
+        backend = self._backend(db, step)
         return {
             "format": 1,
             "conversation_id": self._adapter.new_conversation_id(),
@@ -1702,9 +1724,24 @@ class Runs:
             "grants": merged_grants(run.workflow, step.get("grants", [])),
             "output_schema": step.get("output"),
             "limits": {**DEFAULT_LIMITS, **step.get("limits", {})},
-            "model": self._model(db, run, step),
+            # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
+            "model": backend.model if backend else self._model(db, run, step),
+            "backend": asdict(backend) if backend else None,
             "no_tools": step["type"] == "model",
         }
+
+    @staticmethod
+    def _backend(db: Session, step: dict[str, Any]) -> backends.Backend | None:
+        """The local Backend a Model step names, as set now; None for a step on Claude. Raises
+        _BackendNotSet if it has been removed since the Workflow file was checked.
+        """
+        name = step.get("backend")
+        if name is None:
+            return None
+        found = next((b for b in backends.list_backends(db) if b.name == name), None)
+        if found is None:
+            raise _BackendNotSet(f"There is no Backend {name!r} in the settings.")
+        return found
 
     @staticmethod
     def _model(db: Session, run: Run, step: dict[str, Any]) -> str | None:
@@ -2388,6 +2425,10 @@ def _summary_of(db: Session, run: Run) -> str | None:
 
 
 class _LabelMissing(Exception):
+    pass
+
+
+class _BackendNotSet(Exception):
     pass
 
 

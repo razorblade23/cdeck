@@ -117,6 +117,18 @@ test('an Attempt shows its time and spend against its limits, the spend as an es
   })
 })
 
+test('an Attempt on a local Backend shows its cost as none, not unknown', () => {
+  const local = { ...attempt, cost_usd: null, backend: 'ollama', limits: { minutes: 30 } }
+  assert.equal(attemptFigures(local).spend, 'none (local)')
+})
+
+test('a local Attempt adds nothing to the cost of a Run and is not one whose cost is unknown', () => {
+  const local = { cost_usd: null, state: 'succeeded', backend: 'ollama' }
+  assert.equal(totalCost([{ attempts: [local] }]), 'Total cost none (local)')
+  const claude = { cost_usd: 0.5, state: 'succeeded', backend: null }
+  assert.equal(totalCost([{ attempts: [local, claude] }]), 'Total cost $0.50 (estimate)')
+})
+
 test('an Attempt that never reported its cost does not say it cost nothing', () => {
   const figures = attemptFigures({ ...attempt, cost_usd: null, duration_ms: null })
   assert.equal(figures.spend, 'unknown of $5.00')

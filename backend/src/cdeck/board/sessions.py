@@ -527,6 +527,12 @@ def resume_attempt(
                 "This Run has not ended, so its conversation can't be Resumed yet.",
                 run_id=run_id,
             )
+        if attempt.backend is not None:
+            raise RuleViolation(
+                "attempt_not_resumable",
+                "An Attempt on a local Backend has no conversation to Resume.",
+                run_id=run_id,
+            )
         return run, attempt.conversation_id
 
     run, _ = ended_run()

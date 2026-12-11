@@ -617,6 +617,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         {figures.time} · {figures.spend}
       </summary>
       <p className="muted">
+        {attempt.backend && `${attempt.backend} · ${attempt.model} · `}
         {figures.turns} · {figures.tokens}
         {attempt.reset && ` · the Plan limit resets ${new Date(attempt.reset).toLocaleString()}`}
       </p>
@@ -626,7 +627,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         </p>
       ))}
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
-      {canResumeAttempt(run.state) && (
+      {canResumeAttempt(run.state) && !attempt.backend && (
         <p>
           <button
             type="button"

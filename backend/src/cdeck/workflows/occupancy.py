@@ -25,10 +25,18 @@ def _any_stopping(db: Session, *where) -> bool:
     return any(is_stopping(agent) for agent in db.exec(select(StoppingAgent).where(*where)))
 
 
-def running_step_count(db: Session) -> int:
-    """How many Agent steps are running across cdeck, those still stopping among them."""
-    query = select(func.count()).select_from(Attempt).where(Attempt.state == "running")
-    stopping = sum(is_stopping(agent) for agent in db.exec(select(StoppingAgent)))
+def running_step_count(db: Session, *, local: bool = False) -> int:
+    """How many steps are running across cdeck, those still stopping among them: Agent steps and
+    Model steps on Claude, which share one cap, or with `local`, Attempts on local Backends, which
+    have a cap of their own (ADR-0028).
+    """
+    on_backend = col(Attempt.backend).is_not(None) if local else col(Attempt.backend).is_(None)
+    query = select(func.count()).select_from(Attempt).where(Attempt.state == "running", on_backend)
+    stopping = sum(
+        is_stopping(agent)
+        for agent in db.exec(select(StoppingAgent))
+        if (agent.backend is not None) == local
+    )
     return db.exec(query).one() + stopping
 
 
