@@ -96,7 +96,9 @@ class AttemptRead(BaseModel):
     state: str
     reason: str | None
     reset: str | None  # when the Plan limit that stopped it resets
-    conversation_id: str
+    agent: str  # its key, such as `claude-code` (ADR-0030)
+    # None until the Agent says it; an Attempt with none is never offered for Resume.
+    conversation_id: str | None
     limits: dict[str, Any]
     # The local Backend it ran on (ADR-0028), None for an Attempt on Claude, and the model it ran
     # with. Where there is a Backend, the cost is none and `cost_usd` is None for that reason.
@@ -108,6 +110,8 @@ class AttemptRead(BaseModel):
     turns: int | None
     duration_ms: int | None
     tokens: dict[str, int] | None
+    token_limit: int | None = None  # of an Agent that limits tokens, with those used so far
+    tokens_used: int | None = None
     # The Plan limit readings the Agent gave, as {start, end}; None if it gave none.
     plan_limits: dict[str, Any] | None
     started_at: datetime
