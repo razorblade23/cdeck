@@ -188,6 +188,82 @@ def test_codexs_own_files_and_the_runtime_directory_are_named_out_of_reach(
     assert "~" not in filesystem and str(tmp_path / "home") not in filesystem
 
 
+def test_a_step_with_no_domain_has_no_network_and_no_proxy(built) -> None:
+    spec = built(grants={"domains": [], "read": [], "web_tools": False})
+
+    assert overrides(spec["argv"])["permissions.cdeck.network.enabled"] == "false"
+    assert "network_proxy" not in spec["argv"]
+    assert not any("network.domains" in word for word in spec["argv"])
+
+
+def test_domains_go_through_the_proxy_and_nothing_else_is_opened(built) -> None:
+    spec = built(grants={"domains": ["example.com", "api.github.com"]})
+
+    argv = spec["argv"]
+    assert argv[argv.index("--enable") + 1] == "network_proxy"
+    pairs = overrides(argv)
+    assert pairs["permissions.cdeck.network.enabled"] == "true"
+    assert pairs["permissions.cdeck.network.domains"] == (
+        '{"example.com"="allow", "api.github.com"="allow"}'
+    )
+    assert pairs["web_search"] == '"disabled"'
+    assert "--disable" in argv and argv[argv.index("--disable") + 1] == "hooks"
+
+
+def test_web_tools_turn_on_web_search_and_open_no_network(built) -> None:
+    pairs = overrides(built(grants={"web_tools": True})["argv"])
+
+    assert pairs["web_search"] == '"live"'
+    assert pairs["permissions.cdeck.network.enabled"] == "false"
+
+
+def test_a_read_path_adds_a_read_entry_and_widens_nothing_else(built, tmp_path: Path) -> None:
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    plain = profile(built())
+
+    filesystem = profile(built(grants={"read": [str(notes), "~/data"]}))
+
+    home = str(tmp_path / "home")
+    assert filesystem.pop(str(notes)) == "read"
+    assert filesystem.pop(f"{home}/data") == "read"
+    assert filesystem == plain
+
+
+def test_a_read_path_never_lowers_what_the_step_may_write(built, repository: Path) -> None:
+
+    filesystem = profile(
+        built(changes_files=True, grants={"read": [str(repository), str(repository / ".git")]})
+    )
+
+    assert filesystem[str(repository)] == "write"
+    assert filesystem[str(repository / ".git")] == "write"
+
+
+def test_a_read_path_inside_codexs_directory_leaves_the_rest_of_it_unreadable(
+    built, tmp_path: Path
+) -> None:
+    codex_home = tmp_path / "home" / ".codex"
+    (codex_home / "skills").mkdir(parents=True)
+    (codex_home / "auth.json").write_text("{}")
+
+    filesystem = profile(built(grants={"read": ["~/.codex/skills"]}))
+
+    assert filesystem[str(codex_home / "skills")] == "read"
+    # Denying the directory would hide the path inside it; with it left out of the profile, the
+    # home is unreadable and only the granted path shows (checked with `codex sandbox`).
+    assert str(codex_home) not in filesystem
+    assert str(codex_home / "auth.json") not in filesystem
+
+
+def test_without_a_grant_inside_it_codexs_directory_stays_denied(built, tmp_path: Path) -> None:
+    (tmp_path / "home" / ".codex").mkdir(parents=True)
+
+    filesystem = profile(built(grants={"read": ["~/data"]}))
+
+    assert filesystem[str(tmp_path / "home" / ".codex")] == "deny"
+
+
 def test_codexs_own_program_is_readable_so_that_its_sandbox_can_run_it(
     codex: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -273,7 +349,8 @@ def test_the_adapter_makes_ids_and_skill_invocations_for_cdeck() -> None:
     assert adapter.skill_invocation("mattpocock-skills:triage") == "$mattpocock-skills:triage "
     assert adapter.gives_conversation_id is False
     assert "~/.codex" in adapter.credential_paths
-    assert adapter.credential_paths["~/.codex"] == ()  # nothing in it may be granted
+    # nothing in it may be granted but its skills and plugins
+    assert adapter.credential_paths["~/.codex"] == ("skills", "plugins/cache")
 
 
 # --- parser --------------------------------------------------------------------------------
@@ -472,6 +549,21 @@ def test_a_step_that_died_before_its_id_has_no_conversation(codex: Path) -> None
     assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
     assert outcome["message"] == "Error: could not start"
     assert outcome["facts"]["conversation_id"] is None
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "failed to start the network proxy: address in use",
+        "Error: network_proxy could not bind",
+    ],
+)
+def test_a_proxy_that_could_not_start_is_a_sandbox_that_is_unavailable(
+    codex: Path, stderr: str
+) -> None:
+    outcome = judged(STARTED, exit_code=1, stderr=stderr)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "sandbox_unavailable")
 
 
 def test_a_sandbox_that_could_not_start_is_said_to_be(codex: Path) -> None:
