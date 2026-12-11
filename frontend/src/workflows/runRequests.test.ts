@@ -11,6 +11,7 @@ import {
   replyToAsking,
   resumeAttempt,
   retryRun,
+  runOnTrack,
 } from './runRequests.ts'
 
 /** Calls `request` against a fake backend and returns the method and URL the browser would fetch. */
@@ -97,6 +98,16 @@ test('Dispatch with a chosen model sends it', async () => {
 test('Dispatch with Default sends no model', async () => {
   const body = await postedBody(() => dispatchRun(5, { workflowId: 'w', approved: null, model: null }))
   assert.deepEqual(body, { workflow_id: 'w', approved: null })
+})
+
+test('a Run on the Track posts to /api/tasks/<id>/track-run with the chosen model', async () => {
+  const body = await postedBody(() => runOnTrack(5, { approved: null, model: 'sonnet' }))
+  assert.deepEqual(body, { approved: null, model: 'sonnet' })
+})
+
+test('a Run on the Track with Default sends no model', async () => {
+  const body = await postedBody(() => runOnTrack(5, { approved: null, model: null }))
+  assert.deepEqual(body, { approved: null })
 })
 
 function sourceFiles(dir: string): string[] {

@@ -107,6 +107,19 @@ def test_triage_sets_the_track_ends_the_run_and_hands_over_to_the_picked_workflo
     assert (ended["track_to"], ended["track_to_reason"]) == ("small", "One file.")
 
 
+def test_the_follow_on_run_inherits_the_model_the_run_on_the_track_was_given(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    returns(claude, "small")
+
+    ended = finished(client, track_run(client, task["id"], "sonnet").json()["id"])
+
+    assert ended["model"] == "sonnet"
+    [_, follow] = runs_of(client, task)
+    assert get_run(client, follow["id"])["model"] == "sonnet"
+
+
 def test_a_follow_on_run_holds_the_issue_text_of_the_run_it_follows(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:

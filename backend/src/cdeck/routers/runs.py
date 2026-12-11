@@ -70,6 +70,8 @@ class RunDispatch(BaseModel):
 class TrackRunDispatch(BaseModel):
     # Needed for a Linked Task, and ignored for a Local one.
     approved: ApprovedIssue | None = None
+    # As for a Dispatch by hand; the follow-on Run after a Track change inherits it.
+    model: str | None = None
 
 
 class RaisedLimits(BaseModel):
@@ -428,14 +430,18 @@ def run_on_track(
     github: GitHubDep,
     runs: RunsDep,
     read_paths: ReadPathsDep,
+    launcher: LauncherDep,
 ):
     """`▷ Run`: Dispatch the Workflow picked for the Task's Track (Triage while untriaged). It is
-    refused, with no fallback, where the Track is `human` or the pick is empty or unusable.
+    refused, with no fallback, where the Track is `human` or the pick is empty or unusable. A model
+    the Agent doesn't offer is refused with InvalidInput `unknown_model`, and begins nothing.
     """
+    if body.model is not None:
+        default_model.check_model(launcher, body.model)
     task = get_task(session, task_id)
     workflow_id = track_workflow.read_for(session, task, read_paths).require()
     approved = approval.Approved.from_issue(body.approved)
-    run_id = runs.dispatch(session, github, task_id, workflow_id, approved, None)
+    run_id = runs.dispatch(session, github, task_id, workflow_id, approved, body.model)
     return read_run(session, _get_run(session, run_id))
 
 

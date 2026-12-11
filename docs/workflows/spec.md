@@ -186,7 +186,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The cancelled Run's Card and drawer have no state or marker of their own for this, and nothing frees the Task sooner.
 - A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, as do its turns, duration, tokens and Plan limit readings, which count for the Plan limit hold like any other. Nothing else about the Attempt or the Run changes then (ADR-0017, ADR-0019).
 - The model an Agent step runs with is the first of these that is set:
-  1. the model chosen for the Run at Dispatch, which the Run keeps for a Retry and passes on to the Child Runs a Delegate step begins;
+  1. the model chosen for the Run at Dispatch, which the Run keeps for a Retry and passes on to the Child Runs a Delegate step begins and to the follow-on Run after a Track change;
   2. the step's own `model:`;
   3. the Default model;
   4. none, so the step is given no `--model` and the Agent picks its own.

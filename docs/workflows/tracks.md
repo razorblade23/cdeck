@@ -56,7 +56,9 @@ the ending Run and the follow-on Run to each other. A follow-on Run holds the Is
 before it, and records its Track, what set it (`triage` for an untriaged Task, otherwise `escalation`)
 and which Run's Approval it carries over. If the Project's pick for the new Track is empty or
 unusable, the Track still changes, no Run begins, and the Card shows why. A Trigger on the Triage
-Workflow carries its Approval over like a Dispatch does.
+Workflow carries its Approval over like a Dispatch does. The model chosen at `▷ Run` or Dispatch
+carries over to the follow-on Run too, whether the Approval carried over or your `go` at the Gate
+begins it.
 
 | Change made by a Run | Gate | The next Run is approved by |
 | --- | --- | --- |
@@ -85,6 +87,10 @@ A Child Run never changes Track. A Workflow that declares `track:` can't be a De
 untriaged. **Run another Workflow…** still Dispatches any Workflow of the Project by hand. A Trigger
 works as before: a Trigger on the Triage Workflow, such as `needs-triage`, begins triage, and its
 Approval carries over to the Track's Workflow.
+
+`▷ Run` opens the same sheet as a Dispatch by hand, with the **Model** picker, Default first. The
+chosen model is used by every Agent step of that Run, and carries over to the follow-on Run after a
+Track change. A Run begun by a Trigger has no chosen model.
 
 Every Run records the Track it runs under and what set it (triage, escalation or override), and
 the Run drawer's header shows "Track · why", or *untriaged*. A Run dispatched by hand records the

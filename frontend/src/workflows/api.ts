@@ -9,6 +9,7 @@ import {
   replyToAsking,
   resumeAttempt,
   retryRun,
+  runOnTrack,
   steerRun,
 } from './runRequests'
 import { SLOW_POLL_MS, STEERING_POLL_MS } from '../polling'
@@ -83,8 +84,11 @@ export function useTrackPicks(projectId: number) {
 export function useTrackRun(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { approved: ApprovedIssue | null }) =>
-      apiPost<Run>(`/tasks/${taskId}/track-run`, { approved: vars.approved }),
+    mutationFn: (vars: {
+      approved: ApprovedIssue | null
+      /** The chosen model, or null (or left out) for Default. */
+      model?: string | null
+    }) => runOnTrack(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

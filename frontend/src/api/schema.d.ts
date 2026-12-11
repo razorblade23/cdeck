@@ -2296,6 +2296,8 @@ export interface components {
         /** TrackRunDispatch */
         TrackRunDispatch: {
             approved?: components["schemas"]["ApprovedIssue"] | null;
+            /** Model */
+            model?: string | null;
         };
         /** TrackSet */
         TrackSet: {
