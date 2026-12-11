@@ -24,6 +24,7 @@ TABLES = {
     "run",
     "step",
     "attempt",
+    "appsetting",
 }
 
 
@@ -127,7 +128,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0034"]
+    assert _version(engine) == ["0035"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -360,3 +361,38 @@ def test_projects_from_before_picks_have_none(tmp_path: Path) -> None:
         [project] = client.get("/api/projects").json()
 
     assert set(project["track_workflows"].values()) == {None}
+
+
+def _migrate(engine: Engine, revision: str, *, down: bool = False) -> None:
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        (command.downgrade if down else command.upgrade)(config, revision)
+
+
+def _columns(engine: Engine, table: str) -> set[str]:
+    return {column["name"] for column in inspect(engine).get_columns(table)}
+
+
+def test_the_model_choice_migration_upgrades_and_downgrades(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0034")
+    assert "appsetting" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0035")
+    assert "model" in _columns(engine, "task")
+    assert "model" in _columns(engine, "run")
+    assert _columns(engine, "appsetting") == {"key", "value"}
+    with engine.begin() as conn:
+        conn.execute(text("insert into appsetting (key, value) values ('default_model', 'opus')"))
+
+    _migrate(engine, "0034", down=True)
+    assert _version(engine) == ["0034"]
+    assert "model" not in _columns(engine, "task")
+    assert "model" not in _columns(engine, "run")
+    assert "appsetting" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0035")
+    assert _version(engine) == ["0035"]
+    engine.dispose()

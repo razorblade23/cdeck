@@ -149,6 +149,10 @@ To open a Session with a new conversation for a Task, moving the Task into Now.
 A skill of the Agent that you have switched on to be offered at Start, which then opens the new conversation.
 _Avoid_: Template, preset
 
+**Default model**:
+The global setting, chosen on the Settings page, that the model picker's "Default" choice resolves to. When it is unset, the Agent's own model is used, as Claude Code's own setting or last model used.
+_Avoid_: Global model, fallback model
+
 **Resume**:
 To open a Session that continues a conversation of the Task, its last one or that of an ended Run's Agent step, moving the Task into Now.
 _Avoid_: Restart, reopen
