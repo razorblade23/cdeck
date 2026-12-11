@@ -62,7 +62,8 @@ steps:
     # Questions come to you first. The needs_info case below runs only if you carry on without
     # answering them.
     ask: { when: { outcome: [needs_info] }, questions: comment }
-    # A routed Issue ends this Run and begins the Workflow picked for its Track.
+    # A routed Issue ends this Run and sets its Track. This step runs on a local Backend, so the
+    # Run's Approval does not pass on: you Dispatch the Track's Workflow yourself (ADR-0028).
     track: { when: { outcome: [routed] }, value: track, reason: reason }
 
   - id: route

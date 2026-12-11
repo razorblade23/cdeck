@@ -85,7 +85,7 @@ Unlike the settings above, Backends are set in cdeck's Settings page (Backends),
 
 Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). The cap counts only Attempts on local Backends; the Claude Agent step cap (`CDECK_AGENT_STEP_LIMIT`) is separate. Attempts on a Backend don't wait for the Plan limits.
 
-A local Attempt that fails is [followed once by one on Claude](workflows/spec.md#fall-back-to-claude), so a Backend that is down or too slow costs time and never a Run. A Track a local model chooses [waits for your Dispatch](workflows/tracks.md) instead of beginning the next Run.
+A local Attempt that fails is [followed once by one on Claude](workflows/spec.md#fall-back-to-claude), so a Backend that is down or too slow costs time and never a Run. A Track a local Backend chooses [waits for your Dispatch](workflows/tracks.md) instead of beginning the next Run.
 
 #### Running Ollama beside Sessions
 

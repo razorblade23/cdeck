@@ -51,8 +51,7 @@ def add_backend(session: Session, backend: Backend) -> Backend:
     backend = _checked(backend)
     lock_out_other_changes(session)  # two additions must not both read the list as it was
     found = list_backends(session)
-    if any(b.name == backend.name for b in found):
-        raise RuleViolation("backend_exists", f"There is a Backend {backend.name!r} already.")
+    _require_unused(found, backend.name)
     _save(session, [*found, backend])
     return backend
 
@@ -66,8 +65,8 @@ def edit_backend(session: Session, name: str, backend: Backend) -> Backend:
     found = list_backends(session)
     if not any(b.name == name for b in found):
         raise _not_found(name)
-    if backend.name != name and any(b.name == backend.name for b in found):
-        raise RuleViolation("backend_exists", f"There is a Backend {backend.name!r} already.")
+    if backend.name != name:
+        _require_unused(found, backend.name)
     _save(session, [backend if b.name == name else b for b in found])
     return backend
 
@@ -117,6 +116,11 @@ def _checked(backend: Backend) -> Backend:
 
 def _not_found(name: str) -> NotFound:
     return NotFound("backend_not_found", f"There is no Backend {name!r}.")
+
+
+def _require_unused(found: list[Backend], name: str) -> None:
+    if any(b.name == name for b in found):
+        raise RuleViolation("backend_exists", f"There is a Backend {name!r} already.")
 
 
 def _save(session: Session, backends: list[Backend]) -> None:

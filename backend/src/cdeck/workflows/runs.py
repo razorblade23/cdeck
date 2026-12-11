@@ -49,6 +49,7 @@ from cdeck.workflows import (
     cancelling,
     checks,
     files,
+    local_steps,
     occupancy,
     plan_hold,
     records,
@@ -78,15 +79,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_CREATE_MAX = 8
 _Item = tuple[str, str, int | None]  # title, body, the index of the item that blocks it
 
-# The model of the fallback to Claude when neither Dispatch nor the Step chose one (ADR-0028), and
-# the reasons a local Attempt fails for that it is followed by one.
-FALLBACK_MODEL = "haiku"
-FALLBACK_REASONS = (
-    "backend_not_answering",
-    "time_limit",
-    "output_not_matching_schema",
-    "prompt_too_long",
-)
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
 
 # Why a Step failed, in words for the user, by the code of its reason.
@@ -367,6 +359,7 @@ class Runs:
         plan_hold_percent: int | None = None,
         *,
         read_paths: ReadPathPolicy,
+        local_adapter: LocalModelStepAdapter | None = None,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
@@ -376,9 +369,11 @@ class Runs:
         no Task has a Session. `plan_hold_percent` holds a step while a Plan limit is at or above it
         (ADR-0017); None holds nothing. `read_paths` is what the read paths of a Grant are held to,
         when its file is read and again when a step is about to start (ADR-0013).
+        `local_adapter` is the one a Model step on a local Backend is run by (ADR-0028).
         """
         self._engine = engine
         self._adapter = adapter
+        self._local_adapter = local_adapter or LocalModelStepAdapter()
         self._git = git
         self._changed = changed
         self._steer_lock = threading.Lock()
@@ -981,7 +976,7 @@ class Runs:
         return db.exec(query).first() is not None
 
     def _waiting_step(self, db: Session, run: Run) -> Step | None:
-        """The Agent step a Queued Run waits to start, if there is one."""
+        """The Agent step or Model step a Queued Run waits to start, if there is one."""
         if run.state != "queued":
             return None
         query = select(Step).where(
@@ -1004,14 +999,15 @@ class Runs:
             db.rollback()
 
     def _start_waiting(self, db: Session, run: Run, step: Step) -> bool:
-        """Start the Attempt the Agent step waits to start, as soon as nothing holds it up: its
-        Task has no Session, there is room under the cap that no older Queued Run could use and a
-        step that changes files has its Task's Worktree, which is made now if it has none.
+        """Start the Attempt that the Agent step or Model step waits to start, as soon as nothing
+        holds it up: its Task has no Session, there is room under the cap that no older Queued
+        Run could use and a step that changes files has its Task's Worktree, which is made now if
+        it has none.
         Whether anything changed.
         """
         assert run.id is not None and step.id is not None
         run_id, step_id, task_id = run.id, step.id, run.task_id
-        definition = _on_claude(_definition(run, step.key), step)
+        definition = local_steps.carried_out_by(_definition(run, step.key), step)
         failure: tuple[str, str] | None = None
         task = get_task(db, task_id)
         project = get_project(db, task.project_id)
@@ -1197,10 +1193,10 @@ class Runs:
     def _waits_for(
         self, db: Session, run: Run, task: Task, definition: dict[str, Any], *, continuing=False
     ) -> tuple[WaitingFor, str | None] | None:
-        """What the Run's Agent step waits for before it takes a place under the cap, as
+        """What the Run's step (an Agent step or a Model step) waits for before it takes a place, as
         `_held_up_by` gives it; None if it may take one now. A free place that an older Queued Run
         could use is that Run's, so this one waits for the cap too, unless it is `continuing`
-        straight on from its last Agent step.
+        straight on from its last step.
         """
         waiting = self._held_up_by(db, run, task, definition)
         if waiting is None and not continuing and self._older_run_could_start(db, run):
@@ -1219,7 +1215,9 @@ class Runs:
             return False
         task = get_task(db, run.task_id)
         if (
-            self._held_up_by(db, run, task, _on_claude(_definition(run, step.key), step))
+            self._held_up_by(
+                db, run, task, local_steps.carried_out_by(_definition(run, step.key), step)
+            )
             is not None
         ):
             return False
@@ -1239,13 +1237,14 @@ class Runs:
     def _held_up_by(
         self, db: Session, run: Run, task: Task, definition: dict[str, Any]
     ) -> tuple[WaitingFor, str | None] | None:
-        """What an Agent step of the Run waits for, `blocker` (the Child Run it builds on has not
-        Completed), `stopping`, `cap`, `session` or `plan_limit`, and for the last when the limit
-        resets (UTC text); None if nothing holds it. A Run held up by its blocker takes no place
-        and holds up no other. A Model step on a local Backend is held by the cap on local
-        Attempts, not the Agent step cap, and never by the Plan limits (ADR-0028).
+        """What an Agent step or Model step of the Run waits for, `blocker` (the Child Run it
+        builds on has not Completed), `stopping`, `cap`, `session` or `plan_limit`, and for the
+        last when the limit resets (UTC text); None if nothing holds it. A Run held up by its
+        blocker takes no place and holds up no other. A Model step on a local Backend is held by
+        the cap on local Attempts, not the Agent step cap, and never by the Plan limits
+        (ADR-0028).
         """
-        local = "backend" in definition
+        local = local_steps.names_backend(definition)
         if run.blocked_by_run_id is not None:
             blocker = db.get(Run, run.blocked_by_run_id)
             if blocker is None or blocker.state != "completed":
@@ -1279,7 +1278,7 @@ class Runs:
 
     def _begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
         """Reach the Run's next Step, or complete it if there is none. `continuing` says that an
-        Agent step has just succeeded and the Run goes straight on by itself, so the next one it
+        step has just succeeded and the Run goes straight on by itself, so the next one it
         reaches may take the free place ahead of older Queued Runs.
         """
         assert run.id is not None
@@ -1369,11 +1368,11 @@ class Runs:
         *,
         continuing: bool = False,
     ) -> None:
-        """Begin Attempt `number` of an Agent step, in a conversation of its own, under its
-        limits as the Workflow gives them with `limits` raised or set over them.
+        """Begin Attempt `number` of an Agent step or Model step, in a conversation of its own,
+        under its limits as the Workflow gives them with `limits` raised or set over them.
         """
         assert run.id is not None and step.id is not None
-        definition = _on_claude(definition, step)
+        definition = local_steps.carried_out_by(definition, step)
         project = get_project(db, task.project_id)
         changes_files = _changes_files(definition)
         if changes_files and not project.parallel_sessions:
@@ -1412,11 +1411,10 @@ class Runs:
         except RuleViolation as error:  # the Task's Worktree can't be used
             self._fail_step(run, step, "worktree_failed", error.message)
             return
-        if step.fallback_note is not None:
-            # Not the Default model: the Dispatch choice, else the Step's, else haiku (ADR-0028).
-            request["model"] = run.model or definition.get("model") or FALLBACK_MODEL
+        if local_steps.awaits_fallback(step):
+            request["model"] = local_steps.fallback_model(run, definition)
         request["limits"] = {**request["limits"], **limits}
-        if request.get("backend"):  # which has no spend or turns to limit
+        if local_steps.request_is_local(request):  # which has no spend or turns to limit
             request["limits"] = {**request["limits"], "usd": None, "turns": None}
         before: tuple[dict[str, str], dict[str, str]] | None = None
         if changes_files:
@@ -1443,8 +1441,8 @@ class Runs:
         try:
             records.write_request(directory, request)
             adapter_path = (
-                LocalModelStepAdapter().module_path
-                if attempt.backend
+                self._local_adapter.module_path
+                if local_steps.ran_locally(attempt)
                 else self._adapter.module_path
             )
             attempt.supervisor_pid = records.start_supervisor(directory, adapter_path)
@@ -1463,7 +1461,7 @@ class Runs:
             # A Step that had an Attempt on a local Backend only proposes: a Claude Attempt that
             # fell back after it does not pass Approval on either.
             assert step.id is not None
-            local = any(a.backend for a in self._attempts_of(db, step.id))
+            local = local_steps.any_ran_locally(self._attempts_of(db, step.id))
             self._change_track(db, run, change, local=local)
         else:
             self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
@@ -1866,16 +1864,16 @@ class Runs:
     def _fall_back(
         self, db: Session, run: Run, step: Step, attempt: Attempt, message: str | None
     ) -> bool:
-        """Follow a local Attempt that failed for one of FALLBACK_REASONS with one Attempt of the
-        same Step on Claude, with a note on why, as the Queue and the caps allow (ADR-0028).
+        """Follow a local Attempt that failed for one of `local_steps.FALLBACK_REASONS` with one
+        Attempt of the same Step on Claude, with a note on why, as the Queue and the caps allow
+        (ADR-0028).
         Whether it was begun. An Attempt on Claude, and so a failed fallback, is never followed.
         """
-        reason = attempt.reason
-        if attempt.backend is None or reason not in FALLBACK_REASONS:
+        if not local_steps.is_followed_by_fallback(attempt):
             return False
         assert attempt.reason is not None
-        why = " ".join(part for part in (FAILURE_TEXT.get(reason), message) if part)
-        step.fallback_note = f"The Attempt on {attempt.backend} failed: {why}"
+        why = " ".join(part for part in (FAILURE_TEXT.get(attempt.reason), message) if part)
+        step.fallback_note = local_steps.fallback_note(attempt, why)
         steps = list(
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
         )
@@ -2478,7 +2476,7 @@ _ENDED_RUN_STATES = ("completed", "cancelled")
 
 
 def _summary_of(db: Session, run: Run) -> str | None:
-    """The `summary` the last Agent step of the Run gave, or None where it gave none."""
+    """The `summary` the last Agent step or Model step of the Run gave, or None if none."""
     query = (
         select(Step)
         .where(
@@ -2698,15 +2696,6 @@ def _changes_files(definition: dict[str, Any]) -> bool:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
-
-
-def _on_claude(definition: dict[str, Any], step: Step) -> dict[str, Any]:
-    """The definition a Step is carried out by: where its local Attempt failed and the fallback
-    is yet to start, the Model step on Claude, without its `backend` (ADR-0028).
-    """
-    if step.fallback_note is None:
-        return definition
-    return {key: value for key, value in definition.items() if key != "backend"}
 
 
 def step_definition(run: Run, step: Step) -> dict[str, Any]:
