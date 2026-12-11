@@ -12,7 +12,7 @@ from typing import TypedDict
 
 # What a step may never write at the top of its directory and is failed for writing deeper down.
 CONFIGURATION_FILES = (".mcp.json",)
-CONFIGURATION_DIRECTORIES = (".claude",)
+CONFIGURATION_DIRECTORIES = (".claude", ".codex", ".agents")
 
 
 # The branch cdeck makes for a Task's Worktree (`branch_name` in `board/worktrees.py`). One made
@@ -44,15 +44,15 @@ def ref_changes(
 
 def nested_configuration(top: Path) -> dict[str, str]:
     """A hash of each Agent configuration file below the top of the directory, by its path from
-    there: `.mcp.json` and everything in a `.claude` folder, but none at the top itself (the
-    sandbox keeps a step from writing there) and none inside `.git`.
+    there: `.mcp.json` and everything in a `.claude`, `.codex` or `.agents` folder, but none at the
+    top itself (the sandbox keeps a step from writing there) and none inside `.git`.
     """
     found: dict[str, str] = {}
     for folder, names, files in os.walk(top):
         names[:] = [name for name in names if name != ".git"]
         relative = Path(folder).relative_to(top)
         if not relative.parts or relative.parts[0] in CONFIGURATION_DIRECTORIES:
-            continue  # the top, and the top's own `.claude`
+            continue  # the top, and the top's own configuration folders
         in_configuration_folder = any(part in CONFIGURATION_DIRECTORIES for part in relative.parts)
         for name in files:
             if in_configuration_folder or name in CONFIGURATION_FILES:

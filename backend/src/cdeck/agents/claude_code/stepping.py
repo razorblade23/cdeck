@@ -225,7 +225,12 @@ def _settings(
     plugins: dict[str, Any],
 ) -> dict[str, Any]:
     allow = ["Bash", *(WEB_TOOLS if grants.get("web_tools") else ())]
-    deny = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)"]
+    deny = [
+        "Edit(**/.claude/**)",
+        "Edit(**/.mcp.json)",
+        "Edit(**/.codex/**)",
+        "Edit(**/.agents/**)",
+    ]
     read = [temporary, *(os.path.expanduser(path) for path in grants.get("read", []))]
     network: dict[str, Any] = {
         "allowedDomains": list(grants.get("domains", [])),
@@ -251,6 +256,8 @@ def _settings(
         filesystem["denyWrite"] = [
             os.path.join(directory, ".claude"),
             os.path.join(directory, ".mcp.json"),
+            os.path.join(directory, ".codex"),
+            os.path.join(directory, ".agents"),
         ]
     else:
         filesystem["denyWrite"] = [directory]
