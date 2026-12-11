@@ -184,7 +184,7 @@ The long path for an Issue too big for one step: a spec, a list of Sub-issues, a
 _Avoid_: Pipeline, decomposition
 
 **Step**:
-One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue or creates Sub-issues of it, a Delegate step begins Child Runs, a Join step waits for them, a Notify step sends a Notification, and a Gate waits for you.
+One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue or creates Sub-issues of it, a Delegate step begins Child Runs, a Join step waits for them, a Notify step sends a Notification, and a Gate waits for you.
 _Avoid_: Block, node, action
 
 **Grant**:
@@ -212,7 +212,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself, or, for a Child Run, your Answer at the Gate where you saw the list it came from. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it; moving up needs your Answer at a Gate. What cdeck or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself, or, for a Child Run, your Answer at the Gate where you saw the list it came from. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or a local Backend chose the Track; moving up needs your Answer at a Gate. What cdeck or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
@@ -271,8 +271,12 @@ To carry on a Failed or Cancelled Run, by hand, from the Step where it ended.
 _Avoid_: Resume (which opens a Session), rerun
 
 **Attempt**:
-One carrying out of an Agent step. A Step has one, and another for each Retry and for each Answer to its questions, each with its own conversation, record, cost and limits.
+One carrying out of an Agent step or a Model step. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
 _Avoid_: Try, execution
+
+**Backend**:
+A named place, set only in cdeck's settings, where a Step's model runs: Claude's own service by default, or a local one such as Ollama. A Model step names a Backend, never its address, and a Workflow naming one that isn't set is invalid. Local Backends have a cap of their own and draw nothing on the Plan limits.
+_Avoid_: Provider, endpoint, server, local model (which names the model, not where it runs)
 
 **Steer**:
 To send a running Agent step a Steering message. Only you can, in cdeck, and only while the step's current Attempt is running. It never widens what the step may do.

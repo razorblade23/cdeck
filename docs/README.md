@@ -35,3 +35,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Glossary](../GLOSSARY.md): the project's terms.
 - [Architecture decision records](adr/)
 - [Agent conventions](agents/): the issue tracker, triage labels and domain docs.
+
+## Research
+
+- [Local models for triage](research/local-triage.md): whether a model in Ollama on the dev server can set a Track (#384).
