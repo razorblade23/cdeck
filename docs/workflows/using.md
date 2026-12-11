@@ -146,7 +146,7 @@ A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks t
 - The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
 - A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
 
-The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Sub-issues, runs the `implement` Workflow on each as a stack, waits At a Join, and has a read-only Agent step review the stack against the spec, which stays a Comment on the Issue, before it Notifies you. Nothing opens Pull requests: that stays yours.
+The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Sub-issues, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and has a read-only Agent step review that branch against the spec, which stays a Comment on the Issue, before it Notifies you. Nothing opens Pull requests: that stays yours, and it is one for the whole Breakdown.
 
 ## Asking
 

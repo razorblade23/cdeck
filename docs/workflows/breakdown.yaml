@@ -4,7 +4,7 @@
 #
 # Triage has already routed the Issue here, so this is the spec, a spec Gate, posting the spec,
 # decomposing, and a plan Gate whose "go" creates the Sub-issues, runs implement.yaml on each in
-# order, waits for them and reviews the stack against the spec. The spec and review steps may
+# order, waits for them, combines their branches into one and reviews that against the spec. The spec and review steps may
 # escalate. Like the other Track Workflows it is unusable where Parallel Sessions are off, because
 # /implement changes files.
 version: 1
@@ -113,15 +113,20 @@ steps:
               - id: wait
                 type: join
                 delegate: build
+              # Merges the Completed children's branches onto the Parent Task's branch, in its
+              # Worktree, so that you open one Pull request. A Cancelled child is left out.
+              - id: combine
+                type: combine
+                join: wait
               - id: review
                 type: agent
                 changes_files: false
                 grants: [python]
                 prompt: |
-                  Review the stack of branches the Child Runs built against the spec below.
-                  Report gaps against the spec, not style. Change nothing. Nobody can answer
-                  you while you work.
-                  If the stack shows the work needs a person, return escalate with human in
+                  Review the combined branch, which holds the work of every Child Run, against
+                  the spec below. Report gaps against the spec, not style. Change nothing.
+                  Nobody can answer you while you work.
+                  If the combined branch shows the work needs a person, return escalate with human in
                   `track` and why in `reason`. `track` and `reason` only matter then.
 
                   ## Spec
@@ -138,9 +143,19 @@ steps:
                     track: { type: string, enum: [human], description: "The Track it needs, when escalating" }
                     reason: { type: string, description: "Why, when escalating" }
                 track: { when: { verdict: [escalate] }, value: track, reason: reason }
-              - id: tell-done
-                type: notify
-                message: "{{ task.title }}: the children are {{ wait.outcome }}, review says {{ review.verdict }}. {{ review.findings }}"
+              # A Cancelled child is the only way a Sub-issue is left out of the combined branch.
+              - id: told
+                type: condition
+                value: wait.outcome
+                cases:
+                  some_cancelled:
+                    - id: tell-left-out
+                      type: notify
+                      message: "{{ task.title }}: combined into {{ combine.branch }}, but these Sub-issues were cancelled and are not in it:\n{{ combine.left_out }}\nReview says {{ review.verdict }}. {{ review.findings }}"
+                otherwise:
+                  - id: tell-done
+                    type: notify
+                    message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }}"
             no: []
           otherwise: []
       no: []

@@ -118,10 +118,14 @@ repository and Linked to GitHub. It goes the long path:
      time, and one that builds on another starts from that one's branch, so they form a stack.
      The `implement` Agent step must commit, or its Child Run Fails.
    - A Join step holds the Run At a Join until every child is Completed or Cancelled.
-   - A read-only `review` Agent step checks the stack against the `spec` output and the children's
-     summaries, and returns a `verdict` (`matches`, `gaps` or `escalate`, to `human`) and `findings`.
-   - A Notify step tells you how the children ended and what the review said. Nothing opens Pull
-     requests: you review the branches and open them yourself.
+   - A Combine step merges the Completed children's branches onto the Parent Task's branch, in its
+     Worktree. A Cancelled child is left out.
+   - A read-only `review` Agent step checks the combined branch against the `spec` output and the
+     children's summaries, and returns a `verdict` (`matches`, `gaps` or `escalate`, to `human`)
+     and `findings`.
+   - A Notify step tells you what the review said and which branch holds the work. If a child was
+     Cancelled, a Condition on the Join's `outcome` picks a message that lists the Sub-issues left
+     out. Nothing opens Pull requests: you open one for the combined branch yourself.
 
 The Gate messages use no template filters, so they can't count the list.
 
