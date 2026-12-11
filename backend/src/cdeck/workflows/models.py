@@ -222,6 +222,7 @@ class Attempt(SQLModel, table=True):
         self.turns = facts.get("turns")
         self.duration_ms = facts.get("duration_ms")
         self.tokens = facts.get("tokens")
+        self.tokens_used = facts.get("tokens_used")
         if facts.get("plan_limits") or facts.get("plan_limits_start"):
             self.plan_limits = {
                 "start": facts.get("plan_limits_start"),
