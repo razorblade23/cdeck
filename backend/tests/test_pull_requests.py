@@ -9,7 +9,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlmodel import Session
+from sqlmodel import Session, select
 from test_start import started
 from test_sync import REPO, sync
 from test_tasks import make_task
@@ -250,6 +250,111 @@ def test_a_run_whose_output_has_no_summary_leaves_only_closes(
     add_run(client, task, "completed", {"outcome": "done"})
 
     assert state(client, task["id"])["body"] == ""
+
+
+def entry(index: int, number: int, title: str) -> dict:
+    return {
+        "index": index,
+        "task_id": 100 + index,
+        "run_id": 200 + index,
+        "issue_number": number,
+        "title": title,
+    }
+
+
+def combined_parent(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    left_out: list[dict],
+) -> dict:
+    """A Linked Parent Task (issue 5) whose latest Run summarised, then Combined two Sub-issues."""
+    github.open_issue(REPO, 5, "Parent work")
+    sync(client, project["id"])
+    board = client.get(f"/api/projects/{project['id']}/board").json()
+    [parent] = [t for t in board["next"] + board["later"] if t["issue_number"] == 5]
+    started(client, parent["id"])
+    session_host.end(parent["id"])
+    git.commit(Path(session_host.launches[-1].working_dir))
+    add_run(client, parent, "completed", {"summary": "Reviewed the stack."})
+    output = {
+        "combined": [entry(0, 7, "First part"), entry(1, 9, "Second part")],
+        "left_out": left_out,
+        "branch": "cdeck/combined",
+        "tip": "abc",
+    }
+    with Session(client.app.state.engine) as db:
+        run = db.exec(select(Run).where(Run.task_id == parent["id"])).one()
+        db.add(
+            Step(
+                run_id=run.id,
+                key="c",
+                position=1,
+                type="combine",
+                state="succeeded",
+                output=output,
+            )
+        )
+        db.commit()
+    return parent
+
+
+def test_a_combined_parents_body_closes_every_combined_issue(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    parent = combined_parent(
+        client, session_host, git, github, project, [entry(2, 11, "Third part")]
+    )
+
+    assert state(client, parent["id"])["body"] == (
+        "Closes #5\nCloses #7\nCloses #9\n\n"
+        "Combined Sub-issues:\n- First part\n- Second part\n\n"
+        "Not included:\n- Third part\n\n"
+        "Reviewed the stack."
+    )
+
+
+def test_a_combine_that_left_nothing_out_has_no_not_included_list(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    parent = combined_parent(client, session_host, git, github, project, [])
+
+    body = state(client, parent["id"])["body"]
+
+    assert "Not included" not in body
+    assert body == (
+        "Closes #5\nCloses #7\nCloses #9\n\n"
+        "Combined Sub-issues:\n- First part\n- Second part\n\n"
+        "Reviewed the stack."
+    )
+
+
+def test_a_combined_parents_pull_request_is_a_draft_pushed_without_forcing(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    parent = combined_parent(client, session_host, git, github, project, [])
+    body = state(client, parent["id"])["body"]
+    branch = git.branch_of(Path(session_host.launches[-1].working_dir))
+
+    response = open_one(client, parent["id"], title="Parent work", body=body)
+
+    assert response.status_code == 200, response.text
+    assert [pushed[1] for pushed in git.pushed] == [branch]
+    assert github.writes == [("create_draft_pull_request", REPO, branch, "Parent work", body)]
 
 
 def test_a_push_that_fails_opens_nothing(

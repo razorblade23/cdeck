@@ -106,6 +106,8 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
 
+For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Sub-issue, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary. The button stays disabled while the Run is unfinished, and the Pull request is still a draft against the default branch. See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
+
 A Child Run's drawer starts with a link to its Parent Run and says which Answer approved it. A Parent Run's drawer lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
 
 What needs you is pinned at the bottom.

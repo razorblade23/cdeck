@@ -144,13 +144,50 @@ def _remember(db: Session, task_id: int, url: str | None) -> None:
 
 
 def _default_body(db: Session, task: Task) -> str:
-    """`Closes #N` for a Linked Task, then the summary the last Agent step's output has, if any."""
+    """`Closes #N` for a Linked Task, then the summary the last Agent step's output has, if any.
+    For a Parent Task whose latest Run has a Completed Combine step (ADR-0029), the combined
+    Sub-issues are closed too and listed, with those left out under "Not included".
+    """
+    combine = _completed_combine(db, task.id)
+    closes = [task.issue_number] if task.issue_number is not None else []
     parts = []
-    if task.issue_number is not None:
-        parts.append(f"Closes #{task.issue_number}")
+    if combine is not None:
+        combined = _entries(combine.get("combined"))
+        left_out = _entries(combine.get("left_out"))
+        closes += [e["issue_number"] for e in combined if isinstance(e.get("issue_number"), int)]
+    if closes:
+        parts.append("\n".join(f"Closes #{number}" for number in closes))
+    if combine is not None:
+        if combined:
+            parts.append(_titles("Combined Sub-issues", combined))
+        if left_out:
+            parts.append(_titles("Not included", left_out))
     if (summary := _last_summary(db, task.id)) is not None:
         parts.append(summary)
     return "\n\n".join(parts)
+
+
+def _completed_combine(db: Session, task_id: int) -> dict | None:
+    """The output of the Combine step of the Task's latest Run, if that step succeeded."""
+    run_id = db.exec(
+        select(Run.id).where(Run.task_id == task_id).order_by(col(Run.id).desc())
+    ).first()
+    if run_id is None:
+        return None
+    output = db.exec(
+        select(Step.output).where(
+            Step.run_id == run_id, Step.type == "combine", Step.state == "succeeded"
+        )
+    ).first()
+    return output if isinstance(output, dict) else None
+
+
+def _entries(value: object) -> list[dict]:
+    return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
+
+
+def _titles(heading: str, entries: list[dict]) -> str:
+    return "\n".join([f"{heading}:", *(f"- {e.get('title', '')}" for e in entries)])
 
 
 def _last_summary(db: Session, task_id: int) -> str | None:
