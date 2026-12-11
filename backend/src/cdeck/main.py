@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
-from cdeck.agents.registry import CLAUDE_CODE, Agent, claude_code_agent
+from cdeck.agents.registry import CLAUDE_CODE, CODEX, Agent, claude_code_agent, codex_agent
 from cdeck.board import (
     handoff_pickup,
     image_cleanup,
@@ -213,10 +213,11 @@ def create_app(
     agents: Mapping[str, Agent] | None = None,
     runtime_paths: Sequence[str] = RUNTIME_PATHS,
 ) -> FastAPI:
-    """The app, wired to what it is given. `agents` are the Agents by key, Claude Code alone if
-    none are given; so far only Claude Code is used. Starting needs its launcher, condenser and
-    step adapter, and listing skills its skill lister. `runtime_paths` are the runtime directories
-    no Grant may read, which only a test whose files are under one of them has reason to change.
+    """The app, wired to what it is given. `agents` are the Agents by key, Claude Code and Codex
+    if none are given. Starting needs the launcher of the Agent it opens, and Claude Code's
+    condenser and step adapter, and listing skills Claude Code's skill lister. `runtime_paths` are
+    the runtime directories no Grant may read, which only a test whose files are under one of them
+    has reason to change.
     """
     settings = settings or get_settings()
 
@@ -239,11 +240,17 @@ def create_app(
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.agents = (
-        dict(agents) if agents is not None else {CLAUDE_CODE: claude_code_agent(settings)}
+        dict(agents)
+        if agents is not None
+        else {CLAUDE_CODE: claude_code_agent(settings), CODEX: codex_agent(settings)}
     )
-    agent = app.state.agents[CLAUDE_CODE]  # the only Agent used so far
+    # Claude Code is the only Agent whose other adapters are used so far.
+    agent = app.state.agents[CLAUDE_CODE]
     app.state.launcher = agent.require_launcher()
-    app.state.session_host = session_host or TmuxSessionHost(app.state.launcher)
+    app.state.session_host = session_host or TmuxSessionHost(
+        app.state.launcher,
+        launchers={key: a.launcher for key, a in app.state.agents.items() if a.launcher},
+    )
     app.state.condenser = agent.require_condenser()
     app.state.push_sender = push_sender or WebPushSender()
     app.state.git = git or GitCli()

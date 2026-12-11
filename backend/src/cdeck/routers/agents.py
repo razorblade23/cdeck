@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
-from cdeck.agents.registry import CLAUDE_CODE
+from cdeck.board import default_agent
+from cdeck.routers.deps import SessionDep
 
 router = APIRouter(tags=["agents"])
 
@@ -19,11 +20,15 @@ class AgentsRead(BaseModel):
     agents: list[AgentRead]
 
 
+class DefaultAgentSet(BaseModel):
+    agent: str  # the key of an installed Agent
+
+
 @router.get("/agents", response_model=AgentsRead)
-def list_agents(request: Request) -> AgentsRead:
+def list_agents(request: Request, session: SessionDep) -> AgentsRead:
     """The Agents cdeck knows, and which one is the default."""
     return AgentsRead(
-        default=CLAUDE_CODE,
+        default=default_agent.get_default_agent(session, request.app.state.agents),
         agents=[
             AgentRead(
                 key=agent.key,
@@ -35,3 +40,8 @@ def list_agents(request: Request) -> AgentsRead:
             for agent in request.app.state.agents.values()
         ],
     )
+
+
+@router.put("/default-agent", status_code=204)
+def set_default_agent(body: DefaultAgentSet, request: Request, session: SessionDep) -> None:
+    default_agent.set_default_agent(session, request.app.state.agents, body.agent)

@@ -145,6 +145,8 @@ class Task(SQLModel, table=True):
     issue_url: str | None = None
     # The Agent's conversation in the last Session that launched, which Resume continues.
     conversation_id: str | None = None
+    # The key of the Agent that conversation ran on, which Resume runs again.
+    agent: str = "claude-code"
     # The Task's Worktree, its top directory, and the branch made for it; both empty without one.
     worktree_path: str | None = None
     worktree_branch: str | None = None

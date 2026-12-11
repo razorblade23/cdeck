@@ -1206,6 +1206,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/default-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Default Agent */
+        put: operations["set_default_agent_api_default_agent_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -1525,6 +1542,11 @@ export interface components {
             /** Hidden Count */
             hidden_count: number;
         };
+        /** DefaultAgentSet */
+        DefaultAgentSet: {
+            /** Agent */
+            agent: string;
+        };
         /** DefaultModelSet */
         DefaultModelSet: {
             /** Model */
@@ -1776,6 +1798,8 @@ export interface components {
             updated_at: string;
             /** Has Conversation */
             has_conversation: boolean;
+            /** Agent */
+            agent: string;
             /** Has Session */
             has_session: boolean | null;
             /** Attach Command */
@@ -2360,6 +2384,8 @@ export interface components {
             updated_at: string;
             /** Has Conversation */
             has_conversation: boolean;
+            /** Agent */
+            agent: string;
             /** Has Session */
             has_session: boolean | null;
             /** Attach Command */
@@ -2416,6 +2442,8 @@ export interface components {
             starter_skill?: string | null;
             /** Model */
             model?: string | null;
+            /** Agent */
+            agent?: string | null;
         };
         /** TaskUpdate */
         TaskUpdate: {
@@ -4899,6 +4927,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentsRead"];
+                };
+            };
+        };
+    };
+    set_default_agent_api_default_agent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefaultAgentSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -74,6 +74,7 @@ export function FocusTerminal({
           <StopSession
             taskId={task.id}
             title={task.title}
+            agent={task.agent}
             onAnswered={() => screen.current?.focus()}
           />
         </div>

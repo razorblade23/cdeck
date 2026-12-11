@@ -4,6 +4,8 @@ import { useBackToClose } from '../navigation'
 
 type Props = {
   title: string
+  /** The key of the Agent of the Task's Session. */
+  agent: string
   /** Make the move to Done, stopping the Task's Session or leaving it running. */
   onConfirm: (stopSession: boolean) => void
   /** Leave the Task where it is. */
@@ -11,9 +13,9 @@ type Props = {
 }
 
 /** A Task with a live Session is moving to Done: Stop is the default, keeping it open the choice. */
-export function StopOnDoneDialog({ title, onConfirm, onCancel }: Props) {
+export function StopOnDoneDialog({ title, agent: agentKey, onConfirm, onCancel }: Props) {
   const dialogProps = useDialogProps()
-  const agent = useAgentName()
+  const agent = useAgentName(agentKey)
   useBackToClose(onCancel)
 
   return (

@@ -15,7 +15,8 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.agents.launcher import Launcher
-from cdeck.board import default_model, now_holds
+from cdeck.agents.registry import CLAUDE_CODE, Agent
+from cdeck.board import default_agent, default_model, now_holds
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
@@ -368,7 +369,9 @@ def _project_busy(project: Project, holders: Sequence[Task]) -> RuleViolation:
         "project_busy",
         f"Project {project.name!r} already has {on}.",
         project_id=project.id,
-        holding_tasks=[{"id": holder.id, "title": holder.title} for holder in holders],
+        holding_tasks=[
+            {"id": holder.id, "title": holder.title, "agent": holder.agent} for holder in holders
+        ],
     )
 
 
@@ -386,12 +389,14 @@ def _openable_task(db: Session, task_id: int) -> tuple[Task, Project]:
 
 @dataclass(frozen=True)
 class _Opening:
-    """What a Session is to hold, and the model it is to run with: one of the Launcher's `models`,
-    or None for the Agent's own choice. The Task keeps both once the Session opens.
+    """What a Session is to hold, the Agent it runs, and the model it is to run with: one of the
+    Launcher's `models`, or None for the Agent's own choice. The Task keeps the conversation's
+    Agent and the model once the Session opens.
     """
 
     conversation: Conversation
     model: str | None
+    agent: str = CLAUDE_CODE  # its key
 
 
 @dataclass(frozen=True)
@@ -430,27 +435,34 @@ def start_session(
     db: Session,
     github: GitHub,
     host: SessionHost,
-    launcher: Launcher,
+    agents: Mapping[str, Agent],
     git: Git,
     changed: Callable[[], object],
     task_id: int,
     options: OpenOptions = OpenOptions(),
     starter_skill: str | None = None,
     model: str | None = None,
+    agent: str | None = None,
 ) -> Task:
     """Start: open a Session with a new conversation for a Task, which `starter_skill`, if given,
     opens. See `_open_session`.
 
+    The Session runs the Agent of the key `agent`, or with None the Default Agent. One that is
+    not known or not installed is refused first (see `default_agent.launchable`). The Task keeps
+    its key with the conversation.
+
     The skill must be a Starter skill for the Task's Project. Whether the Agent still has it is
     not checked.
 
-    The Session runs with `model`, or with None the Default model, if one is set (see
-    `default_model.resolve`). The Task keeps that, as it does the conversation, for Resume. A
-    model the Agent doesn't offer is refused with InvalidInput `unknown_model` before anything
-    else is done.
+    The Session runs with `model`, or with None the Default model, if one is set and the Agent
+    offers it (see `default_model.resolve`). The Task keeps that, as it does the conversation, for
+    Resume. A model the Agent doesn't offer is refused with InvalidInput `unknown_model` before
+    anything else is done.
 
     The Comments of a Linked Task's Issue are read from GitHub first, which can take a while.
     """
+    agent_key = agent or default_agent.get_default_agent(db, agents)
+    launcher = default_agent.launcher_of(agents, agent_key)
     if model is not None:
         default_model.check_model(launcher, model)
 
@@ -470,17 +482,17 @@ def start_session(
             # An Agent that makes its own ids has no such method: the id is learnt after launch.
             make_id = getattr(launcher, "new_conversation_id", None)
             conversation = NewConversation(None if make_id is None else make_id(), prompt)
-            return _Opening(conversation, default_model.resolve(db, model))
+            return _Opening(conversation, _model_for(db, launcher, model), agent_key)
 
         return _Prepared(new_conversation, column)
 
-    return _open_session(db, host, launcher, git, changed, task_id, prepare, options)
+    return _open_session(db, host, agents, git, changed, task_id, prepare, options)
 
 
 def resume_session(
     db: Session,
     host: SessionHost,
-    launcher: Launcher,
+    agents: Mapping[str, Agent],
     git: Git,
     changed: Callable[[], object],
     task_id: int,
@@ -492,7 +504,7 @@ def resume_session(
     return _open_session(
         db,
         host,
-        launcher,
+        agents,
         git,
         changed,
         task_id,
@@ -504,7 +516,7 @@ def resume_session(
 def resume_attempt(
     db: Session,
     host: SessionHost,
-    launcher: Launcher,
+    agents: Mapping[str, Agent],
     git: Git,
     changed: Callable[[], object],
     run_id: int,
@@ -517,7 +529,7 @@ def resume_attempt(
     with the Run's model, which the Task then keeps.
     """
 
-    def ended_run() -> tuple[Run, str]:
+    def ended_run() -> tuple[Run, Attempt]:
         attempt = db.get(Attempt, attempt_id)
         step = db.get(Step, attempt.step_id) if attempt else None
         run = db.get(Run, step.run_id) if step else None
@@ -541,19 +553,30 @@ def resume_attempt(
                 "This Attempt has no conversation to Resume: its Agent never gave an id.",
                 run_id=run_id,
             )
-        return run, attempt.conversation_id
+        return run, attempt
 
     run, _ = ended_run()
     task_id = run.task_id
 
     def choose(_: Task) -> _Opening:
         # Again under the write lock, as the Run may have changed since.
-        run, conversation_id = ended_run()
-        return _Opening(ResumedConversation(conversation_id), run.model)
+        run, attempt = ended_run()
+        assert attempt.conversation_id is not None
+        return _Opening(ResumedConversation(attempt.conversation_id), run.model, attempt.agent)
 
     return _open_session(
-        db, host, launcher, git, changed, task_id, lambda _: _Prepared(choose), options
+        db, host, agents, git, changed, task_id, lambda _: _Prepared(choose), options
     )
+
+
+def _model_for(db: Session, launcher: Launcher, chosen: str | None) -> str | None:
+    """The model to run with: the one `chosen`, or with none the Default model if the Agent
+    offers it, or with neither None, which leaves it to the Agent.
+    """
+    resolved = default_model.resolve(db, chosen)
+    if chosen is None and resolved not in {choice.id for choice in launcher.models}:
+        return None
+    return resolved
 
 
 def _last_conversation(task: Task) -> _Opening:
@@ -564,7 +587,7 @@ def _last_conversation(task: Task) -> _Opening:
             "There is nothing to Resume: this Task has no earlier conversation.",
             task_id=task.id,
         )
-    return _Opening(ResumedConversation(task.conversation_id), task.model)
+    return _Opening(ResumedConversation(task.conversation_id), task.model, task.agent)
 
 
 @contextmanager
@@ -585,7 +608,7 @@ def _removing_done_worktrees_after(
 def _open_session(
     db: Session,
     host: SessionHost,
-    launcher: Launcher,
+    agents: Mapping[str, Agent],
     git: Git,
     changed: Callable[[], object],
     task_id: int,
@@ -653,6 +676,7 @@ def _open_session(
             task, project = _openable_task(db, task_id)
             refuse_while_step_runs(db, task_id, "open a Session on it")
             opening = prepared.choose(task)
+            launcher = default_agent.launcher_of(agents, opening.agent)
             if states.error is not None:
                 raise _launch_failed(states.error)
             to_stop = _sessions_to_stop(db, states, task, project, options.stop_session_task_ids)
@@ -703,6 +727,7 @@ def _open_session(
                         opening.conversation,
                         on_open=give_up_lock,
                         model=opening.model,
+                        agent=opening.agent,
                     )
                 except SessionHostError as error:  # which leaves no Session behind
                     raise _launch_failed(str(error), error.output) from error
@@ -728,8 +753,10 @@ def _open_session(
                         options.swap_destination,
                         agent_name=launcher.display_name,
                     )
-                if opening.conversation.id is not None:
-                    task.conversation_id = opening.conversation.id
+                # An Agent that makes its own ids reports it once it is known, and until then the
+                # Task has no conversation of that Agent to Resume.
+                task.conversation_id = opening.conversation.id
+                task.agent = opening.agent
                 task.model = opening.model
                 if adopted is not None:
                     task.worktree_path = adopted.path

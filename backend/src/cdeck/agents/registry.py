@@ -11,6 +11,7 @@ from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
 from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
+from cdeck.agents.codex.launching import CodexLauncher, codex_is_ready
 from cdeck.agents.condenser import Condenser
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.skill_lister import SkillLister
@@ -19,6 +20,7 @@ from cdeck.board.errors import RuleViolation
 from cdeck.config import Settings
 
 CLAUDE_CODE = "claude-code"
+CODEX = "codex"
 
 
 class AgentLacks(RuleViolation):
@@ -75,5 +77,20 @@ def claude_code_agent(settings: Settings, **adapters: object) -> Agent:
         skill_lister=ClaudeCodeSkillLister(),
         condenser=ClaudeCodeCondenser(),
         step_adapter=ClaudeCodeStepAdapter(),
+    )
+    return replace(agent, **adapters)  # type: ignore[arg-type]
+
+
+def codex_agent(settings: Settings, **adapters: object) -> Agent:
+    """Codex, which has only a launcher so far, any adapter of which `adapters` replaces (for
+    tests). It is installed once `codex` is found and logged in.
+    """
+    agent = Agent(
+        key=CODEX,
+        display_name=CodexLauncher.display_name,
+        newline_keys=("C-j",),  # tmux's `S-Enter` submits the prompt instead
+        skill_prefix="$",
+        installed=codex_is_ready(),
+        launcher=CodexLauncher(codex_args=settings.codex_args),
     )
     return replace(agent, **adapters)  # type: ignore[arg-type]

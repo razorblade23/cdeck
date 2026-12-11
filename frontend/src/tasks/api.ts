@@ -55,7 +55,7 @@ export function wipRefusal(error: unknown): NowTask[] | null {
 }
 
 /** A Task whose Session keeps its Project busy. */
-export type HoldingTask = { id: number; title: string }
+export type HoldingTask = { id: number; title: string; agent: string }
 
 /**
  * The Tasks whose Sessions keep the Project busy, carried by a refusal for that (409

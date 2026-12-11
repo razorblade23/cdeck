@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { copyToClipboard } from './clipboard'
 import { useNewlineKeys } from '../agents/api'
+import { useTask } from '../tasks/api'
 import { DEFAULT_NEWLINE, handleKeys, keySequence, newlineSequence, type Key } from './keys'
 import { scrollOnSwipe } from './swipeScroll'
 import { EMPTY_SCREEN_TEXT, type ScreenText } from './unwrap'
@@ -90,7 +91,8 @@ export function TerminalScreen({
   const shownTerminal = useRef<Terminal>(null)
   const shownConnection = useRef<string>(null)
   // The Agent's newline, in a ref, as learning it must not start the screen over.
-  const newlineKeys = useNewlineKeys()
+  // The Session's own Agent's, once the Task is read; until then the default's.
+  const newlineKeys = useNewlineKeys(useTask(taskId).data?.agent)
   const newline = useRef(DEFAULT_NEWLINE)
   // The terminal itself drops input while there is no live Session to take it.
   useImperativeHandle(

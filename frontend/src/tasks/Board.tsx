@@ -38,7 +38,7 @@ import { useSessionOpening, type PendingSwap } from './useSessionOpening'
 const columnDropId = (column: ColumnName) => `column-${column}`
 
 /** A move to Done of a Task with a live Session, waiting to hear whether to Stop it. */
-type PendingDone = { title: string; confirm: (stopSession: boolean) => void }
+type PendingDone = { title: string; agent: string; confirm: (stopSession: boolean) => void }
 
 export function Board(props: {
   projectId: number
@@ -114,6 +114,7 @@ export function Board(props: {
       // Asked before the move is made, so that cancelling leaves the board alone.
       setPendingDone({
         title: task.title,
+        agent: task.agent,
         confirm: (stopSession) => requestMove({ ...vars, stop_session: stopSession }),
       })
       return
@@ -186,6 +187,7 @@ export function Board(props: {
     {pendingDone && (
       <StopOnDoneDialog
         title={pendingDone.title}
+        agent={pendingDone.agent}
         onCancel={() => setPendingDone(null)}
         onConfirm={(stopSession) => {
           pendingDone.confirm(stopSession)
@@ -442,7 +444,7 @@ function SortableCard({
             state shows instead, and an older note must never stand in for it. */}
         {(task.column === 'now' || task.column === 'next') &&
           task.has_session === false &&
-          task.handoff_note && <HandoffNotePreview note={task.handoff_note} />}
+          task.handoff_note && <HandoffNotePreview note={task.handoff_note} agent={task.agent} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <div {...noDrag} className="card-part" style={{ display: 'grid', gap: '0.4rem' }}>

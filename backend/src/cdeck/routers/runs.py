@@ -12,6 +12,7 @@ from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
 from cdeck.routers.deps import (
+    AgentsDep,
     ChangedDep,
     GitDep,
     GitHubDep,
@@ -506,15 +507,13 @@ def resume_attempt(
     body: TaskOpenSession,
     session: SessionDep,
     host: SessionHostDep,
-    launcher: LauncherDep,
+    agents: AgentsDep,
     git: GitDep,
     changed: ChangedDep,
 ):
     """Resume an Agent step's conversation in a Session, once its Run has ended."""
     options = sessions.OpenOptions(**body.model_dump())
-    task = sessions.resume_attempt(
-        session, host, launcher, git, changed, run_id, attempt_id, options
-    )
+    task = sessions.resume_attempt(session, host, agents, git, changed, run_id, attempt_id, options)
     return _read_task(task, host)
 
 

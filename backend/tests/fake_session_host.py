@@ -24,6 +24,7 @@ class Launch:
     working_dir: str
     conversation: Conversation
     model: str | None = None  # the `model` it was launched with
+    agent: str | None = None  # the `agent` key it was launched with
 
 
 @dataclass(frozen=True)
@@ -144,6 +145,7 @@ class FakeSessionHost:
         conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
         model: str | None = None,
+        agent: str | None = None,
     ) -> None:
         self.open(task_id)
         if model is not None:
@@ -162,7 +164,7 @@ class FakeSessionHost:
             raise SessionHostError(self.launch_failure, output=self.launch_output)
         if task_id not in self._live:
             raise SessionHostError("The Session was stopped while Claude Code was starting.")
-        self.launches.append(Launch(task_id, working_dir, conversation, model))
+        self.launches.append(Launch(task_id, working_dir, conversation, model, agent))
         if after_launch is not None:
             after_launch()
 

@@ -127,13 +127,13 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
 
   const opening: Opening = {
     pending: session.isPending ? session.variables : reading,
-    onOpenSession: (task, resume, model) => {
+    onOpenSession: (task, resume, model, agent) => {
       // What was asked before no longer stands: a holding Task, say, may not hold any more.
       abandonStart()
       setPendingSwap(null)
       setPendingStop(null)
       setUnread(null)
-      const request = sessionRequest(task, resume, model)
+      const request = sessionRequest(task, resume, model, agent)
       if (resume) openSession(request)
       else void start(request)
     },

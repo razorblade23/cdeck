@@ -139,7 +139,9 @@ def client(
         github=github,
         session_host=session_host,
         agents={
-            CLAUDE_CODE: claude_code_agent(settings, condenser=condenser, skill_lister=skill_lister)
+            CLAUDE_CODE: claude_code_agent(
+                settings, installed=True, condenser=condenser, skill_lister=skill_lister
+            )
         },
         push_sender=push_sender,
         git=git,

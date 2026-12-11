@@ -370,7 +370,7 @@ def port(
 ) -> Iterator[int]:
     """The port of the app, watching the Session host closely."""
     settings = make_settings(tmp_path)
-    agents = {CLAUDE_CODE: claude_code_agent(settings, condenser=condenser)}
+    agents = {CLAUDE_CODE: claude_code_agent(settings, installed=True, condenser=condenser)}
     app = create_app(settings, github=github, session_host=session_host, agents=agents)
     with served(app) as (_, port):
         yield port

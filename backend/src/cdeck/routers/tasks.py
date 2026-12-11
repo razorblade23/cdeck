@@ -11,6 +11,7 @@ from cdeck.board import comments, ideas, linking, sessions, sync, tasks, worktre
 from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
 from cdeck.board.sessions import SessionStates
 from cdeck.routers.deps import (
+    AgentsDep,
     ChangedDep,
     GitDep,
     GitHubDep,
@@ -40,6 +41,7 @@ class TaskRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     has_conversation: bool  # whether there is an earlier conversation to Resume
+    agent: str  # the key of the Agent of the last conversation, or of the live Session
     has_session: bool | None  # None when the Sessions can't be queried
     # Joins the live Session from a terminal; None without one, or for a shared one.
     attach_command: str | None
@@ -136,6 +138,8 @@ class TaskStart(TaskOpenSession):
     starter_skill: str | None = None
     # The id of the model to run with, one of the Launcher's; None for the Default model.
     model: str | None = None
+    # The key of the installed Agent to run; None for the Default Agent.
+    agent: str | None = None
 
 
 class HandoffNoteSet(BaseModel):
@@ -355,22 +359,23 @@ def start_session(
     session: SessionDep,
     github: GitHubDep,
     host: SessionHostDep,
-    launcher: LauncherDep,
+    agents: AgentsDep,
     git: GitDep,
     changed: ChangedDep,
 ):
-    options = sessions.OpenOptions(**body.model_dump(exclude={"starter_skill", "model"}))
+    options = sessions.OpenOptions(**body.model_dump(exclude={"starter_skill", "model", "agent"}))
     task = sessions.start_session(
         session,
         github,
         host,
-        launcher,
+        agents,
         git,
         changed,
         task_id,
         options,
         starter_skill=body.starter_skill,
         model=body.model,
+        agent=body.agent,
     )
     return _read_task(task, host)
 
@@ -381,10 +386,10 @@ def resume_session(
     body: TaskOpenSession,
     session: SessionDep,
     host: SessionHostDep,
-    launcher: LauncherDep,
+    agents: AgentsDep,
     git: GitDep,
     changed: ChangedDep,
 ):
     options = sessions.OpenOptions(**body.model_dump())
-    task = sessions.resume_session(session, host, launcher, git, changed, task_id, options)
+    task = sessions.resume_session(session, host, agents, git, changed, task_id, options)
     return _read_task(task, host)
