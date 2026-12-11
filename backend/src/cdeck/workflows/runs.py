@@ -78,6 +78,15 @@ logger = logging.getLogger(__name__)
 DEFAULT_CREATE_MAX = 8
 _Item = tuple[str, str, int | None]  # title, body, the index of the item that blocks it
 
+# The model of the fallback to Claude when neither Dispatch nor the Step chose one (ADR-0028), and
+# the reasons a local Attempt fails for that it is followed by one.
+FALLBACK_MODEL = "haiku"
+FALLBACK_REASONS = (
+    "backend_not_answering",
+    "time_limit",
+    "output_not_matching_schema",
+    "prompt_too_long",
+)
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
 
 # Why a Step failed, in words for the user, by the code of its reason.
@@ -724,6 +733,7 @@ class Runs:
             run.issue_comments = issue.as_comments()
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.output = step.ref_changes = None
+        step.fallback_note = None  # a Retry starts on the Step's own Backend
         run.state, run.finished_at = "running", None
         try:
             db.flush()
@@ -995,7 +1005,7 @@ class Runs:
         """
         assert run.id is not None and step.id is not None
         run_id, step_id, task_id = run.id, step.id, run.task_id
-        definition = _definition(run, step.key)
+        definition = _on_claude(_definition(run, step.key), step)
         failure: tuple[str, str] | None = None
         task = get_task(db, task_id)
         project = get_project(db, task.project_id)
@@ -1202,7 +1212,10 @@ class Runs:
         if step is None:
             return False
         task = get_task(db, run.task_id)
-        if self._held_up_by(db, run, task, _definition(run, step.key)) is not None:
+        if (
+            self._held_up_by(db, run, task, _on_claude(_definition(run, step.key), step))
+            is not None
+        ):
             return False
         if not _changes_files(_definition(run, step.key)):
             return True
@@ -1354,6 +1367,7 @@ class Runs:
         limits as the Workflow gives them with `limits` raised or set over them.
         """
         assert run.id is not None and step.id is not None
+        definition = _on_claude(definition, step)
         project = get_project(db, task.project_id)
         changes_files = _changes_files(definition)
         if changes_files and not project.parallel_sessions:
@@ -1392,6 +1406,9 @@ class Runs:
         except RuleViolation as error:  # the Task's Worktree can't be used
             self._fail_step(run, step, "worktree_failed", error.message)
             return
+        if step.fallback_note is not None:
+            # Not the Default model: the Dispatch choice, else the Step's, else haiku (ADR-0028).
+            request["model"] = run.model or definition.get("model") or FALLBACK_MODEL
         request["limits"] = {**request["limits"], **limits}
         if request.get("backend"):  # which has no spend or turns to limit
             request["limits"] = {**request["limits"], "usd": None, "turns": None}
@@ -1410,11 +1427,13 @@ class Runs:
             directory=str(directory),
             backend=(request.get("backend") or {}).get("name"),
             model=request["model"],
+            note=step.fallback_note,
             limits=request["limits"],
             refs_before=before[0] if before else None,
             configuration_before=before[1] if before else None,
         )
         db.add(attempt)
+        step.fallback_note = None  # the Attempt has it now
         try:
             records.write_request(directory, request)
             adapter_path = (
@@ -1768,6 +1787,8 @@ class Runs:
             definition = _definition(run, step.key)
             if (problem := schema_problem(definition.get("output"), output)) is not None:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
+                if self._fall_back(db, run, step, attempt, problem):
+                    return
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
                 return
             step.output = output
@@ -1812,7 +1833,29 @@ class Runs:
             message = outcome.get("message")
             if result == "stopped_by_plan_limit" and attempt.reset:
                 message = f"It resets at {attempt.reset}."
+            if self._fall_back(db, run, step, attempt, message):
+                return
             self._fail_step(run, step, reason, _joined(message, note))
+
+    def _fall_back(
+        self, db: Session, run: Run, step: Step, attempt: Attempt, message: str | None
+    ) -> bool:
+        """Follow a local Attempt that failed for one of FALLBACK_REASONS with one Attempt of the
+        same Step on Claude, with a note on why, as the Queue and the caps allow (ADR-0028).
+        Whether it was begun. An Attempt on Claude, and so a failed fallback, is never followed.
+        """
+        reason = attempt.reason
+        if attempt.backend is None or reason not in FALLBACK_REASONS:
+            return False
+        assert attempt.reason is not None
+        why = " ".join(part for part in (FAILURE_TEXT.get(reason), message) if part)
+        step.fallback_note = f"The Attempt on {attempt.backend} failed: {why}"
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+        )
+        task = get_task(db, run.task_id)
+        self._launch(db, run, task, step, _definition(run, step.key), steps, attempt.number + 1, {})
+        return True
 
     # --- the checks after a step that changes files (ADR-0013) ---------------------------
 
@@ -2629,6 +2672,15 @@ def _changes_files(definition: dict[str, Any]) -> bool:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def _on_claude(definition: dict[str, Any], step: Step) -> dict[str, Any]:
+    """The definition a Step is carried out by: where its local Attempt failed and the fallback
+    is yet to start, the Model step on Claude, without its `backend` (ADR-0028).
+    """
+    if step.fallback_note is None:
+        return definition
+    return {key: value for key, value in definition.items() if key != "backend"}
 
 
 def step_definition(run: Run, step: Step) -> dict[str, Any]:

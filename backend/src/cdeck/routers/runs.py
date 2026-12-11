@@ -102,6 +102,8 @@ class AttemptRead(BaseModel):
     # with. Where there is a Backend, the cost is none and `cost_usd` is None for that reason.
     backend: str | None = None
     model: str | None = None
+    # Of the fallback to Claude after a local Attempt failed: why it failed. None for any other.
+    note: str | None = None
     cost_usd: float | None  # an estimate; None for a step that ended before it was reported
     turns: int | None
     duration_ms: int | None

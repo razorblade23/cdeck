@@ -1376,6 +1376,8 @@ export interface components {
             backend?: string | null;
             /** Model */
             model?: string | null;
+            /** Note */
+            note?: string | null;
             /** Cost Usd */
             cost_usd: number | null;
             /** Turns */

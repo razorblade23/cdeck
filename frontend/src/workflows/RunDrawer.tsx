@@ -626,6 +626,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
           {line}
         </p>
       ))}
+      {attempt.note && <p className="muted">{attempt.note}</p>}
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
       {canResumeAttempt(run.state) && !attempt.backend && (
         <p>

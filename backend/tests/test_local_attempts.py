@@ -2,7 +2,6 @@
 supervisor like any Attempt.
 """
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -37,18 +36,6 @@ steps:
         outcome: {type: string, enum: [ready_for_agent, needs_info]}
         comment: {type: string}
 """
-
-
-@pytest.fixture
-def ollama(claude: Path) -> Iterator[StandInOllama]:
-    """A stand-in Ollama, with the stand-in `claude` on PATH too, so that a test can see that
-    nothing ran on Claude.
-    """
-    server = StandInOllama()
-    server.start()
-    server.answer(GOOD_OUTPUT)
-    yield server
-    server.stop()
 
 
 def set_up(
@@ -120,11 +107,12 @@ def test_a_local_attempt_runs_under_the_supervisor_with_the_record_of_adr_0019(
 
 
 def failed(client: TestClient, run_id: int) -> tuple[str, str | None]:
+    """Why the local Attempt failed, and the note its fallback carries, which says it again."""
     run = finished(client, run_id)
     assert run["state"] == "failed"
-    step = run["steps"][0]
-    assert only_attempt(run)["state"] == "failed"
-    return step["failure_reason"], step["failure_message"]
+    local, fallback = run["steps"][0]["attempts"]
+    assert (local["backend"], local["state"], fallback["backend"]) == ("local", "failed", None)
+    return local["reason"], fallback["note"]
 
 
 def test_a_backend_that_does_not_answer_fails_the_step_as_such(

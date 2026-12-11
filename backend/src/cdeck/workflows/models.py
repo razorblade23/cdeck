@@ -143,6 +143,10 @@ class Step(SQLModel, table=True):
     # holding it resets, as UTC text.
     waiting_for: str | None = None  # a WaitingFor; SQLModel cannot map a Literal column
     waiting_reset: str | None = None
+    # Of an Agent step whose local Attempt failed and whose fallback Attempt on Claude is yet to
+    # start (ADR-0028): the note saying why, which that Attempt then keeps. None otherwise, so a
+    # Retry starts on the Backend again.
+    fallback_note: str | None = None
     # Of an Agent step that failed because branches or tags changed (ADR-0013): each ref's old and
     # new value as {ref, old, new}, kept so that Accept can show them.
     ref_changes: list[dict[str, Any]] | None = Field(
@@ -173,6 +177,8 @@ class Attempt(SQLModel, table=True):
     # None where it was left to the Agent. A local Attempt costs none, which is not unknown.
     backend: str | None = None
     model: str | None = None
+    # Of the fallback to Claude after a local Attempt failed: why it failed. None for any other.
+    note: str | None = None
     # The limits it ran under, `minutes`, `usd` and `turns`.
     limits: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
     # As the Agent reported, an estimate: None for a step that ended before it said.
