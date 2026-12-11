@@ -14,6 +14,7 @@ import {
   useRetry,
   useRun,
   useRunIssue,
+  useSteer,
   useTaskRuns,
   type ApprovedIssue,
   type Run,
@@ -32,7 +33,10 @@ import {
   resumeConfirmation,
   cancelledNote,
   cancelQuestion,
-  describeEvent,
+  logLines,
+  steeringComposer,
+  steeringProblem,
+  STEERING_LIMIT,
   reviewNotice,
   ANSWER_MAX_LENGTH,
   answerReply,
@@ -593,11 +597,14 @@ function StepEntry({ run, step }: { run: Run; step: RunStep }) {
 function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const runId = run.id
   const resume = useResumeAttempt(runId)
+  const steer = useSteer(runId)
+  const [message, setMessage] = useState('')
   const [open, setOpen] = useState(attempt.state === 'running')
-  const log = useAttemptLog(runId, attempt.id, open)
+  const watching = attempt.state === 'running' && attempt.steering === 'pending'
+  const log = useAttemptLog(runId, attempt.id, open, watching)
   const figures = attemptFigures(attempt)
   const round = attemptRound(attempt)
-  const lines = (log.data?.events ?? []).flatMap((event) => describeEvent(event) ?? [])
+  const lines = logLines(log.data?.events ?? [], undefined, attempt.state !== 'running')
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
@@ -644,12 +651,54 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
       )}
       <ol className="run-log" aria-label="Log">
         {lines.map((line, index) => (
-          <li key={index} data-kind={line.kind}>
+          <li key={index} data-kind={line.kind} data-state={line.state}>
             {line.text}
+            {line.state && (
+              <small className="muted">
+                {' '}
+                · {line.time} · {line.state}
+              </small>
+            )}
           </li>
         ))}
         {open && log.isSuccess && lines.length === 0 && <li className="muted">Nothing yet.</li>}
       </ol>
+      {steeringComposer(attempt) && (
+        <form
+          className="run-stack"
+          aria-label="Steer"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const text = message.trim()
+            if (text && !steeringProblem(text)) steer.mutate({ attemptId: attempt.id, text }, { onSuccess: () => setMessage('') })
+          }}
+        >
+          <label className="run-limit">
+            Steer this step
+            <textarea
+              rows={2}
+              value={message}
+              placeholder="The Agent reads it once its current tool call finishes."
+              onChange={(e) => setMessage(e.target.value)}
+            />
+          </label>
+          <div className="run-row">
+            <button
+              type="submit"
+              data-variant="primary"
+              disabled={Boolean(steeringProblem(message)) || steer.isPending}
+            >
+              Send
+            </button>
+          </div>
+          <p className="muted" role={message.trim().length > STEERING_LIMIT ? 'alert' : undefined}>
+            {message.trim().length > STEERING_LIMIT
+              ? steeringProblem(message)
+              : `${message.trim().length} / ${STEERING_LIMIT} characters`}
+          </p>
+          {steer.error && <p role="alert">{steer.error.message}</p>}
+        </form>
+      )}
     </details>
   )
 }

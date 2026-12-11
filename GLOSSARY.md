@@ -266,6 +266,14 @@ _Avoid_: Resume (which opens a Session), rerun
 One carrying out of an Agent step. A Step has one, and another for each Retry and for each Answer to its questions, each with its own conversation, record, cost and limits.
 _Avoid_: Try, execution
 
+**Steer**:
+To send a running Agent step a Steering message. Only you can, in cdeck, and only while the step's current Attempt is running. It never widens what the step may do.
+_Avoid_: Answer (which replies to a Gate or an Asking Run), prompt, nudge, interrupt
+
+**Steering message**:
+Your short text to a running Agent step, which the Agent reads once its current tool call finishes, without the step restarting. It is Delivered, or Not delivered if the Attempt ended first, and any later Attempt of the same Step is given it either way. Not an Answer: it starts no Attempt and settles nothing.
+_Avoid_: Answer, comment, prompt
+
 **Accept**:
 To let a Run carry on past an Agent step that failed only because branches or tags changed, taking those changes as they are.
 _Avoid_: Approve (Approval lets a Run begin), ignore

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
@@ -248,6 +249,54 @@ def last_attempt(db: Session, step_id: int) -> Attempt | None:
     return db.exec(query).first()
 
 
+# Why a Run in a state other than running refuses a Steering message, as reason and message.
+_NOT_STEERABLE_RUN = {
+    "queued": ("run_queued", "The Run is Queued, with no step running to steer."),
+    "asking": ("run_asking", "The Run is Asking. Answer its questions instead."),
+    "at_gate": ("run_at_gate", "The Run is At a Gate. Answer the Gate instead."),
+    "at_join": ("run_at_join", "The Run is At a Join, with no step running to steer."),
+}
+
+
+def steering_refusal(
+    run: Run, step: Step | None, attempt: Attempt | None, attempt_id: int | None = None
+) -> tuple[str, str] | None:
+    """The reason and message with which a Steering message is refused, or None where the Attempt
+    may be sent one (ADR-0027): it runs, in an Agent step of a Run that runs, its supervisor takes
+    Steering messages, it has not been told to stop, and no earlier message is still Pending.
+    With an `attempt_id`, it must be that of this Attempt, the one the sender saw.
+    """
+    if run.state in _NOT_STEERABLE_RUN:
+        return _NOT_STEERABLE_RUN[run.state]
+    if (
+        attempt is None
+        or step is None
+        or step.type != "agent"
+        or run.state != "running"
+        or step.state != "running"
+        or attempt.state != "running"
+    ):
+        return "not_steerable", "The Run has no running Agent step to steer."
+    if attempt_id is not None and attempt.id != attempt_id:
+        return "attempt_superseded", "That Attempt is not the one running now."
+    directory = Path(attempt.directory)
+    if (directory / "cancel").exists():
+        return "step_stopping", "The step is stopping, so it can't be steered."
+    if not records.takes_steering(directory):
+        return (
+            "steering_unsupported",
+            "This Attempt's supervisor is from an earlier cdeck, which takes no Steering messages.",
+        )
+    if records.steering_state(directory) == "pending":
+        return "steering_pending", "A Steering message is still Pending. Wait until it is read."
+    return None
+
+
+def can_steer(run: Run, step: Step, attempt: Attempt) -> bool:
+    """Whether the Attempt may be sent a Steering message now."""
+    return steering_refusal(run, step, attempt) is None
+
+
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     """The Step of a Run that is Asking and the Attempt that asked, whose questions await the
     user's Answer, or None for a Run that is not Asking.
@@ -315,6 +364,7 @@ class Runs:
         self._adapter = adapter
         self._git = git
         self._changed = changed
+        self._steer_lock = threading.Lock()
         self._github = github
         self._sync = sync
         self._notifier = notifier
@@ -579,6 +629,34 @@ class Runs:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
         cancelling.cancel_run(db, run, cancelling.USER)
         db.commit()
+        self._changed()
+
+    # --- Steer ---------------------------------------------------------------------------
+
+    def steer(self, db: Session, run_id: int, attempt_id: int, text: str) -> None:
+        """Hand the Run's running Agent step a Steering message, as a file in the Attempt's
+        directory for its supervisor (ADR-0027). `attempt_id` is the Attempt the sender saw
+        running. It changes nothing in the database.
+        """
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        text = text.strip()
+        # Held from the check that none is Pending to the file that makes one so.
+        with self._steer_lock:
+            attempt = self._running_attempt(db, run_id)
+            step = db.get(Step, attempt.step_id) if attempt else None
+            if refusal := steering_refusal(run, step, attempt, attempt_id):
+                raise RuleViolation(*refusal)
+            assert attempt is not None
+            if not text:
+                raise InvalidInput("steering_empty", "A Steering message can't be empty.")
+            if len(text) > records.STEERING_LIMIT:
+                raise InvalidInput(
+                    "steering_too_long",
+                    f"A Steering message can have at most {records.STEERING_LIMIT} characters.",
+                )
+            records.write_steering(Path(attempt.directory), str(uuid4()), text)
         self._changed()
 
     # --- Retry ---------------------------------------------------------------------------
@@ -1282,8 +1360,9 @@ class Runs:
             return
         values = values_of(run, [s for s in steps if s is not step])
         rounds = self._answered_rounds(db, step.id)
+        steering = self._steering_messages(db, run, step.id)
         try:
-            request = self._request(db, run, task, definition, values, rounds)
+            request = self._request(db, run, task, definition, values, rounds, steering)
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
@@ -1564,6 +1643,19 @@ class Runs:
         )
         return [(a.questions or "", a.answer or "") for a in db.exec(query)]
 
+    def _steering_messages(
+        self, db: Session, run: Run, step_id: int
+    ) -> list[records.CarriedMessage]:
+        """The Steering messages of the Step's earlier Attempts, oldest first, and whether each
+        was Delivered. Those of other Steps are never carried over (ADR-0027).
+        """
+        query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
+        messages: list[records.CarriedMessage] = []
+        for a in db.exec(query):
+            directory = records.attempt_directory(run.id, step_id, a.number, a.conversation_id)
+            messages += records.steering_messages(directory)
+        return messages
+
     def _request(
         self,
         db: Session,
@@ -1572,10 +1664,15 @@ class Runs:
         step: dict[str, Any],
         values: dict[str, Any],
         rounds: list[tuple[str, str]],
+        steering: list[records.CarriedMessage],
     ) -> dict[str, Any]:
         project: Project = get_project(db, task.project_id)
         # The rounds are added after rendering, so that nothing in them is taken for a reference.
-        prompt = rendering.render(step.get("prompt", ""), values) + rendering.rounds_text(rounds)
+        prompt = (
+            rendering.render(step.get("prompt", ""), values)
+            + rendering.rounds_text(rounds)
+            + rendering.steering_text(steering)
+        )
         skill = step.get("skill")
         if skill:
             prompt = self._adapter.skill_invocation(skill) + prompt

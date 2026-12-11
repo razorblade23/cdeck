@@ -260,7 +260,86 @@ export function planLimitLines(
     : []
 }
 
-export type LogLine = { kind: string; text: string }
+export type LogLine = {
+  kind: string
+  text: string
+  /** Of a Steering message: when it was sent, and whether it is `Pending`, `Delivered` or `Not delivered`. */
+  time?: string
+  state?: 'Pending' | 'Delivered' | 'Not delivered'
+}
+
+/**
+ * Whether the Run drawer shows a composer on an Attempt: it can be steered, and the latest
+ * Steering message is not still Pending, as only one may be.
+ */
+export const steeringComposer = (attempt: { can_steer: boolean; steering?: string | null }) =>
+  attempt.can_steer && attempt.steering !== 'pending'
+
+/** Whether a running Attempt of the Run has a Steering message Pending, which is worth watching. */
+export const steeringPending = (run: {
+  steps: { attempts: { state: string; steering?: string | null }[] }[]
+}) =>
+  run.steps.some((step) =>
+    step.attempts.some((a) => a.state === 'running' && a.steering === 'pending'),
+  )
+
+/** The most characters a Steering message may have, as the backend allows. */
+export const STEERING_LIMIT = 2000
+
+/**
+ * What is wrong with a Steering message before it is sent, or null where it can go: it must have
+ * 1 to `STEERING_LIMIT` characters, not counting the space around it.
+ */
+export const steeringProblem = (text: string) => {
+  const length = text.trim().length
+  if (length === 0) return 'Write a message to send.'
+  if (length > STEERING_LIMIT) {
+    return `A Steering message can have at most ${STEERING_LIMIT} characters; this one has ${length}.`
+  }
+  return null
+}
+
+const localTime = (utc: string) => new Date(utc).toLocaleTimeString()
+
+/**
+ * The lines of an Attempt's log, oldest first. Each Steering message is one line, with its time,
+ * Pending until the event that says the Agent took it in, or that it never was; the other
+ * events as `describeEvent`.
+ */
+export function logLines(
+  events: { [key: string]: unknown }[],
+  formatTime: (utc: string) => string = localTime,
+  ended = false,
+): LogLine[] {
+  const ids = (kind: string) =>
+    new Set(events.flatMap((e) => (e.kind === kind ? [String(e.id)] : [])))
+  const delivered = ids('steering_delivered')
+  const notDelivered = ids('steering_not_delivered')
+  const sent = ids('steering_sent')
+  return events.flatMap((event): LogLine[] => {
+    // A message the supervisor never wrote has no `steering_sent`: its own event is its line.
+    const never = event.kind === 'steering_not_delivered' && !sent.has(String(event.id))
+    if (event.kind === 'steering_sent' || never) {
+      const id = String(event.id)
+      // On an Attempt that has ended nothing is Pending, as the backend's `steering_state` has it.
+      const state = delivered.has(id)
+        ? 'Delivered'
+        : notDelivered.has(id) || ended
+          ? 'Not delivered'
+          : 'Pending'
+      return [
+        {
+          kind: 'steering',
+          text: `You: ${typeof event.text === 'string' ? event.text : ''}`,
+          time: typeof event.at === 'string' ? formatTime(event.at) : '',
+          state,
+        },
+      ]
+    }
+    const line = describeEvent(event)
+    return line ? [line] : []
+  })
+}
 
 /** One line of an Attempt's log, or null for an event that is not shown there. */
 export function describeEvent(event: { [key: string]: unknown }): LogLine | null {

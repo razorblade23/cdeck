@@ -21,6 +21,9 @@ export const answerRun = (runId: number, vars: { answer: string; note: string | 
 export const replyToAsking = (runId: number, vars: AskingReply) =>
   apiPost<Run>(`/runs/${runId}/asking`, vars)
 
+export const steerRun = (runId: number, vars: { attemptId: number; text: string }) =>
+  apiPost<Run>(`/runs/${runId}/steer`, { attempt_id: vars.attemptId, text: vars.text })
+
 export const getIssueChange = (runId: number) =>
   apiGet<{ changed: boolean | null }>(`/runs/${runId}/issue-change`)
 

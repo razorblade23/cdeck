@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from cdeck.workflows.files import REFERENCE
+from cdeck.workflows.records import CarriedMessage
 
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
@@ -53,6 +54,22 @@ def rounds_text(rounds: list[tuple[str, str]]) -> str:
         parts.append(
             f"Round {number}, you asked:\n{questions}\n\nRound {number}, they answered:\n{answer}"
         )
+    return "\n\n" + "\n\n".join(parts)
+
+
+def steering_text(messages: list[CarriedMessage]) -> str:
+    """What follows the rounds of a step that was Steered in an earlier Attempt: each Steering
+    message, oldest first, marked delivered or not. Nothing where there were none.
+    """
+    if not messages:
+        return ""
+    parts = [
+        "The user gave you this guidance while you worked on this before. Every message so far, "
+        "oldest first, each marked as delivered (you saw it) or not delivered (you did not):"
+    ]
+    for number, (text, delivered) in enumerate(messages, 1):
+        mark = "delivered" if delivered else "not delivered"
+        parts.append(f"Steering message {number} ({mark}):\n{text}")
     return "\n\n" + "\n\n".join(parts)
 
 

@@ -8,7 +8,10 @@ import {
   replyToAsking,
   resumeAttempt,
   retryRun,
+  steerRun,
 } from './runRequests'
+import { SLOW_POLL_MS, STEERING_POLL_MS } from '../polling'
+import { steeringPending } from './runView'
 import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
@@ -126,8 +129,14 @@ export function useRunsNeedingYou() {
   })
 }
 
+/** A Run, read every 2 s while a running Attempt of it has a Steering message Pending. */
 export function useRun(runId: number) {
-  return useQuery({ queryKey: ['runs', runId], queryFn: () => apiGet<Run>(`/runs/${runId}`) })
+  return useQuery({
+    queryKey: ['runs', runId],
+    queryFn: () => apiGet<Run>(`/runs/${runId}`),
+    refetchInterval: (query) =>
+      query.state.data && steeringPending(query.state.data) ? STEERING_POLL_MS : SLOW_POLL_MS,
+  })
 }
 
 /** Cancel an unfinished Run, which stops its Agent step, and give it as it is then. */
@@ -147,9 +156,18 @@ export function useTaskRuns(taskId: number) {
   })
 }
 
-/** The log of an Attempt, read-only, while it is open. */
-export function useAttemptLog(runId: number, attemptId: number, enabled: boolean) {
+/**
+ * The log of an Attempt, read-only, while it is open; every 2 s while `watching` its Pending
+ * Steering message.
+ */
+export function useAttemptLog(
+  runId: number,
+  attemptId: number,
+  enabled: boolean,
+  watching = false,
+) {
   return useQuery({
+    refetchInterval: watching ? STEERING_POLL_MS : SLOW_POLL_MS,
     queryKey: ['runs', runId, 'attempts', attemptId, 'log'],
     queryFn: () =>
       apiGet<{ events: { [key: string]: unknown }[] }>(
@@ -234,6 +252,18 @@ export function useRunIssue(runId: number, enabled: boolean) {
     staleTime: 'static',
     gcTime: 0,
     retry: false,
+  })
+}
+
+/**
+ * Send a running Agent step a Steering message. The Run is read afresh whatever the answer, as
+ * the step may have ended.
+ */
+export function useSteer(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { attemptId: number; text: string }) => steerRun(runId, vars),
+    onSettled: () => queryClient.invalidateQueries(),
   })
 }
 
