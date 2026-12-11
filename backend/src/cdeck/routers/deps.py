@@ -5,6 +5,7 @@ from fastapi import Depends, Request
 from sqlmodel import Session
 
 from cdeck.agents.launcher import Launcher
+from cdeck.agents.registry import CLAUDE_CODE
 from cdeck.agents.skill_lister import SkillLister
 from cdeck.db import get_session
 from cdeck.git import Git
@@ -28,7 +29,7 @@ def get_launcher(request: Request) -> Launcher:
 
 
 def get_skill_lister(request: Request) -> SkillLister:
-    return request.app.state.skill_lister
+    return request.app.state.agents[CLAUDE_CODE].require_skill_lister()
 
 
 def get_git(request: Request) -> Git:
