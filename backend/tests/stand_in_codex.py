@@ -6,7 +6,8 @@ input), then does what `scenario.json` beside it says: write the `rollouts` (con
 by path, each a list of JSON lines), print the `lines` (pausing `pause` seconds after each), append
 the `grow` lines to conversation files (by path, one line to each in turn, `grow_pause` seconds
 apart, as Codex records a model call when it ends), wait for `wait_for` to exist, write
-`last_message` to the file `-o` names, and end as asked. `script(...)` writes that scenario.
+`last_message` to the file `-o` names, and end as asked. With `record_signals` it notes each
+SIGINT or SIGTERM in `signals.txt` and ends with 1 at once. `script(...)` writes that scenario.
 """
 
 import json
@@ -27,6 +28,13 @@ with open(os.path.join(here, "calls.jsonl"), "a") as f:
 scenario = json.load(open(os.path.join(here, "scenario.json")))
 if scenario.get("ignore_sigint"):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+if scenario.get("record_signals"):
+    def note(number, frame):
+        with open(os.path.join(here, "signals.txt"), "a") as f:
+            f.write(signal.Signals(number).name + "\\n")
+        sys.exit(1)  # as Codex does on an interrupt, printing no usage
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, note)
 for name, lines in scenario.get("rollouts", {{}}).items():
     os.makedirs(os.path.dirname(name), exist_ok=True)
     open(name, "w").write("".join(json.dumps(line) + "\\n" for line in lines))
@@ -67,6 +75,12 @@ def script(directory: Path, **scenario: Any) -> None:
 def calls(directory: Path) -> list[dict[str, Any]]:
     path = directory / "calls.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def signals(directory: Path) -> list[str]:
+    """The signals the stand-in was sent, in order, where the scenario asked to `record_signals`."""
+    path = directory / "signals.txt"
+    return path.read_text().split() if path.exists() else []
 
 
 def in_path(directory: Path) -> str:

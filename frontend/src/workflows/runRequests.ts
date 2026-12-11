@@ -1,6 +1,7 @@
 // The `.ts` extension lets node's test runner load this file.
 import { apiGet, apiPost } from '../api/client.ts'
 import type { ApprovedIssue, AskingReply, Run } from './api'
+import type { RaisedLimits } from './runView'
 
 // The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds.
 
@@ -28,7 +29,7 @@ export const runOnTrack = (
 export const retryRun = (
   runId: number,
   vars: {
-    limits: { minutes?: number; usd?: number; turns?: number }
+    limits: RaisedLimits
     approved: ApprovedIssue | null
   },
 ) => apiPost<Run>(`/runs/${runId}/retry`, vars)

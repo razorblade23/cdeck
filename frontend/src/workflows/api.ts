@@ -13,7 +13,7 @@ import {
   steerRun,
 } from './runRequests'
 import { SLOW_POLL_MS, STEERING_POLL_MS } from '../polling'
-import { steeringPending } from './runView'
+import { steeringPending, type RaisedLimits } from './runView'
 import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
@@ -188,7 +188,7 @@ export function useRetry(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: {
-      limits: { minutes?: number; usd?: number; turns?: number }
+      limits: RaisedLimits
       approved: ApprovedIssue | null
     }) => retryRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),

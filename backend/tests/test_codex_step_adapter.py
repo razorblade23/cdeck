@@ -707,6 +707,61 @@ def test_a_step_cancelled_is_interrupted_with_sigint_first(codex: Path, tmp_path
     assert outcome["facts"]["conversation_id"] == THREAD
 
 
+def waiting_codex(codex: Path, tmp_path: Path, tokens: int) -> Path:
+    """A Codex that has told its thread, whose conversation file counts `tokens`, and which goes on
+    until sent a signal, which it notes and exits 1 for, printing no usage.
+    """
+    path = conversation_path(tmp_path / "home")
+    stand_in_codex.script(
+        codex,
+        lines=[STARTED],
+        rollouts={str(path): [{"type": "session_meta"}, stand_in_codex.token_count(tokens)]},
+        wait_for=str(tmp_path / "never"),
+        record_signals=True,
+    )
+    return tmp_path / "attempt"
+
+
+def wait_for_conversation(directory: Path) -> None:
+    deadline = time.monotonic() + 30
+    while not any(e["kind"] == "conversation" for e in records.read_events(directory)):
+        assert time.monotonic() < deadline, "the id never came"
+        time.sleep(0.02)
+
+
+def test_a_cancelled_step_gets_sigint_first_and_keeps_the_tokens_its_conversation_counted(
+    codex: Path, tmp_path: Path
+) -> None:
+    directory = waiting_codex(codex, tmp_path, 4_321)
+    begin(directory)
+    wait_for_conversation(directory)
+
+    (directory / "cancel").write_text(records.USER_CANCEL)
+    deadline = time.monotonic() + 30
+    while (outcome := records.read_json(directory, "outcome.json")) is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+
+    assert stand_in_codex.signals(codex) == ["SIGINT"]  # it exited at once: no SIGTERM was sent
+    assert outcome["result"] == "cancelled"
+    assert outcome["facts"]["conversation_id"] == THREAD
+    assert outcome["facts"]["tokens_used"] == 4_321
+    assert outcome["facts"]["tokens"] is None  # Codex printed no usage
+    assert outcome["facts"]["cost_usd"] is None
+
+
+def test_a_step_out_of_time_gets_sigint_first_and_keeps_the_tokens_its_conversation_counted(
+    codex: Path, tmp_path: Path
+) -> None:
+    directory = waiting_codex(codex, tmp_path, 777)
+
+    outcome = supervised(directory, limits={"minutes": 0.03, "usd": None, "turns": None})
+
+    assert stand_in_codex.signals(codex) == ["SIGINT"]
+    assert (outcome["result"], outcome["reason"]) == ("failed", "time_limit")
+    assert outcome["facts"]["tokens_used"] == 777
+
+
 # --- the token limit -----------------------------------------------------------------------
 
 

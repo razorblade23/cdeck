@@ -400,3 +400,16 @@ def test_the_issue_text_is_not_read_for_a_local_task_or_an_unknown_run(
 
     assert (local.status_code, local.json()["reason"]) == (409, "run_without_issue")
     assert (unknown.status_code, unknown.json()["reason"]) == (404, "run_not_found")
+
+
+def test_retry_of_a_claude_code_step_refuses_tokens(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+
+    response = retry(client, done["id"], limits={"tokens": 1000})
+
+    assert response.status_code == 422, response.text
+    assert response.json()["reason"] == "limit_not_taken"
+    assert "Claude Code takes no `tokens` limit" in response.json()["message"]
+    assert get_run(client, done["id"])["state"] == "failed"

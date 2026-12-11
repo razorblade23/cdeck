@@ -80,7 +80,7 @@ Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the A
 
 The cancelled Run's Card and drawer show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
 
-A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, and so do its turns, duration, tokens and Plan limit readings, which count for the [Plan limit hold](#plan-limits) like any other. The Run and the Attempt stay Cancelled. What the Agent didn't report stays unknown.
+A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, and so do its turns, duration, tokens and Plan limit readings, which count for the [Plan limit hold](#plan-limits) like any other. The Run and the Attempt stay Cancelled. What the Agent didn't report stays unknown. A cancelled Codex step reports no usage of its own, but its tokens are read from its conversation file, so they and its conversation id are kept.
 
 ## The Run drawer
 
@@ -170,7 +170,7 @@ A Run that is Asking shows **Has questions** on its Card, [under **◆ n**](#in-
 
 The bottom of the drawer shows which Step failed and why.
 
-- **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its `minutes`, `usd` and `turns`; a field left empty keeps the last limit.
+- **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its limits: `minutes`, `usd` and `turns` for Claude Code, `minutes` and `tokens` for Codex (which is how a step that failed as `token_limit` gets more); a field left empty keeps the last limit. Asking for a limit the step's Agent doesn't take (`tokens` of Claude Code, `usd` or `turns` of Codex) is refused with `limit_not_taken`, and nothing is retried.
   - An Agent step that failed before it had an Attempt has no last limit: Retry runs it under the limits in the Run's copy of the Workflow file, with the defaults where that gives none.
   - Such a step has no limit fields, so you can't see or raise its limits in the drawer.
   - Raised limits are kept by the Attempt that runs under them. If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.

@@ -315,8 +315,8 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
           submit()
         }}
       >
-        {dock.fields.minutes + dock.fields.usd + dock.fields.turns !== '' &&
-          (['minutes', 'usd', 'turns'] as const).map((name) => (
+        {dock.names.some((name) => dock.fields[name] !== '') &&
+          dock.names.map((name) => (
             <label key={name} className="run-limit">
               {name}
               <input
