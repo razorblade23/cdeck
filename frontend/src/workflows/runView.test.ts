@@ -330,6 +330,17 @@ test('a Failed Run pins the reason, the Step to retry from and its limits', () =
   assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '' })
 })
 
+test('a Failed Run whose Combine step conflicted pins the branches and files in its reason', () => {
+  const run = failedRun('combine')
+  const message =
+    'The Child Runs\' branches do not merge: nothing was changed. ' +
+    'Merging cdeck/2-a onto cdeck/1-parent conflicts in: a.txt, b/c.txt.'
+  Object.assign(run.steps[1], { failure_reason: 'combine_conflict', failure_message: message })
+  const dock = failureDock(run)
+  assert.equal(dock?.stepKey, 'implement')
+  assert.equal(dock?.reason, message)
+})
+
 test('a Run that did not fail has no dock, and a Step with no Attempt has no limits to raise', () => {
   assert.equal(failureDock({ ...failedRun(), state: 'running' }), null)
   const run = failedRun('issue')

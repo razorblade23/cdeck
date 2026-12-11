@@ -57,6 +57,8 @@ class FakeGit:
         self.unchecked_failure: str | None = None
         # Called once, as a Worktree is about to be checked for unfinished work.
         self.during_check: Callable[[], object] | None = None
+        # Called once, as commits are about to be merged into a Worktree.
+        self.during_merge: Callable[[], object] | None = None
         # The commit each branch began at, by the repository and the branch's name.
         self._began_at: dict[tuple[Path, str], str] = {}
         # Every branch pushed, in order, as (the Worktree's top directory, the branch).
@@ -127,6 +129,9 @@ class FakeGit:
         key = self.worktrees.get(Path(worktree).resolve())
         if key is None:
             raise GitError(f"{worktree} is not a working Worktree.")
+        hook, self.during_merge = self.during_merge, None
+        if hook is not None:
+            hook()
         if self.merge_failure is not None:
             raise GitError(self.merge_failure)
         tip, merged = self.branches[key], []

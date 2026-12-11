@@ -109,6 +109,10 @@ FAILURE_TEXT = {
     "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "combine_conflict": "The Child Runs' branches do not merge: nothing was changed.",
+    "worktree_dirty": (
+        "The Parent Task's Worktree has unfinished work: nothing was merged. Commit or discard "
+        "it, then Retry."
+    ),
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
     "worktree_failed": "The Task's Worktree could not be made or used.",
     "base_unavailable": (
@@ -2303,10 +2307,21 @@ class Runs:
                 )
             ]
             assert task.worktree_path is not None and task.worktree_branch is not None
+            unfinished = self._git.unfinished_work(task.worktree_path)
+            if unfinished is not None:
+                raise _BadCombine(
+                    "worktree_dirty",
+                    f"The Worktree of {task.worktree_branch}: {unfinished}",
+                )
             self._git.merge_commits(task.worktree_path, leaves)
             tip = self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
         except MergeConflict as error:
-            raise _BadCombine("combine_conflict", str(error)) from error
+            child_branch = next((b for _, _, b, t in found if t == error.commit), error.commit)
+            raise _BadCombine(
+                "combine_conflict",
+                f"Merging {child_branch} onto {task.worktree_branch} conflicts in: "
+                f"{', '.join(error.paths)}.",
+            ) from error
         except GitError as error:
             raise _BadCombine("worktree_failed", str(error)) from error
         return {

@@ -11,7 +11,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, get_run
+from run_helpers import approved_text, dispatched, get_run
 from test_creating_issue_steps import answer, blocked_flow_items
 from test_creating_issue_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_steps import (
@@ -24,6 +24,8 @@ from test_delegate_steps import (
 from test_delegate_validation import DELEGATE, entry_of
 from test_join_steps import settle
 from test_start import started
+from test_start_concurrency import Meanwhile
+from test_sync import REPO
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
@@ -416,3 +418,119 @@ def test_when_the_branch_already_holds_every_tip_the_step_completes_with_nothing
     output = step_of(done, "combine")["output"]
     assert output["combined"] == listed_as_combined(client, done, 0, 1, 2)
     assert output["tip"] == git.head_of(path)
+
+
+def hold_by_a_session(
+    client: TestClient, session_host: FakeSessionHost, run: dict
+) -> tuple[Path, dict]:
+    """The Parent Task's Worktree made, and the step waiting for its Session to end."""
+    path = Path(started(client, run["task_id"])["worktree_path"])
+    go(client, run)
+    return path, settle(client, run["id"], "queued")
+
+
+def test_a_conflict_fails_the_step_naming_both_branches_and_the_files_and_changes_nothing(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    path, waiting = hold_by_a_session(client, session_host, run)
+    parent_branch = git.branch_of(path)
+    tips = tips_of_children(client, git, tmp_path, waiting)
+    git.conflicts[tips[1]] = ["a.txt", "b/c.txt"]
+    before = git.branches_of(tmp_path)
+    session_host.end(run["task_id"])
+
+    failed = ended(client, run["id"])
+
+    assert failed["state"] == "failed"
+    combine = step_of(failed, "combine")
+    assert (combine["state"], combine["failure_reason"]) == ("failed", "combine_conflict")
+    detail = combine["failure_message"]
+    child_branch = branch_of_task(client, children_of(client, failed)[1]["task_id"])
+    for named in (parent_branch, child_branch, "a.txt", "b/c.txt"):
+        assert named in detail
+    assert git.branches_of(tmp_path) == before
+
+
+def test_unfinished_work_in_the_worktree_fails_the_step_before_anything_is_merged(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    path, _ = hold_by_a_session(client, session_host, run)
+    (path / "notes.txt").write_text("not yet committed")
+    before = git.branches_of(tmp_path)
+    session_host.end(run["task_id"])
+
+    failed = ended(client, run["id"])
+
+    combine = step_of(failed, "combine")
+    assert (combine["state"], combine["failure_reason"]) == ("failed", "worktree_dirty")
+    assert git.merged == []
+    assert git.branches_of(tmp_path) == before
+    assert (path / "notes.txt").read_text() == "not yet committed"
+
+
+def test_a_retry_after_the_conflict_is_resolved_by_hand_completes_with_nothing_to_merge(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    path, waiting = hold_by_a_session(client, session_host, run)
+    tips = tips_of_children(client, git, tmp_path, waiting)
+    git.conflicts[tips[1]] = ["a.txt"]
+    session_host.end(run["task_id"])
+    failed = ended(client, run["id"])
+    assert step_of(failed, "combine")["failure_reason"] == "combine_conflict"
+
+    git.conflicts.clear()
+    git.merge_commits(str(path), tips)  # resolved by hand on the Parent Task's branch
+    merged_by_hand = list(git.merged)
+    number = run["issue_number"]
+    body = {"approved": approved_text(github.title_of(REPO, number), github.body_of(REPO, number))}
+    retried = client.post(f"/api/runs/{run['id']}/retry", json=body)
+    assert retried.status_code == 200, retried.text
+    done = ended(client, run["id"])
+
+    assert done["state"] == "completed", done
+    assert git.merged == merged_by_hand
+
+
+def test_a_cancel_during_the_merge_waits_and_leaves_the_branch_merged_or_as_before(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, github, tmp_path, workflows, claude)
+    path, waiting = hold_by_a_session(client, session_host, run)
+    tips = tips_of_children(client, git, tmp_path, waiting)
+    before = git.head_of(path)
+    cancelling = Meanwhile(lambda: client.post(f"/api/runs/{run['id']}/cancel"))
+    git.during_merge = cancelling
+    session_host.end(run["task_id"])
+
+    ended(client, run["id"])
+
+    assert cancelling.response().status_code == 200
+    holds = [git.branch_contains(str(tmp_path), git.branch_of(path), tip) for tip in tips]
+    assert all(holds) or (git.head_of(path) == before and not any(holds))
