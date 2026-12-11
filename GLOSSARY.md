@@ -212,7 +212,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself, or, for a Child Run, your Answer at the Gate where you saw the list it came from. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or a local Backend chose the Track; moving up needs your Answer at a Gate. What cdeck or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself, or, for a Child Run, your Answer at the Gate where you saw the list it came from. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. What cdeck or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
