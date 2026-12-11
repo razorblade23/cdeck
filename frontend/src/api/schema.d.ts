@@ -793,7 +793,8 @@ export interface paths {
         put?: never;
         /**
          * Dispatch Run
-         * @description Dispatch a Workflow on the Task, which is the Approval of a Run.
+         * @description Dispatch a Workflow on the Task, which is the Approval of a Run. A model the Agent doesn't
+         *     offer is refused with InvalidInput `unknown_model`, and begins nothing.
          */
         post: operations["dispatch_run_api_tasks__task_id__runs_post"];
         delete?: never;
@@ -2251,6 +2252,8 @@ export interface components {
             stop_session_task_ids: number[];
             /** Starter Skill */
             starter_skill?: string | null;
+            /** Model */
+            model?: string | null;
         };
         /** TaskUpdate */
         TaskUpdate: {
