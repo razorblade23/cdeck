@@ -1406,8 +1406,10 @@ export interface components {
             reason: string | null;
             /** Reset */
             reset: string | null;
+            /** Agent */
+            agent: string;
             /** Conversation Id */
-            conversation_id: string;
+            conversation_id: string | null;
             /** Limits */
             limits: {
                 [key: string]: unknown;
@@ -1428,6 +1430,10 @@ export interface components {
             tokens: {
                 [key: string]: number;
             } | null;
+            /** Token Limit */
+            token_limit?: number | null;
+            /** Tokens Used */
+            tokens_used?: number | null;
             /** Plan Limits */
             plan_limits: {
                 [key: string]: unknown;

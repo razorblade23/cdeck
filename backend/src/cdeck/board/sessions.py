@@ -535,6 +535,12 @@ def resume_attempt(
                 "An Attempt on a local Backend has no conversation to Resume.",
                 run_id=run_id,
             )
+        if attempt.conversation_id is None:
+            raise RuleViolation(
+                "attempt_not_resumable",
+                "This Attempt has no conversation to Resume: its Agent never gave an id.",
+                run_id=run_id,
+            )
         return run, attempt.conversation_id
 
     run, _ = ended_run()
