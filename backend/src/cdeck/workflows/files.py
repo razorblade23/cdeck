@@ -6,7 +6,7 @@ with its error: nothing is kept of an earlier version that was.
 
 import json
 import re
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -16,6 +16,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
+from cdeck.board.models import TRACKS
 from cdeck.data_dir import config_directory
 from cdeck.workflows.read_paths import ReadPathPolicy
 
@@ -372,6 +373,9 @@ def _meaning_problem(
     for path, step in steps:
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
+    for path, step in steps:
+        if "track" in step and (problem := _track_problem(step, path)) is not None:
+            return problem
     agents = frozenset(step["id"] for _, step in steps if step["type"] == "agent")
     if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
         return problem
@@ -515,6 +519,12 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
             "step. A Child Run may not delegate.",
             (*path, "workflow"),
         )
+    if _declares_track(step["workflow"]):
+        return _Problem(
+            f"Step {step['id']!r}: `workflow` names {step['workflow']!r}, which declares `track`. "
+            "A Child Run may not change Track.",
+            (*path, "workflow"),
+        )
     return None
 
 
@@ -549,12 +559,8 @@ def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str]
     return None
 
 
-def _delegates(file_id: str, workflow_id: str) -> bool:
-    """Whether the Workflow file with this id, as it is on disk, has a Delegate step. The file
-    being checked is the one with `file_id`, and it has one, which is what is being checked.
-    """
-    if workflow_id == file_id:
-        return True
+def _on_disk_is(workflow_id: str, test: Callable[[Any], bool]) -> bool:
+    """Whether the valid Workflow file with this id, as it is on disk, satisfies `test`."""
     if not _ID.fullmatch(workflow_id):
         return False
     for extension in EXTENSIONS:
@@ -564,8 +570,20 @@ def _delegates(file_id: str, workflow_id: str) -> bool:
                 document, problem = load(path.read_text(encoding="utf-8"))
             except (OSError, UnicodeDecodeError):
                 return False
-            return problem is None and has_delegate_step(document)
+            return problem is None and test(document)
     return False
+
+
+def _delegates(file_id: str, workflow_id: str) -> bool:
+    """Whether the Workflow file with this id, as it is on disk, has a Delegate step. The file
+    being checked is the one with `file_id`, and it has one, which is what is being checked.
+    """
+    return workflow_id == file_id or _on_disk_is(workflow_id, has_delegate_step)
+
+
+def _declares_track(workflow_id: str) -> bool:
+    """Whether the Workflow file with this id, as it is on disk, declares `track` on any Step."""
+    return _on_disk_is(workflow_id, declares_track)
 
 
 def peek_name(workflow_id: str) -> str:
@@ -589,20 +607,26 @@ def peek_name(workflow_id: str) -> str:
 
 def has_delegate_step(document: Any) -> bool:
     """Whether a Workflow document, which may not be valid, has a Delegate step anywhere."""
-    return _any_delegate(document.get("steps") if isinstance(document, dict) else None)
+    return _any_step(document.get("steps") if isinstance(document, dict) else None)
 
 
-def _any_delegate(steps: Any) -> bool:
+def declares_track(document: Any) -> bool:
+    """Whether a Workflow document, which may not be valid, declares `track` on any Step."""
+    return _any_step(document.get("steps") if isinstance(document, dict) else None, "track")
+
+
+def _any_step(steps: Any, declaring: str | None = None) -> bool:
+    """Whether any Step of this tree is a Delegate step, or with `declaring`, has that key."""
     if not isinstance(steps, list):
         return False
     for step in steps:
         if not isinstance(step, dict):
             continue
-        if step.get("type") == "delegate":
+        if (step.get("type") == "delegate") if declaring is None else (declaring in step):
             return True
         cases = step.get("cases")
         branches = [*cases.values()] if isinstance(cases, dict) else []
-        if any(_any_delegate(branch) for branch in (*branches, step.get("otherwise"))):
+        if any(_any_step(branch, declaring) for branch in (*branches, step.get("otherwise"))):
             return True
     return False
 
@@ -673,6 +697,53 @@ def _ask_problem(step: dict, path: _Path) -> _Problem | None:
             f"Step {step['id']!r}: `ask.questions` names {questions!r}, which must be a required "
             "text field (`type: string`) of the step's `output`.",
             (*path, "ask", "questions"),
+        )
+    return None
+
+
+def _track_problem(step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with how an Agent step's `track` names its output."""
+    fields = _output_fields(step)
+    for name, values in step["track"]["when"].items():
+        at = (*path, "track", "when", name)
+        schema_of_field = fields.get(name, {})
+        if not schema_of_field.get("_required") or not isinstance(
+            schema_of_field.get("enum"), list
+        ):
+            return _Problem(
+                f"Step {step['id']!r}: `track.when` names {name!r}, which must be a required "
+                "`enum` of the step's `output`.",
+                at,
+            )
+        strays = [v for v in values if v not in map(_enum_text, schema_of_field["enum"])]
+        if strays:
+            return _Problem(
+                f"Step {step['id']!r}: `track.when` gives {name!r} the value {strays[0]!r}, which "
+                "is not a value of its `enum`.",
+                at,
+            )
+    value = step["track"]["value"]
+    schema_of_field = fields.get(value, {})
+    at = (*path, "track", "value")
+    if not schema_of_field.get("_required") or not isinstance(schema_of_field.get("enum"), list):
+        return _Problem(
+            f"Step {step['id']!r}: `track.value` names {value!r}, which must be a required `enum` "
+            "of the step's `output`.",
+            at,
+        )
+    if strays := [v for v in map(_enum_text, schema_of_field["enum"]) if v not in TRACKS]:
+        return _Problem(
+            f"Step {step['id']!r}: `track.value` names {value!r}, whose `enum` has {strays[0]!r}, "
+            f"which is not a Track ({', '.join(TRACKS)}).",
+            at,
+        )
+    reason = step["track"]["reason"]
+    schema_of_field = fields.get(reason, {})
+    if not schema_of_field.get("_required") or schema_of_field.get("type") != "string":
+        return _Problem(
+            f"Step {step['id']!r}: `track.reason` names {reason!r}, which must be a required "
+            "text field (`type: string`) of the step's `output`.",
+            (*path, "track", "reason"),
         )
     return None
 

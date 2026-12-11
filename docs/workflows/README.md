@@ -5,58 +5,79 @@ repository. Copy one there, set `projects:` to the name of your Project, and it 
 `▷ Workflow` on a Task of that Project. The format is in [`spec.md`](spec.md). In the browser,
 **New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) `triage.yaml`.
 
-## triage.yaml
-
-The reference pipeline: `/triage`, then `/implement`. Dispatch it on a Linked Task. It needs
-Parallel Sessions on for the Project, because `/implement` changes files in the Task's Worktree;
-where they are off the file is listed as unusable and can't be Dispatched.
-
-1. A read-only `/triage` Agent step returns `outcome`, `category` and `comment` as structured
-   output. It changes nothing on GitHub: it proposes. On `needs_info` the Run is
-   [Asking](using.md#asking): you are asked the questions in `comment` in cdeck, each with a
-   recommended answer. Your Answer runs the step again, and the rest of the Workflow acts on what
-   it returns then.
-2. A Condition on `outcome`:
-   - `needs_info`, reached only if you carry on without answering: a Condition on `category` adds
-     `bug` or `enhancement`; an Issue step posts the questions, removes `needs-triage` and adds
-     `needs-info`; a Notify step tells you; the Run is Completed.
-   - `ready_for_human`, `wontfix`, `blocked`: a Notification only.
-   - `ready_for_agent`: the Run stops At a Gate and asks whether to post the brief and implement
-     it. Answer `no` and nothing is written to GitHub: the Run is Completed. Answer `go` and a
-     Condition on `category` adds `bug` or `enhancement`, an Issue step posts the brief (the
-     triage `comment`), removes `needs-triage` and adds `ready-for-agent`, and then the
-     `/implement` Agent step runs in the Task's Worktree with the brief in its prompt through
-     `{{ triage.comment }}`. A Notify step reports how it ended. `/implement` may return
-     `needs_info` too, with its questions and recommended answers in `summary`, and the Run is
-     then Asking. Carry on without answering there and the Notify step only reports it: nothing
-     more is written to GitHub.
-3. A reply to questions posted on the Issue is a new Issue Comment. Dispatch the Workflow again
-   for a new Run; a Run that has Completed leaves the Task free for it.
-
-The prompts of both Agent steps ask for a recommended answer with every question, which is what
-**Go with recommended** relies on. Keep that if you change them.
+There is one reference Workflow per [Track](tracks.md). Copy the ones you want, then pick them in
+the Project's settings: `triage.yaml` for Triage, `trivial.yaml` for `trivial`, `small.yaml` for
+`small` and `breakdown.yaml` for `large`. `implement.yaml` is the Workflow of the Child Runs of
+`breakdown.yaml` and is not picked. The `trivial`, `small` and `breakdown` files need Parallel
+Sessions on for the Project, because `/implement` changes files in the Task's Worktree. Where
+they are off the file is listed as unusable and can't be Dispatched. `triage.yaml` changes no
+files and has no such need.
 
 The labels `bug`, `enhancement`, `needs-triage`, `needs-info` and `ready-for-agent` must exist in
-the repository. An Issue step that names a missing label fails before it writes anything; what earlier
-steps wrote stays.
+the repository. An Issue step that names a missing label fails before it writes anything; what
+earlier steps wrote stays.
 
-The `node` and `tests` grants and the `usd` and `minutes` limits are the ones the prototype used.
-The `node` read path names one machine's Node version: change it to yours. Some read paths are
+The prompts of every Agent step that may ask ask for a recommended answer with every question,
+which is what **Go with recommended** relies on. Keep that if you change them. The `node` and
+`tests` grants and the `usd` and `minutes` limits are the ones the prototype used. The `node` read
+path names one machine's Node version: change it to yours. Some read paths are
 [refused](spec.md#grants-and-values), such as those exposing credentials. Review what `/implement`
 changed like a stranger's pull request.
 
+Each Track Workflow's `implement`, `spec` and `review` step has an `escalate` outcome, wired to
+[`track:`](spec.md#tracks-adr-0026). Its output names a Track and a reason, and when the Agent
+returns `escalate`, the Run ends there as Completed with the later Steps Skipped. Moving to a
+bigger Track asks you at a Gate that cdeck adds, whatever the file says. The `track` and `reason`
+fields are required by the declaration, so the prompts say they only matter when escalating.
+
+## triage.yaml
+
+The Workflow for Triage. A read-only `/triage` Agent step returns `outcome`, `category`,
+`comment`, `track` and `reason` as structured output. It changes nothing on GitHub: it proposes.
+It declares `track:` on the `routed` outcome, so a routed Issue ends the Run as Completed and the
+Project's Workflow for that Track begins as a new Run, approved by your original Dispatch or label
+(see [Tracks](tracks.md#what-approves-the-next-run)). `human` begins no Run, and only notifies you.
+
+Its other outcomes:
+
+- `needs_info`: the Run is [Asking](using.md#asking): you are asked the questions in `comment` in
+  cdeck, each with a recommended answer. Your Answer runs the step again, and the rest of the
+  Workflow acts on what it returns then. Carry on without answering and a Condition on `category`
+  adds `bug` or `enhancement`, an Issue step posts the questions, removes `needs-triage` and adds
+  `needs-info`, a Notify step tells you, and the Run is Completed.
+- `wontfix`, `blocked`: a Notification only.
+
+A reply to questions posted on the Issue is a new Issue Comment. Dispatch the Workflow again for a
+new Run; a Run that has Completed leaves the Task free for it.
+
+## trivial.yaml
+
+[`trivial.yaml`](trivial.yaml): the `/implement` Agent step runs at once in the Task's Worktree, with
+no Gate, and a Notify step reports how it ended. The Agent may return `needs_info`, and the Run is
+then Asking, or `escalate` with a `track` (`small`, `large` or `human`) and a `reason`. To trust
+`trivial` less, pick a Workflow with a Gate.
+
+## small.yaml
+
+[`small.yaml`](small.yaml): a read-only `brief` Agent step writes an agent brief, which may ask you
+questions (`needs_info`). The Run then stops At a Gate and asks whether to post the brief and
+implement it. Answer `no` and nothing is written to GitHub: the Run is Completed. Answer `go` and a
+Condition on `category` adds `bug` or `enhancement`, an Issue step posts the brief, removes
+`needs-triage` and adds `ready-for-agent`, and then the `/implement` Agent step runs with the brief
+in its prompt through `{{ brief.brief }}`. A Notify step reports how it ended. `/implement` may
+return `needs_info`, so the Run is Asking (carry on without answering and the Notify step only
+reports it), or `escalate` to `large` or `human`.
+
 ## breakdown.yaml
 
-[`breakdown.yaml`](breakdown.yaml) is the [Breakdown](breakdown.md): `triage.yaml` plus a
-`needs_spec` outcome for an Issue too big for one `/implement` step. Copy it together with
-[`implement.yaml`](implement.yaml), which each Child Run carries out. It needs Parallel Sessions
-for the same reason, and its labels, Grants and limits are those of `triage.yaml`. The Project
-must be a repository and Linked to GitHub. Every outcome but `needs_spec` behaves as there, so a
-small Issue still goes straight to `/implement` behind its Gate. A `needs_spec` Issue takes the
-long path:
+[`breakdown.yaml`](breakdown.yaml) is the [Breakdown](breakdown.md), for the `large` Track: an Issue
+too big for one `/implement` step. It has no triage part, as Triage has routed the Issue to it. Copy it together with
+[`implement.yaml`](implement.yaml), which each Child Run carries out. The Project must be a
+repository and Linked to GitHub. It goes the long path:
 
 1. A read-only `spec` Agent step writes the goal, acceptance criteria, files and test plan. It
-   declares `ask` for `needs_info`, so it may ask you questions, each with a recommended answer.
+   declares `ask` for `needs_info`, so it may ask you questions, each with a recommended answer, and
+   `track:` for `escalate`, to a smaller Track or to `human`.
 2. The spec Gate asks whether to post the spec and plan the work. `no` writes nothing and the Run
    is Completed.
 3. On `go`, an Issue step posts the spec as a Comment on the Issue. The spec stays a Comment: it
@@ -74,8 +95,14 @@ long path:
      The `implement` Agent step must commit, or its Child Run Fails.
    - A Join step holds the Run At a Join until every child is Completed or Cancelled.
    - A read-only `review` Agent step checks the stack against the `spec` output and the children's
-     summaries, and returns a `verdict` (`matches` or `gaps`) and `findings`.
+     summaries, and returns a `verdict` (`matches`, `gaps` or `escalate`, to `human`) and `findings`.
    - A Notify step tells you how the children ended and what the review said. Nothing opens Pull
      requests: you review the branches and open them yourself.
 
 The Gate messages use no template filters, so they can't count the list.
+
+## implement.yaml
+
+[`implement.yaml`](implement.yaml) is what each Child Run of `breakdown.yaml` carries out on its
+Sub-issue. It declares no `track:`, which is what lets it be a Delegate step's target: a Child Run
+never changes Track.

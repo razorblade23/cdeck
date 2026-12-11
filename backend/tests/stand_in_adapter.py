@@ -14,6 +14,7 @@ def build(request, attempt_directory):
         "cwd": request.get("cwd", attempt_directory),
         "env": {"PATH": os.environ.get("PATH", "")},
         "stdin": request.get("stdin"),
+        "close_stdin_on": request.get("close_stdin_on"),
         "gentle_signal": "SIGINT",
         "gentle_seconds": request.get("gentle_seconds", 0.3),
         "term_seconds": request.get("term_seconds", 0.3),
@@ -22,9 +23,18 @@ def build(request, attempt_directory):
     }
 
 
+def message(text, message_id):
+    """One line to write to the command's standard input for a Steering message."""
+    return f"MSG {message_id} {text}\n"
+
+
 def parse(line, request):
+    if line.startswith("ECHO "):
+        return [{"kind": "user_message", "id": line.split()[1]}]
     if "unreadable" in line:
         raise ValueError("cannot read this")
+    if line.startswith("RESULT"):
+        return [{"kind": "turn_result"}]
     return [{"kind": "text", "text": line.strip(), "stop": "STOP" in line}]
 
 

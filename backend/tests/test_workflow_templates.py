@@ -28,13 +28,7 @@ def test_an_unconfirmed_create_lists_the_grants_and_writes_nothing(
     assert body["changes"] == [
         "Grant 'python' is added: domain 'pypi.org', domain 'files.pythonhosted.org', "
         "read path '~/.local/bin', read path '~/.local/share/uv/python'.",
-        "Grant 'node' is added: domain 'registry.npmjs.org', "
-        "read path '~/.nvm/versions/node/v24.11.0'.",
-        "Grant 'tests' is added: Unix sockets, command timeout of 15 minutes.",
         "Agent step 'triage' now names the Grant 'python'.",
-        "Agent step 'implement' now names the Grant 'python'.",
-        "Agent step 'implement' now names the Grant 'node'.",
-        "Agent step 'implement' now names the Grant 'tests'.",
     ]
     assert files_in(workflows) == []
 
