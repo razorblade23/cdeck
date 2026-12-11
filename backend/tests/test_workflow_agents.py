@@ -112,6 +112,30 @@ def test_codex_refuses_the_unix_sockets_grant(
     assert "Codex" in reason
 
 
+def test_codex_refuses_a_grant_reading_its_login(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    grants = "grants:\n  login: {read: ['~/.codex/auth.json']}\n"
+    text = HEAD + grants + "steps:\n" + step("codex", grants="login")
+
+    reason = reason_of(client, tmp_path, workflows, text)
+
+    assert reason is not None
+    assert "login" in reason and "~/.codex/auth.json" in reason
+
+
+def test_codex_may_be_granted_domains_web_tools_and_skills(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    grants = (
+        "grants:\n  net: {domains: [example.com], web_tools: true, command_minutes: 5,"
+        " read: ['~/.codex/skills']}\n"
+    )
+    text = HEAD + grants + "steps:\n" + step("codex", grants="net")
+
+    assert reason_of(client, tmp_path, workflows, text) is None
+
+
 def test_a_file_level_codex_gives_each_agent_step_that_agent(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:

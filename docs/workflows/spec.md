@@ -166,7 +166,7 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
   - keys and keyrings: `~/.ssh`, `~/.gnupg`, `~/.password-store`, GNOME's `~/.local/share/keyrings` and `~/.gnome2/keyrings`, KDE's `~/.local/share/kwalletd` and `~/.kde*/share/apps/kwallet`;
   - cloud and containers: `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`;
   - tool logins: `~/.config/gh`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials`, `~/.cargo/credentials.toml`;
-  - the Agent: `~/.claude.json` and `~/.claude`, except `~/.claude/skills`, `~/.claude/plugins/cache`, `~/.claude/plugins/marketplaces` and what is inside them;
+  - the Agent: `~/.claude.json` and `~/.claude`, except `~/.claude/skills`, `~/.claude/plugins/cache`, `~/.claude/plugins/marketplaces` and what is inside them; and Codex's `~/.codex` (and `$CODEX_HOME` where it is set elsewhere, which holds `auth.json` and your conversations), except `skills` and `plugins/cache` in it and what is inside them;
   - browser profiles: Firefox, Chrome and Chromium, with their Snap and Flatpak locations;
   - cdeck: its configuration directory, data directory (which holds the Worktrees it makes by default) and database file with SQLite's side files, wherever configured;
   - runtime: `/run` and `/tmp`.
@@ -223,12 +223,17 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - Codex has no tool list. cdeck passes it a permission profile of its own, as `-c` overrides (never `-s`, which would replace it), with approvals `never`, no user configuration, rules or hooks, and web search off:
   - `:minimal` is readable, which leaves out your home directory. Codex's own program directory is readable, as its sandbox runs it. `~/.codex`, `$CODEX_HOME` and `$XDG_RUNTIME_DIR` are named out of reach where they exist.
   - The step's directory is writable if the step `changes_files`, otherwise only readable; so is the repository's `.git`, and for a Worktree its shared `.git` and its own entry under `.git/worktrees`, which Git needs to commit. `.codex/` and `.agents/` at the top of the directory stay read-only even where they don't exist yet.
-  - A private temporary directory (`TMPDIR`, Codex's `:tmpdir`) is writable, and removed when the step ends. There is no network and no socket.
+  - A private temporary directory (`TMPDIR`, Codex's `:tmpdir`) is writable, and removed when the step ends. There is no network and no socket, but as Grants give.
   - The environment holds only `HOME`, `USER`, `LANG`, `PATH`, `TMPDIR` and `CODEX_HOME` where you set it: no `TMUX`, API key or token.
 - The profile covers the patch tool as well as shell commands. A patch the sandbox refuses is not in the stream, so it is read from Codex's conversation file (`~/.codex/sessions/**/rollout-*-<id>.jsonl`, which a step keeps) and shown as a permission denial; it fails nothing.
 - Codex makes its own conversation id and reports it first thing in the stream. The Attempt has it from the moment the step ends; a step that dies before it has no conversation, so [Resume](using.md) is not offered, and a Retry begins a new one.
 - Codex reports tokens and no cost: the cost of a Codex step shows as not reported, never $0.
-- Not yet built, so a Codex step ignores them: Grants that widen it (`domains`, `read`, `web_tools`; it never has more than the profile above), the token limit's enforcement (`limits.tokens` is kept but not acted on), Stopped by Plan limit, checking the skill before launch, and Steering.
+- Grants widen only what they name:
+  - `domains` turn the network on through Codex's proxy (`--enable network_proxy`, with `network.domains` allowing each domain), so that egress is only to those domains. A request to any other domain is answered 403, which ends the whole command that made it, not only that request. A step whose proxy can't start fails as `sandbox_unavailable`; it never runs with the network open. Without domains there is no network and no proxy.
+  - `web_tools` turns on Codex's web search (`web_search="live"`), which is otherwise off; it opens no network of the step's own.
+  - each `read` path is added to the profile as readable, and nothing else changes: it never lowers what the step may write, and the paths [refused](#grants-and-values) stay refused. `~/.codex`, `auth.json` and your conversations can't be granted; `~/.codex/skills` and `~/.codex/plugins/cache` can. With such a path granted, `~/.codex` is not named `deny` (a denied directory would hide the path in it): the home is unreadable all the same, and only that path shows.
+  - `command_minutes` has no Codex counterpart and is ignored; the step's `minutes` limit still ends it. `unix_sockets` is refused in a Codex step's Grants, as its sandbox blocks every socket.
+- Not yet built, so a Codex step ignores them: the token limit's enforcement (`limits.tokens` is kept but not acted on), Stopped by Plan limit, checking the skill before launch, and Steering.
 - Containment was checked against Codex CLI 0.174.0 on Linux by running the prototype's probe under the profile cdeck builds (`codex sandbox`, which sends no prompt). Reading `~/.codex` and `$XDG_RUNTIME_DIR` was denied; writing the home directory failed (read-only file system); writing the step directory, `TMPDIR` and `git commit` worked; `/tmp` showed only the paths leading to the step; no host resolved, and a Unix socket gave EPERM.
 
 #### Model steps on a local Backend

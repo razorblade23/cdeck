@@ -27,10 +27,13 @@ GENTLE_SECONDS = 30.0  # SIGINT is Codex's interrupt, after which it exits
 TERM_SECONDS = 10.0
 SUMMARY_LENGTH = 160
 PROFILE = "cdeck"
-# Where Codex keeps its login and your conversations, which no Grant may read.
-CREDENTIAL_PATHS: dict[str, tuple[str, ...]] = {"~/.codex": ()}
+# Where Codex keeps its login and your conversations, which no Grant may read but for what inside
+# it holds skills and plugins, as with Claude Code's own.
+READABLE_IN_CODEX_HOME = ("skills", "plugins/cache")
+CODEX_HOME = "~/.codex"
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
-SANDBOX_MESSAGE = re.compile(r"sandbox|bwrap", re.IGNORECASE)
+# A proxy that can't start fails the step: it never runs with the network open instead.
+SANDBOX_MESSAGE = re.compile(r"sandbox|bwrap|network[ _-]?proxy|proxy.{0,40}(start|bind)", re.I)
 DENIED_PATCH = re.compile(r"patch rejected:[^\"\\\n]*", re.IGNORECASE)
 
 
@@ -42,7 +45,17 @@ class CodexStepAdapter:
     """What cdeck asks of the adapter for an Agent step outside the supervisor's run of it."""
 
     display_name = "Codex"
-    credential_paths = CREDENTIAL_PATHS
+
+    @property
+    def credential_paths(self) -> dict[str, tuple[str, ...]]:
+        """The places no Grant may read, each with what inside it may be: `~/.codex`, and
+        `$CODEX_HOME` where it is set elsewhere.
+        """
+        places = [CODEX_HOME]
+        if os.path.isabs(moved := os.environ.get("CODEX_HOME", "")) and moved != CODEX_HOME:
+            places.append(moved)
+        return {place: READABLE_IN_CODEX_HOME for place in places}
+
     # Codex makes its own id and can't be given one: it comes in the stream, after launch.
     gives_conversation_id = False
 
@@ -77,7 +90,8 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
     temporary = tempfile.mkdtemp(prefix="cdeck-step-")
     os.chmod(temporary, 0o700)
     common, git_directory = _git_directories(directory)
-    filesystem = _filesystem(directory, changes_files, common, git_directory, codex)
+    filesystem = _filesystem(directory, changes_files, common, git_directory, codex, grants)
+    domains = [str(domain) for domain in grants.get("domains") or []]
 
     last_message = os.path.join(attempt_directory, "last-message.txt")
     argv = [
@@ -94,14 +108,24 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "-c",
         f"permissions.{PROFILE}.filesystem={_table(filesystem)}",
         "-c",
-        f"permissions.{PROFILE}.network.enabled=false",
+        f"permissions.{PROFILE}.network.enabled={'true' if domains else 'false'}",
         "-c",
         f'default_permissions="{PROFILE}"',
         "-c",
-        'web_search="disabled"',
+        f'web_search="{"live" if grants.get("web_tools") else "disabled"}"',
         "-o",
         last_message,
     ]
+    if domains:
+        # Egress only through the proxy, which lets through the domains named and answers any
+        # other with 403, which ends the command that asked. Without it, the step doesn't run.
+        allowed = _table({domain: "allow" for domain in domains})
+        argv += [
+            "--enable",
+            "network_proxy",
+            "-c",
+            f"permissions.{PROFILE}.network.domains={allowed}",
+        ]
     if request.get("output_schema"):
         schema = os.path.join(attempt_directory, "output-schema.json")
         with open(os.open(schema, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
@@ -132,7 +156,12 @@ def _table(entries: dict[str, str]) -> str:
 
 
 def _filesystem(
-    directory: str, changes_files: bool, common: str, git_directory: str, codex: str
+    directory: str,
+    changes_files: bool,
+    common: str,
+    git_directory: str,
+    codex: str,
+    grants: dict[str, Any],
 ) -> dict[str, str]:
     """The profile: what the step may read and write, which is nothing else. `:minimal` leaves
     out the home directory, and Codex's own files are named so that they stay out whatever a
@@ -149,21 +178,37 @@ def _filesystem(
         os.environ.get("CODEX_HOME"),
         os.environ.get("XDG_RUNTIME_DIR"),
     ]
+    granted = [_absolute(path) for path in grants.get("read") or []]
     for path in secrets:
         if path and os.path.isdir(path):
-            profile[os.path.abspath(path)] = "deny"
+            secret = os.path.abspath(path)
+            # A path the policy allowed inside one, such as `~/.codex/skills`, can't be reached
+            # through a denied directory. Left out, the home is unreadable all the same and only
+            # that path shows: its siblings, `auth.json` included, are not there.
+            if not any(_inside(secret, grant) for grant in granted):
+                profile[secret] = "deny"
     access = "write" if changes_files else "read"
     profile[directory] = access
     # Git's own directory under a writable root is protected, so a step that commits is given it.
     for git in (common, git_directory):
         if git:
             profile[git] = access
+    for path in granted:  # what a Grant names is readable, and no more than that
+        profile.setdefault(path, "read")
     if changes_files:
         # Read but never written, even where they don't exist yet. Not `deny`, which also hides
         # them from the step and makes bwrap fail where they are missing.
         for name in (".codex", ".agents"):
             profile[os.path.join(directory, name)] = "read"
     return profile
+
+
+def _absolute(path: str) -> str:
+    return os.path.abspath(os.path.expanduser(str(path)))
+
+
+def _inside(directory: str, path: str) -> bool:
+    return path != directory and os.path.commonpath([directory, path]) == directory
 
 
 def _vendor_directories(codex: str) -> list[str]:
