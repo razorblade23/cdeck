@@ -355,7 +355,7 @@ const failedRun = (
       failure_reason: 'spend_limit',
       failure_message: 'The step reached its spend limit.',
       attempts: [
-        { number: 1, limits },
+        { number: 1, limits } as { number: number; limits: typeof limits; agent?: string },
         { number: 2, limits },
       ],
     },
@@ -366,7 +366,8 @@ test('a Failed Run pins the reason, the Step to retry from and its limits', () =
   const dock = failureDock(failedRun())
   assert.equal(dock?.stepKey, 'implement')
   assert.equal(dock?.reason, 'The step reached its spend limit.')
-  assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '' })
+  assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
+  assert.deepEqual(dock?.names, ['minutes', 'usd', 'turns'])
 })
 
 test('a Failed Run whose Combine step conflicted pins the branches and files in its reason', () => {
@@ -384,22 +385,35 @@ test('a Run that did not fail has no dock, and a Step with no Attempt has no lim
   assert.equal(failureDock({ ...failedRun(), state: 'running' }), null)
   const run = failedRun('issue')
   run.steps[1].attempts = []
-  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
 })
 
 test('limits left as they were are not sent, and raised ones are', () => {
   const current = { minutes: 30, usd: 5, turns: null }
-  assert.deepEqual(limitsToSend({ minutes: '30', usd: '5', turns: '' }, current), { limits: {} })
-  assert.deepEqual(limitsToSend({ minutes: '60', usd: '7.5', turns: '40' }, current), {
+  assert.deepEqual(limitsToSend({ minutes: '30', usd: '5', turns: '', tokens: '' }, current), { limits: {} })
+  assert.deepEqual(limitsToSend({ minutes: '60', usd: '7.5', turns: '40', tokens: '' }, current), {
     limits: { minutes: 60, usd: 7.5, turns: 40 },
   })
 })
 
+test('a Failed Codex step offers minutes and tokens to raise, and sends tokens as a whole number', () => {
+  const run = failedRun()
+  Object.assign(run.steps[1], { failure_reason: 'token_limit' })
+  const limits = { minutes: 30, tokens: 2000000 }
+  run.steps[1].attempts = [{ number: 1, agent: 'codex', limits }]
+  const dock = failureDock(run)
+  assert.deepEqual(dock?.names, ['minutes', 'tokens'])
+  assert.deepEqual(dock?.fields, { minutes: '30', usd: '', turns: '', tokens: '2000000' })
+  const edited = { ...dock!.fields, tokens: '5000000' }
+  assert.deepEqual(limitsToSend(edited, limits), { limits: { tokens: 5000000 } })
+  assert.match(String(limitsToSend({ ...edited, tokens: '1.5' }, limits).error), /tokens.*whole/)
+})
+
 test('a limit that is not a positive number, or turns that are not whole, are refused', () => {
   const current = { minutes: 30, usd: 5, turns: null }
-  assert.match(String(limitsToSend({ minutes: '0', usd: '5', turns: '' }, current).error), /minutes/)
-  assert.match(String(limitsToSend({ minutes: '30', usd: 'lots', turns: '' }, current).error), /usd/i)
-  assert.match(String(limitsToSend({ minutes: '30', usd: '5', turns: '2.5' }, current).error), /turns/)
+  assert.match(String(limitsToSend({ minutes: '0', usd: '5', turns: '', tokens: '' }, current).error), /minutes/)
+  assert.match(String(limitsToSend({ minutes: '30', usd: 'lots', turns: '', tokens: '' }, current).error), /usd/i)
+  assert.match(String(limitsToSend({ minutes: '30', usd: '5', turns: '2.5', tokens: '' }, current).error), /turns/)
 })
 
 const reading = (five: number, seven: number, resets = '2027-01-15T08:00:00+00:00') => ({
@@ -552,7 +566,7 @@ test('a Step whose Answer began no Attempt has no limit fields: Retry takes the 
   run.steps[1].attempts = [
     { number: 1, limits: { minutes: 30, usd: 9 }, answer: 'Version 2.' } as never,
   ]
-  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '' })
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
 })
 
 test('Go with recommended names the round, with whatever was typed and no need for any', () => {

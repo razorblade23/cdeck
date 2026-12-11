@@ -485,6 +485,7 @@ type DockStep = {
   failure_message?: string | null
   attempts: {
     number: number
+    agent?: string
     limits: { [key: string]: unknown }
     reset?: string | null
     answer?: string | null
@@ -506,10 +507,19 @@ export type FailureDock = {
   reason: string
   /** When the Plan limit that stopped the Step resets, as UTC text; null for any other failure. */
   planLimitReset: string | null
+  /** Which of the fields the Step's Agent takes, in order. */
+  names: (keyof LimitFields)[]
   fields: LimitFields
 }
 
-export type LimitFields = { minutes: string; usd: string; turns: string }
+export type RaisedLimits = { minutes?: number; usd?: number; turns?: number; tokens?: number }
+
+export type LimitFields = { minutes: string; usd: string; turns: string; tokens: string }
+
+/** The limits an Agent takes, as the dock offers them to raise: Codex counts tokens, not spend. */
+export function limitNames(agent: string | undefined): (keyof LimitFields)[] {
+  return agent === 'codex' ? ['minutes', 'tokens'] : ['minutes', 'usd', 'turns']
+}
 
 const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
 
@@ -537,7 +547,13 @@ export function failureDock(run: { state: string; steps: DockStep[] }): FailureD
     stepKey: step.key,
     reason,
     planLimitReset,
-    fields: { minutes: asField(last.minutes), usd: asField(last.usd), turns: asField(last.turns) },
+    names: limitNames(step.attempts.at(-1)?.agent),
+    fields: {
+      minutes: asField(last.minutes),
+      usd: asField(last.usd),
+      turns: asField(last.turns),
+      tokens: asField(last.tokens),
+    },
   }
 }
 
@@ -548,22 +564,17 @@ export function failureDock(run: { state: string; steps: DockStep[] }): FailureD
 export function limitsToSend(
   fields: LimitFields,
   current: { [key: string]: unknown },
-): { limits: { minutes?: number; usd?: number; turns?: number }; error?: undefined } | {
-  limits?: undefined
-  error: string
-} {
-  const limits: { minutes?: number; usd?: number; turns?: number } = {}
-  for (const name of ['minutes', 'usd', 'turns'] as const) {
+): { limits: RaisedLimits; error?: undefined } | { limits?: undefined; error: string } {
+  const limits: RaisedLimits = {}
+  for (const name of ['minutes', 'usd', 'turns', 'tokens'] as const) {
     const text = fields[name].trim()
     if (text === asField(current[name])) continue
     if (text === '') continue // a limit cannot be taken away, only raised
     const value = Number(text)
-    if (!Number.isFinite(value) || value <= 0 || (name === 'turns' && !Number.isInteger(value))) {
+    const whole = name === 'turns' || name === 'tokens'
+    if (!Number.isFinite(value) || value <= 0 || (whole && !Number.isInteger(value))) {
       return {
-        error:
-          name === 'turns'
-            ? 'turns must be a whole number above 0.'
-            : `${name} must be a number above 0.`,
+        error: whole ? `${name} must be a whole number above 0.` : `${name} must be a number above 0.`,
       }
     }
     limits[name] = value

@@ -82,6 +82,7 @@ class RaisedLimits(BaseModel):
     minutes: float | None = Field(default=None, gt=0)
     usd: float | None = Field(default=None, gt=0)
     turns: int | None = Field(default=None, ge=1)
+    tokens: int | None = Field(default=None, ge=1)  # of a Codex step; Claude Code takes none
 
 
 class RunRetry(BaseModel):
