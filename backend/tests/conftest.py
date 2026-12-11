@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 import stand_in_claude
+import stand_in_codex
 from fake_condenser import FakeCondenser
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -45,7 +46,7 @@ from test_sync import REPO, make_synced_project
 from tmux_server import STAND_IN, Tmux, project_dir
 from worktree_helpers import switched_on, updated
 
-from cdeck.agents.registry import CLAUDE_CODE, claude_code_agent
+from cdeck.agents.registry import CLAUDE_CODE, CODEX, claude_code_agent, codex_agent
 from cdeck.config import Settings
 from cdeck.main import create_app
 
@@ -141,7 +142,9 @@ def client(
         agents={
             CLAUDE_CODE: claude_code_agent(
                 settings, installed=True, condenser=condenser, skill_lister=skill_lister
-            )
+            ),
+            # Not installed, so Start offers none but Claude Code; its step adapter runs steps.
+            CODEX: codex_agent(settings, installed=False),
         },
         push_sender=push_sender,
         git=git,
@@ -219,6 +222,20 @@ def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
     directory = stand_in_claude.install(tmp_path / "stand-in-bin")
     monkeypatch.setenv("PATH", stand_in_claude.in_path(directory))
+    return directory
+
+
+@pytest.fixture
+def codex(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A stand-in `codex` first on PATH, with a home and a data directory of the test's own, so
+    that a Codex Agent step can run. Its directory is returned: `stand_in_codex.script` says what
+    it does, and `stand_in_codex.calls` how it was called.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    directory = stand_in_codex.install(tmp_path / "stand-in-bin")
+    monkeypatch.setenv("PATH", stand_in_codex.in_path(directory))
     return directory
 
 

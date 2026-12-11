@@ -1,0 +1,707 @@
+"""The Codex adapter's Agent step: what its builder makes of a request, how its parser and judge
+read `codex exec --json` (ADR-0030, ADR-0013), and the supervisor running it end to end against a
+stand-in `codex`. The adapter is stdlib-only and loaded by path, so the first are tests of its
+functions as the supervisor calls them.
+"""
+
+import ast
+import importlib.util
+import json
+import shutil
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import stand_in_codex
+
+from cdeck.agents.codex import stepping
+from cdeck.workflows import records
+
+FILE = Path(stepping.__file__)
+THREAD = "01a26570-0a45-7573-8c02-cee7f8d93a0d"
+
+
+def request(directory: Path, **more: Any) -> dict[str, Any]:
+    return {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-000000000000",
+        "prompt": "$triage do it",
+        "skill": "triage",
+        "directory": str(directory),
+        "changes_files": False,
+        "grants": {},
+        "output_schema": None,
+        "limits": {"minutes": 30, "usd": None, "turns": None, "tokens": 2_000_000},
+        "model": None,
+        **more,
+    }
+
+
+@pytest.fixture
+def repository(tmp_path: Path) -> Path:
+    directory = tmp_path / "repository"
+    (directory / ".git").mkdir(parents=True)
+    return directory
+
+
+@pytest.fixture
+def built(codex: Path, tmp_path: Path) -> Iterator[Any]:
+    """Build a request, returning the spec; clean up after."""
+    specs: list[dict] = []
+
+    def build(directory: Path | None = None, **more: Any) -> dict:
+        attempt = tmp_path / f"attempt-{len(specs)}"
+        attempt.mkdir()
+        spec = stepping.build(request(directory or tmp_path / "repository", **more), str(attempt))
+        specs.append(spec)
+        return spec
+
+    yield build
+    for spec in specs:
+        for path in spec["cleanup_directories"]:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def overrides(argv: list[str]) -> dict[str, str]:
+    """The `-c key=value` pairs of the command."""
+    pairs = (argv[i + 1] for i, word in enumerate(argv) if word == "-c")
+    return dict(pair.split("=", 1) for pair in pairs)
+
+
+def profile(spec: dict) -> dict[str, str]:
+    """The filesystem of the permission profile, as Codex would read the TOML table."""
+    table = overrides(spec["argv"])["permissions.cdeck.filesystem"]
+    return json.loads(table.replace('"=', '":'))
+
+
+# --- builder -------------------------------------------------------------------------------
+
+
+def test_the_command_is_headless_json_with_no_user_config_hooks_or_approvals(
+    built, tmp_path: Path
+) -> None:
+    spec = built(model="gpt-6-luna")
+
+    argv = spec["argv"]
+    assert argv[1:3] == ["exec", "--json"]
+    for flag in ("--ignore-user-config", "--ignore-rules", "--skip-git-repo-check"):
+        assert flag in argv
+    assert argv[argv.index("--disable") + 1] == "hooks"
+    assert overrides(argv)["approval_policy"] == '"never"'
+    assert argv[argv.index("-m") + 1] == "gpt-6-luna"
+    assert "--ephemeral" not in argv  # its conversation file holds usage and refused patches
+    assert argv[argv.index("-o") + 1].startswith(str(tmp_path / "attempt-0"))
+    assert "--output-schema" not in argv
+    assert spec["gentle_signal"] == "SIGINT"
+
+
+def test_the_prompt_goes_in_on_standard_input_never_in_an_argument(built) -> None:
+    spec = built()
+
+    assert spec["argv"][-1] == "-"
+    assert spec["stdin"] == "$triage do it"
+    assert spec["close_stdin_on"] is None
+    assert "$triage do it" not in spec["argv"]
+
+
+def test_an_output_schema_is_handed_to_codex_as_a_file(built) -> None:
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+
+    spec = built(output_schema=schema)
+
+    path = spec["argv"][spec["argv"].index("--output-schema") + 1]
+    assert json.loads(Path(path).read_text()) == schema
+
+
+def test_the_profile_is_passed_by_overrides_and_never_replaced_by_a_sandbox_flag(built) -> None:
+    spec = built()
+
+    argv = spec["argv"]
+    assert "-s" not in argv and "--sandbox" not in argv
+    assert "--dangerously-bypass-approvals-and-sandbox" not in argv
+    assert "--full-auto" not in argv
+    pairs = overrides(argv)
+    assert pairs["default_permissions"] == '"cdeck"'
+    assert pairs["permissions.cdeck.network.enabled"] == "false"
+    assert pairs["web_search"] == '"disabled"'
+
+
+def test_a_step_that_may_not_change_files_may_only_read_its_directory(
+    built, repository: Path
+) -> None:
+    spec = built(changes_files=False)
+
+    filesystem = profile(spec)
+    assert spec["cwd"] == str(repository)
+    assert filesystem[":minimal"] == "read"  # which hides the home directory
+    assert filesystem[str(repository)] == "read"
+    assert filesystem[str(repository / ".git")] == "read"
+    assert "write" not in {v for k, v in filesystem.items() if k != ":tmpdir"}
+
+
+def test_a_step_that_may_change_files_may_write_its_directory_and_git_but_not_agent_config(
+    built, repository: Path
+) -> None:
+    spec = built(changes_files=True)
+
+    filesystem = profile(spec)
+    assert filesystem[str(repository)] == "write"
+    assert filesystem[str(repository / ".git")] == "write"  # protected unless named
+    assert filesystem[str(repository / ".codex")] == "read"
+    assert filesystem[str(repository / ".agents")] == "read"
+    assert filesystem[":tmpdir"] == "write"
+
+
+def test_a_worktree_is_given_its_shared_git_directory_and_its_own(built, tmp_path: Path) -> None:
+    main = tmp_path / "main"
+    gitdir = main / ".git" / "worktrees" / "wt"
+    gitdir.mkdir(parents=True)
+    (gitdir / "commondir").write_text("../..\n")
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    (worktree / ".git").write_text(f"gitdir: {gitdir}\n")
+
+    spec = built(directory=worktree, changes_files=True)
+
+    filesystem = profile(spec)
+    assert filesystem[str(worktree)] == "write"
+    assert filesystem[str(main / ".git")] == "write"
+    assert filesystem[str(gitdir)] == "write"
+    assert str(main / ".git" / "config.lock") in spec["cleanup_empty_files"]
+
+
+def test_codexs_own_files_and_the_runtime_directory_are_named_out_of_reach(
+    built, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "home" / ".codex").mkdir(parents=True)
+    runtime = tmp_path / "run"
+    runtime.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+
+    filesystem = profile(built())
+
+    assert filesystem[str(tmp_path / "home" / ".codex")] == "deny"
+    assert filesystem[str(runtime)] == "deny"
+    assert "~" not in filesystem and str(tmp_path / "home") not in filesystem
+
+
+def test_a_step_with_no_domain_has_no_network_and_no_proxy(built) -> None:
+    spec = built(grants={"domains": [], "read": [], "web_tools": False})
+
+    assert overrides(spec["argv"])["permissions.cdeck.network.enabled"] == "false"
+    assert "network_proxy" not in spec["argv"]
+    assert not any("network.domains" in word for word in spec["argv"])
+
+
+def test_domains_go_through_the_proxy_and_nothing_else_is_opened(built) -> None:
+    spec = built(grants={"domains": ["example.com", "api.github.com"]})
+
+    argv = spec["argv"]
+    assert argv[argv.index("--enable") + 1] == "network_proxy"
+    pairs = overrides(argv)
+    assert pairs["permissions.cdeck.network.enabled"] == "true"
+    assert pairs["permissions.cdeck.network.domains"] == (
+        '{"example.com"="allow", "api.github.com"="allow"}'
+    )
+    assert pairs["web_search"] == '"disabled"'
+    assert "--disable" in argv and argv[argv.index("--disable") + 1] == "hooks"
+
+
+def test_web_tools_turn_on_web_search_and_open_no_network(built) -> None:
+    pairs = overrides(built(grants={"web_tools": True})["argv"])
+
+    assert pairs["web_search"] == '"live"'
+    assert pairs["permissions.cdeck.network.enabled"] == "false"
+
+
+def test_a_read_path_adds_a_read_entry_and_widens_nothing_else(built, tmp_path: Path) -> None:
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    plain = profile(built())
+
+    filesystem = profile(built(grants={"read": [str(notes), "~/data"]}))
+
+    home = str(tmp_path / "home")
+    assert filesystem.pop(str(notes)) == "read"
+    assert filesystem.pop(f"{home}/data") == "read"
+    assert filesystem == plain
+
+
+def test_a_read_path_never_lowers_what_the_step_may_write(built, repository: Path) -> None:
+
+    filesystem = profile(
+        built(changes_files=True, grants={"read": [str(repository), str(repository / ".git")]})
+    )
+
+    assert filesystem[str(repository)] == "write"
+    assert filesystem[str(repository / ".git")] == "write"
+
+
+def test_a_read_path_inside_codexs_directory_leaves_the_rest_of_it_unreadable(
+    built, tmp_path: Path
+) -> None:
+    codex_home = tmp_path / "home" / ".codex"
+    (codex_home / "skills").mkdir(parents=True)
+    (codex_home / "auth.json").write_text("{}")
+
+    filesystem = profile(built(grants={"read": ["~/.codex/skills"]}))
+
+    assert filesystem[str(codex_home / "skills")] == "read"
+    # Denying the directory would hide the path inside it; with it left out of the profile, the
+    # home is unreadable and only the granted path shows (checked with `codex sandbox`).
+    assert str(codex_home) not in filesystem
+    assert str(codex_home / "auth.json") not in filesystem
+
+
+def test_without_a_grant_inside_it_codexs_directory_stays_denied(built, tmp_path: Path) -> None:
+    (tmp_path / "home" / ".codex").mkdir(parents=True)
+
+    filesystem = profile(built(grants={"read": ["~/data"]}))
+
+    assert filesystem[str(tmp_path / "home" / ".codex")] == "deny"
+
+
+def test_codexs_own_program_is_readable_so_that_its_sandbox_can_run_it(
+    codex: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "lib" / "@openai" / "codex"
+    (package / "bin").mkdir(parents=True)
+    vendor = package / "node_modules" / "@openai" / "codex-linux-x64" / "vendor"
+    vendor.mkdir(parents=True)
+    script = package / "bin" / "codex.js"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+    link = tmp_path / "npm-bin"
+    link.mkdir()
+    (link / "codex").symlink_to(script)
+    monkeypatch.setenv("PATH", str(link))
+    (tmp_path / "repository" / ".git").mkdir(parents=True)
+
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+    spec = stepping.build(request(tmp_path / "repository"), str(attempt))
+    shutil.rmtree(spec["cleanup_directories"][0], ignore_errors=True)
+
+    assert profile(spec)[str(vendor)] == "read"
+    assert str(link) in spec["env"]["PATH"].split(":")  # where its interpreter may be
+
+
+def test_the_environment_is_cleaned_and_temporary_space_is_private(
+    built, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("TMUX", "TMUX_PANE", "OPENAI_API_KEY", "CODEX_API_KEY", "GH_TOKEN"):
+        monkeypatch.setenv(name, "secret")
+
+    spec = built()
+
+    environment = spec["env"]
+    assert set(environment) <= {"HOME", "USER", "LANG", "PATH", "TMPDIR"}
+    temporary = environment["TMPDIR"]
+    assert Path(temporary).stat().st_mode & 0o777 == 0o700
+    assert spec["cleanup_directories"] == [temporary]
+
+
+def test_a_step_gets_nothing_that_reports_to_a_session(
+    built, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/default,1,0")
+    spec = built()
+
+    everything = json.dumps([spec["argv"], spec["env"]])
+    for reporting in ("hooks.", "session_hook", "@cdeck_", "TMUX", "dangerously"):
+        assert reporting not in everything
+
+
+def test_without_codex_the_step_cannot_be_set_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(stepping.AdapterError, match="codex is not installed"):
+        stepping.build(request(tmp_path), str(tmp_path))
+
+
+def test_the_adapter_loads_by_path_and_imports_only_the_standard_library() -> None:
+    spec = importlib.util.spec_from_file_location("loaded_by_path", FILE)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert callable(module.build) and callable(module.parse) and callable(module.judge)
+    assert not hasattr(module, "message")  # a running Codex takes no Steering message
+
+    imported = {
+        (node.module or "").split(".")[0] if isinstance(node, ast.ImportFrom) else a.name
+        for node in ast.walk(ast.parse(FILE.read_text()))
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for a in (node.names if isinstance(node, ast.Import) else [node])
+    }
+    assert {name.split(".")[0] for name in imported} <= set(sys.stdlib_module_names)
+
+
+def test_the_adapter_makes_ids_and_skill_invocations_for_cdeck() -> None:
+    adapter = stepping.CodexStepAdapter()
+
+    assert adapter.module_path == str(FILE)
+    assert adapter.new_conversation_id() != adapter.new_conversation_id()
+    assert adapter.skill_invocation("mattpocock-skills:triage") == "$mattpocock-skills:triage "
+    assert adapter.gives_conversation_id is False
+    assert "~/.codex" in adapter.credential_paths
+    # nothing in it may be granted but its skills and plugins
+    assert adapter.credential_paths["~/.codex"] == ("skills", "plugins/cache")
+
+
+# --- parser --------------------------------------------------------------------------------
+
+
+def parsed(event: dict | str, req: dict | None = None) -> list[dict]:
+    line = event if isinstance(event, str) else json.dumps(event)
+    return stepping.parse(line, req if req is not None else request(Path("/x")))
+
+
+def test_the_thread_gives_the_conversation_id() -> None:
+    events = parsed(stand_in_codex.thread_started(THREAD))
+
+    assert {"kind": "conversation", "id": THREAD} in events
+
+
+def test_an_agent_message_is_text_and_a_command_is_a_tool_use_with_its_result() -> None:
+    assert parsed(stand_in_codex.agent_message("hello")) == [{"kind": "text", "text": "hello"}]
+
+    events = parsed(stand_in_codex.command("ls  -la\n/tmp", "x", exit_code=2))
+
+    assert events[0] == {
+        "kind": "tool_use",
+        "id": "item_1",
+        "name": "Bash",
+        "summary": "Bash ls -la /tmp",
+    }
+    assert events[1] == {"kind": "tool_result", "id": "item_1", "status": "error"}
+    assert parsed(stand_in_codex.command("true"))[1]["status"] == "ok"
+
+
+def test_a_file_change_is_a_tool_use_naming_its_files() -> None:
+    item = {
+        "id": "item_2",
+        "type": "file_change",
+        "changes": [{"path": "a.py", "kind": "add"}, {"path": "b.py", "kind": "update"}],
+        "status": "completed",
+    }
+
+    events = parsed({"type": "item.completed", "item": item})
+
+    assert events[0]["kind"] == "tool_use"
+    assert events[0]["summary"] == "Patch a.py, b.py"
+
+
+def test_a_long_summary_is_cut() -> None:
+    summary = parsed(stand_in_codex.command("x" * 500))[0]["summary"]
+
+    assert len(summary) == stepping.SUMMARY_LENGTH and summary.endswith("…")
+
+
+def test_a_finished_turn_gives_its_tokens_and_ends_the_turn_with_no_cost() -> None:
+    events = parsed(stand_in_codex.turn_completed())
+
+    assert events[-2] == {
+        "kind": "usage",
+        "cost_usd": None,
+        "turns": None,
+        "tokens": {"input": 100, "output": 15, "cache_read": 40},
+    }
+    assert events[-1] == {"kind": "turn_result"}
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "turn.failed", "error": {"message": "stream disconnected"}},
+        {"type": "error", "message": "stream disconnected"},
+        {"type": "item.completed", "item": {"type": "error", "message": "stream disconnected"}},
+    ],
+)
+def test_a_failure_or_an_error_is_a_note(event: dict) -> None:
+    assert parsed(event) == [{"kind": "note", "text": "stream disconnected"}]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["", "not json", "[1]", '{"type": "turn.started"}', '{"type": "something.new"}'],
+)
+def test_a_line_that_is_not_an_event_gives_none(line: str) -> None:
+    assert parsed(line) == []
+
+
+def rollout_of(home: Path, *records_: dict) -> Path:
+    path = home / ".codex" / "sessions" / "2026" / "12" / "11" / f"rollout-2026-{THREAD}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in records_))
+    return path
+
+
+REFUSED = {
+    "type": "response_item",
+    "payload": {
+        "type": "custom_tool_call_output",
+        "output": "patch rejected: writing outside of the project; rejected by user approval "
+        "settings",
+    },
+}
+
+
+def test_a_refused_patch_is_read_from_the_conversation_file_at_the_end_of_the_turn(
+    codex: Path, tmp_path: Path
+) -> None:
+    rollout_of(tmp_path / "home", {"type": "session_meta"}, REFUSED)
+    req = request(Path("/x"))
+    parsed(stand_in_codex.thread_started(THREAD), req)
+
+    events = parsed(stand_in_codex.turn_completed(), req)
+
+    denial = events[0]
+    assert denial["kind"] == "permission_denial" and denial["tool"] == "apply_patch"
+    assert "writing outside of the project" in denial["summary"]
+
+
+def test_without_a_conversation_file_there_are_no_denials(codex: Path) -> None:
+    req = request(Path("/x"))
+    parsed(stand_in_codex.thread_started(THREAD), req)
+
+    assert [e["kind"] for e in parsed(stand_in_codex.turn_completed(), req)] == [
+        "usage",
+        "turn_result",
+    ]
+
+
+# --- judge ---------------------------------------------------------------------------------
+
+
+def judged(
+    *events: dict | str,
+    exit_code: int | None = 0,
+    ended_by: str | None = None,
+    stderr: str = "",
+    **more: Any,
+) -> dict:
+    lines = [e if isinstance(e, str) else json.dumps(e) for e in events]
+    return stepping.judge(lines, exit_code, ended_by, stderr, request(Path("/x"), **more))
+
+
+STARTED = stand_in_codex.thread_started(THREAD)
+DONE = stand_in_codex.turn_completed()
+
+
+def test_a_completed_turn_succeeded_and_gives_its_facts(codex: Path) -> None:
+    outcome = judged(STARTED, stand_in_codex.agent_message("all done"), DONE, DONE)
+
+    assert outcome["result"] == "succeeded"
+    facts = outcome["facts"]
+    assert facts["conversation_id"] == THREAD
+    assert facts["final_text"] == "all done"
+    assert facts["tokens"] == {"input": 200, "output": 30, "cache_read": 80}
+    assert facts["cost_usd"] is None  # never $0
+    assert facts["turns"] is None
+
+
+def test_the_exit_code_decides_nothing_as_every_failure_exits_with_1(codex: Path) -> None:
+    assert judged(STARTED, DONE, exit_code=1)["result"] == "succeeded"
+    failed = judged(
+        STARTED,
+        {"type": "turn.failed", "error": {"message": "boom"}},
+        exit_code=0,
+    )
+    assert (failed["result"], failed["reason"], failed["message"]) == (
+        "failed",
+        "error_result",
+        "boom",
+    )
+
+
+def test_structured_output_asked_for_must_be_the_last_message_as_an_object(codex: Path) -> None:
+    schema = {"type": "object"}
+
+    good = judged(STARTED, stand_in_codex.agent_message('{"ok": true}'), DONE, output_schema=schema)
+    prose = judged(STARTED, stand_in_codex.agent_message("ok"), DONE, output_schema=schema)
+
+    assert good["result"] == "succeeded" and good["facts"]["structured_output"] == {"ok": True}
+    assert (prose["result"], prose["reason"]) == ("failed", "no_structured_output")
+    assert judged(STARTED, stand_in_codex.agent_message("ok"), DONE)["result"] == "succeeded"
+
+
+def test_the_ending_the_supervisor_made_decides_the_outcome(codex: Path) -> None:
+    assert judged(STARTED, DONE, ended_by="cancelled")["result"] == "cancelled"
+    timed = judged(STARTED, ended_by="time_limit", exit_code=143)
+    assert (timed["result"], timed["reason"]) == ("failed", "time_limit")
+
+
+@pytest.mark.parametrize("exit_code", [None, -9, 130, 137, 143])
+def test_a_step_killed_before_its_turn_ended_is_interrupted(codex: Path, exit_code: int) -> None:
+    outcome = judged(STARTED, exit_code=exit_code)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "interrupted")
+
+
+def test_a_step_that_died_before_its_id_has_no_conversation(codex: Path) -> None:
+    outcome = judged(exit_code=1, stderr="Error: could not start\n")
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
+    assert outcome["message"] == "Error: could not start"
+    assert outcome["facts"]["conversation_id"] is None
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "failed to start the network proxy: address in use",
+        "Error: network_proxy could not bind",
+    ],
+)
+def test_a_proxy_that_could_not_start_is_a_sandbox_that_is_unavailable(
+    codex: Path, stderr: str
+) -> None:
+    outcome = judged(STARTED, exit_code=1, stderr=stderr)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "sandbox_unavailable")
+
+
+def test_a_sandbox_that_could_not_start_is_said_to_be(codex: Path) -> None:
+    outcome = judged(exit_code=1, stderr="bwrap: execvp codex: No such file or directory")
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "sandbox_unavailable")
+
+
+def test_refused_patches_are_kept_as_facts_and_fail_nothing(codex: Path, tmp_path: Path) -> None:
+    rollout_of(tmp_path / "home", REFUSED)
+
+    outcome = judged(STARTED, DONE)
+
+    assert outcome["result"] == "succeeded"
+    assert [d["tool"] for d in outcome["facts"]["permission_denials"]] == ["apply_patch"]
+
+
+# --- the supervisor, end to end ------------------------------------------------------------
+
+
+def supervised(directory: Path, **more: Any) -> dict[str, Any]:
+    """Run an Attempt to its end as cdeck runs it, and return its outcome."""
+    begin(directory, **more)
+    deadline = time.monotonic() + 30
+    while (outcome := records.read_json(directory, "outcome.json")) is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+    return outcome
+
+
+def begin(directory: Path, **more: Any) -> None:
+    repository = directory.parent / "repository"
+    (repository / ".git").mkdir(parents=True, exist_ok=True)
+    records.write_request(directory, request(repository, **more))
+    records.start_supervisor(directory, str(FILE))
+
+
+def test_a_step_runs_succeeds_and_keeps_what_codex_printed(codex: Path, tmp_path: Path) -> None:
+    stand_in_codex.script(
+        codex,
+        lines=[
+            STARTED,
+            {"type": "turn.started"},
+            stand_in_codex.command("ls", "a b"),
+            stand_in_codex.agent_message("done"),
+            DONE,
+        ],
+        last_message="done",
+    )
+    directory = tmp_path / "attempt"
+
+    outcome = supervised(directory)
+
+    assert outcome["result"] == "succeeded"
+    assert outcome["facts"]["conversation_id"] == THREAD
+    call = stand_in_codex.calls(codex)[0]
+    assert call["stdin"] == "$triage do it"
+    assert call["cwd"] == str(tmp_path / "repository")
+    assert "-s" not in call["argv"]
+    kinds = [e["kind"] for e in records.read_events(directory)]
+    assert kinds == [
+        "note",
+        "conversation",
+        "tool_use",
+        "tool_result",
+        "text",
+        "usage",
+        "turn_result",
+    ]
+    status = records.read_json(directory, "status.json")
+    assert status is not None and status["steering"] is False
+    assert not Path(call["env"]["TMPDIR"]).exists()  # cleaned up
+
+
+def test_a_step_that_fails_is_failed_and_says_why(codex: Path, tmp_path: Path) -> None:
+    stand_in_codex.script(
+        codex,
+        lines=[STARTED, {"type": "turn.failed", "error": {"message": "model refused"}}],
+        exit_code=1,
+    )
+
+    outcome = supervised(tmp_path / "attempt")
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
+    assert outcome["message"] == "model refused"
+    assert outcome["facts"]["conversation_id"] == THREAD  # there is a conversation to look at
+
+
+def test_the_conversation_id_is_known_while_the_step_still_runs(
+    codex: Path, tmp_path: Path
+) -> None:
+    release = tmp_path / "release"
+    stand_in_codex.script(codex, lines=[STARTED], wait_for=str(release))
+    directory = tmp_path / "attempt"
+
+    begin(directory)
+    deadline = time.monotonic() + 30
+    while not any(e["kind"] == "conversation" for e in records.read_events(directory)):
+        assert time.monotonic() < deadline, "the id never came"
+        time.sleep(0.02)
+    assert records.read_json(directory, "outcome.json") is None  # it has not ended
+    release.write_text("")
+    deadline = time.monotonic() + 30
+    while records.read_json(directory, "outcome.json") is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+    event = next(e for e in records.read_events(directory) if e["kind"] == "conversation")
+    assert event["id"] == THREAD
+
+
+def test_a_step_that_dies_before_its_id_has_no_conversation_to_resume(
+    codex: Path, tmp_path: Path
+) -> None:
+    stand_in_codex.script(codex, stderr="Error: login required", exit_code=1)
+    directory = tmp_path / "attempt"
+
+    outcome = supervised(directory)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
+    assert outcome["message"] == "Error: login required"
+    assert outcome["facts"]["conversation_id"] is None
+    assert not any(e["kind"] == "conversation" for e in records.read_events(directory))
+
+
+def test_a_step_cancelled_is_interrupted_with_sigint_first(codex: Path, tmp_path: Path) -> None:
+    stand_in_codex.script(codex, lines=[STARTED], wait_for=str(tmp_path / "never"), exit_code=1)
+    directory = tmp_path / "attempt"
+    begin(directory)
+    deadline = time.monotonic() + 30
+    while not any(e["kind"] == "conversation" for e in records.read_events(directory)):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+    (directory / "cancel").write_text(records.USER_CANCEL)
+    deadline = time.monotonic() + 30
+    while (outcome := records.read_json(directory, "outcome.json")) is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+
+    assert outcome["result"] == "cancelled"
+    assert outcome["facts"]["conversation_id"] == THREAD

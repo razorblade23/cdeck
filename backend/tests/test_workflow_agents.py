@@ -112,6 +112,30 @@ def test_codex_refuses_the_unix_sockets_grant(
     assert "Codex" in reason
 
 
+def test_codex_refuses_a_grant_reading_its_login(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    grants = "grants:\n  login: {read: ['~/.codex/auth.json']}\n"
+    text = HEAD + grants + "steps:\n" + step("codex", grants="login")
+
+    reason = reason_of(client, tmp_path, workflows, text)
+
+    assert reason is not None
+    assert "login" in reason and "~/.codex/auth.json" in reason
+
+
+def test_codex_may_be_granted_domains_web_tools_and_skills(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    grants = (
+        "grants:\n  net: {domains: [example.com], web_tools: true, command_minutes: 5,"
+        " read: ['~/.codex/skills']}\n"
+    )
+    text = HEAD + grants + "steps:\n" + step("codex", grants="net")
+
+    assert reason_of(client, tmp_path, workflows, text) is None
+
+
 def test_a_file_level_codex_gives_each_agent_step_that_agent(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
@@ -131,16 +155,12 @@ def test_a_step_may_name_another_agent_than_the_file(
     assert reason_of(client, tmp_path, workflows, text) is None
 
 
-def test_a_codex_step_is_refused_while_codex_has_no_step_adapter(
+def test_a_codex_step_is_accepted_now_that_codex_has_a_step_adapter(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
-    reason = reason_of(
-        client, tmp_path, workflows, HEAD + "steps:\n" + step("codex", limits="{tokens: 500}")
-    )
+    text = HEAD + "steps:\n" + step("codex", limits="{tokens: 500}")
 
-    assert reason is not None
-    assert "Codex" in reason
-    assert "Agent step" in reason
+    assert reason_of(client, tmp_path, workflows, text) is None
 
 
 def test_each_agent_has_its_default_limits() -> None:

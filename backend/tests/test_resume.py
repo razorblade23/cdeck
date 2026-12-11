@@ -78,7 +78,7 @@ def test_resume_continues_the_conversation_start_opened_without_a_new_prompt(
     result = resumed(client, task["id"])
 
     assert str(UUID(chosen)) == chosen  # `claude --session-id` takes only a UUID
-    again = Launch(task["id"], str(tmp_path), ResumedConversation(chosen))
+    again = Launch(task["id"], str(tmp_path), ResumedConversation(chosen), agent="claude-code")
     assert session_host.launches[1:] == [again]
     assert (result["column"], result["has_session"]) == ("now", True)
     assert titles(board(client, pid)["now"]) == ["t"]
@@ -298,7 +298,9 @@ def test_resume_in_a_busy_project_names_the_holder_and_can_stop_it(
 
     refusal = refused(client, session_host, pid, task["id"])
     assert refusal["reason"] == "project_busy"
-    assert refusal["holding_tasks"] == [{"id": holder["id"], "title": "holder"}]
+    assert refusal["holding_tasks"] == [
+        {"id": holder["id"], "title": "holder", "agent": "claude-code"}
+    ]
 
     resumed(client, task["id"], stop_session_task_ids=[holder["id"]])
 

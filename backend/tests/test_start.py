@@ -64,7 +64,7 @@ def test_start_launches_claude_in_the_working_directory_and_moves_the_task_into_
     [launch] = session_host.launches
     prompt = "Task: Fix the login\n\nIt fails.\n\nTwice."
     new = NewConversation(launch.conversation.id, prompt)
-    assert launch == Launch(task["id"], str(tmp_path), new)
+    assert launch == Launch(task["id"], str(tmp_path), new, agent="claude-code")
     assert result["column"] == "now"
     assert result["has_session"] is True
     assert result["attach_command"] == f"fake attach task-{task['id']}"
@@ -223,7 +223,9 @@ def test_a_project_with_a_session_on_another_task_is_busy(
     refusal = refused(client, session_host, pid, wanted["id"], swap_out_task_id=a["id"])
 
     assert refusal["reason"] == "project_busy"
-    assert refusal["holding_tasks"] == [{"id": holder["id"], "title": "holder"}]
+    assert refusal["holding_tasks"] == [
+        {"id": holder["id"], "title": "holder", "agent": "claude-code"}
+    ]
     assert "'holder'" in refusal["message"]
 
 

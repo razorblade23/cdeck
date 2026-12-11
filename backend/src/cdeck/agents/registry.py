@@ -12,6 +12,7 @@ from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
 from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
 from cdeck.agents.codex.launching import CodexLauncher, codex_is_ready
+from cdeck.agents.codex.stepping import CodexStepAdapter
 from cdeck.agents.condenser import Condenser
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.skill_lister import SkillLister
@@ -82,8 +83,8 @@ def claude_code_agent(settings: Settings, **adapters: object) -> Agent:
 
 
 def codex_agent(settings: Settings, **adapters: object) -> Agent:
-    """Codex, which has only a launcher so far, any adapter of which `adapters` replaces (for
-    tests). It is installed once `codex` is found and logged in.
+    """Codex, with a launcher and a step adapter, any of which `adapters` replaces (for tests). It
+    is installed once `codex` is found and logged in.
     """
     agent = Agent(
         key=CODEX,
@@ -92,5 +93,6 @@ def codex_agent(settings: Settings, **adapters: object) -> Agent:
         skill_prefix="$",
         installed=codex_is_ready(),
         launcher=CodexLauncher(codex_args=settings.codex_args),
+        step_adapter=CodexStepAdapter(),
     )
     return replace(agent, **adapters)  # type: ignore[arg-type]

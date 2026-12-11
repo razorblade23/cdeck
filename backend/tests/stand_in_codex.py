@@ -1,0 +1,90 @@
+"""A stand-in for `codex exec` for the tests of Codex Agent steps, which never call the real one.
+
+`install(directory)` puts an executable `codex` in the directory, which a test puts on PATH. The
+stand-in notes how it was called in `calls.jsonl` beside it (with the prompt it read on standard
+input), then does what `scenario.json` beside it says: write the `rollouts` (conversation files,
+by path, each a list of JSON lines), print the `lines` (pausing `pause` seconds after each), wait
+for `wait_for` to exist, write `last_message` to the file `-o` names, and end as asked.
+`script(...)` writes that scenario.
+"""
+
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+from typing import Any
+
+PROGRAM = """#!{python}
+import json, os, signal, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+argv = sys.argv[1:]
+stdin = sys.stdin.read()
+with open(os.path.join(here, "calls.jsonl"), "a") as f:
+    f.write(json.dumps({{"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
+                         "stdin": stdin}}) + "\\n")
+scenario = json.load(open(os.path.join(here, "scenario.json")))
+if scenario.get("ignore_sigint"):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+for name, lines in scenario.get("rollouts", {{}}).items():
+    os.makedirs(os.path.dirname(name), exist_ok=True)
+    open(name, "w").write("".join(json.dumps(line) + "\\n" for line in lines))
+for line in scenario.get("lines", []):
+    print(line if isinstance(line, str) else json.dumps(line), flush=True)
+    time.sleep(scenario.get("pause", 0))
+while scenario.get("wait_for") and not os.path.exists(scenario["wait_for"]):
+    time.sleep(0.02)
+if "last_message" in scenario and "-o" in argv:
+    open(argv[argv.index("-o") + 1], "w").write(scenario["last_message"])
+if scenario.get("stderr"):
+    print(scenario["stderr"], file=sys.stderr, flush=True)
+sys.exit(scenario.get("exit_code", 0))
+"""
+
+
+def install(directory: Path) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    program = directory / "codex"
+    program.write_text(PROGRAM.format(python=sys.executable))
+    program.chmod(program.stat().st_mode | stat.S_IXUSR)
+    script(directory)
+    return directory
+
+
+def script(directory: Path, **scenario: Any) -> None:
+    (directory / "scenario.json").write_text(json.dumps(scenario))
+
+
+def calls(directory: Path) -> list[dict[str, Any]]:
+    path = directory / "calls.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def in_path(directory: Path) -> str:
+    return f"{directory}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
+def thread_started(thread_id: str = "01a26570-0a45-7573-8c02-cee7f8d93a0d") -> dict[str, Any]:
+    return {"type": "thread.started", "thread_id": thread_id}
+
+
+def agent_message(text: str) -> dict[str, Any]:
+    item = {"id": "item_0", "type": "agent_message", "text": text}
+    return {"type": "item.completed", "item": item}
+
+
+def command(text: str, output: str = "", exit_code: int = 0) -> dict[str, Any]:
+    item = {
+        "id": "item_1",
+        "type": "command_execution",
+        "command": text,
+        "aggregated_output": output,
+        "exit_code": exit_code,
+        "status": "completed" if exit_code == 0 else "failed",
+    }
+    return {"type": "item.completed", "item": item}
+
+
+def turn_completed(**usage: int) -> dict[str, Any]:
+    tokens = {"input_tokens": 100, "cached_input_tokens": 40, "output_tokens": 15, **usage}
+    return {"type": "turn.completed", "usage": tokens}

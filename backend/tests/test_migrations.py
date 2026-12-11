@@ -128,7 +128,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0039"]
+    assert _version(engine) == ["0040"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
