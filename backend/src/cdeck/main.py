@@ -25,6 +25,7 @@ from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
 from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
+    agents,
     backends,
     dispatch_sheet,
     events,
@@ -73,6 +74,7 @@ api.include_router(pull_requests.router)
 api.include_router(project_runs.router)
 api.include_router(dispatch_sheet.router)
 api.include_router(trigger_notes.router)
+api.include_router(agents.router)
 api.include_router(models.router)
 api.include_router(backends.router)
 
