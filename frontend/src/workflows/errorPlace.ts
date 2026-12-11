@@ -74,6 +74,10 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
   notify: ['message'],
   gate: ['message', 'answers'],
   issue: ['add', 'remove', 'comment'],
+  // Shown, not edited: the error is on the card.
+  delegate: [],
+  join: [],
+  combine: ['join'],
 }
 
 /** The same for the panel of settings and Grants, whose fields are from the top of the file. */

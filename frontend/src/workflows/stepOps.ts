@@ -17,14 +17,18 @@ function reshaped(text: string, edit: Edit, open: Path | null): Reshaped {
 }
 
 /** The fields a new Step is written with, all empty. An Agent or Issue step needs none. */
-const EMPTY_FIELDS: Record<StepKind, Record<string, Value>> = {
+const EMPTY_FIELDS = {
   agent: {},
   model: {},
   condition: { value: '', cases: {}, otherwise: [] },
   issue: {},
   notify: { message: '' },
   gate: { message: '', answers: [] },
-}
+  combine: { join: '' },
+} satisfies Partial<Record<StepKind, Record<string, Value>>>
+
+/** The kinds of Step the editor adds. A Delegate or Join step is only read and shown. */
+export type AddableKind = keyof typeof EMPTY_FIELDS
 
 function stepIds(list: StepList): string[] {
   return list.steps.flatMap((step) => [
@@ -37,7 +41,7 @@ function stepIds(list: StepList): string[] {
 export const stepCount = (list: StepList) => stepIds(list).length
 
 /** An id no Step of the tree has. */
-function newStepId(tree: StepList, kind: StepKind): string {
+function newStepId(tree: StepList, kind: AddableKind): string {
   const taken = new Set(stepIds(tree))
   let n = 1
   while (taken.has(`${kind}-${n}`)) n++
@@ -70,7 +74,7 @@ export function deletionWarning(step: TreeStep): string | null {
 }
 
 /** A new Step of a kind put into the list of Steps at `list`, at `index`. */
-export function addStep(text: string, list: Path, index: number, kind: StepKind): Reshaped {
+export function addStep(text: string, list: Path, index: number, kind: AddableKind): Reshaped {
   const reading = readStepTree(text)
   if (!reading.tree) return { text: null, open: null, reason: reading.reason }
   const value = { id: newStepId(reading.tree, kind), type: kind, ...EMPTY_FIELDS[kind] }

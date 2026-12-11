@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { KIND_LABELS } from '../workflows/stepCard'
-import type { StepKind } from '../workflows/stepTree'
+import type { AddableKind } from '../workflows/stepOps'
 import { FieldProblem } from './Fields'
+
+const ADDABLE: AddableKind[] = ['agent', 'model', 'condition', 'issue', 'notify', 'gate', 'combine']
 
 /** A button that asks which kind of Step to add, there where it stands. */
 export function AddStep({
@@ -12,7 +14,7 @@ export function AddStep({
   label: string
   disabled: boolean
   /** Add a Step of the kind, or give why not. */
-  onAdd: (kind: StepKind) => string | null
+  onAdd: (kind: AddableKind) => string | null
 }) {
   const [choosing, setChoosing] = useState(false)
   const [reason, setReason] = useState<string | null>(null)
@@ -31,7 +33,7 @@ export function AddStep({
       </button>
       {choosing && (
         <div className="run-row" role="group" aria-label="Kind of Step to add">
-          {(Object.keys(KIND_LABELS) as StepKind[]).map((kind) => (
+          {ADDABLE.map((kind) => (
             <button
               key={kind}
               type="button"

@@ -44,16 +44,34 @@ export type StepContent =
   | { kind: 'issue'; add: string[]; remove: string[]; comment: string | null }
   | { kind: 'notify'; message: string | null }
   | { kind: 'gate'; message: string | null; answers: string[] }
+  | {
+      kind: 'delegate'
+      tasks: string | null
+      workflow: string | null
+      approvedBy: string | null
+    }
+  | { kind: 'join'; delegate: string | null }
+  | { kind: 'combine'; join: string | null }
 
 export type TreeStep = StepContent & { id: string; path: Path; range: SourceRange }
 
 export type StepKind = StepContent['kind']
 
-const KINDS: StepKind[] = ['agent', 'model', 'condition', 'issue', 'notify', 'gate']
+const KINDS: StepKind[] = [
+  'agent',
+  'model',
+  'condition',
+  'issue',
+  'notify',
+  'gate',
+  'delegate',
+  'join',
+  'combine',
+]
 
 export type TreeReading = { tree: StepList; reason: null } | { tree: null; reason: string }
 
-const samePath = (a: Path, b: Path) => a.length === b.length && a.every((part, i) => part === b[i])
+export const samePath = (a: Path, b: Path) => a.length === b.length && a.every((part, i) => part === b[i])
 
 /** The Step of the tree that stands at `path`, or null. */
 export function stepAt(list: StepList, path: Path): TreeStep | null {
@@ -200,6 +218,17 @@ function readSteps(document: Document): StepList {
         return { kind, message: one('message') }
       case 'gate':
         return { kind, message: one('message'), answers: many('answers') }
+      case 'delegate':
+        return {
+          kind,
+          tasks: one('tasks'),
+          workflow: one('workflow'),
+          approvedBy: one('approved_by'),
+        }
+      case 'join':
+        return { kind, delegate: one('delegate') }
+      case 'combine':
+        return { kind, join: one('join') }
     }
   }
 
