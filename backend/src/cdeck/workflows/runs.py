@@ -80,6 +80,17 @@ DEFAULT_CREATE_MAX = 8
 _Item = tuple[str, str, int | None]  # title, body, the index of the item that blocks it
 
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
+DEFAULT_CODEX_TOKENS = 2_000_000
+
+
+def default_limits(agent: str) -> dict[str, Any]:
+    """What an Agent step is held to where its file names no limit: Codex counts tokens, with no
+    spend or turns to limit (ADR-0030).
+    """
+    if agent == files.CODEX:
+        return {"minutes": 30, "tokens": DEFAULT_CODEX_TOKENS}
+    return dict(DEFAULT_LIMITS)
+
 
 # Why a Step failed, in words for the user, by the code of its reason.
 FAILURE_TEXT = {
@@ -1448,7 +1459,9 @@ class Runs:
         attempt = Attempt(
             step_id=step.id,
             number=number,
+            agent=files.agent_of(run.workflow, definition),
             conversation_id=request["conversation_id"],
+            token_limit=request["limits"].get("tokens"),
             directory=str(directory),
             backend=(request.get("backend") or {}).get("name"),
             model=request["model"],
@@ -1787,7 +1800,10 @@ class Runs:
             "changes_files": _changes_files(step),
             "grants": merged_grants(run.workflow, step.get("grants", [])),
             "output_schema": step.get("output"),
-            "limits": {**DEFAULT_LIMITS, **step.get("limits", {})},
+            "limits": {
+                **default_limits(files.agent_of(run.workflow, step)),
+                **step.get("limits", {}),
+            },
             # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
             "model": backend.model if backend else self._model(db, run, step),
             "backend": asdict(backend) if backend else None,
