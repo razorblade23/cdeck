@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useNarrowScreen } from '../layout'
 import { BottomTabs } from '../BottomTabs'
@@ -38,38 +38,30 @@ export function WorkflowsPage() {
   const perProject = TABS.find((t) => t.key === tab)?.perProject ?? false
 
   let body: ReactNode
-  if (projects.isPending) body = <p>Loading…</p>
-  else if (!projects.data) body = <p role="alert">Backend unreachable.</p>
-  else if (tab === 'workflows') body = <WorkflowsTab />
-  else if (!current) body = <p>There are no Projects yet.</p>
+  if (projects.isPending) body = <p className="workflows-status">Loading…</p>
+  else if (!projects.data) {
+    body = (
+      <p className="workflows-status" role="alert">
+        Backend unreachable.
+      </p>
+    )
+  } else if (tab === 'workflows') body = <WorkflowsTab />
+  else if (!current) body = <p className="workflows-status">There are no Projects yet.</p>
   else if (tab === 'runs') body = <RunsTab key={current.id} projectId={current.id} />
   else body = <QueueTab key={current.id} projectId={current.id} />
 
   return (
     <>
-      <header
-        className="app-header"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: narrow ? '0.5rem' : '1rem',
-          padding: narrow ? '0.5rem 0.75rem' : '0.75rem 2rem',
-        }}
-      >
+      <header className="app-header workflows-header" data-phone={narrow || undefined}>
         <button onClick={() => navigate(BOARD_PATH)}>← Board</button>
-        <strong>Workflows</strong>
+        <h1 className="workflows-title">Workflows</h1>
         {perProject && current && (
           <select
             className="project-switcher"
             aria-label="Project"
             value={current.id}
             onChange={(e) => setLastId(Number(e.target.value))}
-            style={{
-              ...projectColourStyle(current.id),
-              textOverflow: 'ellipsis',
-              ...(narrow ? { flex: '1 1 0', minWidth: 0 } : { maxWidth: '100%' }),
-            }}
+            style={projectColourStyle(current.id) as CSSProperties}
           >
             {list.map((p) => (
               <option key={p.id} value={p.id}>
@@ -80,8 +72,8 @@ export function WorkflowsPage() {
         )}
       </header>
       <main
-        className={narrow ? 'has-bottom-tabs' : undefined}
-        style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
+        className={narrow ? 'workflows-main has-bottom-tabs' : 'workflows-main'}
+        data-phone={narrow || undefined}
       >
         <div
           role="tablist"

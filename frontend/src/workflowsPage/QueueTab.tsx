@@ -10,22 +10,28 @@ import { useNow } from '../useNow'
 export function QueueTab({ projectId }: { projectId: number }) {
   const runs = useProjectRuns(projectId)
   const now = useNow()
-  if (runs.isPending) return <p>Reading…</p>
-  if (runs.error) return <p role="alert">{runs.error.message}</p>
+  if (runs.isPending) return <p className="workflows-status">Reading…</p>
+  if (runs.error) {
+    return (
+      <p className="workflows-status" role="alert">
+        {runs.error.message}
+      </p>
+    )
+  }
   const rows = queueRows(runs.data, now)
-  if (rows.length === 0) return <p>The Queue is empty.</p>
+  if (rows.length === 0) return <p className="workflows-status">The Queue is empty.</p>
 
   return (
     <ol className="run-list" aria-label="Queue">
       {rows.map((row) => (
         <li key={row.runId}>
-          <button className="run-card" onClick={() => openRun(row.runId)}>
-            <strong>
-              {row.position}. {row.taskTitle}
-            </strong>
-            <small>{row.workflowName}</small>
-            <small>{row.reason ?? 'Waiting its turn'}</small>
-            <small>Waiting {row.waited}</small>
+          <button className="run-card" data-state="queued" onClick={() => openRun(row.runId)}>
+            <span className="run-card-title">
+              <span className="run-card-position">{row.position}.</span> {row.taskTitle}
+            </span>
+            <small className="run-card-meta">{row.workflowName}</small>
+            <small className="run-card-meta">{row.reason ?? 'Waiting its turn'}</small>
+            <small className="run-card-meta">Waiting {row.waited}</small>
           </button>
         </li>
       ))}

@@ -41,7 +41,7 @@ export function FileActions({
 
   return (
     <>
-      <div className="run-row">
+      <div className="run-row workflow-file-actions">
         <button disabled={disabled} onClick={() => setAsking('rename')}>
           Rename
         </button>

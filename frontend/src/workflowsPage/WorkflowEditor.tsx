@@ -37,9 +37,9 @@ export function WorkflowEditor({
 
   return (
     <section className="workflow-editor" aria-label="Workflow editor">
-      <div className="run-row">
+      <div className="workflow-editor-head">
         <button onClick={leave}>← All Workflows</button>
-        <strong>{file.data?.file_name ?? id}</strong>
+        <h2 className="workflow-editor-name">{file.data?.file_name ?? id}</h2>
       </div>
       {file.data ? (
         <Draft
@@ -53,9 +53,11 @@ export function WorkflowEditor({
           }}
         />
       ) : file.error ? (
-        <p role="alert">{file.error.message}</p>
+        <p className="workflows-status" role="alert">
+          {file.error.message}
+        </p>
       ) : (
-        <p>Reading…</p>
+        <p className="workflows-status">Reading…</p>
       )}
     </section>
   )
@@ -104,6 +106,15 @@ function Draft({
       ? placeError(reading.tree, check.data.error, check.data.location)
       : null
 
+  // What the line under the file's buttons says of the check, for its colour.
+  const checkState = check.error
+    ? 'unchecked'
+    : placed?.step || error
+      ? 'invalid'
+      : check.checking
+        ? 'checking'
+        : 'valid'
+
   const change = (changed: string) => {
     setText(changed)
     setRefusal(null)
@@ -148,7 +159,11 @@ function Draft({
       />
       {!editable && <p role="alert">{file.unsaveable_reason}</p>}
       {editable && (
-        <p className="workflow-check" aria-live="polite">
+        <p
+          className="workflow-check"
+          aria-live="polite"
+          data-state={checkState}
+        >
           {check.error ? (
             <span className="warning">Couldn't check: {check.error.message}</span>
           ) : placed?.step ? (
@@ -164,38 +179,40 @@ function Draft({
       )}
       {file.text !== null && (
         <>
-          <div role="tablist" aria-label="View" className="tab-bar segmented workflow-views">
-            {VIEWS.map((v) => (
+          <div className="workflow-toolbar">
+            <div role="tablist" aria-label="View" className="tab-bar segmented workflow-views">
+              {VIEWS.map((v) => (
+                <button
+                  key={v.key}
+                  role="tab"
+                  aria-selected={view === v.key}
+                  disabled={v.key === 'tree' && !reading.tree}
+                  onClick={() => {
+                    setOpenPath(null)
+                    setSettingsOpen(false)
+                    setChosen(v.key)
+                  }}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+            {view === 'tree' && editable && (
               <button
-                key={v.key}
-                role="tab"
-                aria-selected={view === v.key}
-                disabled={v.key === 'tree' && !reading.tree}
+                type="button"
+                className="workflow-settings"
+                aria-expanded={settingsOpen}
                 onClick={() => {
                   setOpenPath(null)
-                  setSettingsOpen(false)
-                  setChosen(v.key)
+                  setSettingsOpen(true)
                 }}
               >
-                {v.label}
+                Settings and Grants
               </button>
-            ))}
+            )}
           </div>
           {reading.reason !== null && (
             <p className="workflow-check muted">No tree view: {reading.reason}</p>
-          )}
-          {view === 'tree' && editable && (
-            <button
-              type="button"
-              className="workflow-settings"
-              aria-expanded={settingsOpen}
-              onClick={() => {
-                setOpenPath(null)
-                setSettingsOpen(true)
-              }}
-            >
-              Settings and Grants
-            </button>
           )}
           {view === 'tree' && reading.tree && (
             <StepTree
@@ -283,13 +300,15 @@ function Draft({
         </div>
       )}
       {editable && (
-        <div className="run-row">
-          <button data-variant="primary" disabled={!dirty || save.isPending} onClick={() => send({})}>
+        <div className="workflow-save" data-dirty={dirty || undefined}>
+          <button
+            data-variant="primary"
+            disabled={!dirty || save.isPending}
+            onClick={() => send({})}
+          >
             {save.isPending ? 'Saving…' : 'Save'}
           </button>
-          <span className="muted">
-            {dirty ? 'Unsaved changes' : save.isSuccess ? 'Saved' : ''}
-          </span>
+          <span className="muted">{dirty ? 'Unsaved changes' : save.isSuccess ? 'Saved' : ''}</span>
         </div>
       )}
     </>
