@@ -36,6 +36,7 @@ class LiveSessionRead(BaseModel):
     session_state: SessionState | None  # None while the Session has reported nothing
     session_state_since: datetime | None  # when that state began; None without one
     usage: UsageRead | None  # None while the Session has reported none
+    agent: str  # the key of the Agent the Session runs
 
 
 @router.get("/sessions", response_model=list[LiveSessionRead])

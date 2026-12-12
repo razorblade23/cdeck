@@ -10,7 +10,7 @@ from typing import Any
 from test_sync_timer import wait_until
 from tmux_server import CONVERSATION_ID, Tmux, new
 
-from cdeck.session_host import LiveSession
+from cdeck.session_host import LiveSession, NewConversation
 
 
 def event(name: str, **fields: Any) -> dict[str, Any]:
@@ -139,6 +139,40 @@ def turn_failed(error: str = "rate_limit") -> dict[str, Any]:
     return event("StopFailure", error=error, last_assistant_message="API Error")
 
 
+def codex_event(name: str, **fields: Any) -> dict[str, Any]:
+    """An event as Codex gives it to a hook, as recorded from Codex 0.174."""
+    return {
+        "session_id": CONVERSATION_ID,
+        "transcript_path": f"/home/me/.codex/sessions/rollout-{CONVERSATION_ID}.jsonl",
+        "cwd": "/home/me/p",
+        "hook_event_name": name,
+        "model": "gpt-6",
+        "permission_mode": "default",
+        **fields,
+    }
+
+
+def codex_prompt_submitted(prompt: str = "go on") -> dict[str, Any]:
+    return codex_event("UserPromptSubmit", turn_id="t1", prompt=prompt)
+
+
+def codex_turn_ended(reply: str = "Done.") -> dict[str, Any]:
+    return codex_event("Stop", turn_id="t1", stop_hook_active=False, last_assistant_message=reply)
+
+
+def codex_tool(ending: str = "PostToolUse") -> dict[str, Any]:
+    """Codex's `PreToolUse` or `PostToolUse` event of a command."""
+    return codex_event(
+        ending, turn_id="t1", tool_name="Bash", tool_input={"command": "ls"}, tool_use_id="c1"
+    )
+
+
+def codex_permission_asked() -> dict[str, Any]:
+    return codex_event(
+        "PermissionRequest", turn_id="t1", tool_name="Bash", tool_input={"command": "rm x"}
+    )
+
+
 class StandIn:
     """A running stand-in `claude`, which the test has report events."""
 
@@ -178,11 +212,15 @@ class StandIn:
 class Session(StandIn):
     """A launched Session."""
 
-    def __init__(self, tmux: Tmux, directory: Path, task_id: int = 1) -> None:
+    def __init__(
+        self, tmux: Tmux, directory: Path, task_id: int = 1, *, codex: bool = False
+    ) -> None:
         super().__init__(directory)
         self.task_id = task_id
-        self.host = tmux.host()
-        self.host.launch(task_id, str(directory), new())
+        self.host = tmux.codex_host() if codex else tmux.host()
+        self.host.launch(
+            task_id, str(directory), NewConversation(None, "Task: t") if codex else new()
+        )
 
     def listed(self) -> LiveSession:
         [found] = [s for s in self.host.live_sessions() if s.task_id == self.task_id]

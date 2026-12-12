@@ -22,9 +22,9 @@ Besides Claude Code, a Session can run [Codex](https://github.com/openai/codex) 
 
 Where **Start** or **Start fresh** is offered and more than one Agent is installed, an **Agent** list sits beside it, with the default Agent chosen. A Start with no Agent chosen runs the default one. The server refuses an Agent it doesn't know, or one that isn't installed, and starts nothing. A **Resume** has no list: it runs the Agent of the Task's last conversation, which the Task keeps with the conversation. A Task that had its last conversation before Codex was supported has Claude Code.
 
-A Codex Session opens in a [Terminal](terminal.md#terminal) like any other and **Stop** ends it. cdeck launches `codex --no-daemon`, with the Session's directory marked trusted and the update check off for that launch only, so that no trust or update dialog stops the Session; nothing is written to your Codex configuration. The starting prompt is passed as the last argument, so it is limited to the same 131,071 bytes as for Claude Code and may not hold a NUL character. Put any extra `codex` arguments in `CDECK_CODEX_ARGS`. In the Terminal's prompt a newline is typed with `Ctrl+J`. A Starter skill is invoked as `$<skill>`.
+A Codex Session opens in a [Terminal](terminal.md#terminal) like any other and **Stop** ends it. cdeck launches `codex --no-daemon`, with the Session's directory marked trusted, the update check off and cdeck's [hooks](#codex-sessions) given for that launch only, so that no trust, update or hook-review dialog stops the Session; nothing is written to your Codex configuration. The starting prompt is passed as the last argument, so it is limited to the same 131,071 bytes as for Claude Code and may not hold a NUL character. Put any extra `codex` arguments in `CDECK_CODEX_ARGS`. In the Terminal's prompt a newline is typed with `Ctrl+J`. A Starter skill is invoked as `$<skill>`.
 
-What cdeck shows of a Session does not cover Codex yet: it reports no [Session state](#session-state), context use or plan limits for it, and learns no conversation id, so a Codex Task has nothing to **Resume** yet. Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are still listed by Claude Code.
+A Codex Session reports its [Session state](#session-state) and its conversation, so a Codex Task can be **Resumed** (`codex resume`), but not yet its context use or plan limits, which stay empty. Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are still listed by Claude Code.
 
 ## Moving Claude's pane
 
@@ -139,6 +139,16 @@ Claude Code doesn't report everything, so a few cases mislead:
 - If a subagent, or its background work, ends without Claude Code reporting it, as an interrupted subagent may, a `/compact` of yours still reads **Working** once it has finished, and stays so until a turn of the main agent's ends. Another subagent finishing doesn't change that, though what it reports may show the leftover to be over, so that a later `/compact` reads **Ready**.
 
 There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on Claude's tmux pane, so that it moves with it, and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, not follow a `/compact`, or read **Ready** while a resumed subagent works.
+
+### Codex Sessions
+
+A Codex Session reports the same three states, from the events Codex's hooks report, which cdeck passes with `codex -c hooks.<Event>=…` and `--dangerously-bypass-hook-trust`, for that launch only. They run beside your own Codex hooks and write to no file of yours.
+
+- **Working** from the moment you send a prompt, and again once an approval is given and the tool runs.
+- **Needs input** while an approval prompt is unanswered. A tool starting or finishing clears it.
+- **Ready** when a turn ends, and when you interrupt one with Esc, for which Codex reports no end of turn but an interrupt.
+
+Codex has no subagents or background work to count. A Session has no state until you send its first prompt, as Codex reports nothing before it, and a conversation is learned from the same prompt: it is the one Resume continues. A plain-text question from Codex shows as **Ready**, and so does a turn that failed, as Codex reports no failure to tell it from a turn that ended. If you answer **No** to an approval, the Session reads **Needs input** until the turn ends, which it does soon. [Notifications](notifications.md) follow from the state as for Claude Code.
 
 ## Context use and plan limits
 
