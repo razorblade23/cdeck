@@ -4,6 +4,7 @@
 import { useId } from 'react'
 import {
   addOutputField,
+  addTrack,
   type AgentStep,
   chooseGrant,
   chooseValue,
@@ -13,27 +14,25 @@ import {
   nameOutputField,
   type OutputField,
   readAgent,
+  requiredChoices,
   removeOutputField,
+  removeTrack,
   removeValue,
   setChangesFiles,
   setFieldType,
   setLimit,
   setQuestions,
   setRequired,
+  setTrackField,
   typedNumber,
+  TRACK_FIELDS,
+  type TrackField,
   type ValueList,
   valuesPath,
 } from '../workflows/agentStep'
 import type { Path } from '../workflows/yamlEdit'
 import { ChoicesField } from './ChoiceFields'
-import {
-  ErrorAt,
-  FieldProblem,
-  ListField,
-  NumberField,
-  type Source,
-  TextField,
-} from './Fields'
+import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField } from './Fields'
 import type { Props } from './StepFields'
 import { useControl, useFieldEdits, useNameField } from './useFieldEdits'
 
@@ -107,6 +106,7 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       />
       <FailsOn {...part} />
       <Ask {...part} />
+      <TrackFields {...part} />
     </>
   )
 }
@@ -204,9 +204,7 @@ function OutputFieldRow({
         value={field.type ?? ''}
         disabled={disabled}
         onChange={(e) =>
-          edits.make(
-            ...setFieldType(source.text, path, field.name, e.target.value as FieldType),
-          )
+          edits.make(...setFieldType(source.text, path, field.name, e.target.value as FieldType))
         }
       >
         {field.type === null && (
@@ -268,39 +266,53 @@ const fieldNames = (fields: OutputField[], named: Record<string, string[]>) => [
 ]
 
 export function FailsOn({ source, path, agent }: Part) {
-  const names = fieldNames(agent.output, agent.failsOn)
   return (
     <fieldset className="side-panel-list">
       <legend>Fails on</legend>
+      <WhenValues source={source} path={path} agent={agent} list="failsOn" />
+      <ErrorAt source={source} path={[...path, 'fails_on']} />
+    </fieldset>
+  )
+}
+
+/** For each output field, the values of it that are in the list, to tick or to write. */
+function WhenValues({ source, path, agent, list }: Part & { list: 'failsOn' | 'trackWhen' }) {
+  const named = list === 'failsOn' ? agent.failsOn : (agent.track?.when ?? {})
+  // Track takes only required choice fields; any other the file names stays, to be removed.
+  const names =
+    list === 'trackWhen'
+      ? fieldNames(requiredChoices(agent.output), named)
+      : fieldNames(agent.output, named)
+  return (
+    <>
       {names.length === 0 && <span className="muted">Needs an output field.</span>}
       {names.map((name) => {
         const values = offered(agent.output.find((field) => field.name === name))
-        const chosen = agent.failsOn[name] ?? []
+        const chosen = named[name] ?? []
         // A field with no values to offer takes the ones you write.
-        return values === null && agent.output.some((field) => field.name === name) ? (
+        return list === 'failsOn' && values === null && agent.output.some((field) => field.name === name) ? (
           <ListField
             key={name}
             source={source}
-            path={valuesPath(path, 'failsOn', name)}
+            path={valuesPath(path, list, name)}
             label={name}
             item={`Value of ${name}`}
             values={chosen}
-            remove={(index) => removeValue(source.text, path, 'failsOn', name, index)}
+            remove={(index) => removeValue(source.text, path, list, name, index)}
           />
         ) : (
           <Values
             key={name}
             source={source}
             path={path}
-            list="failsOn"
+            list={list}
             field={name}
             values={values ?? []}
             chosen={chosen}
           />
         )
       })}
-      <ErrorAt source={source} path={[...path, 'fails_on']} />
-    </fieldset>
+    </>
   )
 }
 
@@ -331,9 +343,7 @@ function Values({
             checked={chosen.includes(value)}
             disabled={disabled}
             onChange={(e) =>
-              edits.make(
-                ...chooseValue(source.text, path, list, field, value, e.target.checked),
-              )
+              edits.make(...chooseValue(source.text, path, list, field, value, e.target.checked))
             }
           />
           {value}
@@ -351,7 +361,7 @@ export function Ask({ source, path, agent }: Part) {
   const required = agent.output.filter((field) => field.required)
   const texts = required.filter((field) => field.type === 'string').map((field) => field.name)
   const questions = [...new Set([...texts, ...(agent.questions ? [agent.questions] : [])])]
-  const choices = required.filter((field) => field.type === 'choice' || field.values.length > 0)
+  const choices = requiredChoices(agent.output)
   const when = fieldNames(choices, agent.askWhen)
   return (
     <fieldset className="side-panel-list">
@@ -390,5 +400,96 @@ export function Ask({ source, path, agent }: Part) {
       ))}
       <ErrorAt source={source} path={[...path, 'ask']} />
     </fieldset>
+  )
+}
+
+const TRACK_NAMES: Record<TrackField, string> = {
+  value: 'Value field',
+  reason: 'Reason field',
+  overlaps: 'Overlaps field',
+}
+
+/** The Step's `track:`: what it says of the Task's Track, in terms of its output fields. */
+export function TrackFields({ source, path, agent }: Part) {
+  const edits = useFieldEdits(source)
+  const { track } = agent
+  return (
+    <fieldset className="side-panel-list">
+      <legend>Track</legend>
+      {track === null ? (
+        <button
+          type="button"
+          disabled={source.readOnly}
+          onClick={() => edits.make(...addTrack(path))}
+        >
+          Add track
+        </button>
+      ) : (
+        <>
+          <small className="muted">
+            Sets the Task's Track from the output. It takes a required choice field of Track names,
+            a required text field for the reason and, optionally, a required list of whole numbers
+            for the Tasks it overlaps.
+          </small>
+          <span>Track when</span>
+          <WhenValues source={source} path={path} agent={agent} list="trackWhen" />
+          {TRACK_FIELDS.map((key) => (
+            <TrackPicker
+              key={key}
+              source={source}
+              path={path}
+              agent={agent}
+              field={key}
+              label={TRACK_NAMES[key]}
+            />
+          ))}
+          <button
+            type="button"
+            disabled={source.readOnly}
+            onClick={() => edits.make(...removeTrack(path))}
+          >
+            Remove track
+          </button>
+        </>
+      )}
+      <ErrorAt source={source} path={[...path, 'track']} />
+      <FieldProblem reason={edits.reason} />
+    </fieldset>
+  )
+}
+
+/** A picker of the output field that one of the track's keys names, among all of them. */
+function TrackPicker({
+  source,
+  path,
+  agent,
+  field,
+  label,
+}: Part & { field: TrackField; label: string }) {
+  const id = useId()
+  const { edits, disabled, problem } = useControl(source, [...path, 'track', field])
+  const chosen = agent.track?.[field] ?? null
+  const names = [
+    ...new Set([...agent.output.map((output) => output.name), ...(chosen ? [chosen] : [])]),
+  ]
+  return (
+    <div className="run-stack">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        value={chosen ?? ''}
+        disabled={disabled}
+        onChange={(e) => edits.make(...setTrackField(source.text, path, field, e.target.value))}
+      >
+        <option value="">None</option>
+        {names.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <ErrorAt source={source} path={[...path, 'track', field]} />
+      <FieldProblem reason={problem} />
+    </div>
   )
 }

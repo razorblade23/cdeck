@@ -3,26 +3,27 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   addOutputField,
+  addTrack,
   chooseGrant,
   chooseValue,
   readAgent,
   removeOutputField,
+  removeTrack,
   removeValue,
+  requiredChoices,
   renameOutputField,
   setChangesFiles,
   setFieldType,
   setLimit,
   setQuestions,
   setRequired,
+  setTrackField,
   typedNumber,
 } from './agentStep.ts'
 import { setText, typed } from './fieldEdits.ts'
 import { type Edit, editYaml, type Path } from './yamlEdit.ts'
 
-const triage = readFileSync(
-  new URL('./fixtures/pipeline.yaml', import.meta.url),
-  'utf8',
-)
+const triage = readFileSync(new URL('./fixtures/pipeline.yaml', import.meta.url), 'utf8')
 
 const TRIAGE = ['steps', 0]
 const IMPLEMENT = ['steps', 1, 'cases', 'ready_for_agent', 1, 'cases', 'go', 2]
@@ -49,7 +50,12 @@ test('every field of an Agent step is read', () => {
   assert.deepEqual(implement.definedGrants, ['python', 'node', 'tests'])
   assert.deepEqual(implement.limits, { minutes: '60', usd: '10', turns: null })
   assert.deepEqual(implement.output, [
-    { name: 'outcome', type: 'choice', values: ['done', 'needs_info', 'blocked'], required: true },
+    {
+      name: 'outcome',
+      type: 'choice',
+      values: ['done', 'needs_info', 'blocked'],
+      required: true,
+    },
     { name: 'summary', type: 'string', values: [], required: true },
   ])
   assert.deepEqual(implement.failsOn, {})
@@ -268,13 +274,21 @@ test('a removed field leaves the others and the keywords the form does not show'
 })
 
 test('values that fail the Step are chosen and removed', () => {
-  const one = edited(triage, ...chooseValue(triage, IMPLEMENT, 'failsOn', 'outcome', 'blocked', true))
+  const one = edited(
+    triage,
+    ...chooseValue(triage, IMPLEMENT, 'failsOn', 'outcome', 'blocked', true),
+  )
   assert.equal(
     one,
-    triageWith(ASKING, `${ASKING}                fails_on:\n                  outcome: [blocked]\n`),
+    triageWith(
+      ASKING,
+      `${ASKING}                fails_on:\n                  outcome: [blocked]\n`,
+    ),
   )
   const two = edited(one, ...chooseValue(one, IMPLEMENT, 'failsOn', 'outcome', 'done', true))
-  assert.deepEqual(readAgent(two, IMPLEMENT).failsOn, { outcome: ['blocked', 'done'] })
+  assert.deepEqual(readAgent(two, IMPLEMENT).failsOn, {
+    outcome: ['blocked', 'done'],
+  })
   assert.equal(edited(two, ...removeValue(two, IMPLEMENT, 'failsOn', 'outcome', 1)), one)
   assert.equal(edited(one, ...removeValue(one, IMPLEMENT, 'failsOn', 'outcome', 0)), triage)
   assert.equal(
@@ -319,4 +333,110 @@ test('an edit that would touch what an alias repeats is refused whole', () => {
   ]) {
     assert.match(editYaml(text, ...edits).reason!, /anchor or alias/)
   }
+})
+
+const TRACKED =
+  '# kept\n' +
+  'steps:\n' +
+  '  - id: a # the step\n' +
+  '    type: agent\n' +
+  '    prompt: Decide.\n' +
+  '    custom: kept\n' +
+  '    output:\n' +
+  '      type: object\n' +
+  '      required: [track, why]\n' +
+  '      properties:\n' +
+  '        track: { type: string, enum: [a, b] }\n' +
+  '        why: { type: string }\n' +
+  '        near: { type: array, items: { type: integer } }\n'
+
+const T = ['steps', 0]
+
+test('a track is added empty, filled in, changed and removed, the rest staying', () => {
+  assert.equal(readAgent(TRACKED, T).track, null)
+  const added = edited(TRACKED, ...addTrack(T))
+  assert.equal(added, `${TRACKED}    track:\n      when: {}\n      value: ""\n      reason: ""\n`)
+  assert.deepEqual(readAgent(added, T).track, {
+    when: {},
+    value: '',
+    reason: '',
+    overlaps: null,
+  })
+  let text = added
+  text = edited(text, ...chooseValue(text, T, 'trackWhen', 'track', 'a', true))
+  text = edited(text, ...setTrackField(text, T, 'value', 'track'))
+  text = edited(text, ...setTrackField(text, T, 'reason', 'why'))
+  text = edited(text, ...setTrackField(text, T, 'overlaps', 'near'))
+  assert.deepEqual(readAgent(text, T).track, {
+    when: { track: ['a'] },
+    value: 'track',
+    reason: 'why',
+    overlaps: 'near',
+  })
+  assert.ok(
+    text.startsWith('# kept\n') && text.includes('# the step') && text.includes('custom: kept'),
+  )
+  const cleared = edited(text, ...setTrackField(text, T, 'overlaps', ''))
+  assert.equal(readAgent(cleared, T).track!.overlaps, null)
+  assert.ok(!cleared.includes('overlaps'))
+  assert.deepEqual(setTrackField(added, T, 'overlaps', ''), [])
+  assert.equal(edited(text, ...removeTrack(T)), TRACKED)
+})
+
+test('the last value of a track keeps its when, which is required', () => {
+  const one = edited(
+    TRACKED,
+    ...addTrack(T),
+    ...chooseValue(TRACKED, T, 'trackWhen', 'track', 'a', true),
+  )
+  assert.equal(
+    edited(one, ...removeValue(one, T, 'trackWhen', 'track', 0)),
+    edited(TRACKED, ...addTrack(T)),
+  )
+  assert.equal(
+    edited(one, ...chooseValue(one, T, 'trackWhen', 'track', 'a', false)),
+    edited(TRACKED, ...addTrack(T)),
+  )
+})
+
+test('a field is renamed in the track, and removed from it not at all', () => {
+  const text = edited(
+    TRACKED,
+    ...addTrack(T),
+    ...chooseValue(TRACKED, T, 'trackWhen', 'track', 'a', true),
+    ...setTrackField(TRACKED, T, 'value', 'track'),
+    ...setTrackField(TRACKED, T, 'reason', 'why'),
+    ...setTrackField(TRACKED, T, 'overlaps', 'near'),
+  )
+  const renamed = (from: string, to: string) =>
+    readAgent(edited(text, ...renameOutputField(text, T, from, to)), T).track!
+  assert.deepEqual(renamed('track', 'kind'), {
+    when: { kind: ['a'] },
+    value: 'kind',
+    reason: 'why',
+    overlaps: 'near',
+  })
+  assert.equal(renamed('why', 'because').reason, 'because')
+  assert.equal(renamed('near', 'close').overlaps, 'close')
+  const removed = edited(text, ...removeOutputField(text, T, 'why'))
+  assert.equal(readAgent(removed, T).track!.reason, 'why')
+})
+
+test('only required choice fields can be tested by track.when and ask.when', () => {
+  const field = (name: string, type: string, required: boolean, values: string[] = []) => ({
+    name,
+    type: type as 'string',
+    required,
+    values,
+  })
+  const output = [
+    field('track', 'choice', true, ['small', 'large']),
+    field('optional', 'choice', false, ['a']),
+    field('why', 'string', true),
+    field('flag', 'boolean', true),
+  ]
+  assert.deepEqual(
+    requiredChoices(output).map((f) => f.name),
+    ['track'],
+  )
 })

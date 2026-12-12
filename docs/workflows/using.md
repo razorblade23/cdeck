@@ -254,8 +254,8 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 
 | Step | What you can edit |
 | --- | --- |
-| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on` and `ask` |
-| Model step | prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on` and `ask`. Not `track:`, which only the YAML view edits |
+| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on`, `ask` and [`track`](#a-steps-track) |
+| Model step | prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on`, `ask` and [`track`](#a-steps-track) |
 | Condition step | the value it reads and its cases, [as below](#a-conditions-value-and-cases) |
 | Notify step | its message |
 | Gate | its message and answers |
@@ -287,12 +287,21 @@ Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comme
 - **Grants** are ticked from those the file's `grants` defines. A Grant the Step names but the file doesn't define is marked, and can be unticked. Grants are defined in [Settings and Grants](#editing-settings-and-grants).
 - **Output fields** write the Step's `output`, a JSON Schema, for you. Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values. **Add field** adds a required text field to be renamed.
   - Anything else in the schema, such as a `description` or what a list holds, is kept as written. Changing a choice to another type removes its values (`enum`). A schema of a type not listed shows as **Other**.
-  - A name is written as you type it. The Step's `fails_on` and `ask` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit. While what is in the box can't be the name (empty, another field's, or only digits), the file keeps the name the field had, and the box says so.
-  - Removing a field leaves `fails_on` and `ask` as they are, so untick what named it.
+  - A name is written as you type it. The Step's `fails_on`, `ask` and `track` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit. While what is in the box can't be the name (empty, another field's, or only digits), the file keeps the name the field had, and the box says so.
+  - Removing a field leaves `fails_on`, `ask` and `track` as they are, so untick what named it.
 - **Limits** are minutes, cost in USD and turns. Text that is not a number is not written.
 - **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step. For a field of another type you write the values.
 - **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
 - A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
+
+#### A Step's track
+
+Agent steps and Model steps have a **Track** section for their [`track:`](spec.md#tracks-adr-0026), which says which Track the Task is put on from the Step's output.
+
+- **Add track** writes an empty `track:` with `when`, `value` and `reason`, so the file is invalid until they are filled in, and the check shows its errors at the section. **Remove track** removes the whole key.
+- **Track when** ticks, like **Fails on**, the values of each output field that put the Task on the Track; only required choice fields are listed, with their values to tick, as the check accepts no other; a field the file names that does not qualify is still shown, to untick.
+- **Value field**, **Reason field** and **Overlaps field** each pick one output field. They list every output field, not only those that qualify: the value is a required choice of Track names, the reason a required text field and overlaps a required list of whole numbers, and the check says at the picker when the one chosen is not. **None** for overlaps removes the key, which is optional.
+- Renaming an output field renames it in `track:` too. Removing one leaves `track:` as it is, and the check then reports at the section.
 
 #### A Condition's value and cases
 
