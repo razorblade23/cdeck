@@ -4,6 +4,7 @@ import {
   useBackends,
   useEditBackend,
   useRemoveBackend,
+  useSetActivityBackend,
   useSetLocalCap,
   type Backend,
 } from './api'
@@ -44,6 +45,10 @@ export function Backends() {
             <button onClick={() => setAdding(true)}>Add a Backend</button>
           )}
           <LocalCap cap={backends.data.local_cap} />
+          <ActivityLines
+            chosen={backends.data.activity_backend ?? null}
+            names={backends.data.backends.map((b) => b.name)}
+          />
         </>
       )}
     </section>
@@ -172,6 +177,40 @@ function LocalCap({ cap }: { cap: number }) {
           }}
         />
       </label>
+      {set.error && <span role="alert"> Could not save it: {set.error.message}</span>}
+    </p>
+  )
+}
+
+/**
+ * Activity lines: a one-line summary of what a running Agent step is doing, made by the Backend
+ * chosen here, which stays Off until one is. It is saved at once.
+ */
+function ActivityLines({ chosen, names }: { chosen: string | null; names: string[] }) {
+  const set = useSetActivityBackend()
+  const value = set.isPending && set.variables !== undefined ? set.variables : chosen
+  return (
+    <p>
+      <label>
+        Activity lines{' '}
+        <select
+          value={value ?? ''}
+          onChange={(e) => set.mutate(e.target.value === '' ? null : e.target.value)}
+        >
+          <option value="">Off</option>
+          {names.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="muted">
+        {' '}
+        A one-line summary of what a running Agent step is doing, shown on the Run page and the
+        Desk. It is made by this Backend, at most once a minute for each step, and never on
+        Claude. What the Agent says and does goes to this Backend.
+      </span>
       {set.error && <span role="alert"> Could not save it: {set.error.message}</span>}
     </p>
   )

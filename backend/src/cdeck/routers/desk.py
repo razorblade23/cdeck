@@ -13,7 +13,7 @@ from cdeck.board import sessions
 from cdeck.board.models import Project, Task, Track
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
-from cdeck.workflows import cancelling
+from cdeck.workflows import activity, cancelling
 from cdeck.workflows.models import Run, Step, WaitingFor
 from cdeck.workflows.runs import TRACK_GATE_KEY, asking_attempt, reached_file_changing_step
 
@@ -75,6 +75,9 @@ class InProgressRun(RunItem):
     # Of a Queued Run, what it waits for, and for a Plan limit when that resets.
     queued_for: WaitingFor | None
     queued_reset: str | None
+    # The Activity line of the Run's running Agent step (ADR-0034) and when it was made (UTC).
+    activity_line: str | None = None
+    activity_at: str | None = None
 
 
 class ToReviewRun(RunItem):
@@ -196,8 +199,11 @@ def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProg
             continue
         steps = _steps(db, run)
         queued_for, queued_reset = _queued_for(run, steps)
+        line, line_at = activity.running_line(db, run.id)
         items.append(
             InProgressRun(
+                activity_line=line,
+                activity_at=line_at,
                 **_run_fields(run, task, project, steps),
                 children=_children(db, run),
                 queued_for=queued_for,

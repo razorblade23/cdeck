@@ -339,6 +339,29 @@ export const steeringProblem = (text: string) => {
   return null
 }
 
+/** An Activity line: its text, and its age for the hover. There is no timestamp on the page. */
+export type ActivityLine = { line: string; age: string }
+
+/**
+ * The Activity line of a running Agent step's Attempt, or null where there is none to show: none
+ * made yet, the setting Off (the server sends none) or the Attempt not running. `age` reads
+ * "updated 2 min 3 s ago" and is for the hover.
+ */
+export function activityLine(
+  attempt: { state: string; activity_line?: string | null; activity_at?: string | null } | undefined,
+  now: number,
+): ActivityLine | null {
+  if (!attempt || attempt.state !== 'running' || !attempt.activity_line) return null
+  return { line: attempt.activity_line, age: activityAge(attempt.activity_at, now) }
+}
+
+/** How old an Activity line is, as a sentence for a `title`. */
+export function activityAge(at: string | null | undefined, now: number): string {
+  if (!at) return 'Activity line'
+  const time = Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(at) ? at : `${at}Z`)
+  return `Updated ${formatDuration(Math.max(0, Math.floor((now - time) / 1000) * 1000))} ago`
+}
+
 const localTime = (utc: string) => new Date(utc).toLocaleTimeString()
 
 /**

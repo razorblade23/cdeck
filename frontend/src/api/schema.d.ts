@@ -1325,6 +1325,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backends/activity-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Activity Backend
+         * @description Make Activity lines on a Backend, or turn them Off with null.
+         */
+        put: operations["set_activity_backend_api_backends_activity_lines_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backends/{name}": {
         parameters: {
             query?: never;
@@ -1350,6 +1370,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActivityBackendSet */
+        ActivityBackendSet: {
+            /**
+             * Backend
+             * @description A Backend's name, or null for Off
+             */
+            backend: string | null;
+        };
         /** AgentModelsRead */
         AgentModelsRead: {
             /** Key */
@@ -1514,6 +1542,10 @@ export interface components {
             can_steer: boolean;
             /** Steering */
             steering?: string | null;
+            /** Activity Line */
+            activity_line?: string | null;
+            /** Activity At */
+            activity_at?: string | null;
         };
         /** BackendRead */
         BackendRead: {
@@ -1546,6 +1578,8 @@ export interface components {
             backends: components["schemas"]["BackendRead"][];
             /** Local Cap */
             local_cap: number;
+            /** Activity Backend */
+            activity_backend?: string | null;
         };
         /** BoardRead */
         BoardRead: {
@@ -1802,6 +1836,10 @@ export interface components {
             queued_for: ("stopping" | "cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Activity Line */
+            activity_line?: string | null;
+            /** Activity At */
+            activity_at?: string | null;
         };
         /**
          * IssueChangeRead
@@ -5345,6 +5383,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LocalCapSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_activity_backend_api_backends_activity_lines_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityBackendSet"];
             };
         };
         responses: {

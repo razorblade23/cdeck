@@ -74,6 +74,7 @@ test('a Run row names its Task, Project, state, Track and Step, and opens its Ru
     details: ['small Track', 'Step plan'],
     opens: { to: 'run', runId: 7 },
     children: [],
+    activity: null,
   })
 })
 
@@ -185,6 +186,7 @@ test('an In progress row names its Task, Project, state, Track and Step and open
     details: ['small Track', 'Step build'],
     opens: { to: 'run', runId: 3 },
     children: [],
+    activity: null,
   })
 })
 
@@ -250,4 +252,32 @@ test('a row is toned by its state: what needs you apart from what works or waits
   assert.equal(deskRows([session(1)])[0].tone, 'gate')
   assert.equal(inProgressRows([progress(1, { state: 'queued' })])[0].tone, 'quiet')
   assert.equal(toReviewRows([review(1)])[0].tone, 'done')
+})
+
+const NOW = Date.parse('2026-12-12T12:10:00Z')
+
+test('an In progress row shows its Activity line, with its age for the hover and no timestamp', () => {
+  const [row] = inProgressRows(
+    [progress(1, { activity_line: 'running tests on the marker helper', activity_at: '2026-12-12T12:07:00' })],
+    NOW,
+  )
+  assert.deepEqual(row.activity, {
+    line: 'running tests on the marker helper',
+    age: 'Updated 3 min ago',
+  })
+  assert.ok(!row.details.some((d) => d.includes('12:07')))
+})
+
+test('an In progress row has no Activity line where there is none or the setting is Off', () => {
+  const [none, off] = inProgressRows(
+    [progress(1), progress(2, { activity_line: null, activity_at: null })],
+    NOW,
+  )
+  assert.equal(none.activity, null)
+  assert.equal(off.activity, null)
+})
+
+test('only In progress rows carry an Activity line', () => {
+  assert.equal(deskRows([run(1, { state: 'failed' })])[0].activity, null)
+  assert.equal(toReviewRows([review(1)])[0].activity, null)
 })

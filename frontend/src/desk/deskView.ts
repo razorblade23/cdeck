@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import { queuedShort, runListLabel } from '../workflows/runView.ts'
+import { activityLine, queuedShort, runListLabel, type ActivityLine } from '../workflows/runView.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
 export type NeedsYouRun = components['schemas']['NeedsYouRun']
@@ -90,6 +90,8 @@ export type DeskRow = {
   opens: { to: 'run'; runId: number } | { to: 'terminal'; taskId: number }
   /** The Child Runs of a Parent Run's row. */
   children: ChildRow[]
+  /** Of an In progress Run: what its running Agent step is doing; else null. */
+  activity: ActivityLine | null
 }
 
 /** The sections of the Desk, which scope the keys of their rows. */
@@ -126,7 +128,11 @@ function runDetails(item: {
 }
 
 /** A row of a Run item of any section, with the details it is given. */
-function runRow(section: Section, item: NeedsYouRun | InProgressRun | ToReviewRun, details: string[]) {
+function runRow(
+  section: Section,
+  item: NeedsYouRun | InProgressRun | ToReviewRun,
+  details: string[],
+): DeskRow {
   const key = rowKey(section, item.run_id)
   return {
     key,
@@ -138,6 +144,7 @@ function runRow(section: Section, item: NeedsYouRun | InProgressRun | ToReviewRu
     details,
     opens: { to: 'run', runId: item.run_id } as const,
     children: childRows(key, item.children),
+    activity: null,
   }
 }
 
@@ -154,6 +161,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
         details: [],
         opens: { to: 'terminal', taskId: item.task_id },
         children: [],
+        activity: null,
       }
     }
     const details = runDetails(item)
@@ -165,13 +173,23 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
   })
 }
 
-/** Rows of In progress: a Queued one says what it waits for. */
-export function inProgressRows(items: InProgressRun[]): DeskRow[] {
+/**
+ * Rows of In progress: a Queued one says what it waits for, and one whose Agent step has an
+ * Activity line shows it.
+ */
+export function inProgressRows(items: InProgressRun[], now: number = Date.now()): DeskRow[] {
   return items.map((item) => {
     const details = runDetails(item)
     const why = item.state === 'queued' ? queuedShort(item.queued_for) : null
     if (why) details.push(why)
-    return runRow('in-progress', item, details)
+    const row = runRow('in-progress', item, details)
+    const line = activityLine(
+      item.activity_line
+        ? { state: 'running', activity_line: item.activity_line, activity_at: item.activity_at }
+        : undefined,
+      now,
+    )
+    return { ...row, activity: line }
   })
 }
 

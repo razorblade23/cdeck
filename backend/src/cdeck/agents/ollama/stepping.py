@@ -94,7 +94,7 @@ def ask(call: dict[str, Any]) -> dict[str, Any]:
     if call.get("schema"):
         body["format"] = call["schema"]
     try:
-        status, text = _post(call["address"], "/api/chat", body)
+        status, text = _post(call["address"], "/api/chat", body, call.get("answer_seconds"))
     except (OSError, http.client.HTTPException, ValueError) as error:
         return _error("backend_not_answering", f"{call['address']} did not answer: {error}")
     if status != 200:
@@ -124,9 +124,12 @@ def _milliseconds(nanoseconds: Any) -> int | None:
     return int(nanoseconds // 1_000_000) if isinstance(nanoseconds, int | float) else None
 
 
-def _post(address: str, path: str, body: dict[str, Any]) -> tuple[int, str]:
+def _post(
+    address: str, path: str, body: dict[str, Any], answer_seconds: float | None = None
+) -> tuple[int, str]:
     """POST the JSON, with a short wait to connect and none for the answer: a small model on a
-    CPU takes minutes, and the supervisor holds the time limit.
+    CPU takes minutes, and the supervisor holds the time limit. An Activity line (ADR-0034) has
+    no supervisor, so it gives `answer_seconds`, which it waits for each part of the answer.
     """
     url = urllib.parse.urlsplit(address)
     if url.scheme not in ("http", "https") or not url.hostname:
@@ -135,7 +138,7 @@ def _post(address: str, path: str, body: dict[str, Any]) -> tuple[int, str]:
     connection = kind(url.hostname, url.port, timeout=CONNECT_SECONDS)
     try:
         connection.connect()
-        connection.sock.settimeout(None)
+        connection.sock.settimeout(answer_seconds)
         connection.request(
             "POST",
             url.path.rstrip("/") + path,

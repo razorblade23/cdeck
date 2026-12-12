@@ -1,9 +1,11 @@
 import {
+  activityLine,
   formatDuration,
   reachedSteps,
   runStateLabel,
   stepsNotReached,
   type OutlineRow,
+  type ActivityLine,
   type OutlineSource,
 } from './runView.ts'
 
@@ -17,7 +19,12 @@ type ChildSource = {
 }
 
 type TimelineSource = {
-  steps: { key: string; type: string; state: string }[]
+  steps: {
+    key: string
+    type: string
+    state: string
+    attempts?: { state: string; activity_line?: string | null; activity_at?: string | null }[]
+  }[]
   outline: OutlineSource[]
   children: ChildSource[]
 }
@@ -37,6 +44,8 @@ export type TimelineRow = {
   state: string
   /** The running Step is open, with its live activity and the Steering composer. */
   expanded: boolean
+  /** Of the running Agent step: what it is doing, shown above its live log; else null. */
+  activity: ActivityLine | null
   children: ChildLine[]
 }
 
@@ -78,6 +87,10 @@ export function runTimeline(
       type: step.type,
       state: step.state,
       expanded: step.state === 'running',
+      activity:
+        step.state === 'running' && step.type === 'agent'
+          ? activityLine(step.attempts?.find((a) => a.state === 'running'), now)
+          : null,
       children: step.key === delegate ? children : [],
     })),
     unreached: showUnreached ? unreached : [],

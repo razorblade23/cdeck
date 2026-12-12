@@ -122,6 +122,11 @@ function DeskSection({
                   }
                   row={row}
                 />
+                {row.activity && (
+                  <span className="desk-activity" title={row.activity.age}>
+                    {row.activity.line}
+                  </span>
+                )}
               </RowButton>
               {row.children.length > 0 && (
                 <ul className="desk-rows desk-children" aria-label={`Child Runs of ${row.taskTitle}`}>

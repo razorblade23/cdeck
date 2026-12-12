@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlmodel import Session, col, select
 
 from cdeck.agents.registry import CLAUDE_CODE, Agent
-from cdeck.board import default_agent, default_model, sessions, track_workflow
+from cdeck.board import backends, default_agent, default_model, sessions, track_workflow
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
@@ -28,7 +28,7 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
-from cdeck.workflows import approval, files, records
+from cdeck.workflows import activity, approval, files, records
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
     answer_effects,
@@ -133,6 +133,10 @@ class AttemptRead(BaseModel):
     # latest one, `pending`, `delivered` or `not_delivered`, None where it has had none.
     can_steer: bool = False
     steering: str | None = None
+    # The latest Activity line of a running Agent step (ADR-0034) and when it was made (UTC);
+    # None for an Attempt that has ended, while Activity lines are Off, and before the first.
+    activity_line: str | None = None
+    activity_at: str | None = None
 
 
 class RefChangeRead(BaseModel):
@@ -358,8 +362,9 @@ class EventsRead(BaseModel):
     events: list[dict[str, Any]]
 
 
-def _read_attempt(run: Run, step: Step, attempt: Attempt) -> AttemptRead:
-    read = AttemptRead(**attempt.model_dump())
+def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> AttemptRead:
+    read = AttemptRead(**{**attempt.model_dump(), "activity_line": None, "activity_at": None})
+    read.activity_line, read.activity_at = activity.shown(attempt, activity_on)
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)
     if attempt.state == "running" and attempt.token_limit is not None:
@@ -377,6 +382,7 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt) -> AttemptRead:
 def read_run(db: Session, run: Run) -> RunRead:
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     reads = []
+    activity_on = backends.get_activity_backend(db) is not None
     for step in steps:
         attempts = db.exec(
             select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
@@ -384,7 +390,7 @@ def read_run(db: Session, run: Run) -> RunRead:
         reads.append(
             StepRead(
                 **step.model_dump(),
-                attempts=[_read_attempt(run, step, a) for a in attempts],
+                attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
             )
         )
     gate = None

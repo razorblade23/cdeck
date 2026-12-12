@@ -128,7 +128,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0042"]
+    assert _version(engine) == ["0043"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -464,4 +464,18 @@ def test_the_run_model_agent_migration_makes_an_existing_model_claude_codes(
 
     _migrate(engine, "0041", down=True)
     assert "model_agent" not in _columns(engine, "run")
+    engine.dispose()
+
+
+def test_the_activity_line_migration_adds_and_drops_the_attempt_columns(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0042")
+    assert "activity_line" not in _columns(engine, "attempt")
+
+    _migrate(engine, "0043")
+    assert {"activity_line", "activity_at"} <= set(_columns(engine, "attempt"))
+
+    _migrate(engine, "0042", down=True)
+    assert "activity_line" not in _columns(engine, "attempt")
+    assert "activity_at" not in _columns(engine, "attempt")
     engine.dispose()

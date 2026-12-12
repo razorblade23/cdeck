@@ -7,6 +7,7 @@ an error, or, while `hang` is set, nothing until the test calls `release()`.
 
 import json
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -16,6 +17,9 @@ class StandInOllama:
         self.calls: list[dict[str, Any]] = []
         self.paths: list[str] = []
         self.content: str = "{}"
+        # Says the content for a request body, in place of `content`, where one stand-in has to
+        # answer calls that want different outputs.
+        self.respond: Callable[[dict[str, Any]], str] | None = None
         self.status = 200
         self.text: str | None = None  # a body of its own, sent as it is
         self.hang = False
@@ -37,7 +41,14 @@ class StandInOllama:
                     body = json.dumps(
                         {
                             "model": stand_in.calls[-1].get("model"),
-                            "message": {"role": "assistant", "content": stand_in.content},
+                            "message": {
+                                "role": "assistant",
+                                "content": (
+                                    stand_in.respond(stand_in.calls[-1])
+                                    if stand_in.respond
+                                    else stand_in.content
+                                ),
+                            },
                             "done": True,
                             "done_reason": "stop",
                             "prompt_eval_count": 120,
