@@ -35,7 +35,7 @@ def list_agents(request: Request, session: SessionDep) -> AgentsRead:
                 display_name=agent.display_name,
                 newline_keys=list(agent.newline_keys),
                 skill_prefix=agent.skill_prefix,
-                installed=agent.installed,
+                installed=agent.is_installed(),
             )
             for agent in request.app.state.agents.values()
         ],

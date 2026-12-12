@@ -285,3 +285,34 @@ def test_codex_is_registered_with_a_launcher_and_the_newline_key_of_its_composer
     assert agent.newline_keys == ("C-j",)
     assert agent.skill_prefix == "$"
     assert agent.launcher is not None
+
+
+def test_a_default_agent_that_is_no_longer_installed_gives_way_to_claude_code(
+    client: TestClient, session_host: FakeSessionHost, task: dict
+) -> None:
+    agents = client.app.state.agents
+    assert set_default_agent(client, CODEX).status_code == 204
+    agents[CODEX] = replace(agents[CODEX], installed=False)
+
+    assert client.get("/api/agents").json()["default"] == CLAUDE_CODE
+    assert started(client, task["id"])["agent"] == CLAUDE_CODE  # Start is not blocked
+
+    agents[CODEX] = replace(agents[CODEX], installed=True)
+    assert client.get("/api/agents").json()["default"] == CODEX  # it was kept
+
+
+def test_whether_codex_is_installed_is_found_when_asked_and_kept_a_while(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    fake_codex(tmp_path, login_exit=0)
+    clock = [1000.0]
+    monkeypatch.setattr("cdeck.agents.registry.time.monotonic", lambda: clock[0])
+    agent = codex_agent(Settings())  # creating it asks nothing
+    fake_codex(tmp_path, login_exit=1)
+
+    assert agent.is_installed() is False  # logged out before it was first asked
+    fake_codex(tmp_path, login_exit=0)
+    assert agent.is_installed() is False  # kept
+    clock[0] += 60
+    assert agent.is_installed() is True  # noticed without a restart

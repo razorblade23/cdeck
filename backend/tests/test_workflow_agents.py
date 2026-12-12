@@ -128,8 +128,7 @@ def test_codex_may_be_granted_domains_web_tools_and_skills(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
     grants = (
-        "grants:\n  net: {domains: [example.com], web_tools: true, command_minutes: 5,"
-        " read: ['~/.codex/skills']}\n"
+        "grants:\n  net: {domains: [example.com], web_tools: true, read: ['~/.codex/skills']}\n"
     )
     text = HEAD + grants + "steps:\n" + step("codex", grants="net")
 
@@ -275,3 +274,27 @@ def test_the_app_starts_on_a_migrated_database(tmp_path: Path) -> None:
     url = f"sqlite:///{tmp_path / 'cdeck.db'}"
     with TestClient(create_app(Settings(database_url=url), session_host=FakeSessionHost())) as c:
         assert c.get("/api/projects").status_code == 200
+
+
+def test_codex_refuses_the_command_minutes_grant_instead_of_ignoring_it(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    text = (
+        HEAD
+        + "grants:\n  slow: {command_minutes: 20}\n"
+        + "steps:\n"
+        + step("codex", grants="slow")
+    )
+
+    reason = reason_of(client, tmp_path, workflows, text)
+
+    assert reason is not None
+    assert "command_minutes" in reason and "Codex" in reason
+
+
+def test_claude_code_takes_the_command_minutes_grant(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    text = HEAD + "grants:\n  slow: {command_minutes: 20}\n" + "steps:\n" + step(grants="slow")
+
+    assert reason_of(client, tmp_path, workflows, text) is None

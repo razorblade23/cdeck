@@ -5,6 +5,9 @@ ADR is left out, and code that needs it fails with `AgentLacks`.
 """
 
 import shutil
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
@@ -24,6 +27,26 @@ from cdeck.config import Settings
 
 CLAUDE_CODE = "claude-code"
 CODEX = "codex"
+# How long what was found of whether an Agent is installed is kept, so that a logout or an
+# uninstall is noticed without a restart and a look at the Agents does not run a program each time.
+INSTALLED_CACHE_SECONDS = 45.0
+
+
+def cached(
+    check: Callable[[], bool], seconds: float = INSTALLED_CACHE_SECONDS
+) -> Callable[[], bool]:
+    """`check`, asked at most once in `seconds`: until then, what it said last."""
+    lock = threading.Lock()
+    found: list[tuple[float, bool]] = []
+
+    def cached_check() -> bool:
+        with lock:
+            now = time.monotonic()
+            if not found or now - found[0][0] >= seconds:
+                found[:] = [(now, check())]
+            return found[0][1]
+
+    return cached_check
 
 
 class AgentLacks(RuleViolation):
@@ -41,11 +64,15 @@ class Agent:
     display_name: str  # what messages call it
     newline_keys: tuple[str, ...]  # the tmux keys that type a newline into its prompt
     skill_prefix: str  # what a skill's name follows when invoked, such as `/`
-    installed: bool  # whether it can be launched now
+    # Whether it can be launched now: a fixed answer, or a check made when it is asked.
+    installed: bool | Callable[[], bool]
     launcher: Launcher | None = None
     skill_lister: SkillLister | None = None
     condenser: Condenser | None = None
     step_adapter: StepAdapter | None = None
+
+    def is_installed(self) -> bool:
+        return self.installed() if callable(self.installed) else self.installed
 
     def require_launcher(self) -> Launcher:
         if self.launcher is None:
@@ -75,7 +102,7 @@ def claude_code_agent(settings: Settings, **adapters: object) -> Agent:
         display_name=ClaudeCodeLauncher.display_name,
         newline_keys=("Escape", "Enter"),
         skill_prefix="/",
-        installed=shutil.which("claude") is not None,
+        installed=lambda: shutil.which("claude") is not None,  # its login is not checked
         launcher=ClaudeCodeLauncher(claude_args=settings.claude_args),
         skill_lister=ClaudeCodeSkillLister(),
         condenser=ClaudeCodeCondenser(),
@@ -93,7 +120,7 @@ def codex_agent(settings: Settings, **adapters: object) -> Agent:
         display_name=CodexLauncher.display_name,
         newline_keys=("C-j",),  # tmux's `S-Enter` submits the prompt instead
         skill_prefix="$",
-        installed=codex_is_ready(),
+        installed=cached(codex_is_ready),
         launcher=CodexLauncher(codex_args=settings.codex_args),
         condenser=CodexCondenser(),
         skill_lister=CodexSkillLister(),

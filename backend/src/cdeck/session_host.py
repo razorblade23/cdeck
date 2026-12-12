@@ -416,7 +416,11 @@ class TmuxSessionHost:
     ) -> None:
         # tmux and exec report none of these, or not plainly, so they are checked here.
         check_working_dir(working_dir)
-        launcher = self._launchers.get(agent, self._launcher) if agent else self._launcher
+        launcher = self._launcher
+        if agent:
+            if agent not in self._launchers:
+                raise SessionHostError(f"There is no launcher for the Agent {agent!r}.")
+            launcher = self._launchers[agent]
         destination = ExchangeDestination(
             self._exchanges.directory, uuid4().hex, task_id, time.time()
         )

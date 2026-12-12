@@ -36,12 +36,24 @@ PROFILE = "cdeck"
 READABLE_IN_CODEX_HOME = ("skills", "plugins/cache")
 CODEX_HOME = "~/.codex"
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
-# A proxy that can't start fails the step: it never runs with the network open instead.
-SANDBOX_MESSAGE = re.compile(r"sandbox|bwrap|network[ _-]?proxy|proxy.{0,40}(start|bind)", re.I)
+# What an error says when the sandbox, or the proxy that lets it reach some domains, could not
+# start: `bwrap` (its program), the sandbox named as what failed or is unavailable, a failure to
+# start it, or a proxy that can't start. A proxy that can't start fails the step: it never runs
+# with the network open instead. A sandbox mentioned in passing, as of a command that failed in
+# it, is not a sandbox that could not start.
+_FAILED = r"(fail(ed|ure)?|error|unavailable|not available|could not|couldn't|cannot|can't|unable)"
+SANDBOX_MESSAGE = re.compile(
+    r"\bbwrap\b"
+    rf"|\bsandbox( (setup|initiali[sz]ation|startup|creation))?( is)? {_FAILED}"
+    r"|(fail(ed)?|unable|could not|couldn't|cannot|can't) (to )?"
+    r"(start|create|set up|initiali[sz]e|enter|spawn|launch) (the |a |its )?(\w+ )?sandbox"
+    r"|network[ _-]?proxy|proxy.{0,40}(start|bind)",
+    re.I,
+)
 DENIED_PATCH = re.compile(r"patch rejected:[^\"\\\n]*", re.IGNORECASE)
 
 
-# What an error Codex prints says when the Plan's usage limit is reached.
+# What an error Codex prints says when the Plan limit is reached, in Codex's own words.
 USAGE_LIMIT_MESSAGE = re.compile(r"usage limit", re.IGNORECASE)
 
 
@@ -60,12 +72,16 @@ class CodexStepAdapter:
         `$CODEX_HOME` where it is set elsewhere.
         """
         places = [CODEX_HOME]
-        if os.path.isabs(moved := os.environ.get("CODEX_HOME", "")) and moved != CODEX_HOME:
+        moved = os.environ.get("CODEX_HOME", "")
+        if os.path.isabs(moved) and os.path.normpath(moved) != os.path.expanduser(CODEX_HOME):
             places.append(moved)
         return {place: READABLE_IN_CODEX_HOME for place in places}
 
     # Codex makes its own id and can't be given one: it comes in the stream, after launch.
     gives_conversation_id = False
+    # Its models are not Claude's: only a step's own `model:` is given to it, never the choice
+    # made at Dispatch or the Default model.
+    offers_models = False
     # Codex treats an unknown `$name` as text, so the skill is checked against its list first.
     checks_skill_before_launch = True
 
@@ -631,9 +647,9 @@ def judge(
 def _plan_limit_stop(thread_id: str, error: str | None) -> tuple[bool, str | None]:
     """Whether a Plan limit stopped a step whose turn did not complete, and when it resets if the
     conversation's last reading says. It did if that reading says a limit was reached, or an
-    error the step printed names a usage limit. What the Agent merely says about a limit is not an
-    error and is never looked at. The shapes are from the prototype, and the first real hit
-    confirms them (ADR-0017).
+    error the step printed names a Plan limit (Codex says "usage limit"). What the Agent merely
+    says about a limit is not an error and is never looked at. The shapes are from the prototype,
+    and the first real hit confirms them (ADR-0017).
     """
     path = _conversation_file(thread_id) if thread_id else None
     reading = _from_tail(path, _reached_of) if path else None

@@ -153,6 +153,10 @@ _Avoid_: Template, preset
 The global setting, chosen on the Settings page, that the model picker's "Default" choice resolves to. When it is unset, the Agent's own model is used, as Claude Code's own setting or last model used.
 _Avoid_: Global model, fallback model
 
+**Default Agent**:
+The global setting, chosen on the Settings page, of the Agent that Start opens a Session with when none is chosen there. Claude Code until another is set. When the one set is not installed (or, for Codex, not logged in), Claude Code is the Default Agent meanwhile, so that Start is never blocked; the setting is kept.
+_Avoid_: Default provider, preferred Agent
+
 **Resume**:
 To open a Session that continues a conversation of the Task, its last one or that of an ended Run's Agent step, moving the Task into Now.
 _Avoid_: Restart, reopen

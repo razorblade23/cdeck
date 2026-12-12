@@ -1060,3 +1060,36 @@ def test_a_step_under_its_token_limit_is_left_alone(codex: Path, tmp_path: Path)
 
     assert outcome["result"] == "succeeded"
     assert outcome["facts"]["tokens_used"] == 700
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "Error: sandbox failed to start",
+        "the sandbox is not available on this machine",
+        "failed to create the sandbox: permission denied",
+        "Error: sandbox setup failed",
+    ],
+)
+def test_a_sandbox_that_could_not_start_is_named_in_the_words_of_the_failure(
+    codex: Path, stderr: str
+) -> None:
+    outcome = judged(exit_code=1, stderr=stderr)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "sandbox_unavailable")
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "Error: the build failed; the tests passed in the sandbox but npm was not found",
+        "Error: writing to /etc was refused by the sandbox, so the step could not finish",
+        "Error: model overloaded (a sandbox was not involved)",
+    ],
+)
+def test_a_failure_that_mentions_the_sandbox_in_passing_stays_an_ordinary_failure(
+    codex: Path, stderr: str
+) -> None:
+    outcome = judged(exit_code=1, stderr=stderr)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")

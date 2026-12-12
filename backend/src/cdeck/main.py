@@ -235,12 +235,13 @@ def create_app(
     has reason to change.
     """
     settings = settings or get_settings()
+    stopping = Event()  # set once the app is to stop
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         run_migrations(app.state.engine)
         app.state.changes = Changes()
-        app.state.stopping = Event()  # set once the app is to stop
+        app.state.stopping.clear()
         with (
             closed_on_shutdown(app.state.changes, app.state.stopping),
             sync_timer(app, settings),
@@ -252,6 +253,7 @@ def create_app(
             yield
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
+    app.state.stopping = stopping
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.agents = (
@@ -293,6 +295,7 @@ def create_app(
         agent_step_limit=settings.agent_step_limit,
         agent_adapters=step_adapters,
         skill_listers={k: a.skill_lister for k, a in app.state.agents.items() if a.skill_lister},
+        stopping=stopping,
         plan_hold_percent=settings.plan_hold_percent,
         read_paths=app.state.read_paths,
         sync=lambda project_id: sync.sync_in_background(

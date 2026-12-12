@@ -8,15 +8,15 @@ import signal
 import tempfile
 from threading import Event
 
-from cdeck.agents.claude_code.condensing import (
+from cdeck.agents.calls import (
     INTERRUPTED_STATUSES,
-    MATERIAL_CHARACTERS,
     MAX_ERROR_CHARACTERS,
     NOTE_LINE_CHARACTERS,
     TIMEOUT_SECONDS,
+    material,
+    run_call,
     short_note,
 )
-from cdeck.agents.claude_code.program import run_claude
 from cdeck.exchange_files import Exchange, resolve_directory
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
 
@@ -81,9 +81,9 @@ class CodexCondenser:
                     *("-o", answer),
                 ]
                 # On standard input, as other users can read the arguments of a program.
-                result = run_claude(
+                result = run_call(
                     command,
-                    f"{INSTRUCTIONS}\n\n{_material(exchange)}",
+                    f"{INSTRUCTIONS}\n\n{material(exchange)}",
                     self._directory,
                     self._timeout_seconds,
                     stop or Event(),
@@ -114,10 +114,3 @@ def _read(path: str) -> str:
             return file.read()
     except FileNotFoundError:
         return ""
-
-
-def _material(exchange: Exchange) -> str:
-    """What `codex exec` is given of the exchange to condense."""
-    prompt = exchange.prompt[:MATERIAL_CHARACTERS]
-    reply = exchange.reply[-MATERIAL_CHARACTERS:]
-    return f"<prompt>\n{prompt}\n</prompt>\n<reply>\n{reply}\n</reply>\n"

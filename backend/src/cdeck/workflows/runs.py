@@ -397,6 +397,7 @@ class Runs:
         local_adapter: LocalModelStepAdapter | None = None,
         agent_adapters: Mapping[str, StepAdapter] | None = None,
         skill_listers: Mapping[str, SkillLister] | None = None,
+        stopping: threading.Event | None = None,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
@@ -417,6 +418,7 @@ class Runs:
             **(agent_adapters or {}),
         }
         self._skill_listers = dict(skill_listers or {})
+        self._stopping = stopping or threading.Event()
         self._local_adapter = local_adapter or LocalModelStepAdapter()
         self._git = git
         self._changed = changed
@@ -1473,7 +1475,10 @@ class Runs:
         except RuleViolation as error:  # the Task's Worktree can't be used
             self._fail_step(run, step, "worktree_failed", error.message)
             return
-        if (problem := self._unknown_skill(agent, request)) is not None:
+        problem = self._unknown_skill(db, run, step, agent, request)
+        if run.state != "running" or step.state != "running":
+            return  # something else ended the step while the skills were listed
+        if problem is not None:
             self._fail_step(run, step, "unknown_skill", problem)
             return
         if local_steps.awaits_fallback(step):
@@ -1841,25 +1846,38 @@ class Runs:
                 **step.get("limits", {}),
             },
             # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
-            "model": backend.model if backend else self._model(db, run, step),
+            "model": backend.model if backend else self._model(db, run, step, adapter),
             "backend": asdict(backend) if backend else None,
             "no_tools": step["type"] == "model",
         }
 
-    def _unknown_skill(self, agent: str, request: dict[str, Any]) -> str | None:
+    def _unknown_skill(
+        self, db: Session, run: Run, step: Step, agent: str, request: dict[str, Any]
+    ) -> str | None:
         """Why the step's skill is not one the Agent lists in the step's directory, for an Agent
         whose adapter has it checked before launch; None if it is, or needs no check. A listing
         that can't be had checks nothing: the step is then launched, and fails by what it meets.
+
+        The listing takes a while, so no transaction is open for it: what was done so far is
+        committed, and other changes are locked out again after it, the Run and the Step read
+        afresh: the caller looks whether the step is still the one to launch.
         """
         skill = request.get("skill")
         lister = self._skill_listers.get(agent)
         if not skill or lister is None or not self._adapters[agent].checks_skill_before_launch:
             return None
+        db.commit()
         try:
-            names = [found.name for found in lister.list_skills(request["directory"])]
+            names = [
+                found.name for found in lister.list_skills(request["directory"], self._stopping)
+            ]
         except SessionHostError:
-            return None
-        if skill_is_known(skill, names):
+            names = None
+        finally:
+            lock_out_other_changes(db)
+            db.refresh(run)
+            db.refresh(step)
+        if names is None or skill_is_known(skill, names):
             return None
         return f"There is no skill {skill!r}."
 
@@ -1877,10 +1895,13 @@ class Runs:
         return found
 
     @staticmethod
-    def _model(db: Session, run: Run, step: dict[str, Any]) -> str | None:
-        """The model an Agent step runs with: the one chosen for the Run at Dispatch, else the
-        step's own `model:`, else the Default model, else None, which leaves it to the Agent.
+    def _model(db: Session, run: Run, step: dict[str, Any], adapter: StepAdapter) -> str | None:
+        """The model an Agent step runs with. For an Agent that offers models: the one chosen for
+        the Run at Dispatch, else the step's own `model:`, else the Default model. For another,
+        only the step's own `model:`. Else None, which leaves it to the Agent.
         """
+        if not adapter.offers_models:
+            return step.get("model")
         chosen = run.model if run.model is not None else step.get("model")
         return default_model.resolve(db, chosen)
 

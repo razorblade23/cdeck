@@ -7,7 +7,8 @@ export type SessionUsage = Pick<LiveSession, 'task_id' | 'usage'> & {
   agent?: string
 }
 
-export type Figure = { label: string; percentage: number }
+/** A figure to show; a plan limit has the time it resets, an ISO timestamp. */
+export type Figure = { label: string; percentage: number; resetsAt?: string }
 
 const LIMITS = [
   { key: 'five_hour', label: '5h' },
@@ -44,10 +45,11 @@ export function usageFigures(
   }))
   const shown = limits.filter(({ found }) => found.length > 0)
   for (const { agent, found } of shown) {
-    for (const { label, percentage } of found) {
+    for (const { label, percentage, resetsAt } of found) {
       figures.push({
         label: shown.length > 1 ? `${agentName(agent)} ${label}` : label,
         percentage,
+        resetsAt,
       })
     }
   }
@@ -63,7 +65,9 @@ function limitsOf(sessions: SessionUsage[], agent: string, now: number): Figure[
       .flatMap((s) => s.usage?.[key] ?? [])
       .filter((limit) => Date.parse(limit.resets_at) > now)
       .sort((a, b) => Date.parse(b.reported_at) - Date.parse(a.reported_at))
-    if (latest) found.push({ label, percentage: latest.used_percentage })
+    if (latest) {
+      found.push({ label, percentage: latest.used_percentage, resetsAt: latest.resets_at })
+    }
   }
   return found
 }
@@ -75,4 +79,22 @@ export function usageModel(
 ): string | undefined {
   if (taskId === undefined) return undefined
   return sessions.find((s) => s.task_id === taskId)?.usage?.model || undefined
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/**
+ * When a limit resets, in the viewer's time and compact: the time of day if that is today (at
+ * `now`, epoch milliseconds), else with the day of the week.
+ */
+export function resetText(resetsAt: string, now: number): string {
+  const reset = new Date(resetsAt)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const time = `${pad(reset.getHours())}:${pad(reset.getMinutes())}`
+  const today = new Date(now)
+  const sameDay =
+    reset.getFullYear() === today.getFullYear() &&
+    reset.getMonth() === today.getMonth() &&
+    reset.getDate() === today.getDate()
+  return sameDay ? time : `${DAYS[reset.getDay()]} ${time}`
 }
