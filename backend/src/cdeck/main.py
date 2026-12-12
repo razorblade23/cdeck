@@ -161,6 +161,22 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
     return background_thread("session-watch", run)
 
 
+def condensing_of(
+    agents: Mapping[str, Agent], settings: Settings
+) -> dict[str, handoff_pickup.Condensing]:
+    """What condenses the exchanges of each Agent's Sessions, with that Agent's model setting:
+    nothing, with the model call turned off.
+    """
+    if not settings.handoff_summary:
+        return {}
+    models = {CLAUDE_CODE: settings.handoff_model, CODEX: settings.codex_handoff_model}
+    return {
+        key: (agent.condenser, models[key])
+        for key, agent in agents.items()
+        if agent.condenser is not None and key in models
+    }
+
+
 def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
     """Write Handoff notes from the exchanges of ended Sessions while the app runs. It looks for
     them as often as the watch looks at the Session host, but in a thread of its own, so as not to
@@ -170,10 +186,9 @@ def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextMana
         handoff_pickup.run_pickup,
         app.state.engine,
         app.state.session_host,
-        app.state.condenser,
+        condensing_of(app.state.agents, settings),
         app.state.changes.publish,
         settings.session_watch_interval_seconds,
-        settings.handoff_model if settings.handoff_summary else None,
     )
     return background_thread("handoff-pickup", run)
 
@@ -244,14 +259,14 @@ def create_app(
         if agents is not None
         else {CLAUDE_CODE: claude_code_agent(settings), CODEX: codex_agent(settings)}
     )
-    # Claude Code is the only Agent whose condenser and skill lister are used so far.
+    # Claude Code is the only Agent whose skill lister is used so far.
     agent = app.state.agents[CLAUDE_CODE]
     app.state.launcher = agent.require_launcher()
     app.state.session_host = session_host or TmuxSessionHost(
         app.state.launcher,
         launchers={key: a.launcher for key, a in app.state.agents.items() if a.launcher},
     )
-    app.state.condenser = agent.require_condenser()
+    agent.require_condenser()  # Claude Code's, which the Agents are not to be without
     app.state.push_sender = push_sender or WebPushSender()
     app.state.git = git or GitCli()
     app.state.terminals = terminal.Terminals()

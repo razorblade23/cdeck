@@ -21,6 +21,7 @@ from test_tasks import make_task
 from cdeck.agents.codex.launching import CodexLauncher, codex_is_ready
 from cdeck.agents.launcher import Launch, ResumedConversation
 from cdeck.agents.registry import CLAUDE_CODE, CODEX, Agent, claude_code_agent, codex_agent
+from cdeck.agents.reporting import ExchangeDestination
 from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.session_host import NewConversation, SessionHostError
@@ -182,7 +183,7 @@ def launch_of(conversation, working_dir: str = "/work/dir") -> Launch:
         conversation,
         working_dir,
         tmux="/usr/bin/tmux",
-        destination=None,  # type: ignore[arg-type]
+        destination=ExchangeDestination("/saved", "0" * 32, 1, 1.0),
         environment={},
         save_settings=lambda text: "unused",
     )

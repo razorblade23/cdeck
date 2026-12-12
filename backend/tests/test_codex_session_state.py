@@ -169,3 +169,31 @@ def test_the_launch_passes_one_hook_per_event_and_the_trust_bypass(
         command = shlex.split(hook["command"])
         assert command[:4] == [sys.executable, "-I", "-S", str(HOOK)]
         assert hook["command"].endswith(" >/dev/null 2>&1 || :")
+
+
+def test_the_end_of_a_turn_saves_the_exchange_with_the_prompt_that_was_sent(codex: Session) -> None:
+    codex.report(codex_prompt_submitted("fix the parser"), codex_turn_ended("Fixed. Next: tests."))
+
+    codex.host.stop(1)
+    [exchange] = codex.host.ended_exchanges()
+    assert (exchange.task_id, exchange.prompt, exchange.reply) == (
+        1,
+        "fix the parser",
+        "Fixed. Next: tests.",
+    )
+
+
+def test_an_interrupted_turn_leaves_the_exchange_before_it(codex: Session) -> None:
+    codex.report(codex_prompt_submitted("first"), codex_turn_ended("first done"))
+    codex.report(codex_prompt_submitted("second"), interrupted())
+
+    codex.host.stop(1)
+    [exchange] = codex.host.ended_exchanges()
+    assert (exchange.prompt, exchange.reply) == ("first", "first done")
+
+
+def test_a_turn_with_no_reply_saves_no_exchange(codex: Session) -> None:
+    codex.report(codex_prompt_submitted(), codex_event("Stop", turn_id="t1"))
+
+    codex.host.stop(1)
+    assert list(codex.host.ended_exchanges()) == []

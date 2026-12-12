@@ -24,7 +24,7 @@ Where **Start** or **Start fresh** is offered and more than one Agent is install
 
 A Codex Session opens in a [Terminal](terminal.md#terminal) like any other and **Stop** ends it. cdeck launches `codex --no-daemon`, with the Session's directory marked trusted, the update check off and cdeck's [hooks](#codex-sessions) given for that launch only, so that no trust, update or hook-review dialog stops the Session; nothing is written to your Codex configuration. The starting prompt is passed as the last argument, so it is limited to the same 131,071 bytes as for Claude Code and may not hold a NUL character. Put any extra `codex` arguments in `CDECK_CODEX_ARGS`. In the Terminal's prompt a newline is typed with `Ctrl+J`. A Starter skill is invoked as `$<skill>`.
 
-A Codex Session reports its [Session state](#session-state) and its conversation, so a Codex Task can be **Resumed** (`codex resume`), but not yet its context use or plan limits, which stay empty. Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are still listed by Claude Code.
+A Codex Session reports its [Session state](#session-state) and its conversation, so a Codex Task can be **Resumed** (`codex resume`), and a [Handoff note](handoff-notes.md) is written when it ends, but its context use and plan limits stay empty. Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are still listed by Claude Code.
 
 ## Moving Claude's pane
 
