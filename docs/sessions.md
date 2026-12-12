@@ -20,11 +20,11 @@ A Task has at most one Session at a time, and so does a Project unless it has [P
 
 Besides Claude Code, a Session can run [Codex](https://github.com/openai/codex) (`codex`). It is offered once `codex` is on the `PATH` of the cdeck process and logged in, which cdeck checks as it starts with `codex login status`, a call that spends nothing. Install Codex or log in, then restart cdeck.
 
-Where **Start** or **Start fresh** is offered and more than one Agent is installed, an **Agent** list sits beside it, with the default Agent chosen. A Start with no Agent chosen runs the default one. The server refuses an Agent it doesn't know, or one that isn't installed, and starts nothing. A **Resume** has no list: it runs the Agent of the Task's last conversation, which the Task keeps with the conversation. A Task that had its last conversation before Codex was supported has Claude Code.
+Where **Start** or **Start fresh** is offered and more than one Agent is installed, an **Agent** list sits beside it, with the default Agent chosen. A Start with no Agent chosen runs the default one. The server refuses an Agent it doesn't know, or one that isn't installed, and starts nothing. A **Resume** has no list: it runs the Agent of the Task's last conversation, which the Task keeps with the conversation. A Task that had its last conversation before Codex was supported has Claude Code. Beside **Resume**, the Task says which Agent that is, such as "Codex conversation". If that Agent is no longer installed (or Codex is not logged in), Resume is refused with a message naming it, and nothing changes: the Task keeps its conversation, and **Start fresh** runs the default Agent.
 
 A Codex Session opens in a [Terminal](terminal.md#terminal) like any other and **Stop** ends it. cdeck launches `codex --no-daemon`, with the Session's directory marked trusted, the update check off and cdeck's [hooks](#codex-sessions) given for that launch only, so that no trust, update or hook-review dialog stops the Session; nothing is written to your Codex configuration. The starting prompt is passed as the last argument, so it is limited to the same 131,071 bytes as for Claude Code and may not hold a NUL character. Put any extra `codex` arguments in `CDECK_CODEX_ARGS`. In the Terminal's prompt a newline is typed with `Ctrl+J`. A Starter skill is invoked as `$<skill>`.
 
-A Codex Session reports its [Session state](#session-state) and its conversation, so a Codex Task can be **Resumed** (`codex resume`), and a [Handoff note](handoff-notes.md) is written when it ends, but its context use and plan limits stay empty. Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are still listed by Claude Code.
+A Codex Session reports its [Session state](#session-state), its conversation, so a Codex Task can be **Resumed** (`codex resume`), a [Handoff note](handoff-notes.md) when it ends, and its [context use](#context-use-and-plan-limits), but not yet its plan limits, which stay empty. Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are kept [per Agent](#starter-skills).
 
 ## Moving Claude's pane
 
@@ -41,9 +41,9 @@ A Session that was already running when cdeck was upgraded is followed too, but 
 
 ## Starter skills at Start
 
-If a Task's Project has [Starter skills](#settings), the global ones and its own, **Start** and **Start fresh**, wherever they are offered, first ask which one to use: **No skill**, or one of the skills, in alphabetical order. One tap starts; **Cancel** starts nothing. Nothing is preselected or remembered. A button shows a skill's name without its plugin's, such as **pr** for `tools:pr`, unless two would look the same: those show their whole names. A Swap or **Stop it and continue** that the Start then asks for keeps the choice. With no Starter skills for the Project there is no question, and Resume never asks.
+If a Task's Project has [Starter skills](#settings) of the Agent the Start opens, the global ones and its own, **Start** and **Start fresh**, wherever they are offered, first ask which one to use: **No skill**, or one of the skills, in alphabetical order. One tap starts; **Cancel** starts nothing. Nothing is preselected or remembered. A button shows a skill's name without its plugin's, such as **pr** for `tools:pr`, unless two would look the same: those show their whole names. A Swap or **Stop it and continue** that the Start then asks for keeps the choice. With no Starter skills for the Project there is no question, and Resume never asks.
 
-The chosen skill opens the new conversation: the [starting prompt](#comments-in-the-starting-prompt) is sent as `/<skill> ` followed by all of what it holds without a skill, so that the skill gets the Task's text. cdeck offers what is saved, without asking Claude Code, so a skill that is gone is still offered: Claude Code says in the Terminal that it doesn't know it, and **Start fresh**, once the Session is stopped or over, begins again. The server refuses a skill that is not switched on for the Task's Project, as when it was switched off while the question was open.
+The chosen skill opens the new conversation: the [starting prompt](#comments-in-the-starting-prompt) is sent as `/<skill> ` (`$<skill> ` for Codex) followed by all of what it holds without a skill, so that the skill gets the Task's text. cdeck offers what is saved, without asking Claude Code, so a skill that is gone is still offered: Claude Code says in the Terminal that it doesn't know it, and **Start fresh**, once the Session is stopped or over, begins again. The server refuses a skill that is not switched on for the Task's Project and the Agent, as when it was switched off while the question was open.
 
 **Don't switch on a skill or command whose own `!` shell lines include its arguments**, in any form, such as `$ARGUMENTS`, `$1` or `$ARGUMENTS[0]`: custom commands, `SKILL.md` skills and plugins' ones alike. The arguments hold the Task's text, including a Linked Task's Issue and Comments, which on a public repo others may have written. Where the allowed tools permit it, shell syntax in that text can then run, such as `; rm …` or `$(…)` (seen with a custom command using `$ARGUMENTS`, Claude Code 2.1.332 and `allowed-tools: Bash`; the other forms and kinds were not tried). `!` lines and fences written in the Task's text itself are escaped and not run. cdeck doesn't check this or restrict which skills you can switch on.
 
@@ -67,7 +67,7 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model** and say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
+**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model** and say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
 
 ### Default Agent
 
@@ -78,6 +78,8 @@ The **Default Agent** section lists the installed Agents, Claude Code until you 
 The **Default model** section comes first. Its list offers **Claude Code's own**, which leaves the choice to Claude Code and your own settings, then each model Claude Code offers: Opus, Sonnet and Haiku. A change is saved at once. The Default model is what a Task or a Workflow runs with when its model is left on **Default**, so wherever a model is chosen, **Default** says what it stands for, such as **Default (Opus)**, or **Default (Claude Code's own)** with none set. Those labels follow a change straight away.
 
 ### Starter skills
+
+Starter skills are kept for each Agent: a skill switched on for Claude Code is not offered when a Task is Started with Codex, and the same name can be switched on for both. With two or more installed Agents an **Agent** list above the sections chooses whose skills they hold, the default Agent at first; with one there is no list. Starter skills from before Agents were kept apart are Claude Code's. The rest of this section says Claude Code, and holds for Codex with its own listing.
 
 The page has a **Global** section and one for each Project that isn't archived, which you expand by its name. Each skill has a box to switch it on or off:
 
@@ -94,6 +96,10 @@ Skills are listed as you open a section, and not again by themselves: **Global**
 cdeck runs `claude -p`, found on its `PATH`, apart from your Sessions: in the Project's working directory, or for the global skills in an empty directory of its own (`global-skills`, beside [the exchanges](handoff-notes.md#where-a-note-comes-from)). It sends no prompt, so there is no model call, saves no conversation (`--no-session-persistence`), starts no MCP servers (`--strict-mcp-config`) and runs no hooks (those managed by an administrator still run). As with any `claude -p`, Claude Code asks no trust question about the directory, so list only Projects whose settings you trust. A listing is given up after 20 seconds.
 
 `CDECK_CLAUDE_ARGS` doesn't apply to it, so skills added only through those arguments don't appear. cdeck asks for the list with the request the Claude Agent SDK uses, which is not a documented part of the command line: should a Claude Code update change it, the page says that listing failed.
+
+#### How Codex skills are listed
+
+cdeck runs `codex app-server --listen stdio://`, found on its `PATH`, apart from your Sessions, in the same directories as for Claude Code, and asks it for `skills/list`: one `initialize`, the `initialized` notification and the request, with no prompt, thread or model call. It takes about a second and is given up after 20 seconds. Skills Codex lists as disabled are left out; the rest, plugin skills named `plugin:skill` and Codex's own system skills included, each get a box. They are invoked as `$<skill>`. Codex asks no trust question of the directory here either, so list only Projects you trust.
 
 ## Session state
 
@@ -166,6 +172,7 @@ Anything unknown is left out, and with nothing known there is no readout:
 
 - A Session has reported nothing until you have accepted Claude Code's trust dialog.
 - **Context** is unknown until the first response of a conversation, and after a `/compact` until the next one.
+- A Codex Session's **Context** comes from its [hook events](#codex-sessions), not a status line: at each event cdeck's hook reads the end of the conversation file Codex names in the event for its last `token_count` and takes the last model call's tokens over the model's context window. So it changes only at an event (a prompt, a tool, the end of a turn), not while the model works. A file that is missing, can't be read, has no `token_count` or holds one that isn't understood leaves the figure as it was; the hook reads only the end of the file, and finds none farther back than 8 MiB.
 - **5h** and **Week** appear only for claude.ai subscribers, or behind a gateway with a spend limit, after a Session's first response, and either can be missing on its own.
 - A Session launched by an earlier version of cdeck reports nothing, nor does one where `disableAllHooks` or managed settings keep cdeck's status line command from running. A `statusLine` in managed settings wins over cdeck's.
 - Nothing is kept once the Sessions that reported it have ended.

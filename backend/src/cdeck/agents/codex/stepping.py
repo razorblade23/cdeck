@@ -60,6 +60,8 @@ class CodexStepAdapter:
 
     # Codex makes its own id and can't be given one: it comes in the stream, after launch.
     gives_conversation_id = False
+    # Codex treats an unknown `$name` as text, so the skill is checked against its list first.
+    checks_skill_before_launch = True
 
     @property
     def module_path(self) -> str:

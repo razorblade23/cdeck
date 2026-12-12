@@ -5,6 +5,7 @@ default Agent setting, and the command that launches Codex.
 import stat
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids
 from test_projects import make_project
-from test_resume import resumed
+from test_resume import resume, resumed
 from test_start import start, started
 from test_tasks import make_task
 
@@ -114,6 +115,26 @@ def test_resume_runs_the_agent_of_the_last_conversation_whatever_the_default_is(
 
     assert session_host.launches[-1].agent == CODEX
     assert isinstance(session_host.launches[-1].conversation, ResumedConversation)
+
+
+def test_resume_of_a_conversation_whose_agent_is_no_longer_installed_is_refused_naming_it(
+    client: TestClient, session_host: FakeSessionHost, task: dict
+) -> None:
+    started(client, task["id"], agent=CODEX)
+    session_host.end(task["id"])
+    before = client.get(f"/api/tasks/{task['id']}").json()
+    agents = client.app.state.agents
+    agents[CODEX] = replace(agents[CODEX], installed=False)
+    launches = len(session_host.launches)
+
+    response = resume(client, task["id"])
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "agent_not_installed"
+    assert "Codex is not installed, or is not logged in" in response.json()["message"]
+    assert len(session_host.launches) == launches
+    assert client.get(f"/api/tasks/{task['id']}").json() == before
+    assert before["agent"] == CODEX
 
 
 def test_an_agent_not_installed_is_listed_as_such_and_start_with_it_is_refused(
