@@ -175,7 +175,6 @@ export function FocusView() {
             Capture idea
           </button>
           <SessionsMenu
-            shownTaskId={current?.id}
             showInPlace={showInPlace}
             onClose={focusScreen}
             onOpenTerminal={focusScreen}

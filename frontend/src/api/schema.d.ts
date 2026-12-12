@@ -1114,6 +1114,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/desk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Desk
+         * @description The Needs you section: the Runs that need you, then the Sessions waiting on you.
+         */
+        get: operations["read_desk_api_desk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/workflows/{workflow_id}/sheet": {
         parameters: {
             query?: never;
@@ -1146,26 +1166,6 @@ export interface paths {
          * @description The latest Run of each Task of the Project that has had one.
          */
         get: operations["read_run_summaries_api_projects__project_id__run_summaries_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/runs-needing-you": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Runs Needing You
-         * @description The Runs that need you, across all Projects: each Task's latest Run, if it needs you.
-         */
-        get: operations["read_runs_needing_you_api_runs_needing_you_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1589,6 +1589,11 @@ export interface components {
             /** Problem */
             problem: string | null;
         };
+        /** DeskRead */
+        DeskRead: {
+            /** Needs You */
+            needs_you: (components["schemas"]["NeedsYouRun"] | components["schemas"]["NeedsYouSession"])[];
+        };
         /**
          * ErrorLocationRead
          * @description What of the file an error is about.
@@ -1806,6 +1811,65 @@ export interface components {
             default_model: string | null;
             /** Agents */
             agents: components["schemas"]["AgentModelsRead"][];
+        };
+        /**
+         * NeedsYouRun
+         * @description A Task whose latest Run needs you.
+         */
+        NeedsYouRun: {
+            /**
+             * Kind
+             * @default run
+             * @constant
+             */
+            kind: "run";
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Run Id */
+            run_id: number;
+            /** State */
+            state: string;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Step Key */
+            step_key: string | null;
+            /** Has Questions */
+            has_questions: boolean;
+            /** Parent Run Id */
+            parent_run_id: number | null;
+            /** Parent Task Title */
+            parent_task_title: string | null;
+        };
+        /**
+         * NeedsYouSession
+         * @description A Task whose Session waits on you.
+         */
+        NeedsYouSession: {
+            /**
+             * Kind
+             * @default session
+             * @constant
+             */
+            kind: "session";
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /**
+             * Session State
+             * @enum {string}
+             */
+            session_state: "working" | "ready" | "needs_input";
         };
         /** NowTaskRead */
         NowTaskRead: {
@@ -2140,24 +2204,6 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at: string | null;
-        };
-        /**
-         * RunNeedingYou
-         * @description A Run that needs you, for the header's `◆ n` and the list it opens.
-         */
-        RunNeedingYou: {
-            /** Run Id */
-            run_id: number;
-            /** Task Id */
-            task_id: number;
-            /** Project Id */
-            project_id: number;
-            /** Task Title */
-            task_title: string;
-            /** Workflow Name */
-            workflow_name: string;
-            /** State */
-            state: string;
         };
         /** RunRead */
         RunRead: {
@@ -4882,6 +4928,26 @@ export interface operations {
             };
         };
     };
+    read_desk_api_desk_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeskRead"];
+                };
+            };
+        };
+    };
     read_sheet_api_tasks__task_id__workflows__workflow_id__sheet_get: {
         parameters: {
             query?: never;
@@ -4941,26 +5007,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_runs_needing_you_api_runs_needing_you_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunNeedingYou"][];
                 };
             };
         };

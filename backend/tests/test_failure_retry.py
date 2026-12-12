@@ -384,7 +384,7 @@ def test_the_issue_text_is_refused_where_it_cannot_be_read_and_says_why(
     github.close_issue(REPO, 1)
     assert refusal() == (409, "issue_not_open")
     github.reopen_issue(REPO, 1)
-    project_id = client.get("/api/runs-needing-you").json()[0]["project_id"]
+    project_id = client.get("/api/desk").json()["needs_you"][0]["project_id"]
     cleared = client.patch(f"/api/projects/{project_id}", json={"github_repo": None})
     assert cleared.status_code == 200, cleared.text  # which unlinks its Tasks
     assert refusal() == (409, "task_changed")

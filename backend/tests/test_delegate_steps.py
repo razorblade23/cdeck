@@ -498,3 +498,26 @@ def test_the_cards_summaries_link_a_child_run_to_its_parent_and_count_a_parents_
         )
     client.post(f"/api/runs/{parent['id']}/cancel")
     wait_for_supervisor_to_end(client)
+
+
+def test_a_child_run_that_needs_you_is_listed_on_its_own_with_its_parent(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    broken = {"lines": [stand_in_claude.init(), stand_in_claude.result({"wrong": 1})]}
+    built = {"lines": [stand_in_claude.init(), stand_in_claude.result({"summary": "built"})]}
+    _, run = delegating(
+        client, github, tmp_path, workflows, claude, broken, built, built, after=WRAP_UP
+    )
+    answer(client, run["id"], "go")
+    parent = finished(client, run["id"])
+    children = [finished(client, c["id"], timeout=60) for c in children_of(client, parent)]
+
+    found = {
+        i["run_id"]: i for i in client.get("/api/desk").json()["needs_you"] if i["kind"] == "run"
+    }
+
+    assert children[0]["state"] == "failed"
+    assert set(found) == {parent["id"], children[0]["id"]}  # the completed ones are not news
+    assert found[children[0]["id"]]["parent_run_id"] == parent["id"]
+    assert found[children[0]["id"]]["parent_task_title"] == parent["task_title"]
+    assert found[parent["id"]]["parent_run_id"] is None

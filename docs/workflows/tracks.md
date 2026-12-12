@@ -71,7 +71,7 @@ begins it.
 
 The Gate for moving up is not in any file, so no Workflow can leave it out. It shows the old Track,
 the new one, the reason and the Workflow that would run. It appears in the Run page's dock like
-any Gate, notifies, counts in `◆ n` and is listed among Runs At a Gate, and only you answer it, in
+any Gate, notifies, is listed on the Desk among Runs At a Gate, and only you answer it, in
 cdeck. `go` changes the Track, Completes the Run and begins the follow-on Run, which records your
 `go` as its Approval. `no` leaves the Track as it was and Completes the Run, with a note. The reason
 is text from an Agent and is shown as such.

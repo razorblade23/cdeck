@@ -27,6 +27,7 @@ from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
     agents,
     backends,
+    desk,
     dispatch_sheet,
     events,
     ideas,
@@ -72,6 +73,7 @@ api.include_router(workflow_files.router)
 api.include_router(runs.router)
 api.include_router(pull_requests.router)
 api.include_router(project_runs.router)
+api.include_router(desk.router)
 api.include_router(dispatch_sheet.router)
 api.include_router(trigger_notes.router)
 api.include_router(agents.router)

@@ -1,15 +1,15 @@
-/** The app's own routing: the board at any path but those of the Focus view, the Workflows page, a Run's page and the Terminals. */
+/** The app's own routing: the Desk at `/` and at any path no page has, the Board, the Focus view, the Workflows page, a Run's page and the Terminals each at their own. */
 
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { isNarrowScreen, subscribeNarrowScreen } from './layout'
 import { departure } from './leaveGuard'
-import { runIdOfPath, runPath } from './routes'
+import { BOARD_PATH, DESK_PATH, isBoardPath, runIdOfPath, runPath } from './routes'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 const FOCUS_VIEW_PATH = /^\/focus\/?$/
 const WORKFLOWS_PATH_PATTERN = /^\/workflows\/?$/
 
-export const BOARD_PATH = '/'
+export { BOARD_PATH, DESK_PATH }
 export const FOCUS_PATH = '/focus'
 export const WORKFLOWS_PATH = '/workflows'
 export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
@@ -40,11 +40,11 @@ let entriesOfOurs = 0
 
 /**
  * Leaves a page for the one before it, as the browser's back does, or for the board when the page
- * was where this tab began, as with a Notification opening it.
+ * was where this tab began, as with a Notification opening it. Home is the Desk.
  */
 export function goBackOrHome() {
   if (entriesOfOurs > 0) window.history.back()
-  else navigate(BOARD_PATH)
+  else navigate(DESK_PATH)
 }
 
 function subscribe(onChange: () => void) {
@@ -138,6 +138,11 @@ export function useBackToClose(onClose: () => unknown, open = true) {
 export function useTerminalTaskId(): number | null {
   const match = TERMINAL_PATH.exec(usePath())
   return match ? Number(match[1]) : null
+}
+
+/** Whether the address asks for the Board. */
+export function useIsBoardPage(): boolean {
+  return isBoardPath(usePath())
 }
 
 /** Whether the address asks for the Focus view. */
