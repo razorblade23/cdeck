@@ -1123,7 +1123,8 @@ export interface paths {
         };
         /**
          * Read Desk
-         * @description The Needs you section: the Runs that need you, then the Sessions waiting on you.
+         * @description Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
+         *     review.
          */
         get: operations["read_desk_api_desk_get"];
         put?: never;
@@ -1545,6 +1546,22 @@ export interface components {
             /** Sessions Error */
             sessions_error: string | null;
         };
+        /**
+         * ChildRunItem
+         * @description A Child Run, nested under its Parent Run's item.
+         */
+        ChildRunItem: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** State */
+            state: string;
+            /** Step Key */
+            step_key: string | null;
+        };
         /** CommentRead */
         CommentRead: {
             /** Author */
@@ -1593,6 +1610,10 @@ export interface components {
         DeskRead: {
             /** Needs You */
             needs_you: (components["schemas"]["NeedsYouRun"] | components["schemas"]["NeedsYouSession"])[];
+            /** In Progress */
+            in_progress: components["schemas"]["InProgressRun"][];
+            /** To Review */
+            to_review: components["schemas"]["ToReviewRun"][];
         };
         /**
          * ErrorLocationRead
@@ -1728,6 +1749,31 @@ export interface components {
             text?: string | null;
             /** Project Id */
             project_id?: number | null;
+        };
+        /** InProgressRun */
+        InProgressRun: {
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Run Id */
+            run_id: number;
+            /** State */
+            state: string;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Step Key */
+            step_key: string | null;
+            /** Children */
+            children: components["schemas"]["ChildRunItem"][];
+            /** Queued For */
+            queued_for: ("stopping" | "cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            /** Queued Reset */
+            queued_reset: string | null;
         };
         /**
          * IssueChangeRead
@@ -2567,6 +2613,29 @@ export interface components {
             title?: string | null;
             /** Body */
             body?: string | null;
+        };
+        /** ToReviewRun */
+        ToReviewRun: {
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Run Id */
+            run_id: number;
+            /** State */
+            state: string;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Step Key */
+            step_key: string | null;
+            /** Children */
+            children: components["schemas"]["ChildRunItem"][];
+            /** Pull Request Url */
+            pull_request_url: string | null;
         };
         /**
          * TrackChangeRead

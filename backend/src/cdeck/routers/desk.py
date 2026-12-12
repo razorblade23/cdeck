@@ -1,4 +1,6 @@
-"""The Desk: what waits on you across all Projects (ADR-0031). So far its Needs you section."""
+"""The Desk: what waits on you, what is in progress and what is to review, across all Projects
+(ADR-0031).
+"""
 
 from typing import Literal
 
@@ -12,8 +14,8 @@ from cdeck.board.models import Project, Task, Track
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
 from cdeck.workflows import cancelling
-from cdeck.workflows.models import Run, Step
-from cdeck.workflows.runs import asking_attempt
+from cdeck.workflows.models import Run, Step, WaitingFor
+from cdeck.workflows.runs import asking_attempt, reached_file_changing_step
 
 router = APIRouter(tags=["desk"])
 
@@ -49,8 +51,45 @@ class NeedsYouSession(BaseModel):
     session_state: SessionState
 
 
+class ChildRunItem(BaseModel):
+    """A Child Run, nested under its Parent Run's item."""
+
+    run_id: int
+    task_id: int
+    task_title: str
+    state: str
+    step_key: str | None
+
+
+class RunItem(BaseModel):
+    """A Task's latest Run, in progress or to review, with its Child Runs."""
+
+    project_id: int
+    project_name: str
+    task_id: int
+    task_title: str
+    run_id: int
+    state: str
+    track: Track | None
+    step_key: str | None  # the Step it has reached last
+    children: list[ChildRunItem]
+
+
+class InProgressRun(RunItem):
+    # Of a Queued Run, what it waits for, and for a Plan limit when that resets.
+    queued_for: WaitingFor | None
+    queued_reset: str | None
+
+
+class ToReviewRun(RunItem):
+    # The Pull request last known for the Task's branch, as cdeck keeps it: None if none is open.
+    pull_request_url: str | None
+
+
 class DeskRead(BaseModel):
     needs_you: list[NeedsYouRun | NeedsYouSession]
+    in_progress: list[InProgressRun]
+    to_review: list[ToReviewRun]
 
 
 def needs_you(run: Run) -> bool:
@@ -63,8 +102,8 @@ def needs_you(run: Run) -> bool:
     return run.state in ("at_gate", "asking", "failed")
 
 
-def _runs_needing_you(db: Db) -> list[NeedsYouRun]:
-    """Each Task's latest Run, if it needs you, with its Project's being not archived."""
+def _latest_runs(db: Db) -> list[tuple[Run, Task, Project]]:
+    """Each Task's latest Run with its Task and Project, the Project being not archived."""
     rows = db.exec(
         select(Run, Task, Project)
         .join(Task, col(Task.id) == col(Run.task_id))
@@ -72,14 +111,41 @@ def _runs_needing_you(db: Db) -> list[NeedsYouRun]:
         .where(col(Project.archived).is_(False))
         .order_by(col(Run.id))
     )
-    latest = {run.task_id: (run, task, project) for run, task, project in rows}
+    return list({run.task_id: (run, task, project) for run, task, project in rows}.values())
+
+
+def _steps(db: Db, run: Run) -> list[Step]:
+    return list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
+
+
+def _children(db: Db, run: Run) -> list[ChildRunItem]:
     items = []
-    for run, task, project in latest.values():
+    for child, task in db.exec(
+        select(Run, Task)
+        .join(Task, col(Task.id) == col(Run.task_id))
+        .where(Run.parent_run_id == run.id)
+        .order_by(col(Run.id))
+    ):
+        steps = _steps(db, child)
+        items.append(
+            ChildRunItem(
+                run_id=child.id,
+                task_id=task.id,
+                task_title=child.task_title,
+                state=child.state,
+                step_key=steps[-1].key if steps else None,
+            )
+        )
+    return items
+
+
+def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[NeedsYouRun]:
+    """The latest Runs that need you."""
+    items = []
+    for run, task, project in latest:
         if not needs_you(run):
             continue
-        step = db.exec(
-            select(Step).where(Step.run_id == run.id).order_by(col(Step.position).desc())
-        ).first()
+        steps = _steps(db, run)
         parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
         items.append(
             NeedsYouRun(
@@ -90,7 +156,7 @@ def _runs_needing_you(db: Db) -> list[NeedsYouRun]:
                 run_id=run.id,
                 state=run.state,
                 track=run.track,
-                step_key=step.key if step else None,
+                step_key=steps[-1].key if steps else None,
                 has_questions=asking_attempt(db, run) is not None,
                 parent_run_id=run.parent_run_id,
                 parent_task_title=parent.task_title if parent else None,
@@ -99,9 +165,67 @@ def _runs_needing_you(db: Db) -> list[NeedsYouRun]:
     return items
 
 
+def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProgressRun]:
+    """Queued, Running and At a Join Runs, but never a `trivial` one or a Child Run."""
+    items = []
+    for run, task, project in latest:
+        if (
+            run.state not in ("queued", "running", "at_join")
+            or run.track == "trivial"
+            or run.parent_run_id is not None
+        ):
+            continue
+        steps = _steps(db, run)
+        waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
+        items.append(
+            InProgressRun(
+                **_run_fields(run, task, project, steps),
+                children=_children(db, run),
+                queued_for=waiting[-1].waiting_for if waiting else None,
+                queued_reset=waiting[-1].waiting_reset if waiting else None,
+            )
+        )
+    return items
+
+
+def _to_review(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[ToReviewRun]:
+    """Latest Runs that Completed after a Step that changes files, whose Task is not Done."""
+    items = []
+    for run, task, project in latest:
+        if run.state != "completed" or task.column == "done" or run.parent_run_id is not None:
+            continue
+        steps = _steps(db, run)
+        if not reached_file_changing_step(run, steps):
+            continue
+        items.append(
+            ToReviewRun(
+                **_run_fields(run, task, project, steps),
+                children=_children(db, run),
+                pull_request_url=task.pull_request_url,
+            )
+        )
+    return items
+
+
+def _run_fields(run: Run, task: Task, project: Project, steps: list[Step]) -> dict:
+    return {
+        "project_id": project.id,
+        "project_name": project.name,
+        "task_id": task.id,
+        "task_title": run.task_title,
+        "run_id": run.id,
+        "state": run.state,
+        "track": run.track,
+        "step_key": steps[-1].key if steps else None,
+    }
+
+
 @router.get("/desk", response_model=DeskRead)
 def read_desk(session: SessionDep, host: SessionHostDep):
-    """The Needs you section: the Runs that need you, then the Sessions waiting on you."""
+    """Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
+    review.
+    """
+    latest = _latest_runs(session)
     waiting = [
         NeedsYouSession(
             project_id=live.project_id,
@@ -113,4 +237,8 @@ def read_desk(session: SessionDep, host: SessionHostDep):
         for live in sessions.list_live(session, host)
         if live.session_state in WAITING_SESSION_STATES
     ]
-    return DeskRead(needs_you=[*_runs_needing_you(session), *waiting])
+    return DeskRead(
+        needs_you=[*_runs_needing_you(session, latest), *waiting],
+        in_progress=_in_progress(session, latest),
+        to_review=_to_review(session, latest),
+    )

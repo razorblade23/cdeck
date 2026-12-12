@@ -1,10 +1,23 @@
 import type { components } from '../api/schema'
-import { runListLabel } from '../workflows/runView.ts'
+import { queuedShort, runListLabel } from '../workflows/runView.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
 export type NeedsYouRun = components['schemas']['NeedsYouRun']
 export type NeedsYouSession = components['schemas']['NeedsYouSession']
 export type NeedsYouItem = NeedsYouRun | NeedsYouSession
+export type InProgressRun = components['schemas']['InProgressRun']
+export type ToReviewRun = components['schemas']['ToReviewRun']
+export type ChildRunItem = components['schemas']['ChildRunItem']
+export type DeskData = components['schemas']['DeskRead']
+
+/** All three sections for one Project, or for all of them for no Project (`null`). */
+export function filterDesk(desk: DeskData, projectId: number | null): DeskData {
+  return {
+    needs_you: filterByProject(desk.needs_you, projectId),
+    in_progress: filterByProject(desk.in_progress, projectId),
+    to_review: filterByProject(desk.to_review, projectId),
+  }
+}
 
 /** The items of one Project, or all of them for no Project (`null`, the default). */
 export function filterByProject<T extends { project_id: number }>(
@@ -63,6 +76,62 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
       stateLabel: runListLabel(item.state),
       details,
       opens: { to: 'run', runId: item.run_id },
+    }
+  })
+}
+
+/** A Child Run nested under its Parent Run's row. */
+export type ChildRow = Pick<DeskRow, 'key' | 'taskTitle' | 'stateLabel' | 'details' | 'opens'>
+export type RunRow = DeskRow & { children: ChildRow[] }
+
+function childRows(children: ChildRunItem[]): ChildRow[] {
+  return children.map((child) => ({
+    key: `run-${child.run_id}`,
+    taskTitle: child.task_title,
+    stateLabel: runListLabel(child.state),
+    details: child.step_key ? [`Step ${child.step_key}`] : [],
+    opens: { to: 'run', runId: child.run_id },
+  }))
+}
+
+function runDetails(item: InProgressRun | ToReviewRun) {
+  const details = []
+  if (item.track) details.push(`${item.track} Track`)
+  if (item.step_key) details.push(`Step ${item.step_key}`)
+  return details
+}
+
+/** Rows of In progress: a Queued one says what it waits for. */
+export function inProgressRows(items: InProgressRun[]): RunRow[] {
+  return items.map((item) => {
+    const details = runDetails(item)
+    const why = item.state === 'queued' ? queuedShort(item.queued_for) : null
+    if (why) details.push(why)
+    return {
+      key: `run-${item.run_id}`,
+      taskTitle: item.task_title,
+      projectName: item.project_name,
+      stateLabel: runListLabel(item.state),
+      details,
+      opens: { to: 'run', runId: item.run_id },
+      children: childRows(item.children),
+    }
+  })
+}
+
+/** Rows of To review: each says whether a Pull request is open. */
+export function toReviewRows(items: ToReviewRun[]): RunRow[] {
+  return items.map((item) => {
+    const details = runDetails(item)
+    if (item.pull_request_url) details.push('Pull request open')
+    return {
+      key: `run-${item.run_id}`,
+      taskTitle: item.task_title,
+      projectName: item.project_name,
+      stateLabel: runListLabel(item.state),
+      details,
+      opens: { to: 'run', runId: item.run_id },
+      children: childRows(item.children),
     }
   })
 }

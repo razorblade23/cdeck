@@ -2,15 +2,15 @@ import { useState } from 'react'
 import { openRun, openTerminal } from '../navigation'
 import type { Project } from '../projects/api'
 import { useDesk } from './api'
-import { deskRows, filterByProject } from './deskView'
+import { deskRows, filterDesk, inProgressRows, toReviewRows, type ChildRow, type DeskRow } from './deskView'
 
-/** The Desk, home of the app: so far its Needs you section, which may be filtered to a Project. */
+/** The Desk, home of the app: its Needs you, In progress and To review sections, which may be filtered to a Project. */
 export function Desk({ projects }: { projects: Project[] }) {
   const desk = useDesk()
   const [projectId, setProjectId] = useState<number | null>(null)
   // A Project that has since gone (archived) is no filter at all.
   const chosen = projects.some((p) => p.id === projectId) ? projectId : null
-  const items = desk.data ? filterByProject(desk.data.needs_you, chosen) : undefined
+  const shown = desk.data ? filterDesk(desk.data, chosen) : undefined
 
   return (
     <>
@@ -34,27 +34,64 @@ export function Desk({ projects }: { projects: Project[] }) {
         <h2>Needs you</h2>
         {desk.isPending && <p>Loading…</p>}
         {desk.isError && !desk.data && <p role="alert">{desk.error.message}</p>}
-        {items?.length === 0 && <p>Nothing needs you.</p>}
-        <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-          {items &&
-            deskRows(items).map((row) => (
-              <li key={row.key} style={{ marginTop: 12 }}>
-                <button
-                  style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
-                  onClick={() =>
-                    row.opens.to === 'run' ? openRun(row.opens.runId) : openTerminal(row.opens.taskId)
-                  }
-                >
-                  <strong>{row.taskTitle}</strong>
-                  <small>
-                    {row.projectName} · {row.stateLabel}
-                    {row.details.map((detail) => ` · ${detail}`).join('')}
-                  </small>
-                </button>
-              </li>
-            ))}
-        </ul>
+        {shown?.needs_you.length === 0 && <p>Nothing needs you.</p>}
+        <RowList rows={shown ? deskRows(shown.needs_you) : []} />
+      </section>
+      <section aria-label="In progress">
+        <h2>In progress</h2>
+        {shown?.in_progress.length === 0 && <p>Nothing in progress.</p>}
+        <RowList rows={shown ? inProgressRows(shown.in_progress) : []} />
+      </section>
+      <section aria-label="To review">
+        <h2>To review</h2>
+        {shown?.to_review.length === 0 && <p>Nothing to review.</p>}
+        <RowList rows={shown ? toReviewRows(shown.to_review) : []} />
       </section>
     </>
+  )
+}
+
+type Row = DeskRow & { children?: ChildRow[] }
+
+function open(opens: DeskRow['opens']) {
+  return opens.to === 'run' ? openRun(opens.runId) : openTerminal(opens.taskId)
+}
+
+function RowList({ rows }: { rows: Row[] }) {
+  return (
+    <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+      {rows.map((row) => (
+        <li key={row.key} style={{ marginTop: 12 }}>
+          <button
+            style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
+            onClick={() => open(row.opens)}
+          >
+            <strong>{row.taskTitle}</strong>
+            <small>
+              {row.projectName} · {row.stateLabel}
+              {row.details.map((detail) => ` · ${detail}`).join('')}
+            </small>
+          </button>
+          {row.children && row.children.length > 0 && (
+            <ul style={{ listStyle: 'none', paddingLeft: 24, margin: 0 }}>
+              {row.children.map((child) => (
+                <li key={child.key} style={{ marginTop: 6 }}>
+                  <button
+                    style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
+                    onClick={() => open(child.opens)}
+                  >
+                    <span>{child.taskTitle}</span>
+                    <small>
+                      Child Run · {child.stateLabel}
+                      {child.details.map((detail) => ` · ${detail}`).join('')}
+                    </small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }

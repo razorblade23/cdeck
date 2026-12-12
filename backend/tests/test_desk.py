@@ -6,12 +6,16 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
 from run_helpers import TRIAGE_LOCAL, dispatched, finished
+from sqlmodel import Session
 from test_agent_step_runs import succeeds
 from test_asking import asking_run
 from test_gate_steps import GATE
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import write_workflow
+
+from cdeck.board.models import Project, Task
+from cdeck.workflows.models import Run, Step
 
 
 def desk(client: TestClient) -> list[dict]:
@@ -147,3 +151,239 @@ def test_a_session_in_needs_input_or_ready_is_listed_and_a_working_one_is_not(
 
 def test_the_old_endpoint_for_runs_needing_you_is_gone(client: TestClient) -> None:
     assert client.get("/api/runs-needing-you").status_code == 404
+
+
+def section(client: TestClient, name: str) -> list[dict]:
+    response = client.get("/api/desk")
+    assert response.status_code == 200, response.text
+    return response.json()[name]
+
+
+def add_run(
+    client: TestClient,
+    task: dict,
+    state: str,
+    *steps: tuple[str, str],
+    waiting_for: str | None = None,
+    **fields,
+) -> int:
+    """A Run of the Task in the state given that has reached the Steps, (id, type) each, the last
+    of which waits for what is said. An Agent step changes files unless the type is `read`.
+    """
+    definitions = [
+        {"id": key, "type": "agent", "changes_files": kind != "read"}
+        if kind != "gate"
+        else {"id": key, "type": "gate", "answers": ["go"]}
+        for key, kind in steps
+    ]
+    with Session(client.app.state.engine) as db:
+        run = Run(
+            task_id=task["id"],
+            workflow_id="w",
+            workflow_name="w",
+            workflow={"steps": definitions},
+            task_title=task["title"],
+            state=state,
+            **fields,
+        )
+        db.add(run)
+        db.commit()
+        for position, (key, kind) in enumerate(steps):
+            db.add(
+                Step(
+                    run_id=run.id,
+                    key=key,
+                    position=position,
+                    type="agent" if kind != "gate" else "gate",
+                    waiting_for=waiting_for if position == len(steps) - 1 else None,
+                )
+            )
+        db.commit()
+        return run.id
+
+
+def test_in_progress_lists_queued_running_and_at_a_join_runs_across_projects(
+    client: TestClient, tmp_path: Path
+) -> None:
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first = make_project(client, tmp_path / "a", "first")
+    second = make_project(client, tmp_path / "b", "second")
+    tasks = {
+        s: make_task(client, (first if i % 2 else second)["id"], s)
+        for i, s in enumerate(["queued", "running", "at_join", "failed", "completed"])
+    }
+    ids = {s: add_run(client, t, s, ("build", "agent")) for s, t in tasks.items()}
+
+    found = section(client, "in_progress")
+
+    assert {r["run_id"]: (r["state"], r["step_key"], r["project_name"]) for r in found} == {
+        ids["queued"]: ("queued", "build", "second"),
+        ids["running"]: ("running", "build", "first"),
+        ids["at_join"]: ("at_join", "build", "second"),
+    }
+    assert {r["task_title"] for r in found} == {"queued", "running", "at_join"}
+
+
+def test_a_queued_item_says_what_it_waits_for(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    add_run(client, task, "queued", ("build", "agent"), waiting_for="cap")
+
+    [item] = section(client, "in_progress")
+
+    assert item["queued_for"] == "cap"
+
+
+def test_a_running_item_waits_for_nothing(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    add_run(client, task, "running", ("build", "agent"))
+
+    [item] = section(client, "in_progress")
+
+    assert item["queued_for"] is None
+
+
+def test_a_trivial_run_is_not_in_progress_but_still_needs_you_when_it_does(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    quiet, loud = (
+        make_task(client, project["id"], "quiet"),
+        make_task(client, project["id"], "loud"),
+    )
+    add_run(client, quiet, "running", ("build", "agent"), track="trivial")
+    failed = add_run(client, loud, "failed", ("build", "agent"), track="trivial")
+
+    assert section(client, "in_progress") == []
+    assert [r["run_id"] for r in needing(client)] == [failed]
+
+
+def test_a_child_run_is_nested_under_its_parent_not_listed_on_its_own(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    parent_task, one, two = (make_task(client, project["id"], t) for t in ("big", "one", "two"))
+    parent = add_run(client, parent_task, "at_join", ("hand", "agent"), ("join", "agent"))
+    first = add_run(client, one, "running", ("build", "agent"), parent_run_id=parent)
+    second = add_run(client, two, "queued", ("build", "agent"), parent_run_id=parent)
+
+    [item] = section(client, "in_progress")
+
+    assert item["run_id"] == parent
+    assert [
+        (c["run_id"], c["task_title"], c["state"], c["step_key"]) for c in item["children"]
+    ] == [(first, "one", "running", "build"), (second, "two", "queued", "build")]
+
+
+def test_a_child_run_that_needs_you_is_still_lifted_and_nested_under_its_parent(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    parent_task, one = (
+        make_task(client, project["id"], "big"),
+        make_task(client, project["id"], "one"),
+    )
+    parent = add_run(client, parent_task, "at_join", ("join", "agent"))
+    child = add_run(client, one, "failed", ("build", "agent"), parent_run_id=parent)
+
+    [item] = section(client, "in_progress")
+
+    assert [(c["run_id"], c["state"]) for c in item["children"]] == [(child, "failed")]
+    assert [r["run_id"] for r in needing(client)] == [child]
+
+
+def test_to_review_lists_a_completed_run_after_a_step_that_changes_files(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    changed, read_only, none = (
+        make_task(client, project["id"], t) for t in ("changed", "read only", "none")
+    )
+    run = add_run(client, changed, "completed", ("plan", "read"), ("build", "agent"))
+    add_run(client, read_only, "completed", ("plan", "read"))
+    add_run(client, none, "completed")
+
+    [item] = section(client, "to_review")
+
+    assert item["run_id"] == run
+    assert (item["task_id"], item["task_title"], item["project_name"]) == (
+        changed["id"],
+        "changed",
+        "mine",
+    )
+    assert item["pull_request_url"] is None
+
+
+def test_to_review_leaves_when_the_task_is_done_or_a_newer_run_begins(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    finished_task, again = (
+        make_task(client, project["id"], "a"),
+        make_task(client, project["id"], "b"),
+    )
+    add_run(client, finished_task, "completed", ("build", "agent"))
+    add_run(client, again, "completed", ("build", "agent"))
+    assert len(section(client, "to_review")) == 2
+
+    moved(client, finished_task["id"], "done")
+    newer = add_run(client, again, "running", ("build", "agent"))
+
+    assert section(client, "to_review") == []
+    assert [r["run_id"] for r in section(client, "in_progress")] == [newer]
+
+
+def test_to_review_says_whether_a_pull_request_is_open_and_keeps_the_item(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    add_run(client, task, "completed", ("build", "agent"))
+    with Session(client.app.state.engine) as db:
+        db.get(Task, task["id"]).pull_request_url = "https://example.test/pull/9"
+        db.commit()
+
+    [item] = section(client, "to_review")
+
+    assert item["pull_request_url"] == "https://example.test/pull/9"
+
+
+def test_a_child_run_is_never_in_to_review_but_its_parent_nests_it(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    parent_task, one = (
+        make_task(client, project["id"], "big"),
+        make_task(client, project["id"], "one"),
+    )
+    parent = add_run(client, parent_task, "completed", ("build", "agent"))
+    child = add_run(client, one, "completed", ("build", "agent"), parent_run_id=parent)
+
+    [item] = section(client, "to_review")
+
+    assert item["run_id"] == parent
+    assert [c["run_id"] for c in item["children"]] == [child]
+
+
+def test_archived_projects_are_left_out_of_to_review(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    add_run(client, task, "completed", ("build", "agent"))
+    assert len(section(client, "to_review")) == 1
+
+    assert client.post(f"/api/projects/{project['id']}/archive").status_code == 200
+
+    assert section(client, "to_review") == []
+
+
+def test_archived_projects_are_left_out_of_in_progress(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    add_run(client, task, "running", ("build", "agent"))
+    with Session(client.app.state.engine) as db:  # archiving refuses an unfinished Run
+        db.get(Project, project["id"]).archived = True
+        db.commit()
+
+    assert section(client, "in_progress") == []

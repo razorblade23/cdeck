@@ -2,7 +2,7 @@
 
 The **Desk** is where cdeck opens, at `/`: one place, across all Projects, for what needs you. The [Board](board.md) is at `/board`; **Desk** and **Board** in the header switch between them. A path cdeck has no page for shows the Desk too.
 
-So far the Desk has one section, **Needs you**. It is read from `GET /api/desk`, and follows [changes](board.md#live-updates) without reloading.
+The Desk has three sections, **Needs you**, **In progress** and **To review**. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading.
 
 ## Needs you
 
@@ -14,6 +14,25 @@ Each item names its Project and Task, and opens when pressed:
 
 With nothing waiting it says **Nothing needs you.**
 
-The **Project** list above the section filters it to one Project. It shows all Projects until you choose one, and again after a reload.
+## In progress
 
-The **Desk** button in the header carries the number of items, across all Projects whatever the filter, and none at zero. The **Sessions** button lists every live Session and carries no count.
+Each item is a Task whose latest Run is Queued, Running or At a Join. It names its Project and Task, and shows the Run's state, its Track and its current Step. A Queued Run also says what it waits for: a free place, its Session ending, its Worktree, the Plan limits, or the Child Run it builds on. Pressing it opens the Run's page.
+
+- A Run on the `trivial` Track is never listed here. If it fails, asks or reaches a Gate, it is listed under Needs you.
+- A Child Run is never listed on its own. Its Parent Run's item nests it, with its Task, state and current Step, and each opens that Child Run's page. A Child Run that needs you is also listed under Needs you.
+
+With nothing in progress it says **Nothing in progress.**
+
+## To review
+
+Each item is a Task whose latest Run Completed after reaching an Agent step that changes files, while the Task is not in Done. It names its Project and Task, and shows the Track and the Step the Run ended at. It says **Pull request open** when the Task has a Pull request, as cdeck last knew it (it is not asked of GitHub on each read). Pressing it opens the Run's page.
+
+The item leaves when the Task reaches Done or a newer Run begins. Opening a Pull request does not remove it. A Child Run is never listed here: its Parent Run's item nests it, as under In progress.
+
+With nothing to review it says **Nothing to review.**
+
+## Projects
+
+Items of an archived Project are left out of every section. The **Project** list above the sections filters all three to one Project. It shows all Projects until you choose one, and again after a reload.
+
+The **Desk** button in the header carries the number of Needs you items, across all Projects whatever the filter, and none at zero. The **Sessions** button lists every live Session and carries no count.
