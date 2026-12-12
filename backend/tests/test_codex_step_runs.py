@@ -4,9 +4,12 @@ conversation to Resume.
 """
 
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import stand_in_codex
+from fake_launcher import FakeLauncher
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run
 from test_codex_step_adapter import THREAD, conversation_path
@@ -14,6 +17,8 @@ from test_projects import make_project
 from test_sync_timer import wait_until
 from test_tasks import make_task
 from workflow_helpers import write_workflow
+
+from cdeck.agents.launcher import ResumedConversation
 
 FLOW = """\
 version: 1
@@ -65,6 +70,35 @@ def test_a_codex_step_runs_under_its_adapter_and_records_the_conversation_codex_
     [call] = stand_in_codex.calls(codex)
     assert call["stdin"] == "$tdd Look at it."  # the skill's invocation is Codex's own
     assert call["argv"][0] == "exec"
+
+
+def test_a_codex_attempts_conversation_resumes_in_a_session_with_codex(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    codex: Path,
+) -> None:
+    stand_in_codex.script(
+        codex,
+        lines=[
+            stand_in_codex.thread_started(THREAD),
+            stand_in_codex.agent_message('{"ok": true}'),
+            stand_in_codex.turn_completed(),
+        ],
+    )
+    agents = client.app.state.agents
+    agents["codex"] = replace(agents["codex"], installed=True, launcher=FakeLauncher())
+    run = run_flow(client, tmp_path, workflows)
+    [attempt] = run["steps"][0]["attempts"]
+
+    response = client.post(f"/api/runs/{run['id']}/attempts/{attempt['id']}/resume", json={})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["agent"] == "codex"
+    [launch] = session_host.launches
+    assert launch.agent == "codex"
+    assert launch.conversation == ResumedConversation(THREAD)
 
 
 def test_a_codex_step_that_died_before_its_id_has_no_conversation_to_resume(
