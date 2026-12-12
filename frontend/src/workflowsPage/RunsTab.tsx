@@ -5,7 +5,7 @@ import { useNow } from '../useNow'
 
 /**
  * The Project's Runs, grouped: At a Gate, Has questions, Running, Queued, then the most recent
- * finished. Each is a button that opens its Run drawer: a full-width card, which in the wide
+ * finished. Each is a button that opens its Run page: a full-width card, which in the wide
  * layout lies in a row.
  */
 export function RunsTab({ projectId }: { projectId: number }) {

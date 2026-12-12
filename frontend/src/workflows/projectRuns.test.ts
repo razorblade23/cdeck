@@ -139,7 +139,7 @@ test('there is no Queue before the Runs are read, or with no Queued Run', () => 
   assert.deepEqual(queueRows([run(1, 'running')]), [])
 })
 
-test('a Queued Run says why it waits as the Run drawer does, with when a Plan limit resets', () => {
+test('a Queued Run says why it waits as the Run page does, with when a Plan limit resets', () => {
   const rows = queueRows(
     [
       run(1, 'queued', {

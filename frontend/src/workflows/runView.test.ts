@@ -728,7 +728,7 @@ test('a Running Run says nothing of waiting, whatever the summary holds', () => 
   assert.equal(cardRunLine({ ...summary('running'), queued_for: 'cap' })?.text, 'triage')
 })
 
-test('the drawer says why a Queued Run waits, and when a Plan limit resets', () => {
+test('the Run page says why a Queued Run waits, and when a Plan limit resets', () => {
   const at = (utc: string) => `at ${utc}`
   assert.match(
     queuedReason({ state: 'queued', queued_for: 'stopping' }, at) ?? '',
@@ -949,7 +949,7 @@ test('a message the Agent took in stays Delivered on an Attempt that has ended',
   assert.equal(logLines(events, () => '', true)[0].state, 'Delivered')
 })
 
-test('the drawer reads quickly only while a running Attempt has a Pending message', () => {
+test('the Run page reads quickly only while a running Attempt has a Pending message', () => {
   const run = (state: string, steering: string | null) => ({
     steps: [{ attempts: [{ state, steering }] }],
   })

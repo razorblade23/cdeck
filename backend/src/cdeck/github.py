@@ -150,7 +150,7 @@ class GitHub(Protocol):
 
     def open_pull_request(self, repo: str, branch: str) -> str | None:
         """The URL of the open Pull request from the branch in the `owner/name` repo, or None if
-        there is none. Raises GitError unless GitHub answered.
+        there is none. Raises GitHubError unless GitHub answered.
         """
         ...
 

@@ -1,4 +1,4 @@
-"""The outline of a Workflow's Steps, which the Dispatch sheet and the Run drawer both show."""
+"""The outline of a Workflow's Steps, which the Dispatch sheet and the Run page both show."""
 
 from typing import Any
 

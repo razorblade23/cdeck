@@ -4,7 +4,7 @@ import { moveSelection } from './deskKeys'
 import { openRun, openTerminal, useRunPageId } from '../navigation'
 import type { Project } from '../projects/api'
 import { useDesk } from './api'
-import { deskRows, filterDesk, inProgressRows, opensRun, toReviewRows, type ChildRow, type DeskRow } from './deskView'
+import { deskRows, filterDesk, inProgressRows, opensRun, selectableRows, toReviewRows, type DeskRow } from './deskView'
 
 /** The Desk, home of the app: its Needs you, In progress and To review sections, which may be filtered to a Project. */
 export function Desk({ projects }: { projects: Project[] }) {
@@ -17,10 +17,7 @@ export function Desk({ projects }: { projects: Project[] }) {
   const sections = shown
     ? [deskRows(shown.needs_you), inProgressRows(shown.in_progress), toReviewRows(shown.to_review)]
     : []
-  // The rows in the order shown, a Child Run after its Parent.
-  const keyed: { key: string; opens: DeskRow['opens'] }[] = sections.flatMap((section) =>
-    section.flatMap((row) => [row, ...(('children' in row ? row.children : []) as ChildRow[])]),
-  )
+  const keyed = selectableRows(sections)
   const [selected, setSelected] = useState<string | null>(null)
   useDeskKeys((action) => {
     if (action.type === 'move') {
@@ -73,8 +70,6 @@ export function Desk({ projects }: { projects: Project[] }) {
   )
 }
 
-type Row = DeskRow & { children?: ChildRow[] }
-
 function open(opens: DeskRow['opens']) {
   return opens.to === 'run' ? openRun(opens.runId) : openTerminal(opens.taskId)
 }
@@ -84,7 +79,7 @@ function RowList({
   openId,
   selected,
 }: {
-  rows: Row[]
+  rows: DeskRow[]
   openId: number | null
   selected: string | null
 }) {
@@ -105,7 +100,7 @@ function RowList({
               {row.details.map((detail) => ` · ${detail}`).join('')}
             </small>
           </button>
-          {row.children && row.children.length > 0 && (
+          {row.children.length > 0 && (
             <ul style={{ listStyle: 'none', paddingLeft: 24, margin: 0 }}>
               {row.children.map((child) => (
                 <li key={child.key} style={{ marginTop: 6 }}>

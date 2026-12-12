@@ -1,52 +1,20 @@
+import type { Evidence, Run, RunAttempt, RunStep } from './api'
 import {
   askingDock,
   failureDock,
   gateDock,
   planLimitLines,
-  type DelegationSource,
-  type TrackChangeSource,
   type TrackChangeView,
 } from './runView.ts'
 
-type EvidenceAttempt = {
-  number: number
-  agent?: string
-  limits: { [key: string]: unknown }
-  reset?: string | null
-  answer?: string | null
-  plan_limits?: Parameters<typeof planLimitLines>[0]
-}
-
 /** What the Run page's evidence is chosen from: the Run, as it is read. */
-export type EvidenceRun = {
-  state: string
-  issue_number: number | null
-  reached_file_changing_step: boolean
-  gate: {
-    step_key: string
-    message: string
-    answers: string[]
-    delegations?: DelegationSource[]
-    track_change?: TrackChangeSource | null
-  } | null
-  asking: { step_key: string; attempt_id: number; questions: string } | null
-  steps: {
-    key: string
-    type: string
-    state: string
-    failure_reason?: string | null
-    failure_message?: string | null
-    output?: unknown
-    attempts: EvidenceAttempt[]
-  }[]
-}
-
-/** The diff stats and Pull request `GET /runs/{id}/evidence` gives. */
-export type Evidence = {
-  files: { path: string; added: number; removed: number }[]
-  added: number
-  removed: number
-  pull_request_url: string | null
+export type EvidenceRun = Pick<Run, 'state' | 'issue_number' | 'reached_file_changing_step' | 'asking'> & {
+  gate: Parameters<typeof gateDock>[0]['gate']
+  steps: (Pick<RunStep, 'key' | 'type' | 'state'> &
+    Partial<Pick<RunStep, 'output' | 'failure_reason' | 'failure_message'>> & {
+      attempts: (Pick<RunAttempt, 'number' | 'limits'> &
+        Partial<Pick<RunAttempt, 'agent' | 'reset' | 'answer' | 'plan_limits'>>)[]
+    })[]
 }
 
 /** One part of the evidence section. Those without data are read where they are shown. */

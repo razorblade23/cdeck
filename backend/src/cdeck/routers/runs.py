@@ -28,7 +28,6 @@ from cdeck.routers.deps import (
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, files, records
-from cdeck.workflows.files import walk
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
     answer_effects,
@@ -147,7 +146,7 @@ class StepRead(BaseModel):
     state: str
     output: dict[str, Any] | None
     # Of a Condition: the case it took, or took_otherwise where none matched. A Skipped Step has
-    # state "skipped" and no attempts; the drawer hides it unless asked.
+    # state "skipped" and no attempts; the Run page hides it unless asked.
     branch: str | None
     took_otherwise: bool
     failure_reason: str | None
@@ -340,10 +339,10 @@ class RunRead(BaseModel):
     issue_edit_note: str | None
     # The Child Runs a Delegate step of this Run began, in the order of its list.
     children: list[RunLinkRead]
-    # Whether the Run reached a step that may change files: the drawer then tells the user to
+    # Whether the Run reached a step that may change files: the Run page then tells the user to
     # review the code like a stranger's pull request (ADR-0013).
     reached_file_changing_step: bool
-    # The Steps of the Workflow as the Run began with it, so that the drawer can show those not
+    # The Steps of the Workflow as the Run began with it, so that the Run page can show those not
     # reached, which `steps` leaves out.
     outline: list[OutlineStep]
 
@@ -396,9 +395,7 @@ def read_run(db: Session, run: Run) -> RunRead:
             ],
             track=get_task(db, run.task_id).track,
             workflow_name=run.workflow_name,
-            workflow_gate_count=sum(
-                1 for s in files.walk(run.workflow["steps"]) if s["type"] == "gate"
-            ),
+            workflow_gate_count=_gate_count(run),
             track_change=definition.get("track_change"),
             delegations=[
                 DelegationRead(
@@ -422,7 +419,7 @@ def read_run(db: Session, run: Run) -> RunRead:
     return RunRead(
         **run.model_dump(),
         project_id=db.get(Task, run.task_id).project_id,
-        gate_count=sum(1 for step in walk(run.workflow["steps"]) if step["type"] == "gate"),
+        gate_count=_gate_count(run),
         follow_on=_link(follow_on) if follow_on else None,
         carried_from=_link(carried) if carried else None,
         parent=_link(parent) if parent else None,
@@ -440,6 +437,11 @@ def read_run(db: Session, run: Run) -> RunRead:
         outline=outline(run.workflow["steps"]),
         reached_file_changing_step=reached_file_changing_step(run, steps),
     )
+
+
+def _gate_count(run: Run) -> int:
+    """The Gates of the Workflow as the Run began with it."""
+    return sum(1 for step in files.walk(run.workflow["steps"]) if step["type"] == "gate")
 
 
 def _link(run: Run) -> RunLinkRead:
@@ -546,10 +548,10 @@ def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDe
     session.commit()  # no transaction stays open while git or GitHub is asked
     if branch is None or worktree is None:
         return EvidenceRead(files=[], added=0, removed=0, pull_request_url=None)
-    files = []
+    changed = []
     if not deleted_by_hand(worktree):
         try:
-            files = git.diff_stat(worktree, branch)
+            changed = git.diff_stat(worktree, branch)
         except GitError as error:
             raise UpstreamFailure(
                 "git_unavailable", f"Could not read what the branch {branch} changes: {error}"
@@ -559,9 +561,9 @@ def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDe
         with contextlib.suppress(GitHubError):  # the link last known stands
             url = github.open_pull_request(repo, branch)
     return EvidenceRead(
-        files=[FileChangeRead(path=f.path, added=f.added, removed=f.removed) for f in files],
-        added=sum(f.added for f in files),
-        removed=sum(f.removed for f in files),
+        files=[FileChangeRead(path=f.path, added=f.added, removed=f.removed) for f in changed],
+        added=sum(f.added for f in changed),
+        removed=sum(f.removed for f in changed),
         pull_request_url=url,
     )
 

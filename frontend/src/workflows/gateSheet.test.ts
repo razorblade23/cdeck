@@ -41,6 +41,14 @@ test('the evidence names the Track, the Workflow and its Gates, and is folded by
   assert.equal(about.open, false)
 })
 
+test('only the fold about the Run links to the Track picks', () => {
+  const sheet = sheetOf({ track_change: { from_track: 'trivial', to_track: 'large', reason: 'Big.', workflow_name: 'large' } })
+  assert.deepEqual(
+    sheet.evidence.map((fold) => [fold.title, fold.trackPicks === true]),
+    [['The Run', true], ['Reason, from the Agent', false], ['Workflow that would run', false]],
+  )
+})
+
 test('a Workflow with one Gate and a Task with no Track say so', () => {
   const [about] = sheetOf({ track: null, workflow_gate_count: 1 }).evidence
   assert.deepEqual(about.lines, ['Track: untriaged', 'Workflow: Implement, 1 Gate'])

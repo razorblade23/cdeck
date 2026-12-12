@@ -1,4 +1,4 @@
-/** What the Dispatch sheet, the Run drawer and the Card say of Runs, as pure functions. */
+/** What the Dispatch sheet, the Run page and the Card say of Runs, as pure functions. */
 
 const STATE_LABEL: Record<string, string> = {
   queued: 'Queued',
@@ -72,7 +72,7 @@ export const queuedShort = (queuedFor: string | null | undefined) =>
   (queuedFor && QUEUED_SHORT[queuedFor]) || null
 
 /**
- * Why a Queued Run waits, as a sentence for the drawer; a Plan limit says when it resets. Null
+ * Why a Queued Run waits, as a sentence for the Run page; a Plan limit says when it resets. Null
  * where the Run isn't Queued or no reason was recorded.
  */
 export function queuedReason(
@@ -309,7 +309,7 @@ export type LogLine = {
 }
 
 /**
- * Whether the Run drawer shows a composer on an Attempt: it can be steered, and the latest
+ * Whether the Run page shows a composer on an Attempt: it can be steered, and the latest
  * Steering message is not still Pending, as only one may be.
  */
 export const steeringComposer = (attempt: { can_steer: boolean; steering?: string | null }) =>
@@ -472,7 +472,7 @@ export function reachedSteps<T extends StepSource>(steps: T[]): T[] {
 
 /**
  * The Steps of the Workflow the Run did not reach, in the order of its file: those on a branch a
- * Condition did not take, and those a Run that ended early never came to. The drawer shows them
+ * Condition did not take, and those a Run that ended early never came to. The Run page shows them
  * only when asked.
  */
 export function stepsNotReached(steps: StepSource[], outline: OutlineSource[]): OutlineRow[] {
@@ -527,7 +527,7 @@ export function limitNames(agent: string | undefined): (keyof LimitFields)[] {
 const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
 
 /**
- * What is pinned at the bottom of the drawer of a Run that failed: the reason, the Step to Retry
+ * What is pinned at the bottom of the Run page of a Run that failed: the reason, the Step to Retry
  * from and the limits its last Attempt ran under, to raise. Null for any other Run. A Step that
  * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise, nor has one whose
  * Answer began none.
@@ -599,7 +599,7 @@ export type DelegationView = {
   problem: string | null
 }
 
-/** What is pinned at the bottom of the drawer of a Run At a Gate. */
+/** What is pinned at the bottom of the Run page of a Run At a Gate. */
 export type GateDock = {
   stepKey: string
   message: string
@@ -683,7 +683,7 @@ type LinkSource = {
   state: string
 }
 
-/** What the Run drawer says of a Combine step that Completed: the branch and what it holds. */
+/** What the Run page says of a Combine step that Completed: the branch and what it holds. */
 export type CombineView = { branch: string; combined: string[]; leftOut: string[] }
 
 type CombineSource = { type: string; output?: { [key: string]: unknown } | null }
@@ -754,11 +754,11 @@ export function answerToSend(
 /** The most characters an Answer to an Asking Run holds. */
 export const ANSWER_MAX_LENGTH = 10_000
 
-/** What is pinned at the bottom of the drawer of an Asking Run. */
+/** What is pinned at the bottom of the Run page of an Asking Run. */
 export type AskingDock = { stepKey: string; attemptId: number; questions: string }
 
 /**
- * The round an Attempt began by asking, as the drawer shows it with that Attempt: its questions,
+ * The round an Attempt began by asking, as the Run page shows it with that Attempt: its questions,
  * and the Answer if it was given one. Null for an Attempt that did not ask.
  */
 export function attemptRound(attempt: { questions: string | null; answer: string | null }) {

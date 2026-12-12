@@ -40,4 +40,4 @@ export function isDeskPath(path: string) {
 }
 
 // The pages of the app with a path of their own, besides the Board and a Run's page.
-const OTHER_PAGES = [/^\/focus\/?$/, /^\/workflows\/?$/, /^\/tasks\/\d+\/terminal\/?$/]
+const OTHER_PAGES = [/^\/focus\/?$/, WORKFLOWS_PATH_PATTERN, /^\/tasks\/\d+\/terminal\/?$/]

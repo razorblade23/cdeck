@@ -15,29 +15,11 @@ from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
 from cdeck.workflows import cancelling
 from cdeck.workflows.models import Run, Step, WaitingFor
-from cdeck.workflows.runs import asking_attempt, reached_file_changing_step
+from cdeck.workflows.runs import TRACK_GATE_KEY, asking_attempt, reached_file_changing_step
 
 router = APIRouter(tags=["desk"])
 
 WAITING_SESSION_STATES: tuple[SessionState, ...] = ("needs_input", "ready")
-
-
-class NeedsYouRun(BaseModel):
-    """A Task whose latest Run needs you."""
-
-    kind: Literal["run"] = "run"
-    project_id: int
-    project_name: str
-    task_id: int
-    task_title: str
-    run_id: int
-    state: str
-    track: Track | None
-    step_key: str | None  # the Step it has reached last
-    has_questions: bool  # the Run is Asking
-    # Of a Child Run, the Run that began it and that Run's Task, to label it by.
-    parent_run_id: int | None
-    parent_task_title: str | None
 
 
 class NeedsYouSession(BaseModel):
@@ -62,7 +44,7 @@ class ChildRunItem(BaseModel):
 
 
 class RunItem(BaseModel):
-    """A Task's latest Run, in progress or to review, with its Child Runs."""
+    """A Task's latest Run, with its Child Runs."""
 
     project_id: int
     project_name: str
@@ -73,6 +55,20 @@ class RunItem(BaseModel):
     track: Track | None
     step_key: str | None  # the Step it has reached last
     children: list[ChildRunItem]
+
+
+class NeedsYouRun(RunItem):
+    """A Task whose latest Run needs you."""
+
+    kind: Literal["run"] = "run"
+    has_questions: bool  # the Run is Asking
+    # Of a Child Run, the Run that began it and that Run's Task, to label it by.
+    parent_run_id: int | None
+    parent_task_title: str | None
+    # Of a Run At the Gate for a Track change, the Track it would leave and the one it would move
+    # to; None for any other.
+    track_from: Track | None
+    track_to: Track | None
 
 
 class InProgressRun(RunItem):
@@ -118,6 +114,11 @@ def _steps(db: Db, run: Run) -> list[Step]:
     return list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
 
 
+def _last_step_key(steps: list[Step]) -> str | None:
+    """The key of the Step a Run has reached last."""
+    return steps[-1].key if steps else None
+
+
 def _children(db: Db, run: Run) -> list[ChildRunItem]:
     items = []
     for child, task in db.exec(
@@ -133,7 +134,7 @@ def _children(db: Db, run: Run) -> list[ChildRunItem]:
                 task_id=task.id,
                 task_title=child.task_title,
                 state=child.state,
-                step_key=steps[-1].key if steps else None,
+                step_key=_last_step_key(steps),
             )
         )
     return items
@@ -147,22 +148,40 @@ def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[N
             continue
         steps = _steps(db, run)
         parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
+        change = _track_change(run, steps)
         items.append(
             NeedsYouRun(
-                project_id=project.id,
-                project_name=project.name,
-                task_id=task.id,
-                task_title=run.task_title,
-                run_id=run.id,
-                state=run.state,
-                track=run.track,
-                step_key=steps[-1].key if steps else None,
+                **_run_fields(run, task, project, steps),
+                children=_children(db, run),
                 has_questions=asking_attempt(db, run) is not None,
                 parent_run_id=run.parent_run_id,
                 parent_task_title=parent.task_title if parent else None,
+                track_from=change["from_track"] if change else None,
+                track_to=change["to_track"] if change else None,
             )
         )
     return items
+
+
+def _track_change(run: Run, steps: list[Step]) -> dict | None:
+    """The Track change a Run At a Gate asks you to approve, as the Gate records it."""
+    if run.state != "at_gate" or not steps or steps[-1].key != TRACK_GATE_KEY:
+        return None
+    return steps[-1].definition["track_change"]
+
+
+def _queued_for(run: Run, steps: list[Step]) -> tuple[str | None, str | None]:
+    """What a Queued Run waits for, and when a Plan limit resets. A Run with no Step yet waits
+    for its blocker, or else for a free place under the Agent step cap.
+    """
+    if run.state != "queued":
+        return None, None
+    waiting = [s for s in steps if s.waiting_for]
+    if waiting:
+        return waiting[-1].waiting_for, waiting[-1].waiting_reset
+    if steps:
+        return None, None
+    return ("blocker" if run.blocked_by_run_id is not None else "cap"), None
 
 
 def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProgressRun]:
@@ -176,13 +195,13 @@ def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProg
         ):
             continue
         steps = _steps(db, run)
-        waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
+        queued_for, queued_reset = _queued_for(run, steps)
         items.append(
             InProgressRun(
                 **_run_fields(run, task, project, steps),
                 children=_children(db, run),
-                queued_for=waiting[-1].waiting_for if waiting else None,
-                queued_reset=waiting[-1].waiting_reset if waiting else None,
+                queued_for=queued_for,
+                queued_reset=queued_reset,
             )
         )
     return items
@@ -216,7 +235,7 @@ def _run_fields(run: Run, task: Task, project: Project, steps: list[Step]) -> di
         "run_id": run.id,
         "state": run.state,
         "track": run.track,
-        "step_key": steps[-1].key if steps else None,
+        "step_key": _last_step_key(steps),
     }
 
 
@@ -226,6 +245,7 @@ def read_desk(session: SessionDep, host: SessionHostDep):
     review.
     """
     latest = _latest_runs(session)
+    archived = set(session.exec(select(Project.id).where(col(Project.archived).is_(True))))
     waiting = [
         NeedsYouSession(
             project_id=live.project_id,
@@ -235,7 +255,7 @@ def read_desk(session: SessionDep, host: SessionHostDep):
             session_state=live.session_state,
         )
         for live in sessions.list_live(session, host)
-        if live.session_state in WAITING_SESSION_STATES
+        if live.session_state in WAITING_SESSION_STATES and live.project_id not in archived
     ]
     return DeskRead(
         needs_you=[*_runs_needing_you(session, latest), *waiting],

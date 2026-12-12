@@ -1881,12 +1881,6 @@ export interface components {
          * @description A Task whose latest Run needs you.
          */
         NeedsYouRun: {
-            /**
-             * Kind
-             * @default run
-             * @constant
-             */
-            kind: "run";
             /** Project Id */
             project_id: number;
             /** Project Name */
@@ -1903,12 +1897,24 @@ export interface components {
             track: ("trivial" | "small" | "large" | "human") | null;
             /** Step Key */
             step_key: string | null;
+            /** Children */
+            children: components["schemas"]["ChildRunItem"][];
+            /**
+             * Kind
+             * @default run
+             * @constant
+             */
+            kind: "run";
             /** Has Questions */
             has_questions: boolean;
             /** Parent Run Id */
             parent_run_id: number | null;
             /** Parent Task Title */
             parent_task_title: string | null;
+            /** Track From */
+            track_from: ("trivial" | "small" | "large" | "human") | null;
+            /** Track To */
+            track_to: ("trivial" | "small" | "large" | "human") | null;
         };
         /**
          * NeedsYouSession

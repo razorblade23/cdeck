@@ -5,7 +5,7 @@
 import type { GateDock } from './runView.ts'
 
 /** One fold of evidence: lines of text, and the items of a list where there is one. */
-export type EvidenceSection = {
+export type GateFold = {
   title: string
   lines: string[]
   items?: { title: string; body: string }[]
@@ -13,20 +13,22 @@ export type EvidenceSection = {
   problem?: string | null
   /** Whether it shows open; the evidence is folded unless it is all there is to read. */
   open: boolean
+  /** Whether it offers the link to the Project's Track picks. */
+  trackPicks?: boolean
 }
 
 /** The parts of the sheet, in the order they are shown. */
 export type GateSheet = {
   wants: string
   effects: { answer: string; effect: string }[]
-  evidence: EvidenceSection[]
+  evidence: GateFold[]
   answers: string[]
 }
 
 const gates = (count: number) => `${count} ${count === 1 ? 'Gate' : 'Gates'}`
 
 export function gateSheet(dock: GateDock): GateSheet {
-  const evidence: EvidenceSection[] = []
+  const evidence: GateFold[] = []
   if (dock.about) {
     evidence.push({
       title: 'The Run',
@@ -35,6 +37,7 @@ export function gateSheet(dock: GateDock): GateSheet {
         `Workflow: ${dock.about.workflow}, ${gates(dock.about.gateCount)}`,
       ],
       open: false,
+      trackPicks: true,
     })
   }
   if (dock.trackChange) {

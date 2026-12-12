@@ -624,7 +624,7 @@ header:has(.phone-sessions-menu) {
   margin-top: 0.4rem;
 }
 
-/* Runs: the Dispatch sheet, the Run drawer and the line a Card shows of its Task's Run. */
+/* Runs: the Dispatch sheet, the Run page and the line a Card shows of its Task's Run. */
 :where(.run-stack) {
   display: grid;
   gap: 0.5rem;

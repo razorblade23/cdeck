@@ -243,6 +243,8 @@ def track_change(track: dict[str, Any] | None, output: Any) -> tuple[Track, str]
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
 # can't have a colon in its id, so no file's Step has this key.
 TRACK_GATE_KEY = "cdeck:track"
+# The Answers of the Track Gate: `go` changes the Track, `no` leaves it.
+TRACK_GO, TRACK_NO = "go", "no"
 
 
 # The Tracks a Task can move up through, `trivial` to `large`; `human` stands outside it.
@@ -274,7 +276,7 @@ def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
 
 
 def reached_file_changing_step(run: Run, steps: list[Step]) -> bool:
-    """Whether the Run has reached an Agent step that may change files, which is what the drawer
+    """Whether the Run has reached an Agent step that may change files, which is what the Run page
     tells the user to review the code of like a stranger's pull request (ADR-0013).
     """
     return any(
@@ -1669,7 +1671,7 @@ class Runs:
                 "id": TRACK_GATE_KEY,
                 "type": "gate",
                 "message": message,
-                "answers": ["go", "no"],
+                "answers": [TRACK_GO, TRACK_NO],
                 "track_change": {
                     "from_track": task.track,
                     "to_track": track,
@@ -1689,7 +1691,7 @@ class Runs:
         task = get_task(db, run.task_id)
         self._end_run_at_step(db, run)
         assert run.track_to is not None and run.track_to_reason is not None
-        if (step.output or {}).get("answer") == "go":
+        if (step.output or {}).get("answer") == TRACK_GO:
             self._set_track(db, run, task, run.track_to, run.track_to_reason, step)
         else:
             run.track_note = f"You answered no, so the Track stays {task.track or 'untriaged'}."
@@ -3002,18 +3004,21 @@ def answer_effects(
             if picked
             else ", though no Workflow is picked for it, so no Run begins"
         )
-        effects["go"] = f"Changes the Track from {old} to {new}{then}."
-        effects["no"] = f"Leaves the Track at {old} and ends the Run."
+        effects[TRACK_GO] = f"Changes the Track from {old} to {new}{then}."
+        effects[TRACK_NO] = f"Leaves the Track at {old} and ends the Run."
         return list(effects.items())
     for definition_of in files.walk(run.workflow["steps"]):
         if definition_of["type"] != "delegate" or definition_of["approved_by"] != gate_key:
             continue
         limited = _delegating_answers(run, gate_key, definition_of["id"])
-        [delegation] = [
-            d
-            for d in delegations_at(run, steps, gate_key)
-            if d.workflow_id == definition_of["workflow"]
-        ][:1] or [None]
+        delegation = next(
+            (
+                d
+                for d in delegations_at(run, steps, gate_key)
+                if d.workflow_id == definition_of["workflow"]
+            ),
+            None,
+        )
         if delegation is None:
             continue
         for name in names:

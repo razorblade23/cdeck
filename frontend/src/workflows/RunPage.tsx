@@ -8,7 +8,6 @@ import { BOARD_PATH, DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } 
 import { openProjectTrackPicks } from './overlays'
 import { runTimeline, workflowHeader, type ChildLine, type TimelineRow } from './runTimeline'
 import { usePanes } from '../layout'
-import { answerAt } from '../desk/deskKeys'
 import { useDeskKeys } from '../shortcuts'
 import { evidencePlacement, type Panes } from '../panes'
 import {
@@ -189,15 +188,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
           <br />
           <small className="muted" style={{ overflowWrap: 'anywhere' }}>
             Track: {runHeaderTrack(run)} ·{' '}
-            <button
-              type="button"
-              onClick={() => {
-                openProjectTrackPicks(run.project_id)
-                navigate(BOARD_PATH)
-              }}
-            >
-              Track picks
-            </button>
+            <TrackPicksButton projectId={run.project_id} />
           </small>
         </div>
         {isUnfinished(run.state) && (
@@ -640,6 +631,21 @@ function GateDock({ run }: { run: Run }) {
   return dock ? <GateDockBody run={run} dock={dock} /> : null
 }
 
+/** Opens the Project's Track picks, which are in its edit form on the board. */
+function TrackPicksButton({ projectId }: { projectId: number }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        openProjectTrackPicks(projectId)
+        navigate(BOARD_PATH)
+      }}
+    >
+      Track picks
+    </button>
+  )
+}
+
 function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof gateDock>> }) {
   const answer = useAnswer(run.id)
   const change = useIssueChange(run.id, run.issue_number !== null)
@@ -648,7 +654,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
   // Chosen by key, and sent only by Ctrl/Cmd+Enter.
   const [picked, setPicked] = useState<string | null>(null)
   useDeskKeys((action) => {
-    if (action.type === 'pick') setPicked(answerAt(dock.answers, action.index) ?? picked)
+    if (action.type === 'pick') setPicked(dock.answers[action.index] ?? picked)
     if (action.type === 'send' && !answer.isPending) submit(picked)
   })
 
@@ -694,6 +700,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
                 </p>
               ))
             )}
+            {section.trackPicks && <TrackPicksButton projectId={run.project_id} />}
           </details>
         ))}
         {change.data?.changed && (

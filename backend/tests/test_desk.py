@@ -12,6 +12,8 @@ from test_asking import asking_run
 from test_gate_steps import GATE
 from test_projects import make_project
 from test_tasks import make_task
+from test_track_gate import held
+from test_track_handover import triaging
 from workflow_helpers import write_workflow
 
 from cdeck.board.models import Project, Task
@@ -387,3 +389,76 @@ def test_archived_projects_are_left_out_of_in_progress(client: TestClient, tmp_p
         db.commit()
 
     assert section(client, "in_progress") == []
+
+
+def test_sessions_of_archived_projects_are_left_out(
+    client: TestClient, tmp_path: Path, session_host: FakeSessionHost
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    session_host.open(task["id"])
+    session_host.report(task["id"], "needs_input")
+    assert [i["task_id"] for i in desk(client)] == [task["id"]]
+    with Session(client.app.state.engine) as db:
+        db.get(Project, project["id"]).archived = True
+        db.commit()
+
+    assert desk(client) == []
+
+
+def test_a_parent_run_that_needs_you_carries_its_child_runs(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    parent_task, one = (
+        make_task(client, project["id"], "big"),
+        make_task(client, project["id"], "one"),
+    )
+    parent = add_run(client, parent_task, "failed", ("join", "agent"))
+    child = add_run(client, one, "running", ("build", "agent"), parent_run_id=parent)
+
+    [item] = needing(client)
+
+    assert item["run_id"] == parent
+    assert [(c["run_id"], c["task_title"], c["step_key"]) for c in item["children"]] == [
+        (child, "one", "build")
+    ]
+
+
+def test_a_run_item_without_child_runs_has_none(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, "mine")
+    add_run(client, make_task(client, project["id"]), "failed", ("build", "agent"))
+
+    [item] = needing(client)
+
+    assert item["children"] == []
+    assert (item["track_from"], item["track_to"]) == (None, None)
+
+
+def test_an_escalate_up_item_carries_the_old_and_new_track(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+
+    [item] = needing(client)
+
+    assert item["run_id"] == run["id"]
+    assert (item["track_from"], item["track_to"]) == ("trivial", "large")
+
+
+def test_a_queued_run_with_no_step_yet_says_what_it_waits_for(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    blocked_task, free_task, blocker_task = (
+        make_task(client, project["id"], t) for t in ("blocked", "free", "blocker")
+    )
+    blocker = add_run(client, blocker_task, "running", ("build", "agent"))
+    blocked = add_run(client, blocked_task, "queued", blocked_by_run_id=blocker)
+    free = add_run(client, free_task, "queued")
+
+    found = {r["run_id"]: r["queued_for"] for r in section(client, "in_progress")}
+
+    assert found[blocked] == "blocker"
+    assert found[free] == "cap"

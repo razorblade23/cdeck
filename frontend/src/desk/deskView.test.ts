@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   deskNavCount,
   deskRows,
+  selectableRows,
   filterByProject,
   filterDesk,
   inProgressRows,
@@ -25,6 +26,9 @@ const run = (run_id: number, over: Partial<NeedsYouRun> = {}): NeedsYouItem => (
   track: 'small',
   step_key: 'plan',
   has_questions: false,
+  children: [],
+  track_from: null,
+  track_to: null,
   parent_run_id: null,
   parent_task_title: null,
   ...over,
@@ -61,18 +65,65 @@ test('with no Project chosen every item is shown, else only that Project', () =>
 test('a Run row names its Task, Project, state, Track and Step, and opens its Run page', () => {
   const [row] = deskRows([run(7, { state: 'failed' })])
   assert.deepEqual(row, {
-    key: 'run-7',
+    key: 'needs-you-run-7',
     taskTitle: 'Task 7',
     projectName: 'Mine',
     stateLabel: 'Failed',
     details: ['small Track', 'Step plan'],
     opens: { to: 'run', runId: 7 },
+    children: [],
   })
 })
 
 test('an Asking Run says it has questions', () => {
   const [row] = deskRows([run(1, { state: 'asking', has_questions: true })])
   assert.equal(row.stateLabel, 'Has questions')
+})
+
+test('a Run whose has_questions is set reads Has questions whatever its state', () => {
+  const [row] = deskRows([run(1, { state: 'at_gate', has_questions: true })])
+  assert.equal(row.stateLabel, 'Has questions')
+})
+
+test('an escalate up item shows the Track it leaves and the one it moves to', () => {
+  const [row] = deskRows([run(1, { track: 'trivial', track_from: 'trivial', track_to: 'large' })])
+  assert.deepEqual(row.details, ['trivial → large Track', 'Step plan'])
+  const [fresh] = deskRows([run(2, { track_from: null, track_to: 'small' })])
+  assert.ok(fresh.details.includes('untriaged → small Track'))
+})
+
+test('a Parent Run that needs you nests its Child Runs', () => {
+  const [row] = deskRows([
+    run(1, {
+      children: [{ run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build' }],
+    }),
+  ])
+  assert.deepEqual(row.children, [
+    {
+      key: 'needs-you-run-1/run-2',
+      taskTitle: 'Sub',
+      stateLabel: 'Failed',
+      details: ['Step build'],
+      opens: { to: 'run', runId: 2 },
+    },
+  ])
+})
+
+test('a Queued row with no Step yet still says what it waits for', () => {
+  const [row] = inProgressRows([progress(1, { state: 'queued', step_key: null, queued_for: 'blocker' })])
+  assert.ok(row.details.includes('waiting for the Child Run it builds on'))
+})
+
+test('a Run listed in two sections, and a Child Run nested and alone, have a key in each', () => {
+  const child = { run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build' }
+  const rows = selectableRows([
+    deskRows([run(1, { state: 'failed', children: [child] }), run(2, { state: 'failed' })]),
+    inProgressRows([progress(1, { state: 'at_join', children: [child] })]),
+    toReviewRows([review(3)]),
+  ])
+  const keys = rows.map((row) => row.key)
+  assert.equal(keys.length, 6)
+  assert.equal(new Set(keys).size, keys.length)
 })
 
 test('a Child Run is labelled with its Parent', () => {
@@ -122,7 +173,7 @@ const review = (run_id: number, over: Partial<ToReviewRun> = {}): ToReviewRun =>
 test('an In progress row names its Task, Project, state, Track and Step and opens its Run', () => {
   const [row] = inProgressRows([progress(3)])
   assert.deepEqual(row, {
-    key: 'run-3',
+    key: 'in-progress-run-3',
     taskTitle: 'Task 3',
     projectName: 'Mine',
     stateLabel: 'Running',
@@ -150,8 +201,8 @@ test('a Parent Run row nests its Child Runs with state and Step, each opening it
     }),
   ])
   assert.deepEqual(row.children, [
-    { key: 'run-2', taskTitle: 'Sub', stateLabel: 'Queued', details: ['Step build'], opens: { to: 'run', runId: 2 } },
-    { key: 'run-3', taskTitle: 'Other', stateLabel: 'Running', details: [], opens: { to: 'run', runId: 3 } },
+    { key: 'in-progress-run-1/run-2', taskTitle: 'Sub', stateLabel: 'Queued', details: ['Step build'], opens: { to: 'run', runId: 2 } },
+    { key: 'in-progress-run-1/run-3', taskTitle: 'Other', stateLabel: 'Running', details: [], opens: { to: 'run', runId: 3 } },
   ])
 })
 
