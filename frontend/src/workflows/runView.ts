@@ -604,6 +604,10 @@ export type GateDock = {
   stepKey: string
   message: string
   answers: string[]
+  /** What each Answer will do, as the server says; null where it says nothing of one. */
+  effects: { answer: string; effect: string | null }[]
+  /** The Track, the Workflow and its Gate count, where the server says. */
+  about: { track: string | null; workflow: string; gateCount: number } | null
   delegations: DelegationView[]
   /** Set at the Gate cdeck adds to a Track change that needs your go. */
   trackChange: TrackChangeView | null
@@ -639,6 +643,10 @@ export function gateDock(run: {
     step_key: string
     message: string
     answers: string[]
+    effects?: { answer: string; effect: string | null }[]
+    track?: string | null
+    workflow_name?: string
+    workflow_gate_count?: number
     delegations?: DelegationSource[]
     track_change?: TrackChangeSource | null
   } | null
@@ -648,6 +656,15 @@ export function gateDock(run: {
     stepKey: run.gate.step_key,
     message: run.gate.message,
     answers: run.gate.answers,
+    effects: run.gate.effects ?? [],
+    about:
+      run.gate.workflow_name === undefined
+        ? null
+        : {
+            track: run.gate.track ?? null,
+            workflow: run.gate.workflow_name,
+            gateCount: run.gate.workflow_gate_count ?? 0,
+          },
     trackChange: run.gate.track_change ? trackChangeView(run.gate.track_change) : null,
     delegations: (run.gate.delegations ?? []).map((d) => ({
       heading:

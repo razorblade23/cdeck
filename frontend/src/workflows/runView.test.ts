@@ -470,6 +470,8 @@ test('a Run At a Gate pins its message and answers, and no other Run pins a Gate
     stepKey: 'ask',
     message: 'Post it?',
     answers: ['go', 'no'],
+    effects: [],
+    about: null,
     delegations: [],
     trackChange: null,
   })

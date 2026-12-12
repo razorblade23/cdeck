@@ -351,6 +351,17 @@ def _meaning_problem(
         if step["id"] in ids:
             return _Problem(f"Step id {step['id']!r} is used more than once.", (*path, "id"))
         ids.add(step["id"])
+    for path, step in steps:
+        if step["type"] != "gate":
+            continue
+        seen: set[str] = set()
+        for index, name in enumerate(answer_names(step)):
+            if name in seen:
+                return _Problem(
+                    f"Step {step['id']!r}: the answer {name!r} is listed more than once.",
+                    (*path, "answers", index),
+                )
+            seen.add(name)
     grants = document.get("grants", {})
     for path, step in steps:
         for index, name in enumerate(step.get("grants", [])):
@@ -475,6 +486,18 @@ def _agent_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
     return None
 
 
+def answer_names(gate: dict) -> list[str]:
+    """The names of the Answers a Gate offers, whether its `answers` are names or objects."""
+    return [a if isinstance(a, str) else a["answer"] for a in gate["answers"]]
+
+
+def answer_does(gate: dict) -> dict[str, str]:
+    """What the file says each Answer of a Gate does, for those that say."""
+    return {
+        a["answer"]: a["does"] for a in gate["answers"] if isinstance(a, dict) and a.get("does")
+    }
+
+
 def walk(steps: list[dict]) -> Iterator[dict]:
     """Every Step of the tree, a Condition before the Steps of its branches."""
     return (step for _, step in _placed(steps, ()))
@@ -526,7 +549,7 @@ def _reference_problem(
         elif step["type"] in ("agent", "model"):
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
-            known[step["id"]] = {"answer": {"enum": step["answers"]}, "note": {}}
+            known[step["id"]] = {"answer": {"enum": answer_names(step)}, "note": {}}
         elif step["type"] == "join":
             known[step["id"]] = {"outcome": {"enum": list(JOIN_OUTCOMES)}, "summaries": {}}
         elif step["type"] == "combine":

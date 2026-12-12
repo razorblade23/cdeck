@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useModels } from '../tasks/api'
@@ -30,6 +30,7 @@ import {
 import { ApprovedText } from './DispatchSheet'
 import { diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runHeaderTrack, trackHandover } from './trackRun'
+import { gateSheet } from './gateSheet'
 import {
   acceptOffer,
   attemptFigures,
@@ -573,53 +574,70 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
     answer.mutate({ answer: sending.answer, note: sending.note })
   }
 
+  const sheet = gateSheet(dock)
   return (
     <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
-      {dock.trackChange ? (
-        <dl className="run-gate-message">
-          <dt>Track</dt>
-          <dd>{dock.trackChange.change}</dd>
-          <dt>Reason, from the Agent</dt>
-          <dd>{dock.trackChange.reason}</dd>
-          <dt>Workflow that would run</dt>
-          <dd>{dock.trackChange.workflow}</dd>
-        </dl>
-      ) : (
-        <p className="run-gate-message">{dock.message}</p>
-      )}
-      {dock.delegations.map((delegation) => (
-        <div key={delegation.heading} className="run-delegation">
-          <p>{delegation.heading}</p>
-          {delegation.problem && <p role="alert">{delegation.problem}</p>}
-          <ol>
-            {delegation.items.map((item, index) => (
-              <li key={index}>
-                <strong>{item.title}</strong>
-                {item.body && <pre>{item.body}</pre>}
-              </li>
+      <div className="run-gate-sheet">
+        <p className="run-gate-message">{sheet.wants}</p>
+        {sheet.effects.length > 0 && (
+          <dl className="run-gate-effects" aria-label="What each Answer will do">
+            {sheet.effects.map(({ answer, effect }) => (
+              <Fragment key={answer}>
+                <dt>{answer}</dt>
+                <dd>{effect}</dd>
+              </Fragment>
             ))}
-          </ol>
-        </div>
-      ))}
-      {change.data?.changed && (
-        <p className="run-warning" role="status">
-          The Issue has changed since you approved it. You can still answer.
-        </p>
-      )}
-      <label className="run-limit">
-        Note (optional)
-        <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-      </label>
-      <div className="run-row">
-        {dock.answers.map((text) => (
-          <button key={text} type="button" disabled={answer.isPending} onClick={() => submit(text)}>
-            {text}
-          </button>
+          </dl>
+        )}
+        {sheet.evidence.map((section) => (
+          <details key={section.title} open={section.open}>
+            <summary>{section.title}</summary>
+            {section.problem && <p role="alert">{section.problem}</p>}
+            {section.items ? (
+              <ol className="run-delegation">
+                {section.items.map((item, index) => (
+                  <li key={index}>
+                    <strong>{item.title}</strong>
+                    {item.body && <pre>{item.body}</pre>}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              section.lines.map((line, index) => (
+                <p key={index} className="run-gate-message">
+                  {line}
+                </p>
+              ))
+            )}
+          </details>
         ))}
+        {change.data?.changed && (
+          <p className="run-warning" role="status">
+            The Issue has changed since you approved it. You can still answer.
+          </p>
+        )}
       </div>
-      <p className="muted">Your Answer is final.</p>
-      {problem && <p role="alert">{problem}</p>}
-      {answer.error && <p role="alert">{answer.error.message}</p>}
+      <div className="run-gate-answers">
+        <label className="run-limit">
+          Note (optional)
+          <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+        <div className="run-row">
+          {sheet.answers.map((text) => (
+            <button
+              key={text}
+              type="button"
+              disabled={answer.isPending}
+              onClick={() => submit(text)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <p className="muted">Your Answer is final.</p>
+        {problem && <p role="alert">{problem}</p>}
+        {answer.error && <p role="alert">{answer.error.message}</p>}
+      </div>
     </footer>
   )
 }

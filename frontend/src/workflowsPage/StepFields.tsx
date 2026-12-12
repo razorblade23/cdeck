@@ -34,6 +34,7 @@ export function GateFields({ source, step }: Props<'gate'>) {
         label="Answers"
         item="Answer"
         values={step.answers}
+        textPaths={step.answerPaths}
       />
     </>
   )

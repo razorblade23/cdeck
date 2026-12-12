@@ -321,8 +321,24 @@
         "answers": {
           "type": "array",
           "minItems": 1,
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": {
+            "anyOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["answer"],
+                "properties": {
+                  "answer": { "type": "string", "minLength": 1 },
+                  "does": {
+                    "type": "string",
+                    "description": "Plain text saying what this Answer will do, shown at the Gate. cdeck derives it itself where it knows."
+                  }
+                }
+              }
+            ]
+          },
+          "description": "What you can answer, each as its name or as {answer, does}. Names are unique."
         }
       }
     }

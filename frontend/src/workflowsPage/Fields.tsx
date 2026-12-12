@@ -68,11 +68,13 @@ type ListProps = {
   optional?: boolean
   /** The edits that take an item out, where those of `optional` don't do. */
   remove?: (index: number) => Edit[]
+  /** Where each item's text is written, where it is not the item itself. */
+  textPaths?: Path[]
 }
 
 /** A list of texts of the file, each in a field of its own. */
 export function ListField(props: ListProps) {
-  const { source, path, label, item, values, optional, remove } = props
+  const { source, path, label, item, values, optional, remove, textPaths } = props
   const { edits, disabled, problem } = useControl(source, path)
   const found = errorAt(source.error, path)
   // The item the error is about; one about the list, or an item not shown, is said below it all.
@@ -93,7 +95,11 @@ export function ListField(props: ListProps) {
               autoCapitalize="off"
               value={value}
               readOnly={disabled}
-              onChange={(e) => edits.type(setText([...path, index], e.target.value, false))}
+              onChange={(e) =>
+                edits.type(
+                  setText(textPaths?.[index] ?? [...path, index], e.target.value, false),
+                )
+              }
               onBlur={edits.done}
             />
             <button
