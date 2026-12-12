@@ -31,7 +31,7 @@ import {
 } from './api'
 import { ApprovedText } from './DispatchSheet'
 import { diffRows, evidenceSections, type EvidenceSection } from './evidence'
-import { runHeaderTrack, trackHandover } from './trackRun'
+import { runTrackParts, trackHandover } from './trackRun'
 import { gateSheet } from './gateSheet'
 import {
   acceptOffer,
@@ -173,23 +173,22 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const total = totalCost(run.steps)
   const models = useModels()
   const modelLine = runModelLine(models.data, run.model)
+  const track = runTrackParts(run)
   return (
     <>
       <header className="run-bar">
         <div className="run-title">
-          <strong>{run.task_title}</strong>
-          <br />
-          <small>
+          <strong className="run-page-title">{run.task_title}</strong>
+          <small className="run-page-meta">
             {workflowHeader(run)} ·{' '}
             <span className="run-state" data-state={run.state}>
               {runStateLabel(run.state)}
             </span>
           </small>
-          <br />
-          <small className="muted" style={{ overflowWrap: 'anywhere' }}>
-            Track: {runHeaderTrack(run)} ·{' '}
-            <TrackPicksButton projectId={run.project_id} />
+          <small className="run-page-track">
+            Track: {track.track} · <TrackPicksButton projectId={run.project_id} />
           </small>
+          {track.why && <TrackReason why={track.why} />}
         </div>
         {isUnfinished(run.state) && (
           <button
@@ -247,18 +246,17 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         <RunLinksSection run={run} />
         {placement === 'folded' && <EvidencePart run={run} />}
         {earlier.length > 1 && (
-          <select
-            aria-label="Earlier Runs"
-            value={run.id}
-            onChange={(e) => openRun(Number(e.target.value))}
-          >
-            {earlier.map((r) => (
-              <option key={r.id} value={r.id}>
-                {runStateLabel(r.state)} ·{' '}
-                {new Date(r.created_at + 'Z').toLocaleString()}
-              </option>
-            ))}
-          </select>
+          <label className="run-earlier">
+            <span className="muted">Earlier Runs</span>
+            <select value={run.id} onChange={(e) => openRun(Number(e.target.value))}>
+              {earlier.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {/* The server's times are UTC, and say so with their Z. */}
+                  {runStateLabel(r.state)} · {new Date(r.created_at).toLocaleString()}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         {total && <p className="muted">{total}</p>}
         <ol className="run-timeline" aria-label="Steps">
@@ -273,7 +271,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         </ol>
         {timeline.rows.length === 0 && <p className="muted">Nothing has begun yet.</p>}
         {timeline.hasUnreached && (
-          <label>
+          <label className="run-unreached-toggle">
             <input
               type="checkbox"
               checked={showUnreached}
@@ -286,8 +284,11 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
           <ol className="run-timeline muted" aria-label="Steps not reached">
             {timeline.unreached.map((row) => (
               <li key={row.key} data-state="not-reached">
-                <strong>{row.key}</strong> <small>{row.type}</small>
-                {row.detail && <small> · {row.detail}</small>}
+                <div className="run-step-head">
+                  <strong className="run-step-key">{row.key}</strong>
+                  <small className="run-step-type">{row.type}</small>
+                </div>
+                {row.detail && <small className="run-step-note">{row.detail}</small>}
               </li>
             ))}
           </ol>
@@ -309,7 +310,11 @@ function EvidencePart({ run }: { run: Run }) {
   const [open, setOpen] = useState(false)
   if (evidenceSections(run).length === 0) return null
   return (
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details
+      className="run-evidence"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary>Evidence</summary>
       {open && <EvidenceBlocks run={run} />}
     </details>
@@ -631,6 +636,28 @@ function GateDock({ run }: { run: Run }) {
   return dock ? <GateDockBody run={run} dock={dock} /> : null
 }
 
+/** Past this many characters the reason may run past two lines, and is folded to them. */
+const FOLDED_REASON_LENGTH = 90
+
+/**
+ * Why the Run is on its Track, which may be an Agent's paragraph. The page's top stays put while
+ * the timeline scrolls, so a long reason shows two lines, and all of it once pressed.
+ */
+function TrackReason({ why }: { why: string }) {
+  const [whole, setWhole] = useState(false)
+  if (why.length <= FOLDED_REASON_LENGTH) return <small className="run-track-reason">{why}</small>
+  return (
+    <button
+      type="button"
+      className="run-track-reason"
+      aria-expanded={whole}
+      onClick={() => setWhole(!whole)}
+    >
+      {why}
+    </button>
+  )
+}
+
 /** Opens the Project's Track picks, which are in its edit form on the board. */
 function TrackPicksButton({ projectId }: { projectId: number }) {
   return (
@@ -859,20 +886,21 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
   const combined = combineView(step)
   return (
     <li data-state={step.state}>
-      <div>
-        <strong>{step.key}</strong> <small className="muted">{step.type}</small>{' '}
-        <span className="run-state" data-state={step.state}>
+      <div className="run-step-head">
+        <strong className="run-step-key">{step.key}</strong>
+        <small className="run-step-type">{step.type}</small>
+        <span className="run-state run-step-state" data-state={step.state}>
           {step.state}
         </span>
       </div>
       {step.type === 'condition' && step.branch && (
-        <p className="muted">
+        <p className="run-step-note">
           took <strong>{step.branch}</strong>
         </p>
       )}
       {combined && (
         <div>
-          <p className="muted">
+          <p className="run-step-note">
             combined onto <strong>{combined.branch}</strong>
           </p>
           <ul aria-label="Combined Sub-issues">
@@ -895,7 +923,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
       {step.failure_message && <p className="run-failure">{step.failure_message}</p>}
       {row.children.length > 0 && <ChildRuns lines={row.children} />}
       {(step.output || step.attempts.length > 0) && (
-        <details open={row.expanded}>
+        <details className="run-step-details" open={row.expanded}>
           <summary>{row.expanded ? 'Running now' : 'Details'}</summary>
           {step.output && (
             <details>
@@ -945,7 +973,11 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const round = attemptRound(attempt)
   const lines = logLines(log.data?.events ?? [], undefined, attempt.state !== 'running')
   return (
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details
+      className="run-attempt"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary>
         Attempt {attempt.number} · {attempt.state.replaceAll('_', ' ')} ·{' '}
         {figures.time} · {figures.spend}

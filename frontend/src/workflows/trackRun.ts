@@ -42,14 +42,14 @@ type RunTrack = {
 }
 
 /**
- * The Run page header's "Track · why": the triage reason, the override, or untriaged. The reason
- * is text from an Agent's output or the user, shown as such.
+ * The Run page header's Track and why, which it shows on lines of their own: the triage reason,
+ * the override, or untriaged. The reason is text from an Agent's output or the user, shown as such.
  */
-export function runHeaderTrack(run: RunTrack): string {
-  if (run.track === null) return 'untriaged'
-  if (run.track_source === null) return run.track
+export function runTrackParts(run: RunTrack): { track: string; why: string | null } {
+  if (run.track === null) return { track: 'untriaged', why: null }
+  if (run.track_source === null) return { track: run.track, why: null }
   const why = run.track_reason ? `${run.track_source}: ${run.track_reason}` : run.track_source
-  return `${run.track} · ${why}`
+  return { track: run.track, why }
 }
 
 type HandoverLink = { run_id: number; workflow_name: string; state: string }
