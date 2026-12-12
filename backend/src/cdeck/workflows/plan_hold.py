@@ -1,5 +1,7 @@
 """The optional hold on Agent steps while a Plan limit is high (ADR-0017). It reads what cdeck
 already knows of the limits and never runs anything to find out, which would spend the Plan.
+Each Agent has Plan limits of its own (ADR-0030), so a step is held only by the readings of the
+Agent that would run it.
 """
 
 from dataclasses import dataclass
@@ -8,6 +10,8 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.agents.registry import CLAUDE_CODE
+from cdeck.board.models import Task
 from cdeck.session_errors import SessionHostError
 from cdeck.session_host import SessionHost
 from cdeck.workflows.models import Attempt
@@ -26,20 +30,24 @@ class Reading:
 
 
 def current_readings(
-    db: Session, host: SessionHost | None, now: datetime | None = None
+    db: Session,
+    host: SessionHost | None,
+    agent: str = CLAUDE_CODE,
+    now: datetime | None = None,
 ) -> list[Reading]:
-    """What is known of each Plan limit now: the highest reading a live Session reported, else
-    the last Agent step's final reading. A window nothing is known of is left out.
+    """What is known of each of the Agent's Plan limits now: the highest reading a live Session of
+    that Agent reported, else the final reading of its last Agent step. A window nothing is known
+    of is left out.
     """
     now = now or datetime.now(UTC)
-    from_sessions = _from_sessions(host, now)
+    from_sessions = _from_sessions(db, host, agent, now)
     from_step: dict[str, Reading] | None = None
     found = []
     for window in WINDOWS:
         reading = from_sessions.get(window)
         if reading is None:
             if from_step is None:
-                from_step = _from_last_step(db, now)
+                from_step = _from_last_step(db, agent, now)
             reading = from_step.get(window)
         if reading is not None:
             found.append(reading)
@@ -54,17 +62,23 @@ def holding(readings: list[Reading], threshold: int) -> Reading | None:
     return max(over, key=lambda r: r.resets_at) if over else None
 
 
-def _from_sessions(host: SessionHost | None, now: datetime) -> dict[str, Reading]:
+def _from_sessions(
+    db: Session, host: SessionHost | None, agent: str, now: datetime
+) -> dict[str, Reading]:
     if host is None:
         return {}
     try:
         sessions = host.live_sessions()
     except SessionHostError:
         return {}
+    ids = [live.task_id for live in sessions if live.usage is not None]
+    agents_of = {
+        task.id: task.agent for task in db.exec(select(Task).where(col(Task.id).in_(ids))).all()
+    }
     best: dict[str, Reading] = {}
     for live in sessions:
         usage = live.usage
-        if usage is None:
+        if usage is None or agents_of.get(live.task_id) != agent:
             continue
         for window in WINDOWS:
             use = getattr(usage, window)
@@ -76,10 +90,14 @@ def _from_sessions(host: SessionHost | None, now: datetime) -> dict[str, Reading
     return best
 
 
-def _from_last_step(db: Session, now: datetime) -> dict[str, Reading]:
+def _from_last_step(db: Session, agent: str, now: datetime) -> dict[str, Reading]:
     attempt = db.exec(
         select(Attempt)
-        .where(col(Attempt.plan_limits).is_not(None), col(Attempt.finished_at).is_not(None))
+        .where(
+            Attempt.agent == agent,
+            col(Attempt.plan_limits).is_not(None),
+            col(Attempt.finished_at).is_not(None),
+        )
         .order_by(col(Attempt.finished_at).desc())
     ).first()
     if attempt is None or attempt.finished_at is None or not attempt.plan_limits:

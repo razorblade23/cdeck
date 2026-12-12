@@ -1309,7 +1309,8 @@ class Runs:
         if self._session_holds(task):
             return "session", None
         if self._plan_hold_percent is not None and not local:
-            readings = plan_hold.current_readings(db, self._session_host)
+            agent = _agent_of_step(run, definition)
+            readings = plan_hold.current_readings(db, self._session_host, agent)
             if (reading := plan_hold.holding(readings, self._plan_hold_percent)) is not None:
                 return "plan_limit", reading.resets_at.isoformat()
         return None

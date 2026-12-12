@@ -136,7 +136,9 @@ def turn_completed(**usage: int) -> dict[str, Any]:
     return {"type": "turn.completed", "usage": tokens}
 
 
-def token_count(total: int, input_tokens: int | None = None) -> dict[str, Any]:
+def token_count(
+    total: int, input_tokens: int | None = None, rate_limits: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """A `token_count` record of a conversation file, with the running totals after a model call."""
     used = {
         "input_tokens": input_tokens if input_tokens is not None else total - 5,
@@ -146,4 +148,7 @@ def token_count(total: int, input_tokens: int | None = None) -> dict[str, Any]:
         "total_tokens": total,
     }
     info = {"total_token_usage": used, "last_token_usage": used, "model_context_window": 258400}
-    return {"type": "event_msg", "payload": {"type": "token_count", "info": info}}
+    payload: dict[str, Any] = {"type": "token_count", "info": info}
+    if rate_limits is not None:
+        payload["rate_limits"] = rate_limits
+    return {"type": "event_msg", "payload": payload}
