@@ -471,7 +471,8 @@ export interface paths {
         put?: never;
         /**
          * List Global Skills
-         * @description The skills Claude Code lists regardless of Project, asked of it now.
+         * @description The skills the Agent (Claude Code unless `agent` says another) lists regardless of
+         *     Project, asked of it now.
          */
         post: operations["list_global_skills_api_skills_post"];
         delete?: never;
@@ -491,7 +492,7 @@ export interface paths {
         put?: never;
         /**
          * List Project Skills
-         * @description The skills Claude Code lists only in the Project's directory, asked of it now.
+         * @description The skills the Agent lists only in the Project's directory, asked of it now.
          */
         post: operations["list_project_skills_api_projects__project_id__skills_post"];
         delete?: never;
@@ -509,7 +510,7 @@ export interface paths {
         };
         /**
          * List Starter Skills
-         * @description The Starter skills as saved; Claude Code is not asked.
+         * @description The Starter skills of every Agent as saved; no Agent is asked.
          */
         get: operations["list_starter_skills_api_starter_skills_get"];
         /** Set Starter Skill */
@@ -2231,6 +2232,8 @@ export interface components {
         StarterSkillRead: {
             /** Project Id */
             project_id: number | null;
+            /** Agent */
+            agent: string;
             /** Name */
             name: string;
         };
@@ -2242,6 +2245,11 @@ export interface components {
             name: string;
             /** On */
             on: boolean;
+            /**
+             * Agent
+             * @default claude-code
+             */
+            agent: string;
         };
         /** SteeringMessage */
         SteeringMessage: {
@@ -3646,7 +3654,9 @@ export interface operations {
     };
     list_global_skills_api_skills_post: {
         parameters: {
-            query?: never;
+            query?: {
+                agent?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3662,11 +3672,22 @@ export interface operations {
                     "application/json": components["schemas"]["SkillRead"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     list_project_skills_api_projects__project_id__skills_post: {
         parameters: {
-            query?: never;
+            query?: {
+                agent?: string;
+            };
             header?: never;
             path: {
                 project_id: number;
