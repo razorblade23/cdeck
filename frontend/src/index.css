@@ -1538,6 +1538,12 @@ button.step-card[aria-expanded='true'] {
   border-color: var(--accent, currentColor);
 }
 
+.desk-pane button[data-selected='true'],
+.run-gate-answers button[aria-pressed='true'] {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 1px;
+}
+
 .evidence-pane {
   padding: 0.75rem;
   background: var(--panel-bg);

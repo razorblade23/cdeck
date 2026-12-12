@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useDeskKeys } from '../shortcuts'
+import { moveSelection } from './deskKeys'
 import { openRun, openTerminal, useRunPageId } from '../navigation'
 import type { Project } from '../projects/api'
 import { useDesk } from './api'
@@ -12,6 +14,25 @@ export function Desk({ projects }: { projects: Project[] }) {
   // A Project that has since gone (archived) is no filter at all.
   const chosen = projects.some((p) => p.id === projectId) ? projectId : null
   const shown = desk.data ? filterDesk(desk.data, chosen) : undefined
+  const sections = shown
+    ? [deskRows(shown.needs_you), inProgressRows(shown.in_progress), toReviewRows(shown.to_review)]
+    : []
+  // The rows in the order shown, a Child Run after its Parent.
+  const keyed: { key: string; opens: DeskRow['opens'] }[] = sections.flatMap((section) =>
+    section.flatMap((row) => [row, ...(('children' in row ? row.children : []) as ChildRow[])]),
+  )
+  const [selected, setSelected] = useState<string | null>(null)
+  useDeskKeys((action) => {
+    if (action.type === 'move') {
+      const key = moveSelection(keyed.map((row) => row.key), selected, action.delta)
+      setSelected(key)
+      if (key) document.querySelector(`[data-row-key="${key}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    }
+    if (action.type === 'open') {
+      const row = keyed.find((candidate) => candidate.key === selected)
+      if (row) open(row.opens)
+    }
+  })
 
   return (
     <>
@@ -36,17 +57,17 @@ export function Desk({ projects }: { projects: Project[] }) {
         {desk.isPending && <p>Loading…</p>}
         {desk.isError && !desk.data && <p role="alert">{desk.error.message}</p>}
         {shown?.needs_you.length === 0 && <p>Nothing needs you.</p>}
-        <RowList openId={openId} rows={shown ? deskRows(shown.needs_you) : []} />
+        <RowList openId={openId} rows={sections[0] ?? []} selected={selected} />
       </section>
       <section aria-label="In progress">
         <h2>In progress</h2>
         {shown?.in_progress.length === 0 && <p>Nothing in progress.</p>}
-        <RowList openId={openId} rows={shown ? inProgressRows(shown.in_progress) : []} />
+        <RowList openId={openId} rows={sections[1] ?? []} selected={selected} />
       </section>
       <section aria-label="To review">
         <h2>To review</h2>
         {shown?.to_review.length === 0 && <p>Nothing to review.</p>}
-        <RowList openId={openId} rows={shown ? toReviewRows(shown.to_review) : []} />
+        <RowList openId={openId} rows={sections[2] ?? []} selected={selected} />
       </section>
     </>
   )
@@ -58,7 +79,15 @@ function open(opens: DeskRow['opens']) {
   return opens.to === 'run' ? openRun(opens.runId) : openTerminal(opens.taskId)
 }
 
-function RowList({ rows, openId }: { rows: Row[]; openId: number | null }) {
+function RowList({
+  rows,
+  openId,
+  selected,
+}: {
+  rows: Row[]
+  openId: number | null
+  selected: string | null
+}) {
   return (
     <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
       {rows.map((row) => (
@@ -66,6 +95,8 @@ function RowList({ rows, openId }: { rows: Row[]; openId: number | null }) {
           <button
             style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
             aria-current={opensRun(row.opens, openId) ? 'true' : undefined}
+            data-row-key={row.key}
+            data-selected={row.key === selected ? 'true' : undefined}
             onClick={() => open(row.opens)}
           >
             <strong>{row.taskTitle}</strong>
@@ -81,6 +112,8 @@ function RowList({ rows, openId }: { rows: Row[]; openId: number | null }) {
                   <button
                     style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
                     aria-current={opensRun(child.opens, openId) ? 'true' : undefined}
+                    data-row-key={child.key}
+                    data-selected={child.key === selected ? 'true' : undefined}
                     onClick={() => open(child.opens)}
                   >
                     <span>{child.taskTitle}</span>

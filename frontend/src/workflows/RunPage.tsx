@@ -8,6 +8,8 @@ import { BOARD_PATH, DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } 
 import { openProjectTrackPicks } from './overlays'
 import { runTimeline, workflowHeader, type ChildLine, type TimelineRow } from './runTimeline'
 import { usePanes } from '../layout'
+import { answerAt } from '../desk/deskKeys'
+import { useDeskKeys } from '../shortcuts'
 import { evidencePlacement, type Panes } from '../panes'
 import {
   useAccept,
@@ -121,6 +123,9 @@ function EvidencePaneOf({ runId }: { runId: number }) {
  */
 function RunPage({ runId, inPane = false }: { runId: number; inPane?: boolean }) {
   const panes = usePanes()
+  useDeskKeys((action) => {
+    if (action.type === 'close') navigate(DESK_PATH)
+  })
   const run = useRun(runId)
   const classes = ['run-page', panes === 1 && 'fits-phone', inPane && 'in-pane']
   return (
@@ -640,8 +645,14 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
   const change = useIssueChange(run.id, run.issue_number !== null)
   const [note, setNote] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  // Chosen by key, and sent only by Ctrl/Cmd+Enter.
+  const [picked, setPicked] = useState<string | null>(null)
+  useDeskKeys((action) => {
+    if (action.type === 'pick') setPicked(answerAt(dock.answers, action.index) ?? picked)
+    if (action.type === 'send' && !answer.isPending) submit(picked)
+  })
 
-  function submit(picked: string) {
+  function submit(picked: string | null) {
     const sending = answerToSend(picked, note, dock.answers)
     if (sending.error !== undefined) return setProblem(sending.error)
     setProblem(null)
@@ -702,6 +713,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
               key={text}
               type="button"
               disabled={answer.isPending}
+              aria-pressed={text === picked}
               onClick={() => submit(text)}
             >
               {text}
@@ -782,6 +794,9 @@ function AskingDockBody({
   const sending = answerReply(dock, text)
   const recommended = recommendedReply(dock, text)
   const blocked = recommendedBlocked(dock, text)
+  useDeskKeys((action) => {
+    if (action.type === 'send' && sending && !reply.isPending) reply.mutate(sending)
+  })
   return (
     <footer className="run-dock" data-kind="asking" aria-label="Asking">
       <p className="run-gate-message">{dock.questions}</p>

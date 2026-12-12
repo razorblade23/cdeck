@@ -50,3 +50,17 @@ How the Desk and a Run share the window depends on its width, and changes as the
 In two or three panes the address of a Run, `/runs/<id>`, shows the Desk with that Run in the middle: opening an item, a Run's link and a tapped Run [Notification](notifications.md#notifications) all land there, and the item is marked on the Desk. With no Run open the pane says to pick one. **Close** on the Run goes back to the Desk with no Run in the pane. The evidence is the [same](workflows/using.md#the-run-page) as in the phone layout, but in a pane or tab rather than folded.
 
 **Retry** and **Accept** of a Failed Run, like the Gate's Answers and the Asking reply, stay pinned at the foot of the Run pane in every layout. The evidence shows a Failed Run's reason and limits, and does not repeat them.
+
+## Keyboard
+
+On a desktop, in two or three panes, the Desk works from the keyboard. On a phone width none of these is active.
+
+| Key | Does |
+| --- | --- |
+| `j` / `k` | Move the selection down or up the Desk's items, across all three sections (a Child Run follows its Parent). It stops at the first and last, and starts at the first. The selected item has an outline. |
+| `Enter` | Opens the selected item, as pressing it does. |
+| `1` to `9` | At a Gate, selects the matching Answer (the outlined one). It does not send it. |
+| `Ctrl+Enter` or `Cmd+Enter` | Sends the selected Answer with the note, or the reply of an Asking Run. It works while typing the note or the reply. With no Answer selected at a Gate it says to pick one. |
+| `Esc` | Closes the Run pane, as **Close** does. |
+
+No single key sends a final Answer: only `Ctrl+Enter` or `Cmd+Enter` does. While focus is in a text field (the note, a reply, a Project list) the single keys do nothing, so typing is never taken; `Enter` on a focused button or link presses that, and does not also open the selection.
