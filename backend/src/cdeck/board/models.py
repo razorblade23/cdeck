@@ -62,21 +62,25 @@ class Dismissal(SQLModel, table=True):
 
 
 class StarterSkill(SQLModel, table=True):
-    """A skill switched on as a Starter skill: for one Project, or with none, globally."""
+    """A skill of an Agent switched on as a Starter skill: for one Project, or with none,
+    globally. The same name can be one for each Agent.
+    """
 
     __table_args__ = (
         # Two indexes, as SQLite takes no two empty `project_id`s for the same.
         Index(
             "ix_starterskill_global_name",
+            "agent",
             "name",
             unique=True,
             sqlite_where=text("project_id IS NULL"),
         ),
-        Index("ix_starterskill_project_name", "project_id", "name", unique=True),
+        Index("ix_starterskill_project_name", "project_id", "agent", "name", unique=True),
     )
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int | None = Field(default=None, foreign_key="project.id")
+    agent: str = "claude-code"  # the key of the Agent whose skill it is
     name: str
 
 

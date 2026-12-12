@@ -215,7 +215,7 @@ def create_app(
 ) -> FastAPI:
     """The app, wired to what it is given. `agents` are the Agents by key, Claude Code and Codex
     if none are given. Starting needs the launcher of the Agent it opens, and Claude Code's
-    condenser and step adapter, and listing skills Claude Code's skill lister. `runtime_paths` are
+    condenser and step adapter, and listing an Agent's skills its skill lister. `runtime_paths` are
     the runtime directories no Grant may read, which only a test whose files are under one of them
     has reason to change.
     """
@@ -244,7 +244,7 @@ def create_app(
         if agents is not None
         else {CLAUDE_CODE: claude_code_agent(settings), CODEX: codex_agent(settings)}
     )
-    # Claude Code is the only Agent whose condenser and skill lister are used so far.
+    # Claude Code is the only Agent whose condenser is used so far.
     agent = app.state.agents[CLAUDE_CODE]
     app.state.launcher = agent.require_launcher()
     app.state.session_host = session_host or TmuxSessionHost(
