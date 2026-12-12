@@ -41,6 +41,10 @@ SANDBOX_MESSAGE = re.compile(r"sandbox|bwrap|network[ _-]?proxy|proxy.{0,40}(sta
 DENIED_PATCH = re.compile(r"patch rejected:[^\"\\\n]*", re.IGNORECASE)
 
 
+# What an error Codex prints says when the Plan's usage limit is reached.
+USAGE_LIMIT_MESSAGE = re.compile(r"usage limit", re.IGNORECASE)
+
+
 class AdapterError(Exception):
     """The step can't be set up, for a reason worth showing."""
 
@@ -611,6 +615,9 @@ def judge(
     last = next((e for e in reversed(events) if _ends_turn(e)), None)
     if last is None or last.get("type") != "turn.completed":
         problem = _error_text(events) or _tail(stderr)
+        stopped, reset = _plan_limit_stop(str(thread_id or ""), _error_text(events))
+        if stopped:
+            return outcome("stopped_by_plan_limit", reset=reset)
         if SANDBOX_MESSAGE.search(problem or ""):
             return outcome("failed", "sandbox_unavailable", message=problem)
         if last is None and (exit_code is None or exit_code < 0 or exit_code in (130, 137, 143)):
@@ -619,6 +626,48 @@ def judge(
     if request.get("output_schema") and not isinstance(structured, dict):
         return outcome("failed", "no_structured_output")
     return outcome("succeeded")
+
+
+def _plan_limit_stop(thread_id: str, error: str | None) -> tuple[bool, str | None]:
+    """Whether a Plan limit stopped a step whose turn did not complete, and when it resets if the
+    conversation's last reading says. It did if that reading says a limit was reached, or an
+    error the step printed names a usage limit. What the Agent merely says about a limit is not an
+    error and is never looked at. The shapes are from the prototype, and the first real hit
+    confirms them (ADR-0017).
+    """
+    path = _conversation_file(thread_id) if thread_id else None
+    reading = _from_tail(path, _reached_of) if path else None
+    if reading is not None and reading[0]:
+        return True, reading[1]
+    if error is not None and USAGE_LIMIT_MESSAGE.search(error):
+        return True, (reading[1] if reading else None)
+    return False, None
+
+
+def _reached_of(line: bytes) -> tuple[bool, str | None] | None:
+    """Of a `token_count` line: whether it says a limit was reached (`rate_limit_reached_type` set)
+    and the reset time of the window that did, else of the fullest one. None for any other line.
+    """
+    record = _json(line.decode("utf-8", errors="replace"))
+    payload = record.get("payload") if record else None
+    if not isinstance(payload, dict) or payload.get("type") != "token_count":
+        return None
+    given = payload.get("rate_limits")
+    given = given if isinstance(given, dict) else {}
+    reached = given.get("rate_limit_reached_type")
+    named = str(reached).lower() if reached else ""
+    best: tuple[float, str] | None = None
+    for key, words in (("primary", ("primary", "five", "5")), ("secondary", ("secondary", "week"))):
+        window = given.get(key)
+        resets = _time(window.get("resets_at")) if isinstance(window, dict) else None
+        used = window.get("used_percent") if isinstance(window, dict) else None
+        if not resets or not isinstance(used, int | float) or isinstance(used, bool):
+            continue
+        # A window the type names outranks any other; else the fullest one.
+        rank = used + (1000 if any(w in named for w in words) else 0)
+        if best is None or rank > best[0]:
+            best = (rank, resets)
+    return bool(reached), best[1] if best else None
 
 
 def _ends_turn(event: dict[str, Any]) -> bool:
