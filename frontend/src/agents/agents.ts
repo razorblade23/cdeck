@@ -36,3 +36,8 @@ export function agentNames(agents: Agents | undefined, keys: (string | null | un
   const names = new Set(keys.map((key) => agentName(agents, key)))
   return names.size === 1 ? [...names][0] : 'the Agents'
 }
+
+/** What a Task's last conversation is called beside Resume: the Agent it ran on, such as "Codex conversation". */
+export function conversationLabel(agents: Agents | undefined, key: string): string {
+  return `${agentName(agents, key)} conversation`
+}
