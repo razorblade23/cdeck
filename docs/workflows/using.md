@@ -87,14 +87,16 @@ A cancelled Attempt's cost appears once its step has stopped, if the Agent repor
 
 Every Run has a page of its own at `/runs/<id>`, which fills the window, also in the [phone layout](../phone.md#phone-layout). You can link to it and reload it; an id that names no Run shows "This Run was not found." Everything that shows a Run opens it: the Card's Run line, the **◆ n** list, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification. **Close**, and the browser's back button on a phone, return to the page you came from, or to the board where the page was the first this tab showed.
 
-Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
+Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with why it is so. **Track picks** beside the Track opens the edit form of the Run's Project, where the Workflow per Track is picked. It has **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
 
 Once the Run has an Attempt, the page shows its total cost: the estimated cost of all its Attempts, those before a Retry included, but not of the Task's other Runs.
 
 - Where only some costs are known, the total is "At least" the known sum. It says how many Attempts ended with no cost reported, and whether one is still running.
 - Where no cost is known, it reads "Total cost unknown".
 
-The timeline lists the Steps the Run reached, in order. A Condition says which branch it took. **Show Steps not reached** adds the rest. A Step with structured output has it under **Result**.
+The timeline is a vertical list of the Steps the Run reached, in order, with no graph. A Condition says which branch it took. The running Step is open, with its live activity and, for an Agent step, the Steering composer, which says that the Agent acts on a message after its current tool call; the other Steps keep their detail folded under **Details**. **Show Steps not reached** adds the rest, which stay hidden otherwise. A Step with structured output has it under **Result**.
+
+Under a Delegate step the timeline lists its [Child Runs](#child-runs), each with its Task, its state, its branch base and its time. The base is the commit its branch builds on, such as the tip of the Child Run it was stacked on, "starts from the default branch" for one that builds on nothing, or "base set when it starts" while it is Queued. The time is how long it has run or took, and "not started" while it is Queued. Each is a link to that Child Run's page.
 
 An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits, and inside it:
 

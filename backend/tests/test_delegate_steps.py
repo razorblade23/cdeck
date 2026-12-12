@@ -199,6 +199,9 @@ def test_one_go_begins_a_child_run_on_each_sub_issue_and_the_parent_goes_on_once
             "task_title": "the big one",
             "workflow_name": "flow",
             "state": "completed",
+            "base": None,
+            "created_at": parent["created_at"],
+            "finished_at": parent["finished_at"],
         }
         assert child["approval"]["gate"] == "ok"
         assert child["approval"]["answer"] == "go"

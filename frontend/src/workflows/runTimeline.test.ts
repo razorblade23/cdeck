@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { childLine, gateCountText, runTimeline, workflowHeader } from './runTimeline.ts'
+
+const step = (key: string, type: string, state: string) => ({ key, type, state })
+const child = (over: Record<string, unknown> = {}) => ({
+  run_id: 7,
+  task_title: 'Add login',
+  state: 'running',
+  base: null as string | null,
+  created_at: '2026-01-01T10:00:00',
+  finished_at: null as string | null,
+  ...over,
+})
+const outlined = (key: string, type: string) => ({ key, type, detail: null, branches: [] })
+const outline = [
+  outlined('plan', 'agent'),
+  outlined('ask', 'gate'),
+  outlined('split', 'delegate'),
+  outlined('ship', 'agent'),
+]
+const NOW = Date.parse('2026-01-01T10:02:05Z')
+
+test('the Steps the Run reached are rows in order, and a Skipped one is not a row', () => {
+  const { rows } = runTimeline(
+    {
+      steps: [step('a', 'agent', 'succeeded'), step('b', 'agent', 'skipped'), step('c', 'gate', 'waiting')],
+      outline: [],
+      children: [],
+    },
+    false,
+    NOW,
+  )
+
+  assert.deepEqual(
+    rows.map((r) => r.key),
+    ['a', 'c'],
+  )
+})
+
+test('only a running Step is expanded', () => {
+  const { rows } = runTimeline(
+    {
+      steps: [step('a', 'agent', 'succeeded'), step('b', 'agent', 'running'), step('c', 'agent', 'failed')],
+      outline: [],
+      children: [],
+    },
+    false,
+    NOW,
+  )
+
+  assert.deepEqual(
+    rows.map((r) => r.expanded),
+    [false, true, false],
+  )
+})
+
+test('Child Runs nest under their Delegate step and under no other', () => {
+  const { rows } = runTimeline(
+    {
+      steps: [step('plan', 'agent', 'succeeded'), step('split', 'delegate', 'succeeded')],
+      outline,
+      children: [child({ run_id: 1 }), child({ run_id: 2, state: 'queued' })],
+    },
+    false,
+    NOW,
+  )
+
+  assert.deepEqual(rows[0].children, [])
+  assert.deepEqual(
+    rows[1].children.map((c) => c.runId),
+    [1, 2],
+  )
+})
+
+test('Child Runs show under no row where the Run has not reached its Delegate step', () => {
+  const { rows } = runTimeline(
+    { steps: [step('plan', 'agent', 'running')], outline, children: [child()] },
+    false,
+    NOW,
+  )
+
+  assert.deepEqual(rows[0].children, [])
+})
+
+test('Steps not reached are hidden unless asked for, and then come after the rows', () => {
+  const run = { steps: [step('plan', 'agent', 'running')], outline, children: [] }
+
+  assert.deepEqual(runTimeline(run, false, NOW).unreached, [])
+  assert.deepEqual(
+    runTimeline(run, true, NOW).unreached.map((r) => r.key),
+    ['ask', 'split', 'ship'],
+  )
+  assert.equal(runTimeline(run, false, NOW).hasUnreached, true)
+})
+
+test('a Child Run reads its state, base and time', () => {
+  assert.deepEqual(childLine(child({ base: 'abcdef1234567' }), NOW), {
+    runId: 7,
+    title: 'Add login',
+    state: 'Running',
+    base: 'builds on abcdef1',
+    time: '2 min 5 s',
+  })
+})
+
+test('a Child Run with no base says where it starts, or that it has not yet', () => {
+  assert.equal(childLine(child({ state: 'completed' }), NOW).base, 'starts from the default branch')
+  assert.equal(childLine(child({ state: 'queued' }), NOW).base, 'base set when it starts')
+})
+
+test('a finished Child Run reads the time it took, and a queued one has none', () => {
+  const done = child({ state: 'completed', finished_at: '2026-01-01T10:01:00' })
+  assert.equal(childLine(done, NOW).time, '1 min')
+  assert.equal(childLine(child({ state: 'queued' }), NOW).time, 'not started')
+})
+
+test('the Gate count reads in words', () => {
+  assert.equal(gateCountText(0), 'no Gates')
+  assert.equal(gateCountText(1), '1 Gate')
+  assert.equal(gateCountText(3), '3 Gates')
+})
+
+test('the header names the Workflow it picked and its Gate count', () => {
+  assert.equal(workflowHeader({ workflow_name: 'Small change', gate_count: 2 }), 'Small change · 2 Gates')
+})

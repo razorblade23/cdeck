@@ -2086,6 +2086,15 @@ export interface components {
             workflow_name: string;
             /** State */
             state: string;
+            /** Base */
+            base: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
         };
         /**
          * RunNeedingYou
@@ -2111,10 +2120,14 @@ export interface components {
             id: number;
             /** Task Id */
             task_id: number;
+            /** Project Id */
+            project_id: number;
             /** Workflow Id */
             workflow_id: string;
             /** Workflow Name */
             workflow_name: string;
+            /** Gate Count */
+            gate_count: number;
             /** State */
             state: string;
             /** Task Title */

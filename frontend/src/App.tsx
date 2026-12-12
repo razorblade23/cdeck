@@ -24,6 +24,7 @@ import { headerControls, type HeaderControl } from './headerControls'
 import { Settings } from './settings/Settings'
 import { NeedYouMenu } from './workflows/NeedYouMenu'
 import { useRunsNeedingYou } from './workflows/api'
+import { closeProjectTrackPicks, useProjectTrackPicksTarget } from './workflows/overlays'
 import { workflowsBadge } from './workflows/needYou'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
@@ -31,8 +32,11 @@ type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
 
 export default function App() {
   const projects = useProjects()
-  const [lastId, setLastId] = useState<number | null>(readLastProjectId)
-  const [mode, setMode] = useState<Mode>('board')
+  // A Run page's header may ask for a Project's Track picks, which are in its edit form.
+  const picksTarget = useProjectTrackPicksTarget()
+  const [lastId, setLastId] = useState<number | null>(() => picksTarget ?? readLastProjectId())
+  const [mode, setMode] = useState<Mode>(picksTarget === null ? 'board' : 'edit')
+  useEffect(closeProjectTrackPicks, [])
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
   const narrow = useNarrowScreen()
   const badge = workflowsBadge(useRunsNeedingYou().data)

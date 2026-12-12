@@ -25,6 +25,7 @@ from cdeck.routers.deps import (
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, records
+from cdeck.workflows.files import walk
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
     asking_attempt,
@@ -202,6 +203,11 @@ class RunLinkRead(BaseModel):
     task_title: str
     workflow_name: str
     state: str
+    # What a Child Run's line on the Run page shows: the commit its branch started from, once
+    # its Worktree is made (None otherwise), and when it began and ended.
+    base: str | None
+    created_at: datetime
+    finished_at: datetime | None
 
 
 class ApprovalRead(BaseModel):
@@ -268,8 +274,12 @@ class IssueChangeRead(BaseModel):
 class RunRead(BaseModel):
     id: int
     task_id: int
+    # The Task's Project, which the header links to for its Track picks.
+    project_id: int
     workflow_id: str
     workflow_name: str
+    # How many Gates the Workflow, as the Run began with it, has.
+    gate_count: int
     state: str
     task_title: str
     issue_number: int | None
@@ -387,6 +397,8 @@ def read_run(db: Session, run: Run) -> RunRead:
     carried = db.get(Run, run.carried_from_run_id) if run.carried_from_run_id is not None else None
     return RunRead(
         **run.model_dump(),
+        project_id=db.get(Task, run.task_id).project_id,
+        gate_count=sum(1 for step in walk(run.workflow["steps"]) if step["type"] == "gate"),
         follow_on=_link(follow_on) if follow_on else None,
         carried_from=_link(carried) if carried else None,
         parent=_link(parent) if parent else None,
@@ -413,6 +425,9 @@ def _link(run: Run) -> RunLinkRead:
         task_title=run.task_title,
         workflow_name=run.workflow_name,
         state=run.state,
+        base=run.base,
+        created_at=run.created_at,
+        finished_at=run.finished_at,
     )
 
 

@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
 import { runModelLine } from '../tasks/modelChoices'
-import { goBackOrHome, openRun, useRunPageId } from '../navigation'
+import { BOARD_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
+import { openProjectTrackPicks } from './overlays'
+import { runTimeline, workflowHeader, type ChildLine, type TimelineRow } from './runTimeline'
 import { useNarrowScreen } from '../layout'
 import {
   useAccept,
@@ -53,12 +55,10 @@ import {
   gateDock,
   isUnfinished,
   limitsToSend,
-  reachedSteps,
   planLimitLines,
   queuedReason,
   runLinks,
   runStateLabel,
-  stepsNotReached,
   totalCost,
   type LimitFields,
 } from './runView'
@@ -97,13 +97,23 @@ function RunPage({ runId }: { runId: number }) {
   )
 }
 
+/** The time, read each second, for the Child Runs still running. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
 function RunView({ run }: { run: Run }) {
   const earlier = useTaskRuns(run.task_id).data ?? []
   const notice = reviewNotice(run)
   const cancel = useCancelRun(run.id)
   const [showUnreached, setShowUnreached] = useState(false)
-  const reached = reachedSteps(run.steps)
-  const unreached = stepsNotReached(run.steps, run.outline)
+  const now = useNow()
+  const timeline = runTimeline(run, showUnreached, now)
   const note = cancelledNote(run)
   const waiting = queuedReason(run)
   const total = totalCost(run.steps)
@@ -116,14 +126,23 @@ function RunView({ run }: { run: Run }) {
           <strong>{run.task_title}</strong>
           <br />
           <small>
-            {run.workflow_name} ·{' '}
+            {workflowHeader(run)} ·{' '}
             <span className="run-state" data-state={run.state}>
               {runStateLabel(run.state)}
             </span>
           </small>
           <br />
           <small className="muted" style={{ overflowWrap: 'anywhere' }}>
-            Track: {runHeaderTrack(run)}
+            Track: {runHeaderTrack(run)} ·{' '}
+            <button
+              type="button"
+              onClick={() => {
+                openProjectTrackPicks(run.project_id)
+                navigate(BOARD_PATH)
+              }}
+            >
+              Track picks
+            </button>
           </small>
         </div>
         {isUnfinished(run.state) && (
@@ -176,12 +195,17 @@ function RunView({ run }: { run: Run }) {
         )}
         {total && <p className="muted">{total}</p>}
         <ol className="run-timeline" aria-label="Steps">
-          {reached.map((step) => (
-            <StepEntry key={step.id} run={run} step={step} />
+          {timeline.rows.map((row) => (
+            <StepEntry
+              key={row.key}
+              run={run}
+              step={run.steps.find((step) => step.key === row.key)!}
+              row={row}
+            />
           ))}
         </ol>
-        {reached.length === 0 && <p className="muted">Nothing has begun yet.</p>}
-        {unreached.length > 0 && (
+        {timeline.rows.length === 0 && <p className="muted">Nothing has begun yet.</p>}
+        {timeline.hasUnreached && (
           <label>
             <input
               type="checkbox"
@@ -193,7 +217,7 @@ function RunView({ run }: { run: Run }) {
         )}
         {showUnreached && (
           <ol className="run-timeline muted" aria-label="Steps not reached">
-            {unreached.map((row) => (
+            {timeline.unreached.map((row) => (
               <li key={row.key} data-state="not-reached">
                 <strong>{row.key}</strong> <small>{row.type}</small>
                 {row.detail && <small> · {row.detail}</small>}
@@ -568,7 +592,7 @@ function AskingDockBody({
   )
 }
 
-function StepEntry({ run, step }: { run: Run; step: RunStep }) {
+function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
   const combined = combineView(step)
   return (
     <li data-state={step.state}>
@@ -605,19 +629,43 @@ function StepEntry({ run, step }: { run: Run; step: RunStep }) {
           )}
         </div>
       )}
-      {step.failure_message &&<p className="run-failure">{step.failure_message}</p>}
-      {step.output && (
-        <details>
-          <summary>Result</summary>
-          <pre className="run-plain" aria-label="Result">
-            {JSON.stringify(step.output, null, 2)}
-          </pre>
+      {step.failure_message && <p className="run-failure">{step.failure_message}</p>}
+      {row.children.length > 0 && <ChildRuns lines={row.children} />}
+      {(step.output || step.attempts.length > 0) && (
+        <details open={row.expanded}>
+          <summary>{row.expanded ? 'Running now' : 'Details'}</summary>
+          {step.output && (
+            <details>
+              <summary>Result</summary>
+              <pre className="run-plain" aria-label="Result">
+                {JSON.stringify(step.output, null, 2)}
+              </pre>
+            </details>
+          )}
+          {step.attempts.map((attempt) => (
+            <AttemptFold key={attempt.id} run={run} attempt={attempt} />
+          ))}
         </details>
       )}
-      {step.attempts.map((attempt) => (
-        <AttemptFold key={attempt.id} run={run} attempt={attempt} />
-      ))}
     </li>
+  )
+}
+
+/** The Child Runs a Delegate step began, each with its state, where its branch starts and its time. */
+function ChildRuns({ lines }: { lines: ChildLine[] }) {
+  return (
+    <ol className="run-children" aria-label="Child Runs">
+      {lines.map((line) => (
+        <li key={line.runId}>
+          <button type="button" onClick={() => openRun(line.runId)}>
+            {line.title}
+          </button>{' '}
+          <small className="muted">
+            {line.state} · {line.base} · {line.time}
+          </small>
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -705,6 +753,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         >
           <label className="run-limit">
             Steer this step
+            <small className="muted">Acts after the Agent's current tool call.</small>
             <textarea
               rows={2}
               value={message}

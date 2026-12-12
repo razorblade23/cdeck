@@ -32,3 +32,9 @@ const sheet = openState<SheetTarget>()
 export const openDispatchSheet = sheet.open
 export const closeDispatchSheet = sheet.close
 export const useDispatchSheetTarget = sheet.use
+
+/** The Project whose Track picks the Run page asked to show: the board opens its form. */
+const trackPicks = openState<number>()
+export const openProjectTrackPicks = trackPicks.open
+export const closeProjectTrackPicks = trackPicks.close
+export const useProjectTrackPicksTarget = trackPicks.use
