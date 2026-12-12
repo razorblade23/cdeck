@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { usageFigures, usageModel, type SessionUsage } from './figures.ts'
+import { resetText, usageFigures, usageModel, type SessionUsage } from './figures.ts'
 
 const NOW = Date.parse('2026-01-10T12:00:00Z')
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
@@ -157,4 +157,30 @@ test('names no Agent while only one has limits to show', () => {
   ]
 
   assert.deepEqual(shown(sessions, 1), ['Context 4%', '5h 7%'])
+})
+
+test('each plan limit carries its reset time, for either Agent, and context has none', () => {
+  const sessions = [
+    session(1, { context_percentage: 8, five_hour: limit(23, 1, 2), seven_day: limit(41, 1, 30) }),
+    session(2, { five_hour: limit(5, 1, 3) }, 'codex'),
+  ]
+
+  const figures = usageFigures(sessions, 1, NOW, NAMES)
+
+  assert.deepEqual(
+    figures.map((f) => [f.label, f.resetsAt]),
+    [
+      ['Context', undefined],
+      ['Claude Code 5h', at(2)],
+      ['Claude Code Week', at(30)],
+      ['Codex 5h', at(3)],
+    ],
+  )
+})
+
+test('a reset time is the time of day today, and with the weekday on another day', () => {
+  const now = new Date(2026, 0, 10, 9, 0).getTime()
+
+  assert.equal(resetText(new Date(2026, 0, 10, 14, 5).toISOString(), now), '14:05')
+  assert.equal(resetText(new Date(2026, 0, 12, 7, 30).toISOString(), now), 'Mon 07:30')
 })

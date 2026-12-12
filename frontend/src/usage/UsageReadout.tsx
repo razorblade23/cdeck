@@ -3,13 +3,13 @@ import { agentName } from '../agents/agents'
 import { useAgents } from '../agents/api'
 import { useLiveSessions } from '../tasks/api'
 import { useNow } from '../useNow'
-import { usageFigures, usageModel } from './figures'
+import { resetText, usageFigures, usageModel } from './figures'
 
 /**
  * The model and how much is used of the context of the Task's Session, if it has a live one, and
- * of the plan limits, each Agent's apart, for a bar, centred and with a divider between the items. Nothing at all
- * while none of it is known. A limit goes as its reset time
- * passes.
+ * of the plan limits, each Agent's apart, for a bar, centred and with a divider between the items.
+ * A limit's title says when it resets. Nothing at all while none of it is known. A limit goes as
+ * its reset time passes.
  */
 export function UsageReadout({ taskId, style }: { taskId?: number; style?: CSSProperties }) {
   const sessions = useLiveSessions().data?.list
@@ -17,11 +17,12 @@ export function UsageReadout({ taskId, style }: { taskId?: number; style?: CSSPr
   const agents = useAgents().data
   const figures = usageFigures(sessions ?? [], taskId, now, (key) => agentName(agents, key))
   const model = usageModel(sessions ?? [], taskId)
-  const items = [
+  const items: { key: string; text: string; title?: string }[] = [
     ...(model ? [{ key: 'model', text: model }] : []),
-    ...figures.map(({ label, percentage }) => ({
+    ...figures.map(({ label, percentage, resetsAt }) => ({
       key: label,
       text: `${label} ${percentage}%`,
+      title: resetsAt ? `Resets ${resetText(resetsAt, now)}` : undefined,
     })),
   ]
   if (items.length === 0) return null
@@ -38,9 +39,10 @@ export function UsageReadout({ taskId, style }: { taskId?: number; style?: CSSPr
         ...style,
       }}
     >
-      {items.map(({ key, text }, index) => (
+      {items.map(({ key, text, title }, index) => (
         <span
           key={key}
+          title={title}
           style={{
             whiteSpace: 'nowrap',
             // A divider after every item but the last, so none is left stray; the gap is
