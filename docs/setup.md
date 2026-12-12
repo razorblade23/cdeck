@@ -62,7 +62,8 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_CLAUDE_ARGS` | empty | Arguments, split as a shell would split them | Extra arguments for the `claude` of every [Session](sessions.md#sessions). Agent steps of Workflows and the Handoff note's model call don't get them. A [chosen model](sessions.md#choosing-a-model), or a set Default model, replaces a `--model` given here. |
 | `CDECK_CODEX_ARGS` | empty | Arguments, split as a shell would split them | Extra arguments for the `codex` of every [Codex Session](sessions.md#codex). |
 | `CDECK_HANDOFF_SUMMARY` | `true` | `true` or `false` | Whether a model call condenses an ended Session's last exchange into its Task's [Handoff note](handoff-notes.md#the-model-call-its-cost-and-how-to-turn-it-off). |
-| `CDECK_HANDOFF_MODEL` | `haiku` | A model, as `claude --model` takes it | The model that call uses. |
+| `CDECK_HANDOFF_MODEL` | `haiku` | A model, as `claude --model` takes it | The model that call uses for a Claude Code Session. |
+| `CDECK_CODEX_HANDOFF_MODEL` | `gpt-6-luna` | A model, as `codex -m` takes it | The model that call uses for a Codex Session. |
 
 ### Workflows
 

@@ -10,6 +10,7 @@ import sys
 
 from cdeck.agents.codex import session_hook
 from cdeck.agents.launcher import AgentCommand, Launch, ModelChoice, ResumedConversation
+from cdeck.agents.reporting import ExchangeDestination
 from cdeck.session_errors import SessionHostError
 
 # Linux refuses to run a program with a longer argument.
@@ -73,7 +74,7 @@ class CodexLauncher:
             "--no-daemon",
             *("-c", trust),
             *("-c", "check_for_update_on_startup=false"),
-            *_hook_options(launch.tmux),
+            *_hook_options(launch.tmux, launch.destination),
             "--dangerously-bypass-hook-trust",
             *self._codex_args,
         ]
@@ -86,11 +87,11 @@ class CodexLauncher:
         return AgentCommand(argv, {})
 
 
-def _hook_options(tmux: str) -> list[str]:
+def _hook_options(tmux: str, destination: ExchangeDestination) -> list[str]:
     """The `-c` options that have Codex run cdeck's hook program for each event it reports on."""
     # Run by path, without site packages: quick, and sure to be found. Whatever goes wrong, even
     # with the interpreter, Codex sees success and is given no output.
-    run = [sys.executable, "-I", "-S", session_hook.__file__, tmux]
+    run = [sys.executable, "-I", "-S", session_hook.__file__, tmux, *map(str, destination)]
     command = json.dumps(f"{shlex.join(run)} >/dev/null 2>&1 || :", ensure_ascii=False)
     hook = f'{{type="command",command={command},timeout={HOOK_TIMEOUT_SECONDS}}}'
     options = []

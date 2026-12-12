@@ -172,13 +172,38 @@ def record_event(tmux: str, event: dict) -> None:
             reporting.set_options(tmux, pane, changes)
 
 
-def main(tmux: str, *_: str) -> None:
-    """Report the event on standard input. Whatever goes wrong, Codex is told of none of it."""
+def save_exchange(destination: reporting.ExchangeDestination, event: dict) -> None:
+    """Save what the event tells of an exchange: a prompt as it is sent, and the exchange once
+    its turn has finished with a reply, in place of the one before. Nothing else touches what is
+    saved, so an interrupted turn, which has no `Stop`, leaves the exchange before it.
+    """
+    name = event.get("hook_event_name")
+    if name == PROMPT_SUBMITTED:
+        prompt = event.get("prompt")
+        reporting.save_prompt(destination, prompt if isinstance(prompt, str) else "")
+    elif name == TURN_ENDED:
+        reply = event.get("last_assistant_message")
+        reporting.save_exchange(destination, reply if isinstance(reply, str) else None)
+
+
+def main(tmux: str, *saving: str) -> None:
+    """Report the event on standard input. `saving` is a `reporting.ExchangeDestination`, as
+    text. Whatever goes wrong, Codex is told of none of it.
+    """
     with contextlib.suppress(Exception):
-        record_event(tmux, json.load(sys.stdin))
+        event = json.load(sys.stdin)
+        try:
+            if saving:
+                directory, key, task_id, launched_at = saving
+                destination = reporting.ExchangeDestination(
+                    directory, key, int(task_id), float(launched_at)
+                )
+                save_exchange(destination, event)  # first: it is to be saved even if tmux has gone
+        finally:
+            record_event(tmux, event)
 
 
-# The argument is the path of tmux.
+# The arguments are the path of tmux, then a `reporting.ExchangeDestination`.
 if __name__ == "__main__":
     main(*sys.argv[1:])
     sys.exit(0)
