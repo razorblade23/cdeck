@@ -15,10 +15,11 @@ DEFAULT_AGENT_KEY = "default_agent"  # its key among the AppSettings
 
 def get_default_agent(session: Session, agents: Mapping[str, Agent]) -> str:
     """The key of the Default Agent: the one set, or Claude Code while none is set, or the one set
-    is no longer known.
+    is no longer known or no longer installed (or logged in), so that it never blocks a Start.
+    The one set stays stored, and is the Default Agent again once it can be launched.
     """
     setting = session.get(AppSetting, DEFAULT_AGENT_KEY)
-    if setting is not None and setting.value in agents:
+    if setting is not None and (agent := agents.get(setting.value)) and agent.is_installed():
         return setting.value
     return CLAUDE_CODE
 
@@ -47,7 +48,7 @@ def launchable(agents: Mapping[str, Agent], key: str) -> Agent:
     agent = agents.get(key)
     if agent is None:
         raise InvalidInput("unknown_agent", f"There is no Agent {key!r}.", agent=key)
-    if not agent.installed:
+    if not agent.is_installed():
         raise RuleViolation(
             "agent_not_installed",
             f"{agent.display_name} is not installed, or is not logged in.",
