@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
+from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import backends, default_model, track_workflow
 from cdeck.board.backends import backend_names
@@ -43,6 +44,7 @@ from cdeck.board.worktrees import (
 from cdeck.db import lock_out_other_changes
 from cdeck.git import BranchNotRestored, Git, GitError, MergeConflict
 from cdeck.github import GitHub, GitHubError, GitHubFeatureUnavailable
+from cdeck.session_errors import SessionHostError
 from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     approval,
@@ -394,6 +396,7 @@ class Runs:
         read_paths: ReadPathPolicy,
         local_adapter: LocalModelStepAdapter | None = None,
         agent_adapters: Mapping[str, StepAdapter] | None = None,
+        skill_listers: Mapping[str, SkillLister] | None = None,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
@@ -405,13 +408,15 @@ class Runs:
         when its file is read and again when a step is about to start (ADR-0013).
         `local_adapter` is the one a Model step on a local Backend is run by (ADR-0028).
         `adapter` runs the steps of Claude Code, and `agent_adapters` those of the other Agents by
-        key (ADR-0030).
+        key (ADR-0030). `skill_listers` lists the skills of the Agents whose adapters check a step's
+        skill before launch.
         """
         self._engine = engine
         self._adapters: dict[str, StepAdapter] = {
             files.CLAUDE_CODE: adapter,
             **(agent_adapters or {}),
         }
+        self._skill_listers = dict(skill_listers or {})
         self._local_adapter = local_adapter or LocalModelStepAdapter()
         self._git = git
         self._changed = changed
@@ -1467,6 +1472,9 @@ class Runs:
         except RuleViolation as error:  # the Task's Worktree can't be used
             self._fail_step(run, step, "worktree_failed", error.message)
             return
+        if (problem := self._unknown_skill(agent, request)) is not None:
+            self._fail_step(run, step, "unknown_skill", problem)
+            return
         if local_steps.awaits_fallback(step):
             request["model"] = local_steps.fallback_model(run, definition)
         request["limits"] = {**request["limits"], **limits}
@@ -1836,6 +1844,23 @@ class Runs:
             "backend": asdict(backend) if backend else None,
             "no_tools": step["type"] == "model",
         }
+
+    def _unknown_skill(self, agent: str, request: dict[str, Any]) -> str | None:
+        """Why the step's skill is not one the Agent lists in the step's directory, for an Agent
+        whose adapter has it checked before launch; None if it is, or needs no check. A listing
+        that can't be had checks nothing: the step is then launched, and fails by what it meets.
+        """
+        skill = request.get("skill")
+        lister = self._skill_listers.get(agent)
+        if not skill or lister is None or not self._adapters[agent].checks_skill_before_launch:
+            return None
+        try:
+            names = [found.name for found in lister.list_skills(request["directory"])]
+        except SessionHostError:
+            return None
+        if skill_is_known(skill, names):
+            return None
+        return f"There is no skill {skill!r}."
 
     @staticmethod
     def _backend(db: Session, step: dict[str, Any]) -> backends.Backend | None:
