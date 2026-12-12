@@ -421,9 +421,9 @@ class OpenOptions:
     stop_session_task_ids: Collection[int] = ()
 
 
-def _ensure_offered(db: Session, task: Task, starter_skill: str) -> None:
-    """Refuse a skill that is not a Starter skill for the Task's Project."""
-    if not is_offered(db, task.project_id, starter_skill):
+def _ensure_offered(db: Session, task: Task, starter_skill: str, agent: str) -> None:
+    """Refuse a skill that is not a Starter skill of the Agent for the Task's Project."""
+    if not is_offered(db, task.project_id, starter_skill, agent):
         raise RuleViolation(
             "not_starter_skill",
             f"The skill {starter_skill!r} is not switched on as a Starter skill for this Project.",
@@ -451,8 +451,8 @@ def start_session(
     not known or not installed is refused first (see `default_agent.launchable`). The Task keeps
     its key with the conversation.
 
-    The skill must be a Starter skill for the Task's Project. Whether the Agent still has it is
-    not checked.
+    The skill must be a Starter skill of the Agent for the Task's Project. Whether the Agent
+    still has it is not checked.
 
     The Session runs with `model`, or with None the Default model, if one is set and the Agent
     offers it (see `default_model.resolve`). The Task keeps that, as it does the conversation, for
@@ -475,7 +475,7 @@ def start_session(
 
         def new_conversation(task: Task) -> _Opening:
             if starter_skill is not None:
-                _ensure_offered(db, task, starter_skill)
+                _ensure_offered(db, task, starter_skill, agent_key)
             # The Task may have been linked or unlinked while GitHub was read.
             found = comments if task.issue_url == issue_url else None
             prompt = starting_prompt(launcher, task, found, starter_skill)
