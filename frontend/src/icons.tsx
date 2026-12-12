@@ -12,6 +12,7 @@ const PATHS = {
     </>
   ),
   chevronDown: <path d="m6 9 6 6 6-6" />,
+  check: <path d="M20 6 9 17l-5-5" />,
   terminal: (
     <>
       <path d="m4 17 6-6-6-6" />

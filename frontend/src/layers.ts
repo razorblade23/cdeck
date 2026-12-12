@@ -7,6 +7,7 @@ export const LAYERS = {
   wideDialog: 10, // a dialog outside the phone layout
   sessionsMenu: 20,
   headerMenu: 25,
+  cardMenu: 25, // a menu opened from a Card's action bar, over the Cards below it
   taskPanel: 26, // full screen, in the phone layout
   editorPanel: 26, // the Workflow editor's side panel, a bottom sheet in the phone layout
   selectText: 27, // fills the window, over the Terminal and its page's bar
