@@ -68,8 +68,9 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
     'model',
     'fails_on',
     'ask',
+    'track',
   ],
-  model: ['prompt', 'output', 'limits', 'backend', 'model', 'fails_on', 'ask'],
+  model: ['prompt', 'output', 'limits', 'backend', 'model', 'fails_on', 'ask', 'track'],
   condition: ['value', 'cases'],
   notify: ['message'],
   gate: ['message', 'answers'],
@@ -102,6 +103,9 @@ function slotLength([key, second, third]: (string | number)[]): number {
       return second === 'properties' && third !== undefined ? 3 : 1
     case 'ask':
       if (second === 'questions') return 2
+      return second === 'when' && third !== undefined ? 3 : 1
+    case 'track':
+      if (second === 'value' || second === 'reason' || second === 'overlaps') return 2
       return second === 'when' && third !== undefined ? 3 : 1
     default:
       return 1

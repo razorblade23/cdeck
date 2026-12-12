@@ -10,14 +10,7 @@ import { chooseItem } from './fieldEdits.ts'
 import type { Edit, Path } from './yamlEdit.ts'
 import { type Mapping, mapping, parseCore, textOr, texts } from './yamlValues.ts'
 
-export type FieldType =
-  | 'string'
-  | 'choice'
-  | 'number'
-  | 'integer'
-  | 'boolean'
-  | 'array'
-  | 'object'
+export type FieldType = 'string' | 'choice' | 'number' | 'integer' | 'boolean' | 'array' | 'object'
 
 const TYPES: FieldType[] = ['string', 'number', 'integer', 'boolean', 'array', 'object']
 
@@ -49,7 +42,21 @@ export type AgentStep = {
   /** Output fields and the values that mean the step is asking. */
   askWhen: Record<string, string[]>
   questions: string | null
+  /** The Step's `track:`, or null where it has none. */
+  track: Track | null
 }
+
+/** What `track:` names: output fields, but for `when`, which maps fields to values. */
+export type Track = {
+  when: Record<string, string[]>
+  value: string | null
+  reason: string | null
+  overlaps: string | null
+}
+
+export const TRACK_FIELDS = ['value', 'reason', 'overlaps'] as const
+
+export type TrackField = (typeof TRACK_FIELDS)[number]
 
 /** What is at the keys, one inside the other. */
 const get = (value: unknown, keys: Path): unknown =>
@@ -80,6 +87,10 @@ function outputFields(output: Mapping): OutputField[] {
 const valuesByField = (value: unknown): Record<string, string[]> =>
   Object.fromEntries(Object.entries(mapping(value)).map(([key, item]) => [key, texts(item)]))
 
+/** The required choice fields: what `ask.when` and `track.when` can test. */
+export const requiredChoices = (output: OutputField[]): OutputField[] =>
+  output.filter((field) => field.required && (field.type === 'choice' || field.values.length > 0))
+
 export function readAgent(text: string, path: Path): AgentStep {
   const { file, step } = read(text, path)
   const limits = mapping(step.limits)
@@ -100,15 +111,26 @@ export function readAgent(text: string, path: Path): AgentStep {
     failsOn: valuesByField(step.fails_on),
     askWhen: valuesByField(ask.when),
     questions: textOr(ask.questions),
+    track: 'track' in step ? readTrack(mapping(step.track)) : null,
+  }
+}
+
+function readTrack(track: Mapping): Track {
+  return {
+    when: valuesByField(track.when),
+    value: textOr(track.value),
+    reason: textOr(track.reason),
+    overlaps: textOr(track.overlaps),
   }
 }
 
 /**
- * Take out what is at the keys under the Step, and with it each mapping that held nothing else.
+ * Take out what is at the keys under the Step, and with it each mapping that held nothing else,
+ * but for the first `floor` keys, which stay however empty.
  */
-function drop(step: Mapping, path: Path, keys: string[]): Edit {
+function drop(step: Mapping, path: Path, keys: string[], floor = 1): Edit {
   let depth = keys.length
-  while (depth > 1 && Object.keys(mapping(get(step, keys.slice(0, depth - 1)))).length === 1) {
+  while (depth > floor && Object.keys(mapping(get(step, keys.slice(0, depth - 1)))).length === 1) {
     depth--
   }
   return { op: 'remove', path: [...path, ...keys.slice(0, depth)] }
@@ -126,13 +148,7 @@ export function chooseGrant(text: string, path: Path, name: string, chosen: bool
 }
 
 /** Put a value in the list at the keys, or take it from there. */
-function choose(
-  step: Mapping,
-  path: Path,
-  keys: string[],
-  value: string,
-  chosen: boolean,
-): Edit[] {
+function choose(step: Mapping, path: Path, keys: string[], value: string, chosen: boolean): Edit[] {
   const values = texts(get(step, keys))
   return chooseItem([...path, ...keys], values, value, chosen, drop(step, path, keys))
 }
@@ -168,7 +184,11 @@ export function addOutputField(text: string, path: Path): Edit[] {
   const name = `field${number}`
   const field = { type: 'string' }
   if (Object.keys(mapping(step.output)).length === 0) {
-    const output = { type: 'object', required: [name], properties: { [name]: field } }
+    const output = {
+      type: 'object',
+      required: [name],
+      properties: { [name]: field },
+    }
     return [{ op: 'set', path: [...path, 'output'], value: output }]
   }
   return [
@@ -192,13 +212,17 @@ export const nameOutputField = (
   to: string,
 ): Edit[] | string => outputNameProblem(to) ?? renameOutputField(text, path, from, to)
 
-/** Rename a field, in `required`, `fails_on` and `ask` too. */
+/** Rename a field, in `required`, `fails_on`, `ask` and `track` too. */
 export function renameOutputField(text: string, path: Path, from: string, to: string): Edit[] {
   if (to === '' || to === from) return []
   const { step } = read(text, path)
   const rename = (...keys: string[]): Edit[] =>
     from in mapping(get(step, keys)) ? [{ op: 'rename', path: [...path, ...keys, from], to }] : []
-  const set = (keys: Path): Edit => ({ op: 'set', path: [...path, ...keys], value: to })
+  const set = (keys: Path): Edit => ({
+    op: 'set',
+    path: [...path, ...keys],
+    value: to,
+  })
   return [
     ...rename('output', 'properties'),
     ...texts(get(step, ['output', 'required'])).flatMap((name, index) =>
@@ -207,6 +231,10 @@ export function renameOutputField(text: string, path: Path, from: string, to: st
     ...rename('fails_on'),
     ...rename('ask', 'when'),
     ...(textOr(get(step, ['ask', 'questions'])) === from ? [set(['ask', 'questions'])] : []),
+    ...rename('track', 'when'),
+    ...TRACK_FIELDS.flatMap((key) =>
+      textOr(get(step, ['track', key])) === from ? [set(['track', key])] : [],
+    ),
   ]
 }
 
@@ -246,18 +274,25 @@ export function removeOutputField(text: string, path: Path, name: string): Edit[
   }
   return [
     ...choose(step, path, ['output', 'required'], name, false),
-    { op: 'remove', path: last ? [...path, 'output', 'properties'] : property(path, name) },
+    {
+      op: 'remove',
+      path: last ? [...path, 'output', 'properties'] : property(path, name),
+    },
   ]
 }
 
-// The values of `fails_on` and of `ask.when`.
+// The values of `fails_on`, of `ask.when` and of `track.when`.
 
-export type ValueList = 'failsOn' | 'askWhen'
+export type ValueList = 'failsOn' | 'askWhen' | 'trackWhen'
 
 const VALUE_LISTS: Record<ValueList, string[]> = {
   failsOn: ['fails_on'],
   askWhen: ['ask', 'when'],
+  trackWhen: ['track', 'when'],
 }
+
+/** How many keys down an emptied list is taken out from: a track's `when` is required, so stays. */
+const listFloor = (list: ValueList): number => (list === 'trackWhen' ? 3 : 1)
 
 /** Where the values of one output field stand. */
 export const valuesPath = (path: Path, list: ValueList, field: string): Path => [
@@ -275,7 +310,14 @@ export function chooseValue(
   chosen: boolean,
 ): Edit[] {
   const { step } = read(text, path)
-  return choose(step, path, [...VALUE_LISTS[list], field], value, chosen)
+  const keys = [...VALUE_LISTS[list], field]
+  return chooseItem(
+    [...path, ...keys],
+    texts(get(step, keys)),
+    value,
+    chosen,
+    drop(step, path, keys, listFloor(list)),
+  )
 }
 
 /** Take out the value at a place, and with the last of them the field's entry. */
@@ -288,7 +330,7 @@ export function removeValue(
 ): Edit[] {
   const { step } = read(text, path)
   const keys = [...VALUE_LISTS[list], field]
-  if (texts(get(step, keys)).length === 1) return [drop(step, path, keys)]
+  if (texts(get(step, keys)).length === 1) return [drop(step, path, keys, listFloor(list))]
   return [{ op: 'remove', path: [...path, ...keys, index] }]
 }
 
@@ -297,4 +339,26 @@ export function setQuestions(text: string, path: Path, field: string): Edit[] {
   if (field !== '') return [{ op: 'set', path: [...path, 'ask', 'questions'], value: field }]
   const { step } = read(text, path)
   return 'questions' in mapping(step.ask) ? [drop(step, path, ['ask', 'questions'])] : []
+}
+
+// The Step's `track:`.
+
+/** An empty `track:` with its three required keys, to be filled in. */
+export const addTrack = (path: Path): Edit[] => [
+  {
+    op: 'set',
+    path: [...path, 'track'],
+    value: { when: {}, value: '', reason: '' },
+  },
+]
+
+export const removeTrack = (path: Path): Edit[] => [{ op: 'remove', path: [...path, 'track'] }]
+
+/** Name the output field that is the track's `value`, `reason` or `overlaps`; none clears it. */
+export function setTrackField(text: string, path: Path, key: TrackField, field: string): Edit[] {
+  if (field !== '' || key !== 'overlaps') {
+    return [{ op: 'set', path: [...path, 'track', key], value: field }]
+  }
+  const { step } = read(text, path)
+  return 'overlaps' in mapping(step.track) ? [{ op: 'remove', path: [...path, 'track', key] }] : []
 }

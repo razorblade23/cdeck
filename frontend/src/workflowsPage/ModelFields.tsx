@@ -6,7 +6,7 @@ import { useId } from 'react'
 import { readAgent, setLimit, typedNumber } from '../workflows/agentStep'
 import { backendChoices, readBackend, setBackend } from '../workflows/modelStep'
 import { useBackends } from '../settings/api'
-import { Ask, FailsOn, Output } from './AgentFields'
+import { Ask, FailsOn, Output, TrackFields } from './AgentFields'
 import { ErrorAt, FieldProblem, NumberField, TextField } from './Fields'
 import type { Props } from './StepFields'
 import { useControl } from './useFieldEdits'
@@ -52,6 +52,7 @@ export function ModelFields({ source, step }: Props<'model'>) {
       </fieldset>
       <FailsOn {...part} />
       <Ask {...part} />
+      <TrackFields {...part} />
     </>
   )
 }
