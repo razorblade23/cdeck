@@ -71,6 +71,10 @@ def test_a_run_reaching_a_gate_waits_there_with_its_message_and_answers(
         "step_key": "ask",
         "message": "Post the brief for Fix it?",
         "answers": ["go", "no"],
+        "effects": [{"answer": "go", "effect": None}, {"answer": "no", "effect": None}],
+        "track": None,
+        "workflow_name": "flow",
+        "workflow_gate_count": 1,
         "delegations": [],
         "track_change": None,
     }

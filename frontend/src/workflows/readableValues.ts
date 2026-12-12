@@ -22,12 +22,18 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 const choices = (values: unknown): string[] | null =>
   Array.isArray(values) ? [...new Set(values.filter((v) => v !== null).map(String))] : null
 
+/** The names of a Gate's answers, each written as a name or as `{answer, does}`. */
+const answerNames = (values: unknown): string[] | null =>
+  Array.isArray(values)
+    ? choices(values.map((v) => (typeof v === 'object' && v !== null ? mapping(v).answer : v)))
+    : null
+
 /** What one Step makes for the Steps after it. */
 function made(step: Mapping): ReadableValue[] {
   const id = String(step.id)
   if (step.type === 'gate') {
     return [
-      { step: id, field: 'answer', choices: choices(step.answers) },
+      { step: id, field: 'answer', choices: answerNames(step.answers) },
       { step: id, field: 'note', choices: null },
     ]
   }

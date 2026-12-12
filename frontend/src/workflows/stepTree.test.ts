@@ -26,6 +26,8 @@ const named = (list: StepList, id: string) => all(list).find((step) => step.id =
 /** What was read of a Step, without where it stands. */
 const essentials = (step: TreeStep) => {
   const { path: _path, range: _range, ...rest } = step
+  // Where a Gate's answer names are written is tested of its own.
+  if ('answerPaths' in rest) delete (rest as { answerPaths?: unknown }).answerPaths
   return rest
 }
 
@@ -304,4 +306,28 @@ test('the Breakdown Workflow, with its Delegate and Join steps, is read', () => 
   const kinds = all(read(breakdown)).map((step) => step.kind)
   assert.ok(kinds.includes('delegate'))
   assert.ok(kinds.includes('join'))
+})
+
+test('a Gate reads the names of answers written as objects, and where each name is written', () => {
+  const tree = read(`steps:
+  - id: g
+    type: gate
+    message: Go?
+    answers:
+      - go
+      - { answer: no, does: Nothing is written }
+`)
+  const gate = tree.steps[0]
+  assert.equal(gate.kind === 'gate' && gate.answers.join(), 'go,no')
+  assert.deepEqual(gate.kind === 'gate' && gate.answerPaths, [
+    ['steps', 0, 'answers', 0],
+    ['steps', 0, 'answers', 1, 'answer'],
+  ])
+})
+
+test('a Gate answer with no name is unreadable as a name, and reads as empty', () => {
+  const tree = read(`steps:
+  - { id: g, type: gate, message: Go?, answers: [{ does: x }] }
+`)
+  assert.equal(tree.steps[0].kind === 'gate' && tree.steps[0].answers[0], '')
 })

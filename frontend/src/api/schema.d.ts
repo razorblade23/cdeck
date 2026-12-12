@@ -1374,6 +1374,16 @@ export interface components {
             agents: components["schemas"]["AgentRead"][];
         };
         /**
+         * AnswerEffectRead
+         * @description What an Answer will do: cdeck's words where it knows, else the file's `does`, else None.
+         */
+        AnswerEffectRead: {
+            /** Answer */
+            answer: string;
+            /** Effect */
+            effect: string | null;
+        };
+        /**
          * ApprovalRead
          * @description What approved a Child Run: the user's Answer at a Gate of its Parent Run.
          */
@@ -1670,6 +1680,14 @@ export interface components {
             message: string;
             /** Answers */
             answers: string[];
+            /** Effects */
+            effects: components["schemas"]["AnswerEffectRead"][];
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Workflow Name */
+            workflow_name: string;
+            /** Workflow Gate Count */
+            workflow_gate_count: number;
             /** Delegations */
             delegations: components["schemas"]["DelegationRead"][];
             track_change?: components["schemas"]["TrackChangeRead"] | null;
