@@ -428,8 +428,6 @@ def _meaning_problem(
 CLAUDE_CODE = "claude-code"
 CODEX = "codex"
 _AGENT_NAMES = {CLAUDE_CODE: "Claude Code", CODEX: "Codex"}
-# The Agents that have a step adapter, and so can run an Agent step.
-STEP_AGENTS = frozenset({CLAUDE_CODE, CODEX})
 # The limits each Agent refuses: Claude Code reports spend and turns, Codex tokens only.
 _REFUSED_LIMITS = {CLAUDE_CODE: ("tokens",), CODEX: ("usd", "turns")}
 
@@ -468,11 +466,12 @@ def _agent_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
                     "step can't be granted: its sandbox blocks every socket.",
                     (*path, "grants", index),
                 )
-    if agent not in STEP_AGENTS:
-        return _Problem(
-            f"Step {step['id']!r}: {name} can't run an Agent step yet.",
-            (*path, "agent") if "agent" in step else ("agent",),
-        )
+            if grants.get(grant, {}).get("command_minutes") is not None:
+                return _Problem(
+                    f"Step {step['id']!r}: Grant {grant!r} gives `command_minutes`, which Codex "
+                    "has no counterpart of: limit the step with `limits: {minutes: ...}` instead.",
+                    (*path, "grants", index),
+                )
     return None
 
 
