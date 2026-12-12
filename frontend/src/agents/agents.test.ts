@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentName, defaultAgent, UNKNOWN_AGENT_NAME } from './agents.ts'
+import {
+  agentName,
+  agentNames,
+  agentOf,
+  defaultAgent,
+  installedAgents,
+  UNKNOWN_AGENT_NAME,
+} from './agents.ts'
 
 const claude = {
   key: 'claude-code',
@@ -22,4 +29,24 @@ test('messages name the default Agent by its display name', () => {
 test('an Agent not known yet is named generically', () => {
   assert.equal(agentName(undefined), UNKNOWN_AGENT_NAME)
   assert.equal(agentName({ default: 'gone', agents: [claude] }), UNKNOWN_AGENT_NAME)
+})
+
+test('a Session\'s own Agent is named, not the default', () => {
+  const agents = { default: 'claude-code', agents: [claude, codex] }
+  assert.equal(agentName(agents, 'codex'), 'Codex')
+  assert.equal(agentOf(agents, 'codex'), codex)
+  assert.equal(agentName(agents, null), 'Claude Code')
+  assert.equal(agentName(agents, 'gone'), 'Claude Code')
+})
+
+test('only installed Agents are offered', () => {
+  const gone = { ...codex, installed: false }
+  assert.deepEqual(installedAgents({ default: 'claude-code', agents: [claude, gone] }), [claude])
+  assert.deepEqual(installedAgents(undefined), [])
+})
+
+test('several Sessions share a name if their Agents do', () => {
+  const agents = { default: 'claude-code', agents: [claude, codex] }
+  assert.equal(agentNames(agents, ['codex', 'codex']), 'Codex')
+  assert.equal(agentNames(agents, ['codex', 'claude-code']), 'the Agents')
 })

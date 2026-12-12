@@ -30,7 +30,7 @@ It is for staying focused across several projects: the board makes the next task
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
 - Node 24+
 - tmux
-- Claude Code (`claude`), for sessions
+- Claude Code (`claude`), for sessions; or Codex (`codex`, logged in), which [Start can run instead](docs/sessions.md#codex)
 - The [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`, for syncing issues
 - git 2.31 or newer, for worktrees
 

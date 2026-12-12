@@ -62,7 +62,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
   const [body, setBody] = useState(task.body ?? '')
   const [editingBody, setEditingBody] = useState(false)
   const linked = task.issue_number !== null
-  const agent = useAgentName()
+  const agent = useAgentName(task.agent)
   const project = useProjects().data?.find((p) => p.id === task.project_id)
   const canLink = !linked && Boolean(project?.github_repo)
 

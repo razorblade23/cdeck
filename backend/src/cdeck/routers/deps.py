@@ -1,11 +1,11 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlmodel import Session
 
 from cdeck.agents.launcher import Launcher
-from cdeck.agents.registry import CLAUDE_CODE
+from cdeck.agents.registry import CLAUDE_CODE, Agent
 from cdeck.agents.skill_lister import SkillLister
 from cdeck.db import get_session
 from cdeck.git import Git
@@ -26,6 +26,10 @@ def get_session_host(request: Request) -> SessionHost:
 
 def get_launcher(request: Request) -> Launcher:
     return request.app.state.launcher
+
+
+def get_agents(request: Request) -> Mapping[str, Agent]:
+    return request.app.state.agents
 
 
 def get_skill_lister(request: Request) -> SkillLister:
@@ -59,6 +63,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 GitHubDep = Annotated[GitHub, Depends(get_github)]
 SessionHostDep = Annotated[SessionHost, Depends(get_session_host)]
 LauncherDep = Annotated[Launcher, Depends(get_launcher)]
+AgentsDep = Annotated[Mapping[str, Agent], Depends(get_agents)]
 SkillListerDep = Annotated[SkillLister, Depends(get_skill_lister)]
 GitDep = Annotated[Git, Depends(get_git)]
 ChangedDep = Annotated[Callable[[], object], Depends(get_changed)]

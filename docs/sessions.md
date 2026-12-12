@@ -14,7 +14,17 @@ The Task's last conversation is the one in which a prompt was last sent, even if
 A Task has at most one Session at a time, and so does a Project unless it has [Parallel Sessions](worktrees.md#parallel-sessions) on. With the switch off, a Start or Resume in a busy Project is refused, naming every Task that holds a Session, and offers **Stop it and continue** (**Stop them and continue** if there are several), which after your confirmation stops the Sessions of the Tasks named and opens the new one. If another Task of the Project has got a Session since you were asked, for example from another device, nothing is stopped or opened, and you are asked again about those that hold one then. Your confirmation is for the Tasks, so it also covers a newer Session of a Task named, and one that has ended meanwhile is no obstacle. If the new Session then fails to launch, those stopped stay stopped. Should moving or adding a Task into a full Now on the board ask for a Swap while you are being asked this, the Swap question takes its place, and if it asks while the Start or Resume is still under way, you are not asked this at all: either way, no Session is stopped or opened for that Start or Resume.
 
 - Claude Code starts with your own settings. cdeck adds only its [Session state](#session-state) hooks and its [status line command](#context-use-and-plan-limits), which runs yours, and no permission flags; put any extra `claude` arguments in `CDECK_CLAUDE_ARGS`, for example `CDECK_CLAUDE_ARGS=--permission-mode plan`. The starting prompt of a Linked Task contains the Issue's text and some of its Comments, which on a public repo someone else may have written, so choose the permission mode with that in mind.
-- `tmux` and `claude` must be on the `PATH` of the cdeck process.
+- `tmux` and `claude` must be on the `PATH` of the cdeck process; `codex` too, to run [Codex](#codex).
+
+## Codex
+
+Besides Claude Code, a Session can run [Codex](https://github.com/openai/codex) (`codex`). It is offered once `codex` is on the `PATH` of the cdeck process and logged in, which cdeck checks as it starts with `codex login status`, a call that spends nothing. Install Codex or log in, then restart cdeck.
+
+Where **Start** or **Start fresh** is offered and more than one Agent is installed, an **Agent** list sits beside it, with the default Agent chosen. A Start with no Agent chosen runs the default one. The server refuses an Agent it doesn't know, or one that isn't installed, and starts nothing. A **Resume** has no list: it runs the Agent of the Task's last conversation, which the Task keeps with the conversation. A Task that had its last conversation before Codex was supported has Claude Code.
+
+A Codex Session opens in a [Terminal](terminal.md#terminal) like any other and **Stop** ends it. cdeck launches `codex --no-daemon`, with the Session's directory marked trusted and the update check off for that launch only, so that no trust or update dialog stops the Session; nothing is written to your Codex configuration. The starting prompt is passed as the last argument, so it is limited to the same 131,071 bytes as for Claude Code and may not hold a NUL character. Put any extra `codex` arguments in `CDECK_CODEX_ARGS`. In the Terminal's prompt a newline is typed with `Ctrl+J`. A Starter skill is invoked as `$<skill>`.
+
+What cdeck shows of a Session does not cover Codex yet: it reports no [Session state](#session-state), context use or plan limits for it, and learns no conversation id, so a Codex Task has nothing to **Resume** yet. Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are still listed by Claude Code.
 
 ## Moving Claude's pane
 
@@ -57,7 +67,11 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default model** and say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
+**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model** and say which of your Claude Code skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
+
+### Default Agent
+
+The **Default Agent** section lists the installed Agents, Claude Code until you choose another. A change is saved at once. A Start that has no Agent chosen runs it, and the **Agent** lists of a Start come with it chosen.
 
 ### Default model
 

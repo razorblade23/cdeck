@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { useAgentName } from '../agents/api'
+import { useAgentName, useAgents } from '../agents/api'
+import { agentOf, installedAgents } from '../agents/agents'
+import { useModels } from './api'
 import { TerminalLink } from '../terminal/TerminalLink'
 import {
   launchOutput,
@@ -16,11 +18,15 @@ import { SessionStateMarker } from './SessionStateMarker'
 export type Opening = {
   /** The Start or Resume under way, if any; no other can be asked for meanwhile. */
   pending: OpenSessionRequest | null
-  /** `model` is the one chosen for a Start, null for Default; a Resume takes none. */
+  /**
+   * `model` is the one chosen for a Start, null for Default, and `agent` the key of the Agent
+   * chosen, null for the default Agent; a Resume takes neither.
+   */
   onOpenSession: (
     task: Pick<Task, 'id' | 'project_id'>,
     resume: boolean,
     model?: string | null,
+    agent?: string | null,
   ) => void
 }
 
@@ -43,7 +49,7 @@ export function SessionControls({
 }) {
   if (task.has_session) {
     const link = <TerminalLink taskId={task.id} />
-    const stop = <StopSession taskId={task.id} title={task.title} />
+    const stop = <StopSession taskId={task.id} title={task.title} agent={task.agent} />
     return (
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
         <SessionStateMarker session={task} />
@@ -81,7 +87,15 @@ function OpenOffer({
   opening: Opening
 }) {
   const [model, setModel] = useState<string | null>(null)
+  // The Agent chosen, null for the default one, which Start then leaves to the server.
+  const [agent, setAgent] = useState<string | null>(null)
   const { pending, onOpenSession } = opening
+  const models = useModels()
+  const agents = useAgents().data
+  const chosen = agentOf(agents, agent)
+  // The models listed are those of the Agents that have them: Codex runs with its own.
+  const hasModels =
+    !models.data || !chosen || models.data.agents.some((listed) => listed.agent === chosen?.display_name)
   const underWay = pending?.taskId === task.id ? pending : null
 
   function button(resume: boolean, label: string, busyLabel: string, variant?: 'primary') {
@@ -90,7 +104,9 @@ function OpenOffer({
         type="button"
         data-variant={variant}
         disabled={pending !== null}
-        onClick={() => onOpenSession(task, resume, resume ? null : model)}
+        onClick={() =>
+          onOpenSession(task, resume, resume ? null : model, resume ? null : agent)
+        }
         style={{ fontSize: '0.85rem' }}
       >
         {underWay?.resume === resume ? busyLabel : label}
@@ -108,8 +124,47 @@ function OpenOffer({
       ) : (
         button(false, 'Start', 'Starting…', 'primary')
       )}
-      <ModelPicker value={model} onChange={setModel} disabled={pending !== null} />
+      {/* For a Start, which a Resume is not: it runs the Agent it was started with. */}
+      <AgentPicker
+        value={chosen?.key ?? null}
+        onChange={(key) => {
+          setAgent(key)
+          setModel(null)
+        }}
+        disabled={pending !== null}
+      />
+      {hasModels && <ModelPicker value={model} onChange={setModel} disabled={pending !== null} />}
     </div>
+  )
+}
+
+/** Which installed Agent to Start with, the default one first chosen. Nothing if only one is. */
+function AgentPicker({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string | null
+  onChange: (agent: string) => void
+  disabled?: boolean
+}) {
+  const installed = installedAgents(useAgents().data)
+  if (installed.length < 2) return null
+  return (
+    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+      Agent:
+      <select
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+      >
+        {installed.map((agent) => (
+          <option key={agent.key} value={agent.key}>
+            {agent.display_name}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 
@@ -175,14 +230,17 @@ function StartFresh({ onStartFresh }: { onStartFresh: (model: string | null) => 
 export function StopSession({
   taskId,
   title,
+  agent: agentKey,
   onAnswered,
 }: {
   taskId: number
   title: string
+  /** The key of the Agent of the Session, if known; else the default Agent is named. */
+  agent?: string
   onAnswered?: () => void
 }) {
   const stop = useStopSession()
-  const agent = useAgentName()
+  const agent = useAgentName(agentKey)
 
   function confirmStop() {
     if (window.confirm(`Stop the Session of "${title}"? This ends ${agent}.`)) {

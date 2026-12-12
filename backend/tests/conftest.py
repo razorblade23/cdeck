@@ -46,7 +46,7 @@ from test_sync import REPO, make_synced_project
 from tmux_server import STAND_IN, Tmux, project_dir
 from worktree_helpers import switched_on, updated
 
-from cdeck.agents.registry import CLAUDE_CODE, claude_code_agent
+from cdeck.agents.registry import CLAUDE_CODE, CODEX, claude_code_agent, codex_agent
 from cdeck.config import Settings
 from cdeck.main import create_app
 
@@ -141,8 +141,10 @@ def client(
         session_host=session_host,
         agents={
             CLAUDE_CODE: claude_code_agent(
-                settings, condenser=condenser, skill_lister=skill_lister
+                settings, installed=True, condenser=condenser, skill_lister=skill_lister
             ),
+            # Not installed, so Start offers none but Claude Code; its step adapter runs steps.
+            CODEX: codex_agent(settings, installed=False),
         },
         push_sender=push_sender,
         git=git,

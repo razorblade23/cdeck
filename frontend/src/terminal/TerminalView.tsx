@@ -175,7 +175,12 @@ export function TerminalView({ taskId }: { taskId: number }) {
           {/* Hidden rather than removed while slim, so that they keep what they show. */}
           <div style={{ display: slim ? 'none' : 'contents' }}>
             {task && !hasNoSession(status) && (
-              <StopSession taskId={taskId} title={task.title} onAnswered={focusScreen} />
+              <StopSession
+                taskId={taskId}
+                title={task.title}
+                agent={task.agent}
+                onAnswered={focusScreen}
+              />
             )}
             {/* Only once the Task's Project is known, as that is what capture starts from. */}
             <button disabled={taskPending || projects.isPending} onClick={() => setCapturing(true)}>

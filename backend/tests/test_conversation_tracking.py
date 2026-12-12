@@ -139,7 +139,11 @@ def watching_app(
 ) -> TestClient:
     """The app, watching the Session host closely, with no page open on it."""
     settings = make_settings(tmp_path, allowed_hosts="testserver", **changes)
-    agents = {CLAUDE_CODE: claude_code_agent(settings, condenser=condenser or FakeCondenser())}
+    agents = {
+        CLAUDE_CODE: claude_code_agent(
+            settings, installed=True, condenser=condenser or FakeCondenser()
+        )
+    }
     app = create_app(settings, github=github, session_host=session_host, agents=agents)
     return TestClient(app)
 

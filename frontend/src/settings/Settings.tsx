@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useAgentName } from '../agents/api'
+import { useAgentName, useAgents, useSetDefaultAgent } from '../agents/api'
+import { installedAgents } from '../agents/agents'
 import { useNarrowScreen } from '../layout'
 import type { Project } from '../projects/api'
 import { useModels } from '../tasks/api'
@@ -26,6 +27,7 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
     <div className={narrow ? 'phone-column' : undefined} style={{ maxWidth: '40rem' }}>
       <h1>Settings</h1>
       <button onClick={onClose}>Back to board</button>
+      <DefaultAgent />
       <DefaultModel />
       <Backends />
       <h2>Starter skills</h2>
@@ -43,6 +45,45 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
         <ProjectSkills key={p.id} project={p} />
       ))}
     </div>
+  )
+}
+
+/**
+ * The default Agent, which a Start opens its Session with unless another is chosen. Only installed
+ * Agents are offered. A change is saved at once.
+ */
+function DefaultAgent() {
+  const agents = useAgents()
+  const set = useSetDefaultAgent()
+  // While a change is saved, it shows, rather than the setting it replaces.
+  const value = set.isPending ? set.variables : agents.data?.default
+  const installed = installedAgents(agents.data)
+
+  return (
+    <section aria-labelledby="default-agent">
+      <h2 id="default-agent">Default Agent</h2>
+      <p>The Agent a Task is Started with when you don't choose another.</p>
+      {agents.error && <p role="alert">Could not load the Agents: {agents.error.message}</p>}
+      {agents.data && (
+        <select
+          aria-labelledby="default-agent"
+          value={value}
+          disabled={set.isPending}
+          onChange={(e) => set.mutate(e.target.value)}
+        >
+          {/* The default stays shown even if it is no longer installed. */}
+          {!installed.some((agent) => agent.key === value) && (
+            <option value={value}>{value}</option>
+          )}
+          {installed.map((agent) => (
+            <option key={agent.key} value={agent.key}>
+              {agent.display_name}
+            </option>
+          ))}
+        </select>
+      )}
+      {set.error && <p role="alert">Could not save the Default Agent: {set.error.message}</p>}
+    </section>
   )
 }
 

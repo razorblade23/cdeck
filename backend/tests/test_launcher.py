@@ -35,7 +35,7 @@ def client(
     tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
 ) -> Iterator[TestClient]:
     settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
-    agents = {CLAUDE_CODE: claude_code_agent(settings, launcher=FakeLauncher())}
+    agents = {CLAUDE_CODE: claude_code_agent(settings, installed=True, launcher=FakeLauncher())}
     app = create_app(settings, github=github, session_host=session_host, agents=agents)
     with TestClient(app) as client:
         yield client
@@ -215,7 +215,7 @@ def test_an_agent_that_learns_its_conversation_id_after_launch_is_started_withou
 ) -> None:
     settings = Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist")
     launcher = LauncherLearningItsIds()
-    agents = {CLAUDE_CODE: claude_code_agent(settings, launcher=launcher)}
+    agents = {CLAUDE_CODE: claude_code_agent(settings, installed=True, launcher=launcher)}
     app = create_app(settings, github=github, session_host=session_host, agents=agents)
     with TestClient(app) as client:
         project = make_project(client, tmp_path)

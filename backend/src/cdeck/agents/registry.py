@@ -11,6 +11,7 @@ from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
 from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
+from cdeck.agents.codex.launching import CodexLauncher, codex_is_ready
 from cdeck.agents.codex.stepping import CodexStepAdapter
 from cdeck.agents.condenser import Condenser
 from cdeck.agents.launcher import Launcher
@@ -82,13 +83,16 @@ def claude_code_agent(settings: Settings, **adapters: object) -> Agent:
 
 
 def codex_agent(settings: Settings, **adapters: object) -> Agent:
-    """Codex, with the adapters built so far, any of which `adapters` replaces (for tests)."""
+    """Codex, with a launcher and a step adapter, any of which `adapters` replaces (for tests). It
+    is installed once `codex` is found and logged in.
+    """
     agent = Agent(
         key=CODEX,
-        display_name=CodexStepAdapter.display_name,
-        newline_keys=("C-j",),
+        display_name=CodexLauncher.display_name,
+        newline_keys=("C-j",),  # tmux's `S-Enter` submits the prompt instead
         skill_prefix="$",
-        installed=shutil.which("codex") is not None,
+        installed=codex_is_ready(),
+        launcher=CodexLauncher(codex_args=settings.codex_args),
         step_adapter=CodexStepAdapter(),
     )
     return replace(agent, **adapters)  # type: ignore[arg-type]
