@@ -27,6 +27,8 @@ import { openTerminal, useBackToClose } from '../navigation'
 import { projectColourStyle } from '../projects/colour'
 import { useTouchInput } from '../touch'
 import { HandoffNotePreview } from './HandoffNote'
+import { IconButton } from '../IconButton'
+import { Icon } from '../icons'
 import { MoveButton, type Moving } from './MoveButton'
 import { useNoteDrafts } from './noteDrafts'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
@@ -336,7 +338,7 @@ function Column(props: {
           aria-label={`Add task to ${props.label}`}
           onClick={() => setAdding(true)}
         >
-          +
+          <Icon name="plus" />
         </button>
       </header>
       {props.name === 'done' && (
@@ -435,21 +437,24 @@ function SortableCard({
           task.handoff_note && <HandoffNotePreview note={task.handoff_note} agent={task.agent} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
-      <div {...noDrag} className="card-part" style={{ display: 'grid', gap: '0.4rem' }}>
-        <SessionControls task={task} opening={opening} onCard />
-        {moving && <MoveButton task={task} moving={moving} />}
-        <TrackControl task={task} />
+      <div {...noDrag} className="card-part card-runs">
         <CardRunLine taskId={task.id} projectId={task.project_id} />
-        {offersWorkflow(task) && <WorkflowMenu task={task} />}
       </div>
-      {task.pull_request_url && (
-        <div className="card-part">
-          {/* Outside the button, as a link can't nest in it; no drag starts from here. */}
-          <a href={task.pull_request_url} target="_blank" rel="noreferrer" {...noDrag}>
-            Pull request
-          </a>
-        </div>
-      )}
+      {/* One row of icons, each naming itself in a tooltip; what one opens goes under the row. */}
+      <div {...noDrag} className="card-part card-actions">
+        <SessionControls task={task} opening={opening} onCard />
+        {offersWorkflow(task) && <WorkflowMenu task={task} />}
+        <TrackControl task={task} />
+        {task.pull_request_url && (
+          <IconButton
+            icon="pullRequest"
+            label="Pull request"
+            href={task.pull_request_url}
+            target="_blank"
+          />
+        )}
+        {moving && <MoveButton task={task} moving={moving} icon />}
+      </div>
       {task.issue_url && (
         <div className="card-part card-issue">
           {/* Outside the button: a link can't nest in it. Pressing it must not start a drag. */}

@@ -13,4 +13,5 @@ export const LAYERS = {
   fileDialog: 28, // makes or renames a Workflow file, above the editor's panel
   phoneDialog: 28, // above the Task panel, from which dialogs are opened
   quickCapture: 30,
+  tooltip: 40, // names the control under the pointer or finger, over all of these
 }

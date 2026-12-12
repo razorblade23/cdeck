@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react'
+import { IconButton } from '../IconButton'
 import { openTerminal, terminalPath } from '../navigation'
 
 /**
@@ -10,10 +11,13 @@ export function TerminalLink({
   taskId,
   onOpen,
   showInPlace,
+  icon,
 }: {
   taskId: number
   onOpen?: () => void
   showInPlace?: (taskId: number) => boolean
+  /** As an icon, for a Card's action bar. */
+  icon?: boolean
 }) {
   function open(event: MouseEvent) {
     // A modified click is left to the browser, for a new tab or window.
@@ -21,6 +25,10 @@ export function TerminalLink({
     event.preventDefault()
     if (!showInPlace?.(taskId)) openTerminal(taskId)
     onOpen?.()
+  }
+
+  if (icon) {
+    return <IconButton icon="terminal" label="Open terminal" href={terminalPath(taskId)} onClick={open} />
   }
 
   return (

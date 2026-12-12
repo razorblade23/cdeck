@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { IconButton } from '../IconButton'
 import { COLUMNS, type ColumnName, type Task } from './api'
 
 /** What a Card or panel needs to offer **Move**. */
@@ -16,8 +17,50 @@ const TAPPABLE = { minHeight: '2.75rem', minWidth: '2.75rem', fontSize: '1rem' }
  * The phone layout's way to change a Task's Column: **Move** shows the four Columns, and picking
  * one moves the Task there. The one it is in can't be picked.
  */
-export function MoveButton({ task, moving }: { task: Task; moving: Moving }) {
+export function MoveButton({
+  task,
+  moving,
+  icon,
+}: {
+  task: Task
+  moving: Moving
+  /** As an icon in a Card's action bar, the Columns opening under it. */
+  icon?: boolean
+}) {
   const [open, setOpen] = useState(false)
+  const columns = open && (
+    <div role="group" aria-label="Move to" className={icon ? 'card-expand move-to' : 'move-to'}>
+      {COLUMNS.map((column) => (
+        <button
+          key={column.name}
+          type="button"
+          aria-current={column.name === task.column || undefined}
+          disabled={moving.pending || column.name === task.column}
+          onClick={() => {
+            setOpen(false)
+            moving.onMove(task, column.name)
+          }}
+          style={TAPPABLE}
+        >
+          {column.label}
+        </button>
+      ))}
+    </div>
+  )
+  if (icon) {
+    return (
+      <>
+        <IconButton
+          icon="move"
+          label="Move"
+          expanded={open}
+          disabled={moving.pending}
+          onClick={() => setOpen(!open)}
+        />
+        {columns}
+      </>
+    )
+  }
   return (
     <div style={{ display: 'grid', justifyItems: 'start', gap: '0.5rem' }}>
       <button
@@ -29,29 +72,7 @@ export function MoveButton({ task, moving }: { task: Task; moving: Moving }) {
       >
         Move
       </button>
-      {open && (
-        <div
-          role="group"
-          aria-label="Move to"
-          style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}
-        >
-          {COLUMNS.map((column) => (
-            <button
-              key={column.name}
-              type="button"
-              aria-current={column.name === task.column || undefined}
-              disabled={moving.pending || column.name === task.column}
-              onClick={() => {
-                setOpen(false)
-                moving.onMove(task, column.name)
-              }}
-              style={TAPPABLE}
-            >
-              {column.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {columns}
     </div>
   )
 }

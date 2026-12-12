@@ -16,6 +16,18 @@ A wider window shows **Now** across the top and **Next**, **Later** and **Done**
 
 Each Column's heading carries the number of its Tasks, none at zero; **Now**'s carries its WIP status instead, in amber when over the target. In the phone layout the tabs carry the counts. An empty Column shows a dashed outline where a Card can be dropped.
 
+## Card controls
+
+A Card keeps to its title and one row of controls under it, each shown as an icon that names itself in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:
+
+- the [Session state](sessions.md#session-state), then **Open terminal** and **Stop**, while a Session is live;
+- otherwise **Start**, or **Resume** and **Start fresh**, with a chevron that shows the Agent and model pickers under the row, marked with a dot while a choice other than the default stands;
+- **▷ Run** and **Run another Workflow…** ([Workflows](workflows/using.md));
+- the Track, as a chip that opens **Set Track…**, in amber while it waits for your Dispatch, its tooltip saying where it came from;
+- **Pull request**, and in the [phone layout](phone.md#move) **Move**.
+
+What a control opens, such as the pickers, the Columns of **Move**, the Track form or the list of Workflows, opens under the whole row. The Task panel and the Focus view keep their controls in words.
+
 ## Live updates
 
 An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](sessions.md#session-state), and a Session that appears or ends, however it ends, show within about a second.
