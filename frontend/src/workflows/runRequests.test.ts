@@ -90,9 +90,9 @@ test('Dispatch posts to /api/tasks/<id>/runs', async () => {
 
 test('Dispatch with a chosen model sends it', async () => {
   const body = await postedBody(() =>
-    dispatchRun(5, { workflowId: 'w', approved: null, model: 'sonnet' }),
+    dispatchRun(5, { workflowId: 'w', approved: null, model: { agent: 'codex', model: 'gpt-5' } }),
   )
-  assert.deepEqual(body, { workflow_id: 'w', approved: null, model: 'sonnet' })
+  assert.deepEqual(body, { workflow_id: 'w', approved: null, model: 'gpt-5', model_agent: 'codex' })
 })
 
 test('Dispatch with Default sends no model', async () => {
@@ -101,8 +101,8 @@ test('Dispatch with Default sends no model', async () => {
 })
 
 test('a Run on the Track posts to /api/tasks/<id>/track-run with the chosen model', async () => {
-  const body = await postedBody(() => runOnTrack(5, { approved: null, model: 'sonnet' }))
-  assert.deepEqual(body, { approved: null, model: 'sonnet' })
+  const body = await postedBody(() => runOnTrack(5, { approved: null, model: { agent: 'claude-code', model: 'sonnet' } }))
+  assert.deepEqual(body, { approved: null, model: 'sonnet', model_agent: 'claude-code' })
 })
 
 test('a Run on the Track with Default sends no model', async () => {

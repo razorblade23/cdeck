@@ -17,7 +17,10 @@ from cdeck.session_host import ResumedConversation
 
 
 def set_default(client: TestClient, model: str | None) -> None:
-    assert client.put("/api/default-model", json={"model": model}).status_code == 204
+    assert (
+        client.put("/api/default-model", json={"agent": "claude-code", "model": model}).status_code
+        == 204
+    )
 
 
 def launched_model(host: FakeSessionHost) -> str | None:

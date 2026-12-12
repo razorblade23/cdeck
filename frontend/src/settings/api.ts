@@ -72,12 +72,11 @@ export function useSetStarterSkill() {
   })
 }
 
-/** Sets the global Default model, or with null clears it. The pickers' Default labels follow. */
+/** Sets one Agent's Default model, or with null clears it. The pickers' Default labels follow. */
 export function useSetDefaultModel() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (model: string | null) =>
-      apiPut<void>('/default-model', { model } satisfies DefaultModelSet),
+    mutationFn: (body: DefaultModelSet) => apiPut<void>('/default-model', body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: MODELS_KEY }),
   })
 }

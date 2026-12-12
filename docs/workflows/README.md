@@ -81,7 +81,7 @@ What differs from `triage.yaml` in use:
 
 - A failed local call (Backend not answering, the time limit, an answer that doesn't fit the
   schema, a prompt too long) is [followed once by a call on Claude](spec.md#fall-back-to-claude),
-  with Haiku unless you chose a model at Dispatch.
+  with Haiku unless you chose a Claude Code model at Dispatch.
 - Local calls are counted by their own cap, one at a time by default, and wait for no Claude step.
 - **A Track it chooses waits for you.** The Task gets the Track and the reason, the Run
   is Completed, and no follow-on Run begins, even when your Dispatch of Triage was the Approval. That

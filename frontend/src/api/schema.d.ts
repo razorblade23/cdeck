@@ -794,7 +794,7 @@ export interface paths {
         put?: never;
         /**
          * Dispatch Run
-         * @description Dispatch a Workflow on the Task, which is the Approval of a Run. A model the Agent doesn't
+         * @description Dispatch a Workflow on the Task, which is the Approval of a Run. A model its Agent doesn't
          *     offer is refused with InvalidInput `unknown_model`, and begins nothing.
          */
         post: operations["dispatch_run_api_tasks__task_id__runs_post"];
@@ -817,7 +817,7 @@ export interface paths {
          * Run On Track
          * @description `▷ Run`: Dispatch the Workflow picked for the Task's Track (Triage while untriaged). It is
          *     refused, with no fallback, where the Track is `human` or the pick is empty or unusable. A model
-         *     the Agent doesn't offer is refused with InvalidInput `unknown_model`, and begins nothing.
+         *     its Agent doesn't offer is refused with InvalidInput `unknown_model`, and begins nothing.
          */
         post: operations["run_on_track_api_tasks__task_id__track_run_post"];
         delete?: never;
@@ -1255,7 +1255,7 @@ export interface paths {
         };
         /**
          * List Models
-         * @description The models each Agent offers, and the Default model.
+         * @description The models each installed Agent offers, and each Agent's Default model.
          */
         get: operations["list_models_api_models_get"];
         put?: never;
@@ -1274,7 +1274,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set Default Model */
+        /**
+         * Set Default Model
+         * @description Set the Default model of one Agent, or with null unset it. A model the Agent doesn't offer
+         *     is refused with `unknown_model`.
+         */
         put: operations["set_default_model_api_default_model_put"];
         post?: never;
         delete?: never;
@@ -1348,10 +1352,14 @@ export interface components {
     schemas: {
         /** AgentModelsRead */
         AgentModelsRead: {
+            /** Key */
+            key: string;
             /** Agent */
             agent: string;
             /** Models */
             models: components["schemas"]["ModelRead"][];
+            /** Default Model */
+            default_model: string | null;
         };
         /** AgentRead */
         AgentRead: {
@@ -1598,6 +1606,8 @@ export interface components {
         };
         /** DefaultModelSet */
         DefaultModelSet: {
+            /** Agent */
+            agent: string;
             /** Model */
             model: string | null;
         };
@@ -1871,8 +1881,6 @@ export interface components {
         };
         /** ModelsRead */
         ModelsRead: {
-            /** Default Model */
-            default_model: string | null;
             /** Agents */
             agents: components["schemas"]["AgentModelsRead"][];
         };
@@ -2249,6 +2257,8 @@ export interface components {
             approved?: components["schemas"]["ApprovedIssue"] | null;
             /** Model */
             model?: string | null;
+            /** Model Agent */
+            model_agent?: string | null;
         };
         /**
          * RunLinkRead
@@ -2317,6 +2327,8 @@ export interface components {
             carried_from: components["schemas"]["RunLinkRead"] | null;
             /** Model */
             model: string | null;
+            /** Model Agent */
+            model_agent: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2393,6 +2405,8 @@ export interface components {
             description: string | null;
             /** Steps */
             steps: components["schemas"]["OutlineStep"][];
+            /** Agents */
+            agents: string[];
             approved: components["schemas"]["ApprovedIssue"] | null;
         };
         /** SkillRead */
@@ -2697,6 +2711,8 @@ export interface components {
             approved?: components["schemas"]["ApprovedIssue"] | null;
             /** Model */
             model?: string | null;
+            /** Model Agent */
+            model_agent?: string | null;
         };
         /** TrackSet */
         TrackSet: {

@@ -20,12 +20,14 @@ from run_helpers import (
     get_run,
     models_given,
 )
+from sqlmodel import Session
 from test_projects import make_project
 from test_start import started
 from test_sync import REPO, make_synced_project
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 
+from cdeck.board.models import AppSetting
 from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.workflows.runs import Runs
@@ -636,7 +638,7 @@ def test_a_model_chosen_at_dispatch_beats_the_steps_model_and_the_default_model(
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "triage", with_step_model("haiku"), projects="mine")
     task = make_task(client, project["id"])
-    client.put("/api/default-model", json={"model": "opus"})
+    client.put("/api/default-model", json={"agent": "claude-code", "model": "opus"})
     succeeds(claude)
 
     run = dispatched(client, task["id"], "triage", model="sonnet")
@@ -647,13 +649,28 @@ def test_a_model_chosen_at_dispatch_beats_the_steps_model_and_the_default_model(
     assert models_given(claude) == ["sonnet"]
 
 
+def test_a_model_chosen_at_dispatch_is_recorded_with_claude_code(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    succeeds(claude)
+
+    run = dispatched(client, task["id"], "triage", model="sonnet")
+    plain = dispatched(client, make_task(client, project["id"])["id"], "triage")
+
+    assert (run["model"], run["model_agent"]) == ("sonnet", "claude-code")
+    assert (plain["model"], plain["model_agent"]) == (None, None)
+
+
 def test_the_steps_model_beats_the_default_model(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "triage", with_step_model("haiku"), projects="mine")
     task = make_task(client, project["id"])
-    client.put("/api/default-model", json={"model": "opus"})
+    client.put("/api/default-model", json={"agent": "claude-code", "model": "opus"})
     succeeds(claude)
 
     done = finished(client, dispatched(client, task["id"], "triage")["id"])
@@ -668,12 +685,28 @@ def test_the_default_model_is_used_where_neither_the_run_nor_the_step_has_one(
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
     task = make_task(client, project["id"])
-    client.put("/api/default-model", json={"model": "opus"})
+    client.put("/api/default-model", json={"agent": "claude-code", "model": "opus"})
     succeeds(claude)
 
     finished(client, dispatched(client, task["id"], "triage")["id"])
 
     assert models_given(claude) == ["opus"]
+
+
+def test_a_default_model_no_longer_offered_is_not_given_to_a_step(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"])
+    with Session(client.app.state.engine) as db:
+        db.add(AppSetting(key="default_model", value="retired"))
+        db.commit()
+    succeeds(claude)
+
+    finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert models_given(claude) == [None]
 
 
 def test_with_no_model_anywhere_the_step_is_given_none(

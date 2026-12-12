@@ -138,3 +138,16 @@ def test_run_summaries_give_each_tasks_latest_run_and_the_step_a_running_one_is_
     assert by_task[done["id"]]["finished_at"] is not None
     (attempt_directory(run) / "cancel").write_text("")
     finished(client, run["id"])
+
+
+def test_the_sheet_names_the_agents_the_workflows_agent_steps_use(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "nested", NESTED, projects="mine")
+    mixed = NESTED.replace("    type: agent\n", "    type: agent\n    agent: codex\n", 1)
+    write_workflow(workflows, "mixed", mixed, projects="mine")
+    task = make_task(client, project["id"])
+
+    assert sheet(client, task["id"], "nested").json()["agents"] == ["claude-code"]
+    assert sheet(client, task["id"], "mixed").json()["agents"] == ["codex"]

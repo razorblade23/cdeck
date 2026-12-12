@@ -456,10 +456,10 @@ def start_session(
     The skill must be a Starter skill of the Agent for the Task's Project. Whether the Agent
     still has it is not checked.
 
-    The Session runs with `model`, or with None the Default model, if one is set and the Agent
-    offers it (see `default_model.resolve`). The Task keeps that, as it does the conversation, for
-    Resume. A model the Agent doesn't offer is refused with InvalidInput `unknown_model` before
-    anything else is done.
+    The Session runs with `model`, or with None the Agent's Default model, if one is set and the
+    Agent still offers it (see `default_model.resolve`). The Task keeps that, as it does the
+    conversation, for Resume. A model the Agent doesn't offer is refused with InvalidInput
+    `unknown_model` before anything else is done.
 
     The Comments of a Linked Task's Issue are read from GitHub first, which can take a while.
     """
@@ -484,7 +484,7 @@ def start_session(
             # An Agent that makes its own ids has no such method: the id is learnt after launch.
             make_id = getattr(launcher, "new_conversation_id", None)
             conversation = NewConversation(None if make_id is None else make_id(), prompt)
-            return _Opening(conversation, _model_for(db, launcher, model), agent_key)
+            return _Opening(conversation, _model_for(db, agent_key, launcher, model), agent_key)
 
         return _Prepared(new_conversation, column)
 
@@ -571,14 +571,11 @@ def resume_attempt(
     )
 
 
-def _model_for(db: Session, launcher: Launcher, chosen: str | None) -> str | None:
-    """The model to run with: the one `chosen`, or with none the Default model if the Agent
-    offers it, or with neither None, which leaves it to the Agent.
+def _model_for(db: Session, agent: str, launcher: Launcher, chosen: str | None) -> str | None:
+    """The model to run with: the one `chosen`, or with none the Agent's own Default model if it
+    still offers it, or with neither None, which leaves it to the Agent.
     """
-    resolved = default_model.resolve(db, chosen)
-    if chosen is None and resolved not in {choice.id for choice in launcher.models}:
-        return None
-    return resolved
+    return default_model.resolve(db, agent, launcher, chosen)
 
 
 def _last_conversation(task: Task) -> _Opening:

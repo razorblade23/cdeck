@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
+from cdeck.agents.launcher import Launcher
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
@@ -413,6 +414,7 @@ class Runs:
         local_adapter: LocalModelStepAdapter | None = None,
         agent_adapters: Mapping[str, StepAdapter] | None = None,
         skill_listers: Mapping[str, SkillLister] | None = None,
+        launchers: Mapping[str, Launcher] | None = None,
         stopping: threading.Event | None = None,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
@@ -427,9 +429,11 @@ class Runs:
         `local_adapter` is the one a Model step on a local Backend is run by (ADR-0028).
         `adapter` runs the steps of Claude Code, and `agent_adapters` those of the other Agents by
         key (ADR-0030). `skill_listers` lists the skills of the Agents whose adapters check a step's
-        skill before launch.
+        skill before launch. `launchers` tells which models each Agent offers: without one, an
+        Agent's Default model is taken as stored.
         """
         self._engine = engine
+        self._launchers = dict(launchers or {})
         self._adapters: dict[str, StepAdapter] = {
             files.CLAUDE_CODE: adapter,
             **(agent_adapters or {}),
@@ -496,11 +500,13 @@ class Runs:
         workflow_id: str,
         approved: approval.Approved | None,
         model: str | None,
+        model_agent: str | None = None,
     ) -> int:
         """Begin a Run of the Workflow on the Task, which the user approved by Dispatching it,
         and return its id. The Workflow file is read afresh, and so is the Task's Issue, which
-        must be as approved. `model`, which the caller has checked the Agent offers, is what the
-        Run's Agent steps run with, over their own `model:` (see `_request`).
+        must be as approved. `model`, which the caller has checked its Agent `model_agent` offers
+        (Claude Code where none is given), is what that Agent's steps run with, over their own
+        `model:` (see `_model`).
 
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
@@ -532,6 +538,7 @@ class Runs:
             issue_body=issue.body if issue else None,
             issue_comments=issue.as_comments() if issue else None,
             model=model,
+            model_agent=(model_agent or files.CLAUDE_CODE) if model is not None else None,
             **track_workflow.run_fields(task),
         )
         db.add(run)
@@ -1771,7 +1778,10 @@ class Runs:
             track_source=source,
             track_reason=reason,
             carried_from_run_id=run.id,
-            model=run.model,  # the model chosen at Dispatch carries on, as it does to a Child Run
+            # The model chosen at Dispatch carries on with its Agent, as it does to a Child Run,
+            # even if the Agent no longer offers it.
+            model=run.model,
+            model_agent=run.model_agent,
             **approval,
         )
         db.add(follow)
@@ -1969,16 +1979,22 @@ class Runs:
             raise _BackendNotSet(f"There is no Backend {name!r} in the settings.")
         return found
 
-    @staticmethod
-    def _model(db: Session, run: Run, step: dict[str, Any], adapter: StepAdapter) -> str | None:
+    def _model(
+        self, db: Session, run: Run, step: dict[str, Any], adapter: StepAdapter
+    ) -> str | None:
         """The model an Agent step runs with. For an Agent that offers models: the one chosen for
-        the Run at Dispatch, else the step's own `model:`, else the Default model. For another,
-        only the step's own `model:`. Else None, which leaves it to the Agent.
+        the Run at Dispatch, if it was chosen for this Agent (a model of another Agent's is
+        skipped), else the step's own `model:` as it is named, else the Agent's Default model if it
+        still offers it. For another, only the step's own `model:`. Else None, which leaves it to
+        the Agent.
         """
         if not adapter.offers_models:
             return step.get("model")
-        chosen = run.model if run.model is not None else step.get("model")
-        return default_model.resolve(db, chosen)
+        agent = _agent_of_step(run, step)
+        launcher = self._launchers.get(agent)
+        dispatched = run.model if (run.model_agent or files.CLAUDE_CODE) == agent else None
+        chosen = dispatched if dispatched is not None else step.get("model")
+        return default_model.resolve(db, agent, launcher, chosen)
 
     def _apply(self, db: Session, run: Run, attempt: Attempt, outcome: dict[str, Any]) -> None:
         """Record how the Attempt ended, and carry the Run on or end it."""
@@ -2647,6 +2663,7 @@ class Runs:
                 parent_run_id=run.id,
                 parent_step_key=step.key,
                 model=run.model,  # a Child Run runs with the model its parent was given
+                model_agent=run.model_agent,
                 **track_workflow.run_fields(task),
                 blocked_by_run_id=None if child.blocker is None else begun[child.blocker],
                 approved_by_gate=plan.gate.key,

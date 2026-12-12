@@ -25,6 +25,9 @@ class SheetRead(BaseModel):
     name: str
     description: str | None
     steps: list[OutlineStep]
+    # The keys of the Agents its Agent steps use, in order of first use: Claude Code where a step
+    # names none. A Dispatch model can belong to one of these.
+    agents: list[str]
     # The text of the Issue as it is now, which Dispatch will be held to; None for a Local Task.
     approved: ApprovedIssue | None
 
@@ -77,6 +80,13 @@ def read_sheet(
         name=workflow.name,
         description=workflow.description,
         steps=outline(workflow.document["steps"]),
+        agents=list(
+            dict.fromkeys(
+                files.agent_of(workflow.document, step)
+                for step in files.walk(workflow.document["steps"])
+                if step["type"] == "agent"
+            )
+        ),
         approved=approved,
     )
 

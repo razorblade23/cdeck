@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useAgentName, useAgents } from '../agents/api'
-import { agentOf, conversationLabel, installedAgents } from '../agents/agents'
-import { useModels } from './api'
+import { agentOf, conversationLabel, defaultAgent, installedAgents } from '../agents/agents'
 import { TerminalLink } from '../terminal/TerminalLink'
 import {
   launchOutput,
@@ -97,12 +96,8 @@ function OpenOffer({
   // The Agent chosen, null for the default one, which Start then leaves to the server.
   const [agent, setAgent] = useState<string | null>(null)
   const { pending, onOpenSession } = opening
-  const models = useModels()
   const agents = useAgents().data
   const chosen = agentOf(agents, agent)
-  // The models listed are those of the Agents that have them: Codex runs with its own.
-  const hasModels =
-    !models.data || !chosen || models.data.agents.some((listed) => listed.agent === chosen?.display_name)
   const underWay = pending?.taskId === task.id ? pending : null
 
   function button(resume: boolean, label: string, busyLabel: string, variant?: 'primary') {
@@ -132,7 +127,12 @@ function OpenOffer({
         }}
         disabled={pending !== null}
       />
-      {hasModels && <ModelPicker value={model} onChange={setModel} disabled={pending !== null} />}
+      <ModelPicker
+        value={model}
+        onChange={setModel}
+        disabled={pending !== null}
+        agent={chosen?.key ?? ''}
+      />
     </>
   )
 
@@ -298,12 +298,14 @@ export function SessionError({
 /** Start fresh beside a model picker of its own, whose choice goes when this does. */
 function StartFresh({ onStartFresh }: { onStartFresh: (model: string | null) => void }) {
   const [model, setModel] = useState<string | null>(null)
+  // Start fresh leaves the Agent to the server, which runs the default one.
+  const agent = defaultAgent(useAgents().data)
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginTop: 4 }}>
       <button type="button" onClick={() => onStartFresh(model)}>
         Start fresh
       </button>
-      <ModelPicker value={model} onChange={setModel} />
+      <ModelPicker value={model} onChange={setModel} agent={agent?.key ?? ''} />
     </div>
   )
 }

@@ -42,12 +42,15 @@ def dispatch(
     workflow_id: str,
     approved: dict | None = None,
     model: str | None = None,
+    model_agent: str | None = None,
 ) -> Response:
     body: dict = {"workflow_id": workflow_id}
     if approved is not None:
         body["approved"] = approved
     if model is not None:
         body["model"] = model
+    if model_agent is not None:
+        body["model_agent"] = model_agent
     return client.post(f"/api/tasks/{task_id}/runs", json=body)
 
 
@@ -57,8 +60,9 @@ def dispatched(
     workflow_id: str,
     approved: dict | None = None,
     model: str | None = None,
+    model_agent: str | None = None,
 ) -> dict:
-    response = dispatch(client, task_id, workflow_id, approved, model)
+    response = dispatch(client, task_id, workflow_id, approved, model, model_agent)
     assert response.status_code == 201, response.text
     return response.json()
 
