@@ -36,6 +36,20 @@ It is for staying focused across several projects: the board makes the next task
 
 ## Run it
 
+cdeck runs on Linux. On Windows it runs inside [WSL2](https://learn.microsoft.com/windows/wsl/install), as it needs tmux: open PowerShell as Administrator, run `wsl --install -d Ubuntu`, restart, and do everything below in the Ubuntu terminal. You then open cdeck from your Windows browser.
+
+### With the setup wizard
+
+[`scripts/setup-wizard.sh`](scripts/setup-wizard.sh) walks you through the whole setup, one step at a time: it checks what is already installed, offers to install what is missing (git, tmux, uv, Node, the GitHub CLI, Claude Code and, if you want it, Codex), logs you in, installs and builds cdeck, writes `backend/.env`, and can set up Tailscale and a systemd service. It asks before each install and can be run again at any time.
+
+```sh
+bash scripts/setup-wizard.sh
+```
+
+Run from outside a checkout, it clones cdeck for you once the GitHub CLI is logged in.
+
+### By hand
+
 ```sh
 git clone https://github.com/razorblade23/cdeck.git
 cd cdeck
