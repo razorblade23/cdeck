@@ -50,7 +50,7 @@ The action is hidden for a Project with no GitHub repo. It is disabled, with the
 
 - the Task has an unfinished Run (Queued, Running, At a Gate or Asking);
 - a [cancelled Agent step on the Task is still stopping](workflows/using.md#a-cancelled-step-that-is-still-stopping), as its Agent may still be committing to the branch;
-- the branch has no commits that the default branch lacks, or cdeck can't tell;
+- the branch has no commits that the default branch lacks, or cdeck can't tell (if the Worktree also holds uncommitted work, the reason says so: commit it first);
 - the Worktree's directory is gone;
 - on the Run page, the Task no longer has a Worktree.
 

@@ -93,9 +93,10 @@ What differs from `triage.yaml` in use:
 ## trivial.yaml
 
 [`trivial.yaml`](trivial.yaml): the `/implement` Agent step runs at once in the Task's Worktree, with
-no Gate, and a Notify step reports how it ended. The Agent may return `needs_info`, and the Run is
-then Asking, or `escalate` with a `track` (`small`, `large` or `human`) and a `reason`. To trust
-`trivial` less, pick a Workflow with a Gate.
+no Gate, and a Notify step reports how it ended. The Agent commits what it changed to the Task's
+branch whatever the outcome, and never pushes, so you can open a Pull request. It may return
+`needs_info`, and the Run is then Asking, or `escalate` with a `track` (`small`, `large` or
+`human`) and a `reason`. To trust `trivial` less, pick a Workflow with a Gate.
 
 ## small.yaml
 
@@ -104,9 +105,10 @@ questions (`needs_info`). The Run then stops At a Gate and asks whether to post 
 implement it. Answer `no` and nothing is written to GitHub: the Run is Completed. Answer `go` and a
 Condition on `category` adds `bug` or `enhancement`, an Issue step posts the brief, removes
 `needs-triage` and adds `ready-for-agent`, and then the `/implement` Agent step runs with the brief
-in its prompt through `{{ brief.brief }}`. A Notify step reports how it ended. `/implement` may
-return `needs_info`, so the Run is Asking (carry on without answering and the Notify step only
-reports it), or `escalate` to `large` or `human`.
+in its prompt through `{{ brief.brief }}`; it commits what it changed to the Task's branch whatever
+the outcome, and never pushes. A Notify step reports how it ended. `/implement` may return
+`needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
+it), or `escalate` to `large` or `human`.
 
 ## breakdown.yaml
 
