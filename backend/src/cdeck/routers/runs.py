@@ -24,9 +24,10 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
-from cdeck.workflows import approval, records
+from cdeck.workflows import approval, files, records
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
+    answer_effects,
     asking_attempt,
     can_steer,
     delegations_at,
@@ -182,12 +183,23 @@ class TrackChangeRead(BaseModel):
     workflow_name: str | None
 
 
+class AnswerEffectRead(BaseModel):
+    """What an Answer will do: cdeck's words where it knows, else the file's `does`, else None."""
+
+    answer: str
+    effect: str | None
+
+
 class GateRead(BaseModel):
     """The Gate a Run At a Gate waits at: what the pinned dock asks."""
 
     step_key: str
     message: str  # with its references filled
-    answers: list[str]
+    answers: list[str]  # the names, in the order of the file
+    effects: list[AnswerEffectRead]  # one for each of `answers`, in the same order
+    track: Track | None  # the Task's Track now
+    workflow_name: str
+    workflow_gate_count: int  # the Gates of the Workflow as the Run began with it
     # Empty unless a Delegate step names this Gate as the one whose Answer approves its Child Runs.
     delegations: list[DelegationRead]
     # Set only for the Gate cdeck adds to a Track change that needs your go.
@@ -364,7 +376,16 @@ def read_run(db: Session, run: Run) -> RunRead:
         gate = GateRead(
             step_key=step.key,
             message=message,
-            answers=definition["answers"],
+            answers=files.answer_names(definition),
+            effects=[
+                AnswerEffectRead(answer=name, effect=effect)
+                for name, effect in answer_effects(run, steps, step.key, definition)
+            ],
+            track=get_task(db, run.task_id).track,
+            workflow_name=run.workflow_name,
+            workflow_gate_count=sum(
+                1 for s in files.walk(run.workflow["steps"]) if s["type"] == "gate"
+            ),
             track_change=definition.get("track_change"),
             delegations=[
                 DelegationRead(

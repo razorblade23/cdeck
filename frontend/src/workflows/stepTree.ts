@@ -43,7 +43,14 @@ export type StepContent =
   | { kind: 'condition'; value: string | null; branches: Branch[] }
   | { kind: 'issue'; add: string[]; remove: string[]; comment: string | null }
   | { kind: 'notify'; message: string | null }
-  | { kind: 'gate'; message: string | null; answers: string[] }
+  | {
+      kind: 'gate'
+      message: string | null
+      /** The names of the answers, whether the file writes each as a name or as `{answer, does}`. */
+      answers: string[]
+      /** Where each name is written, which is inside the item where it is an object. */
+      answerPaths: Path[]
+    }
   | {
       kind: 'delegate'
       tasks: string | null
@@ -170,6 +177,24 @@ function readSteps(document: Document): StepList {
   const texts = (node: unknown, where: string): string[] =>
     items(node, where).map((item, index) => text(item, `${where}[${index}]`) ?? '')
 
+  /** The names of a Gate's answers, each a text or the `answer` of an object, and where each is. */
+  const answerNames = (node: unknown, path: Path, where: string) => {
+    const names: string[] = []
+    const paths: Path[] = []
+    items(node, where).forEach((item, index) => {
+      const at = `${where}[${index}]`
+      const found = meant(item)
+      if (isMap(found)) {
+        names.push(text(found.get('answer', true), `${at}.answer`) ?? '')
+        paths.push([...path, index, 'answer'])
+      } else {
+        names.push(text(item, at) ?? '')
+        paths.push([...path, index])
+      }
+    })
+    return { names, paths }
+  }
+
   /** The lists of Steps being read, to refuse one that an alias puts inside itself. */
   const within = new Set<Node>()
 
@@ -216,8 +241,10 @@ function readSteps(document: Document): StepList {
         return { kind, add: many('add'), remove: many('remove'), comment: one('comment') }
       case 'notify':
         return { kind, message: one('message') }
-      case 'gate':
-        return { kind, message: one('message'), answers: many('answers') }
+      case 'gate': {
+        const answers = answerNames(field('answers'), [...path, 'answers'], `${where}.answers`)
+        return { kind, message: one('message'), answers: answers.names, answerPaths: answers.paths }
+      }
       case 'delegate':
         return {
           kind,

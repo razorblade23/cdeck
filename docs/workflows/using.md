@@ -127,9 +127,11 @@ A Steering message is a file in the Attempt's directory, as Cancel is, which the
 
 ## Gates and Answers
 
-At a Gate, the bottom of the page shows the Gate's message, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
+At a Gate the page shows a sheet that puts the evidence first. In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, the Workflow and how many Gates it has, and, where there is one, the list of Sub-issues, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
 
-At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, above the buttons, the Workflow the Child Runs will carry out and the Issues as they will be written, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
+What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Sub-issues it creates, the Workflow of the Child Runs, that they run one at a time and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one. At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)). An Answer that nothing says anything of is simply not listed there. The step tree, the step cards and the values a Condition may read show the names only.
+
+At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, in the evidence, the Workflow the Child Runs will carry out and the Issues as they will be written, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
 
 A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue, or it has been closed.
 

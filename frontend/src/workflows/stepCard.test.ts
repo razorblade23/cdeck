@@ -77,3 +77,17 @@ test('Delegate, Join and Combine cards say what they name', () => {
     ],
   )
 })
+
+test('a Gate card lists the names of answers written as names or as {answer, does}', () => {
+  assert.deepEqual(
+    facts(`
+  - id: g
+    type: gate
+    message: Go?
+    answers:
+      - go
+      - { answer: no, does: Nothing is written }
+`),
+    [['Gate', 'Message: Go?', 'Answers: go, no']],
+  )
+})

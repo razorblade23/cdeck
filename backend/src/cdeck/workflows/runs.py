@@ -840,10 +840,11 @@ class Runs:
         if found is None:
             raise RuleViolation("run_not_at_gate", "This Run is not waiting for an Answer.")
         step, definition, _ = found
-        if answer not in definition["answers"]:
+        offered = files.answer_names(definition)
+        if answer not in offered:
             raise InvalidInput(
                 "answer_not_offered",
-                f"{answer!r} is not one of the answers: {', '.join(definition['answers'])}.",
+                f"{answer!r} is not one of the answers: {', '.join(offered)}.",
             )
         step.output = {"answer": answer, "note": (note or "").strip()}
         step.state, step.finished_at = "succeeded", utcnow()
@@ -2915,6 +2916,7 @@ class Delegation:
     workflow_name: str
     items: list[tuple[str, str]]  # title and body of each Issue, as they will be written
     problem: str | None
+    stacked: int = 0  # how many items build on an earlier one
 
 
 def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
@@ -2927,12 +2929,12 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
             continue
         creating = _definition(run, definition["tasks"])
         items: list[tuple[str, str]] = []
+        stacked = 0
         problem = None
         try:
-            items = [
-                (title, safe_text(body))
-                for title, body, _ in _planned_items(creating["create"], values_of(run, steps))
-            ]
+            planned = _planned_items(creating["create"], values_of(run, steps))
+            items = [(title, safe_text(body)) for title, body, _ in planned]
+            stacked = sum(1 for _, _, blocker in planned if blocker is not None)
         except _BadList as error:
             problem = str(error)
         found.append(
@@ -2941,9 +2943,83 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
                 workflow_name=files.peek_name(definition["workflow"]),
                 items=items,
                 problem=problem,
+                stacked=stacked,
             )
         )
     return found
+
+
+def _plural(count: int, one: str, many: str) -> str:
+    return f"{count} {one if count == 1 else many}"
+
+
+def _delegation_effect(delegation: Delegation) -> str:
+    if delegation.problem is not None:
+        return f"Creates nothing and begins no Child Run: {delegation.problem}"
+    count = len(delegation.items)
+    effect = (
+        f"Creates {_plural(count, 'Sub-issue', 'Sub-issues')} and begins a Child Run of "
+        f"{delegation.workflow_name} on each, one at a time."
+    )
+    if delegation.stacked == 0:
+        return f"{effect} None build on an earlier one."
+    return f"{effect} {delegation.stacked} build on an earlier one, as a stack."
+
+
+def _delegating_answers(run: Run, gate_key: str, delegate_id: str) -> set[str] | None:
+    """The answers of the Gate after which the Delegate step runs, where a Condition on the
+    Gate's answer holds it in some cases only; None where nothing so limits it.
+    """
+    for step in files.walk(run.workflow["steps"]):
+        if step["type"] != "condition" or step["value"] != f"{gate_key}.answer":
+            continue
+        inside = {
+            str(case)
+            for case, branch in step["cases"].items()
+            if any(s["id"] == delegate_id for s in files.walk(branch))
+        }
+        if inside:
+            return inside
+    return None
+
+
+def answer_effects(
+    run: Run, steps: list[Step], gate_key: str, definition: dict[str, Any]
+) -> list[tuple[str, str | None]]:
+    """What each Answer of the Gate will do, in the order of its `answers`: what cdeck derives at
+    a Delegate step's `approved_by` Gate and at the Gate it adds for a Track change, else what the
+    file says it does, else None.
+    """
+    names = files.answer_names(definition)
+    says = files.answer_does(definition)
+    effects: dict[str, str | None] = {name: says.get(name) for name in names}
+    if gate_key == TRACK_GATE_KEY:
+        change = definition["track_change"]
+        old, new = change["from_track"] or "untriaged", change["to_track"]
+        picked = change["workflow_name"]
+        then = (
+            f" and begins a Run of the Workflow {picked}"
+            if picked
+            else ", though no Workflow is picked for it, so no Run begins"
+        )
+        effects["go"] = f"Changes the Track from {old} to {new}{then}."
+        effects["no"] = f"Leaves the Track at {old} and ends the Run."
+        return list(effects.items())
+    for definition_of in files.walk(run.workflow["steps"]):
+        if definition_of["type"] != "delegate" or definition_of["approved_by"] != gate_key:
+            continue
+        limited = _delegating_answers(run, gate_key, definition_of["id"])
+        [delegation] = [
+            d
+            for d in delegations_at(run, steps, gate_key)
+            if d.workflow_id == definition_of["workflow"]
+        ][:1] or [None]
+        if delegation is None:
+            continue
+        for name in names:
+            if limited is None or name in limited:
+                effects[name] = _delegation_effect(delegation)
+    return list(effects.items())
 
 
 def _joined(message: str | None, note: str) -> str | None:

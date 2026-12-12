@@ -841,6 +841,40 @@ header:has(.phone-sessions-menu) {
   max-height: 70%;
 }
 
+/* The Gate is a sheet: what is read scrolls, and the note and Answers stay at the bottom. */
+.run-dock[data-kind='gate'] {
+  display: flex;
+  flex-direction: column;
+  max-height: 70%;
+  overflow: hidden;
+}
+
+.run-gate-sheet {
+  display: grid;
+  gap: 0.5rem;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.run-gate-answers {
+  display: grid;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.run-gate-effects {
+  margin: 0;
+}
+
+.run-gate-effects dt {
+  font-weight: 600;
+}
+
+.run-gate-effects dd {
+  margin: 0 0 0.35rem;
+  white-space: pre-wrap;
+}
+
 .run-gate-message {
   margin: 0;
   white-space: pre-wrap;
