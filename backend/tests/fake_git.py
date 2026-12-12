@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
-from cdeck.git import BranchNotRestored, GitError, MergeConflict, NewWorktree, deleted_by_hand
+from cdeck.git import (
+    BranchNotRestored,
+    FileDiff,
+    GitError,
+    MergeConflict,
+    NewWorktree,
+    deleted_by_hand,
+)
 
 
 @dataclass
@@ -63,6 +70,11 @@ class FakeGit:
         self._began_at: dict[tuple[Path, str], str] = {}
         # Every branch pushed, in order, as (the Worktree's top directory, the branch).
         self.pushed: list[tuple[str, str]] = []
+        # What each branch changes against the default branch, by the repository and the branch's
+        # name; a branch left out changes nothing.
+        self.diffs: dict[tuple[Path, str], list[FileDiff]] = {}
+        # Set to make every diff-stat read fail with this message.
+        self.diff_failure: str | None = None
         # Set to make every push fail with this message.
         self.push_failure: str | None = None
         # Set to have every new Worktree's branch get a commit as the Worktree is made, as the
@@ -355,6 +367,11 @@ class FakeGit:
         repository = self._shared(worktree)
         began = self._began_at.get((repository, branch), self._repositories[repository].head)
         return 0 if self.branches[repository, branch] == began else 1
+
+    def diff_stat(self, worktree: str, branch: str) -> list[FileDiff]:
+        if self.diff_failure is not None:
+            raise GitError(self.diff_failure)
+        return list(self.diffs.get((self._shared(worktree), branch), []))
 
     def push_branch(self, worktree: str, branch: str) -> None:
         if self.push_failure is not None:

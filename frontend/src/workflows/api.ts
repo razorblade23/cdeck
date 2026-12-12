@@ -4,6 +4,7 @@ import {
   acceptRun,
   answerRun,
   dispatchRun,
+  getEvidence,
   getIssueChange,
   getRunIssue,
   replyToAsking,
@@ -23,6 +24,7 @@ export type ApprovedIssue = components['schemas']['ApprovedIssue']
 export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
+export type Evidence = components['schemas']['EvidenceRead']
 export type AskingReply = components['schemas']['AskingReply']
 export type TrackPickRead = components['schemas']['TrackPickRead']
 export type RunSummary = components['schemas']['RunSummary']
@@ -226,6 +228,22 @@ export function useIssueChange(runId: number, enabled: boolean, round?: number) 
     // An Asking Run's rounds each read it again.
     queryKey: [SHEET_KEY, 'issue-change', runId, round],
     queryFn: () => getIssueChange(runId),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/**
+ * What the Run page's evidence section shows besides the Run: the diff stats of the Task's branch
+ * and its Pull request. Pass `false` until the section is open: it is read once as it opens, and
+ * neither on each poll of the Run nor when the server says something changed.
+ */
+export function useEvidence(runId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'evidence', runId],
+    queryFn: () => getEvidence(runId),
     enabled,
     staleTime: Infinity,
     gcTime: 0,

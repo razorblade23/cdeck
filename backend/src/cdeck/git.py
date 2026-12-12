@@ -75,6 +75,17 @@ def _is_gone(path: str) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class FileDiff:
+    """The lines a branch adds to and removes from one file, against the default branch. A binary
+    file counts none of either.
+    """
+
+    path: str
+    added: int
+    removed: int
+
+
 class Git(Protocol):
     def check_repository(self, directory: str) -> None:
         """Raise GitError, saying why, unless the directory is in the checkout of a git
@@ -193,6 +204,13 @@ class Git(Protocol):
     def commits_ahead_of_default(self, worktree: str, branch: str) -> int:
         """How many commits the branch has that the default branch of `origin` lacks, as of the
         default branch the repository knows. Raises GitError if that can't be found out.
+        """
+        ...
+
+    def diff_stat(self, worktree: str, branch: str) -> list[FileDiff]:
+        """What the branch changes against the default branch of `origin`, as of the default
+        branch the repository knows: each file changed, with its lines added and removed, as a
+        merge request would show them. Raises GitError if that can't be found out.
         """
         ...
 
@@ -417,6 +435,23 @@ class GitCli:
         base = self._default_branch_ref(worktree)
         counted = _query(worktree, "rev-list", "--count", f"{base}..refs/heads/{branch}")
         return int(counted.strip())
+
+    def diff_stat(self, worktree: str, branch: str) -> list[FileDiff]:
+        base = self._default_branch_ref(worktree)
+        listed = _query(
+            worktree, "diff", "--numstat", "--no-renames", "-z", f"{base}...refs/heads/{branch}"
+        )
+        found = []
+        for entry in filter(None, listed.split("\0")):
+            added, removed, path = entry.split("\t", 2)
+            found.append(
+                FileDiff(
+                    path,
+                    int(added) if added.isdigit() else 0,
+                    int(removed) if removed.isdigit() else 0,
+                )
+            )
+        return found
 
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
         start = _query(worktree, "rev-parse", "HEAD").strip()
