@@ -24,7 +24,7 @@ Where **Start** or **Start fresh** is offered and more than one Agent is install
 
 A Codex Session opens in a [Terminal](terminal.md#terminal) like any other and **Stop** ends it. cdeck launches `codex --no-daemon`, with the Session's directory marked trusted, the update check off and cdeck's [hooks](#codex-sessions) given for that launch only, so that no trust, update or hook-review dialog stops the Session; nothing is written to your Codex configuration. The starting prompt is passed as the last argument, so it is limited to the same 131,071 bytes as for Claude Code and may not hold a NUL character. Put any extra `codex` arguments in `CDECK_CODEX_ARGS`. In the Terminal's prompt a newline is typed with `Ctrl+J`. A Starter skill is invoked as `$<skill>`.
 
-A Codex Session reports its [Session state](#session-state), its conversation, so a Codex Task can be **Resumed** (`codex resume`), and its [context use](#context-use-and-plan-limits), but not yet its plan limits, which stay empty. Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are kept [per Agent](#starter-skills).
+A Codex Session reports its [Session state](#session-state), its conversation, so a Codex Task can be **Resumed** (`codex resume`), and its [context use and plan limits](#context-use-and-plan-limits). Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are kept [per Agent](#starter-skills).
 
 ## Moving Claude's pane
 
@@ -166,6 +166,8 @@ The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](foc
 | **5h** | Your account's 5-hour limit. |
 | **Week** | Your account's 7-day limit. |
 
+Claude Code and Codex have plan limits of their own, so each Agent's are kept and shown apart. A limit is taken from the latest report of a live Session of that Agent only, and the other Agent's Sessions never change it. While only one Agent has limits to show, the figures read as above; once both do, each is named by its Agent, such as **Claude Code 5h 12% · Claude Code Week 30% · Codex 5h 3%**, the shown Task's Session's Agent first. `GET /api/sessions` gives each Session's `agent` beside its `usage`.
+
 The figures are the ones Claude Code gives its [status line](https://code.claude.com/docs/en/statusline), and cdeck reads no transcript and asks no service for them. The limits are the account's, so each is taken from whichever live Session reported it last, and the Focus view shows them even while the current Task has no Session, as long as another live Session has reported them. A report counts as new for a limit only if its figures differ from the Session's last ones. Changes show [without reloading](board.md#live-updates), and a limit goes within a few seconds of its reset time. While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), the readout is hidden.
 
 Anything unknown is left out, and with nothing known there is no readout:
@@ -173,7 +175,8 @@ Anything unknown is left out, and with nothing known there is no readout:
 - A Session has reported nothing until you have accepted Claude Code's trust dialog.
 - **Context** is unknown until the first response of a conversation, and after a `/compact` until the next one.
 - A Codex Session's **Context** comes from its [hook events](#codex-sessions), not a status line: at each event cdeck's hook reads the end of the conversation file Codex names in the event for its last `token_count` and takes the last model call's tokens over the model's context window. So it changes only at an event (a prompt, a tool, the end of a turn), not while the model works. A file that is missing, can't be read, has no `token_count` or holds one that isn't understood leaves the figure as it was; the hook reads only the end of the file, and finds none farther back than 8 MiB.
-- **5h** and **Week** appear only for claude.ai subscribers, or behind a gateway with a spend limit, after a Session's first response, and either can be missing on its own.
+- A Codex Session's **5h** and **Week** are the primary and secondary windows of the last `token_count`, read at the same events as its Context, with the reset time in epoch seconds. A window the file doesn't give stays as it was.
+- **5h** and **Week** of Claude Code appear only for claude.ai subscribers, or behind a gateway with a spend limit, after a Session's first response, and either can be missing on its own.
 - A Session launched by an earlier version of cdeck reports nothing, nor does one where `disableAllHooks` or managed settings keep cdeck's status line command from running. A `statusLine` in managed settings wins over cdeck's.
 - Nothing is kept once the Sessions that reported it have ended.
 

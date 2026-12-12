@@ -66,7 +66,8 @@ def test_an_event_records_the_context_use_and_the_model(codex: Session, tmp_path
     usage = codex.listed().usage
     assert usage is not None
     assert (usage.context_percentage, usage.model) == (10, "gpt-6")
-    assert (usage.five_hour, usage.seven_day) == (None, None)
+    assert usage.five_hour is not None and usage.five_hour.used_percentage == 0
+    assert usage.seven_day is None  # the file gave only the primary window
 
 
 def test_the_figure_is_the_last_call_over_the_window_not_the_running_total(
@@ -158,11 +159,70 @@ def test_a_directory_or_a_missing_path_gives_none(tmp_path: Path) -> None:
     assert session_hook.last_token_count(str(tmp_path / "nope")) is None
 
 
-def test_the_limit_windows_already_recorded_stay(tmp_path: Path) -> None:
+def with_limits(**windows: object) -> dict:
+    payload = {**TOKEN_COUNT["payload"], "rate_limits": windows}
+    return {**TOKEN_COUNT, "payload": payload}
+
+
+def test_the_limit_windows_already_recorded_stay_where_the_file_gives_none(tmp_path: Path) -> None:
     limit = reporting.LimitRecord(used=3, resets_at=2e9, reported_at=1e9)
     before = reporting.UsageRecord(context=1, five_hour=limit, seven_day=None, model="m")
-    file = write(tmp_path / "r.jsonl", TOKEN_COUNT)
+    file = write(tmp_path / "r.jsonl", with_limits())
 
     after = session_hook.usage_after(before, at(file, codex_event("Stop")))
 
     assert after == {**before, "context": 10, "model": "gpt-6"}
+
+
+def test_both_windows_are_recorded_from_primary_and_secondary(tmp_path: Path) -> None:
+    file = write(
+        tmp_path / "r.jsonl",
+        with_limits(
+            primary={"used_percent": 12.4, "window_minutes": 300, "resets_at": 1797015990},
+            secondary={"used_percent": 61.6, "window_minutes": 10080, "resets_at": 1797500000},
+        ),
+    )
+
+    after = session_hook.usage_after(None, at(file, codex_event("Stop")), now=1.5e9)
+
+    assert after is not None
+    assert after["five_hour"] == {"used": 12, "resets_at": 1797015990, "reported_at": 1.5e9}
+    assert after["seven_day"] == {"used": 62, "resets_at": 1797500000, "reported_at": 1.5e9}
+
+
+def test_a_repeated_window_keeps_when_it_was_first_reported(tmp_path: Path) -> None:
+    primary = {"used_percent": 12, "resets_at": 1797015990}
+    file = write(tmp_path / "r.jsonl", with_limits(primary=primary))
+    first = session_hook.usage_after(None, at(file, codex_event("Stop")), now=1.0e9)
+
+    again = session_hook.usage_after(first, at(file, codex_event("Stop")), now=1.1e9)
+
+    assert again is None  # nothing changed, so nothing to record
+
+
+def test_a_limit_without_a_reset_time_or_percent_is_left_out(tmp_path: Path) -> None:
+    file = write(
+        tmp_path / "r.jsonl",
+        with_limits(primary={"used_percent": 12}, secondary={"resets_at": 1797500000}),
+    )
+
+    after = session_hook.usage_after(None, at(file, codex_event("Stop")))
+
+    assert after is not None
+    assert (after["five_hour"], after["seven_day"]) == (None, None)
+
+
+def test_an_event_records_both_windows_on_the_session(codex: Session, tmp_path: Path) -> None:
+    file = write(
+        tmp_path / "r.jsonl",
+        with_limits(
+            primary={"used_percent": 40, "resets_at": 4102444800},
+            secondary={"used_percent": 7, "resets_at": 4102444900},
+        ),
+    )
+
+    codex.report(at(file, codex_prompt_submitted()))
+
+    usage = codex.listed().usage
+    assert usage is not None
+    assert (usage.five_hour.used_percentage, usage.seven_day.used_percentage) == (40, 7)

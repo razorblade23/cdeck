@@ -819,6 +819,29 @@ def test_only_the_end_of_a_large_conversation_file_is_read_unless_the_total_is_f
     assert (stepping.token_totals(str(path)) or {})["total"] == 77
 
 
+def test_the_plan_limit_readings_of_a_conversation_are_its_last_token_counts(
+    codex: Path, tmp_path: Path
+) -> None:
+    limits = {
+        "primary": {"used_percent": 25.0, "window_minutes": 300, "resets_at": 1_800_000_000},
+        "secondary": {"used_percent": 50, "window_minutes": 10080, "resets_at": 1_800_100_000},
+    }
+    rollout_of(
+        tmp_path / "home",
+        stand_in_codex.token_count(10, rate_limits={"primary": {"used_percent": 1}}),
+        stand_in_codex.token_count(20, rate_limits=limits),
+        stand_in_codex.token_count(30),  # no reading: the one before it stands
+    )
+
+    found = stepping.conversation_plan_limits(THREAD)
+
+    assert found == {
+        "five_hour": {"utilization": 0.25, "resets_at": "2027-01-15T08:00:00+00:00"},
+        "seven_day": {"utilization": 0.5, "resets_at": "2027-01-16T11:46:40+00:00"},
+    }
+    assert stepping.conversation_plan_limits("someone-else") is None
+
+
 def test_the_totals_are_found_by_the_conversation_id(codex: Path, tmp_path: Path) -> None:
     rollout_of(tmp_path / "home", stand_in_codex.token_count(321))
 

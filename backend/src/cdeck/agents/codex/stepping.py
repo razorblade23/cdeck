@@ -18,6 +18,8 @@ import re
 import shutil
 import tempfile
 from collections import Counter
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -415,6 +417,23 @@ def token_totals(path: str) -> dict[str, int] | None:
     `cache_read` ones), `output` and `reasoning`. None where the file has none yet or can't be
     read. Only the end of the file is read, since the last total is the one that counts.
     """
+    return _from_tail(path, _totals_of)
+
+
+def conversation_plan_limits(thread_id: str) -> dict[str, Any] | None:
+    """The Plan limit readings the conversation's last `token_count` carries, as an Attempt keeps
+    them: `{five_hour, seven_day}`, each `{utilization, resets_at}` (a fraction, and UTC text).
+    The primary window is the 5-hour one and the secondary the weekly one. None where the file
+    has no reading.
+    """
+    path = _conversation_file(thread_id)
+    return _from_tail(path, _limits_of) if path else None
+
+
+def _from_tail(path: str, read: Callable[[bytes], Any]) -> Any:
+    """What `read` makes of the last line of the file that holds a `token_count` and gives
+    something, looking from the end of the file backwards; None if none does or it can't be read.
+    """
     try:
         with open(path, "rb") as file:
             size = file.seek(0, os.SEEK_END)
@@ -426,12 +445,38 @@ def token_totals(path: str) -> dict[str, int] | None:
                 # The first line of a piece cut from the middle may be half a line.
                 lines = data.split(b"\n")[1:] if start > 0 else data.split(b"\n")
                 for line in reversed(lines):
-                    if b"token_count" in line and (found := _totals_of(line)) is not None:
+                    if b"token_count" in line and (found := read(line)) is not None:
                         return found
                 if start == 0:
                     return None
                 length *= 4
     except OSError:
+        return None
+
+
+def _limits_of(line: bytes) -> dict[str, Any] | None:
+    record = _json(line.decode("utf-8", errors="replace"))
+    payload = record.get("payload") if record else None
+    if not isinstance(payload, dict) or payload.get("type") != "token_count":
+        return None
+    given = payload.get("rate_limits")
+    found: dict[str, Any] = {}
+    for key, name in (("primary", "five_hour"), ("secondary", "seven_day")):
+        window = given.get(key) if isinstance(given, dict) else None
+        used = window.get("used_percent") if isinstance(window, dict) else None
+        resets = _time(window.get("resets_at")) if isinstance(window, dict) else None
+        if isinstance(used, int | float) and not isinstance(used, bool) and resets:
+            found[name] = {"utilization": used / 100, "resets_at": resets}
+    return found or None
+
+
+def _time(value: Any) -> str | None:
+    """A reset time given in epoch seconds, as UTC text."""
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    try:
+        return datetime.fromtimestamp(value, UTC).isoformat()
+    except (OverflowError, OSError, ValueError):
         return None
 
 
@@ -540,7 +585,7 @@ def judge(
         "tokens_used": (totals or {}).get("total"),
         "permission_denials": _denials(str(thread_id or "")),
         "plan_limits_start": None,
-        "plan_limits": None,
+        "plan_limits": conversation_plan_limits(str(thread_id or "")),
     }
 
     def outcome(kind: str, reason: str | None = None, **more: Any) -> dict[str, Any]:

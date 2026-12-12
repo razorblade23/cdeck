@@ -1,22 +1,28 @@
 import type { CSSProperties } from 'react'
+import { agentName } from '../agents/agents'
+import { useAgents } from '../agents/api'
 import { useLiveSessions } from '../tasks/api'
 import { useNow } from '../useNow'
 import { usageFigures, usageModel } from './figures'
 
 /**
  * The model and how much is used of the context of the Task's Session, if it has a live one, and
- * of the plan limits, for a bar, centred and with a divider between the items. Nothing at all
+ * of the plan limits, each Agent's apart, for a bar, centred and with a divider between the items. Nothing at all
  * while none of it is known. A limit goes as its reset time
  * passes.
  */
 export function UsageReadout({ taskId, style }: { taskId?: number; style?: CSSProperties }) {
   const sessions = useLiveSessions().data?.list
   const now = useNow()
-  const figures = usageFigures(sessions ?? [], taskId, now)
+  const agents = useAgents().data
+  const figures = usageFigures(sessions ?? [], taskId, now, (key) => agentName(agents, key))
   const model = usageModel(sessions ?? [], taskId)
   const items = [
     ...(model ? [{ key: 'model', text: model }] : []),
-    ...figures.map(({ label, percentage }) => ({ key: label, text: `${label} ${percentage}%` })),
+    ...figures.map(({ label, percentage }) => ({
+      key: label,
+      text: `${label} ${percentage}%`,
+    })),
   ]
   if (items.length === 0) return null
   return (

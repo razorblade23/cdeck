@@ -380,13 +380,13 @@ The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`
 
 ## Plan limits
 
-Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#context-use-and-plan-limits) as your Sessions. cdeck sets no spend limit across Runs. Each Attempt has time and spend limits of its own, and its cost is an estimate. Where the Agent reported readings of the Plan limits, the Attempt shows them as at its start and end, which is not its own use alone.
+Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#context-use-and-plan-limits) as your Sessions of the same Agent. Claude Code and Codex each have limits of their own, which cdeck keeps and shows apart. cdeck sets no spend limit across Runs. Each Attempt has time and spend limits of its own, and its cost is an estimate. Where the Agent reported readings of the Plan limits, the Attempt shows them as at its start and end, which is not its own use alone.
 
 ### Holding Steps back
 
-[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit reads at or above it. The Run is Queued, the drawer says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
+[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit of its own Agent reads at or above it: a Claude Code step is held only by Claude Code's readings and a Codex step only by Codex's. The one threshold applies to both. The Run is Queued, the drawer says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
 
-cdeck runs nothing to find out the figures. For each limit it takes the highest that a live Session reported, or else the final reading of the latest Attempt that has one, if that finished within 30 minutes. A limit past its reset time is ignored, and with nothing known **nothing is held**.
+cdeck runs nothing to find out the figures. For each limit of the step's Agent it takes the highest that a live Session of that Agent reported, or else the final reading of the Agent's latest Attempt that has one, if that finished within 30 minutes. A Codex Attempt's reading is the last one in its conversation file. A limit past its reset time is ignored, and with nothing known **nothing is held**.
 
 ### Stopped by Plan limit
 

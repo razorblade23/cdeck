@@ -130,19 +130,56 @@ def context_of(token_count: dict) -> int | None:
     return None if percentage is None else reporting.whole_percentage(percentage)
 
 
-def usage_after(before: reporting.UsageRecord | None, event: dict) -> reporting.UsageRecord | None:
-    """The Session's usage once the event is reported: the context use from the conversation
-    file, and the model the event names. What is not found stays as it was; None if there is
-    nothing to record.
+# The windows of `rate_limits` by the names a `UsageRecord` gives them: Codex's primary window is
+# the 5-hour one and its secondary the weekly one.
+LIMIT_WINDOWS = (("primary", "five_hour"), ("secondary", "seven_day"))
+
+
+def limits_of(token_count: dict, before: reporting.UsageRecord | None, now: float) -> dict:
+    """The plan limit windows of the `token_count`, as a `UsageRecord` holds them. A window it
+    lacks, or one it only repeats, stays as the record had it.
+    """
+    given = token_count.get("rate_limits")
+    found = {}
+    for given_name, name in LIMIT_WINDOWS:
+        last = before[name] if before else None
+        window = given.get(given_name) if isinstance(given, dict) else None
+        limit = _limit(window, now)
+        repeated = last and limit and {**limit, "reported_at": last["reported_at"]} == last
+        found[name] = last if limit is None or repeated else limit
+    return found
+
+
+def _limit(window: object, now: float) -> reporting.LimitRecord | None:
+    if not isinstance(window, dict):
+        return None
+    used = reporting.number_up_to(window.get("used_percent"), reporting.MAX_PERCENTAGE)
+    resets_at = reporting.number_up_to(window.get("resets_at"), reporting.MAX_TIME)  # epoch seconds
+    if used is None or resets_at is None:
+        return None
+    return reporting.LimitRecord(
+        used=reporting.whole_percentage(used), resets_at=resets_at, reported_at=now
+    )
+
+
+def usage_after(
+    before: reporting.UsageRecord | None, event: dict, now: float | None = None
+) -> reporting.UsageRecord | None:
+    """The Session's usage once the event is reported: the context use and the plan limits from
+    the conversation file, and the model the event names. What is not found stays as it was; None
+    if there is nothing new to record.
     """
     token_count = last_token_count(event.get("transcript_path"))
-    context = None if token_count is None else context_of(token_count)
-    if context is None:
+    if token_count is None:
+        return None
+    context = context_of(token_count)
+    limits = limits_of(token_count, before, time.time() if now is None else now)
+    if context is None and limits == {n: before[n] if before else None for _, n in LIMIT_WINDOWS}:
         return None
     after = reporting.UsageRecord(
-        context=context,
-        five_hour=before["five_hour"] if before else None,
-        seven_day=before["seven_day"] if before else None,
+        context=context if context is not None else (before["context"] if before else None),
+        five_hour=limits["five_hour"],
+        seven_day=limits["seven_day"],
         model=reporting.model_name(event.get("model")) or (before["model"] if before else None),
     )
     return after if after != before else None
