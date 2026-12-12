@@ -48,7 +48,9 @@ def test_a_busy_project_is_refused_without_a_confirmation_and_nothing_is_stopped
 
     assert refusal.status_code == 409, refusal.text
     assert refusal.json()["reason"] == "project_busy"
-    assert refusal.json()["holding_tasks"] == [{"id": holder["id"], "title": "holder"}]
+    assert refusal.json()["holding_tasks"] == [
+        {"id": holder["id"], "title": "holder", "agent": "claude-code"}
+    ]
     assert live_ids(session_host) == [holder["id"]]
 
 
@@ -145,8 +147,8 @@ def test_unless_every_holder_is_confirmed_all_are_named_and_none_is_stopped(
         "message": "Project 'alpha' already has Sessions, on the Tasks 'first' and 'second'.",
         "project_id": pid,
         "holding_tasks": [
-            {"id": first["id"], "title": "first"},
-            {"id": second["id"], "title": "second"},
+            {"id": first["id"], "title": "first", "agent": "claude-code"},
+            {"id": second["id"], "title": "second", "agent": "claude-code"},
         ],
     }
     assert live_ids(session_host) == [first["id"], second["id"]]
@@ -240,7 +242,9 @@ def test_a_confirmation_naming_an_earlier_holder_is_refused_naming_the_current_o
     response = request_(client, wanted["id"], stop_session_task_ids=[earlier["id"]])
 
     assert (response.status_code, response.json()["reason"]) == (409, "project_busy")
-    assert response.json()["holding_tasks"] == [{"id": later["id"], "title": "later"}]
+    assert response.json()["holding_tasks"] == [
+        {"id": later["id"], "title": "later", "agent": "claude-code"}
+    ]
     assert live_ids(session_host) == [later["id"]]
     assert session_host.launches == launches
     assert board(client, pid) == before

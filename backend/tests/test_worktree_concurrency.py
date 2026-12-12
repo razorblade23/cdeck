@@ -142,8 +142,8 @@ def test_a_session_on_an_unconfirmed_task_that_appears_while_a_worktree_is_made_
 
     assert (response.status_code, response.json()["reason"]) == (409, "project_busy")
     assert response.json()["holding_tasks"] == [
-        {"id": holder["id"], "title": "holder"},
-        {"id": newcomer["id"], "title": "newcomer"},
+        {"id": holder["id"], "title": "holder", "agent": "claude-code"},
+        {"id": newcomer["id"], "title": "newcomer", "agent": "claude-code"},
     ]
     assert live_ids(session_host) == [holder["id"], newcomer["id"]]
     assert session_host.launches == launches
