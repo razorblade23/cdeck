@@ -139,7 +139,7 @@ async function isLookingAtCdeck() {
 
 /**
  * Brings a cdeck window forward, or opens one. With a Task's id it goes to that Task's Terminal,
- * with a Run's id to that Run's drawer: an open window is asked to go there itself, which, unlike
+ * with a Run's id to that Run's page: an open window is asked to go there itself, which, unlike
  * navigating it from here, does not reload it. Browsers allow focusing and opening only shortly
  * after the tap.
  */
@@ -151,7 +151,7 @@ async function follow({ taskId, runId }) {
     windows[0]
   if (!target) {
     let path = '/'
-    if (runId !== undefined) path = `/?run=${runId}`
+    if (runId !== undefined) path = `/runs/${runId}`
     else if (taskId !== undefined) path = `/tasks/${taskId}/terminal`
     await self.clients.openWindow(path)
     return

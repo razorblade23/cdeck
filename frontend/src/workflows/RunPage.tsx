@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
+import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
 import { runModelLine } from '../tasks/modelChoices'
-import { useBackToClose } from '../navigation'
+import { goBackOrHome, openRun, useRunPageId } from '../navigation'
 import { useNarrowScreen } from '../layout'
-import { LAYERS } from '../layers'
 import {
   useAccept,
   useAnswer,
@@ -24,7 +24,6 @@ import {
   type RunAttempt,
   type RunStep,
 } from './api'
-import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
 import { ApprovedText } from './DispatchSheet'
 import { runHeaderTrack, trackHandover } from './trackRun'
 import {
@@ -64,39 +63,37 @@ import {
   type LimitFields,
 } from './runView'
 
-/** The drawer of the Run that is open, if one is. */
-export function RunDrawerHost() {
-  const runId = useOpenRunId()
+/** The page of the Run the address names, if it names one. */
+export function RunPageHost() {
+  const runId = useRunPageId()
   if (runId === null) return null
-  return <RunDrawer key={runId} runId={runId} />
+  return <RunPage key={runId} runId={runId} />
 }
 
 /**
- * A Run, over the board, or the whole screen on a phone: its header, then its Steps in order,
- * each Agent step with a fold for every Attempt. What a Run needs of you is pinned below, by the
- * tickets that build those controls.
+ * A Run's own page, at `/runs/<id>`: its header, then its Steps in order, each Agent step with a
+ * fold for every Attempt, and what the Run needs of you pinned below.
  */
-function RunDrawer({ runId }: { runId: number }) {
-  useBackToClose(closeRunDrawer)
+function RunPage({ runId }: { runId: number }) {
   const narrow = useNarrowScreen()
   const run = useRun(runId)
   return (
-    <aside
-      aria-label="Run"
-      className={narrow ? 'run-drawer fits-phone' : 'run-drawer'}
-      style={{ zIndex: LAYERS.runDrawer }}
-    >
+    <main aria-label="Run" className={narrow ? 'run-page fits-phone' : 'run-page'}>
       {run.isPending && <p className="run-pad">Reading…</p>}
       {run.error && (
         <div className="run-pad run-stack">
-          <p role="alert">{run.error.message}</p>
-          <button type="button" onClick={closeRunDrawer}>
+          <p role="alert">
+            {run.error instanceof ApiError && run.error.status === 404
+              ? 'This Run was not found.'
+              : run.error.message}
+          </p>
+          <button type="button" onClick={goBackOrHome}>
             Close
           </button>
         </div>
       )}
       {run.data && <RunView run={run.data} />}
-    </aside>
+    </main>
   )
 }
 
@@ -140,7 +137,7 @@ function RunView({ run }: { run: Run }) {
             Cancel Run
           </button>
         )}
-        <button type="button" onClick={closeRunDrawer}>
+        <button type="button" onClick={goBackOrHome}>
           Close
         </button>
       </header>
@@ -167,7 +164,7 @@ function RunView({ run }: { run: Run }) {
           <select
             aria-label="Earlier Runs"
             value={run.id}
-            onChange={(e) => openRunDrawer(Number(e.target.value))}
+            onChange={(e) => openRun(Number(e.target.value))}
           >
             {earlier.map((r) => (
               <option key={r.id} value={r.id}>
@@ -227,21 +224,21 @@ function RunLinksSection({ run }: { run: Run }) {
       {handover.note && <p className="muted">{handover.note}</p>}
       {carriedFrom && (
         <p>
-          <button type="button" onClick={() => openRunDrawer(carriedFrom.runId)}>
+          <button type="button" onClick={() => openRun(carriedFrom.runId)}>
             {carriedFrom.text}
           </button>
         </p>
       )}
       {followOn && (
         <p>
-          <button type="button" onClick={() => openRunDrawer(followOn.runId)}>
+          <button type="button" onClick={() => openRun(followOn.runId)}>
             {followOn.text}
           </button>
         </p>
       )}
       {parent && (
         <p>
-          <button type="button" onClick={() => openRunDrawer(parent.runId)}>
+          <button type="button" onClick={() => openRun(parent.runId)}>
             {parent.text}
           </button>
           {links.approval && <small className="muted"> {links.approval}</small>}
@@ -255,7 +252,7 @@ function RunLinksSection({ run }: { run: Run }) {
               <li key={child.runId}>
                 <button
                   type="button"
-                  onClick={() => openRunDrawer(child.runId)}
+                  onClick={() => openRun(child.runId)}
                 >
                   {child.text}
                 </button>
@@ -661,7 +658,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
             disabled={resume.isPending}
             onClick={() => {
               if (window.confirm(resumeConfirmation(run.task_title, attempt.number, agentName))) {
-                resume.mutate(attempt.id, { onSuccess: closeRunDrawer })
+                resume.mutate(attempt.id, { onSuccess: goBackOrHome })
               }
             }}
           >

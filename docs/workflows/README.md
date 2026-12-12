@@ -109,7 +109,7 @@ repository and Linked to GitHub. It goes the long path:
 4. A read-only `decompose` Agent step returns `subtasks`: a list of items, each with a `title`, a
    `body` and an optional `blocked_by`, the index of one earlier item. Its prompt requires each
    body to stand alone, with acceptance criteria and the context a Child Run needs, as that run
-   sees only its own Issue. Read the list in the Run's drawer.
+   sees only its own Issue. Read the list in the Run's page.
 5. The plan Gate asks whether to approve the plan, and shows the Workflow and the Issues as they
    will be written. `no` completes the Run. Your `go` is the Approval of every Child Run, and then:
    - An Issue step creates the items as Sub-issues of the Issue, labelled `ready-for-agent` (at

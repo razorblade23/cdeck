@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** What is open over the board of the Run screens: held outside the Cards that open them. */
+/** What is open over the board: held outside the Cards that open it. */
 function openState<T>() {
   let value: T | null = null
   const listeners = new Set<() => void>()
@@ -32,9 +32,3 @@ const sheet = openState<SheetTarget>()
 export const openDispatchSheet = sheet.open
 export const closeDispatchSheet = sheet.close
 export const useDispatchSheetTarget = sheet.use
-
-const drawer = openState<number>()
-/** The drawer of the Run with this id. */
-export const openRunDrawer = drawer.open
-export const closeRunDrawer = drawer.close
-export const useOpenRunId = drawer.use

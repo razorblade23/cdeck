@@ -34,6 +34,7 @@ A [Run](workflows/using.md#notifications) notifies at once when it reaches a Gat
 
 - A browser shows at most one Notification about each Task's Session, and one about each Run. A newer one replaces it and gets your attention again.
 - Tapping one about a Session brings an open cdeck window forward and takes it to that Task's [Terminal](terminal.md#terminal) page without reloading, or opens a window there if none is open. Of several, it picks the focused one, else a visible one. A window that leaves another page for it loses what was typed there and not saved. If the Session has ended meanwhile, you see what that page shows without one.
+- Tapping one about a Run takes an open cdeck window to that Run's [page](workflows/using.md#the-run-page), `/runs/<id>`, without reloading, or opens a window there if none is open, picking among several as above.
 - Tapping a test Notification brings an open cdeck window forward as it is, or opens the board.
 - Loading cdeck in a focused window, or coming back to one, clears all of that browser's Notifications. A window that is only visible clears nothing. One answered elsewhere, such as in another browser or with `tmux attach`, stays until you open or come back to cdeck in that browser, or dismiss it.
 

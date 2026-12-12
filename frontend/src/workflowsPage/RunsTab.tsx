@@ -1,4 +1,4 @@
-import { openRunDrawer } from '../workflows/overlays'
+import { openRun } from '../navigation'
 import { useProjectRuns } from '../workflows/api'
 import { groupRuns } from '../workflows/projectRuns'
 import { useNow } from '../useNow'
@@ -26,7 +26,7 @@ export function RunsTab({ projectId }: { projectId: number }) {
           <ul className="run-list">
             {group.rows.map((row) => (
               <li key={row.runId}>
-                <button className="run-card" onClick={() => openRunDrawer(row.runId)}>
+                <button className="run-card" onClick={() => openRun(row.runId)}>
                   <strong>{row.taskTitle}</strong>
                   <small>
                     {row.workflowName}

@@ -14,7 +14,7 @@ A Card has a **▷ Run** button, except in Done or while its Task has an unfinis
 - it reads or writes an Issue, and the Task is a Local Task;
 - it has a Step that changes files, and [Parallel Sessions](../worktrees.md) are off for the Project.
 
-Picking one opens a sheet with the outline of its Steps and, for a Linked Task, the **text you approve**: the Issue's title, body and visible Comments. Anyone may have written that text, so read it. It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden. **Dispatch** begins the Run with exactly that text and opens its [drawer](#the-run-drawer). If the Issue has changed since the sheet read it, or is no longer open, nothing starts.
+Picking one opens a sheet with the outline of its Steps and, for a Linked Task, the **text you approve**: the Issue's title, body and visible Comments. Anyone may have written that text, so read it. It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden. **Dispatch** begins the Run with exactly that text and opens its [page](#the-run-page). If the Issue has changed since the sheet read it, or is no longer open, nothing starts.
 
 The sheet also has a **Model** picker, Default first. It starts at Default each time the sheet opens, as nothing remembers the last choice. A chosen model is used by every Agent step of the Run, over a step's own `model:`. A [Retry](#a-run-that-failed) keeps it, and the [child Runs](breakdown.md) and the [follow-on Run](tracks.md#what-approves-the-next-run) of a Run inherit it. `▷ Run` on a Card opens this sheet too. With Default, each Agent step uses its own `model:`, or else the [global Default model](../sessions.md#default-model), or else the Agent's own.
 
@@ -24,7 +24,7 @@ A Run keeps its own copy of the Workflow file and of the Issue text, so editing 
 
 ### On the Card
 
-A Card shows its Task's latest Run, and pressing the line opens the drawer:
+A Card shows its Task's latest Run, and pressing the line opens the Run's page:
 
 | Run | The Card shows |
 | --- | --- |
@@ -35,15 +35,15 @@ A Card shows its Task's latest Run, and pressing the line opens the drawer:
 | Failed | A banner, **Failed** |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
 
-A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's drawer, where they are listed.
+A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's page, where they are listed.
 
 ### In the header
 
-**◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. It lists them, with an Asking Run as **Has questions**, and each opens its drawer. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
+**◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. It lists them, with an Asking Run as **Has questions**, and each opens its page. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
 
 ### Notifications
 
-With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's drawer. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
+With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's page, at `/runs/<id>`. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
 ### Queued Runs
 
@@ -51,7 +51,7 @@ An Agent step waits, and its Run is **Queued**, while:
 
 - a cancelled Agent step on its Task is [still stopping](#a-cancelled-step-that-is-still-stopping);
 - as many Agent steps are running in its Project as the [Agent step limit](../setup.md#workflows) (`CDECK_AGENT_STEP_LIMIT`) allows, 1 by default (Sessions don't count), so a Run waits for another Project's step only through the ceiling;
-- as many are running across all Projects as the optional Agent step ceiling (`CDECK_AGENT_STEP_CEILING`) allows. The Card says it waits for a free place across all Projects, and the drawer says so too;
+- as many are running across all Projects as the optional Agent step ceiling (`CDECK_AGENT_STEP_CEILING`) allows. The Card says it waits for a free place across all Projects, and the Run's page says so too;
 - its Task has a Session, or cdeck can't tell whether it has one;
 - the optional [Plan limit hold](#plan-limits) applies;
 - the Task's Worktree is still to be made, for a Step that changes files.
@@ -79,17 +79,17 @@ Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the A
 - A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the limit until it stops. One with a Worktree can't be until the step has stopped, and a Sync that would remove it leaves it for a later Sync.
 - The Project can't be archived or have its working directory changed.
 
-The cancelled Run's Card and drawer show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
+The cancelled Run's Card and page show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
 
 A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, and so do its turns, duration, tokens and Plan limit readings, which count for the [Plan limit hold](#plan-limits) like any other. The Run and the Attempt stay Cancelled. What the Agent didn't report stays unknown. A cancelled Codex step reports no usage of its own, but its tokens are read from its conversation file, so they and its conversation id are kept.
 
-## The Run drawer
+## The Run page
 
-The drawer opens over the page, at the right edge in a wide window and over the whole screen in the [phone layout](../phone.md#phone-layout).
+Every Run has a page of its own at `/runs/<id>`, which fills the window, also in the [phone layout](../phone.md#phone-layout). You can link to it and reload it; an id that names no Run shows "This Run was not found." Everything that shows a Run opens it: the Card's Run line, the **◆ n** list, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification. **Close**, and the browser's back button on a phone, return to the page you came from, or to the board where the page was the first this tab showed.
 
 Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
 
-Once the Run has an Attempt, the drawer shows its total cost: the estimated cost of all its Attempts, those before a Retry included, but not of the Task's other Runs.
+Once the Run has an Attempt, the page shows its total cost: the estimated cost of all its Attempts, those before a Retry included, but not of the Task's other Runs.
 
 - Where only some costs are known, the total is "At least" the known sum. It says how many Attempts ended with no cost reported, and whether one is still running.
 - Where no cost is known, it reads "Total cost unknown".
@@ -109,7 +109,7 @@ A Run that reached a Step that changes files carries a notice to review its code
 
 For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Sub-issue, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary. The button stays disabled while the Run is unfinished, and the Pull request is still a draft against the default branch. See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
 
-A Child Run's drawer starts with a link to its Parent Run and says which Answer approved it. A Parent Run's drawer lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
+A Child Run's page starts with a link to its Parent Run and says which Answer approved it. A Parent Run's page lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
 
 What needs you is pinned at the bottom.
 
@@ -118,7 +118,7 @@ What needs you is pinned at the bottom.
 While an Agent step's current Attempt is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike. Type a Steering message and **Send**. The Agent reads it once its current tool call finishes and acts on it in the same conversation: the step doesn't restart, no new Attempt begins, and no Notification is sent. It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on` stay as approved.
 
 - The message shows in the log, in line with the Agent's text and tool calls, with its time. It is **Pending** until the Agent's own stream shows it went into the conversation, then **Delivered**. Writing it to the Agent isn't enough.
-- The composer goes while a message is Pending, and comes back once it is Delivered, so there is at most one Pending message at a time, even where two are sent at once. While one is Pending, the drawer reads the Run and the log every 2 seconds. On an Attempt that has ended, a message never shows as Pending: if nothing says the Agent took it in, it is Not delivered.
+- The composer goes while a message is Pending, and comes back once it is Delivered, so there is at most one Pending message at a time, even where two are sent at once. While one is Pending, the page reads the Run and the log every 2 seconds. On an Attempt that has ended, a message never shows as Pending: if nothing says the Agent took it in, it is Not delivered.
 - A message and the end of the step can cross. The step's supervisor closes the Agent's input at its first result that no written message is still waiting behind, and a message it hadn't written by then, or that comes later, is **Not delivered**: the log shows it so, and it never starts a Retry or anything else. A message written just as a turn ends starts one more turn, as in Claude Code: that turn's structured output is the Attempt's (a last turn with none fails the Attempt with `no_structured_output`, as a single-turn step would, and an earlier turn's is never used instead), its cost and turns are counted in the Attempt, and the time and spend limits cover the whole Attempt.
 - **Later Attempts carry them over.** When the Step gets a new Attempt, after your Answer to an Asking Run or after a Retry, its prompt includes every Steering message from the Step's earlier Attempts, oldest first and each marked delivered or not, after the rounds of questions and Answers. They are never carried into other Steps. A Step that was never Steered has the prompt it always had.
 - There is no composer while the Run is Queued, Asking, At a Gate or At a Join, once the step has been cancelled, or where the step's supervisor can't take messages. The API refuses a message in those cases, with the reason, and writes nothing. A message names the Attempt it is for (`attempt_id`, as an Answer does) and is refused with 409 unless that is the Run's running Attempt. A message has 1 to 2,000 characters; the composer shows the count and won't send more. You can't edit or withdraw a message once sent.
@@ -127,7 +127,7 @@ A Steering message is a file in the Attempt's directory, as Cancel is, which the
 
 ## Gates and Answers
 
-At a Gate, the bottom of the drawer shows the Gate's message, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
+At a Gate, the bottom of the page shows the Gate's message, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
 
 At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, above the buttons, the Workflow the Child Runs will carry out and the Issues as they will be written, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
 
@@ -143,7 +143,7 @@ A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks t
 - A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
 - A failed Child Run is [retried](#a-run-that-failed) like any Run.
-- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, in its drawer and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to **◆ n**, and it holds no place under the limit, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
+- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, on its page and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to **◆ n**, and it holds no place under the limit, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
 - The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
 - A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
 
@@ -151,17 +151,17 @@ The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its
 
 ## Asking
 
-An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you. The Run is then **Asking**, and the bottom of the drawer shows the questions as plain text, a box for your reply and three buttons, on a wide screen and on a phone:
+An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you. The Run is then **Asking**, and the bottom of the page shows the questions as plain text, a box for your reply and three buttons, on a wide screen and on a phone:
 
 - **Answer** sends what you typed. It is disabled while the box is empty.
 - **Go with recommended** sends `Go with recommended`, followed by anything you typed, such as an exception. It is always there, whether or not the questions recommend anything: cdeck can't tell.
 - **Carry on without answering** sends nothing, and ignores what you typed. The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as commenting them on the Issue.
 
-Each acts at once, without a confirmation, and **is final**. A press for questions that have since been dealt with, such as on a second device, is refused: the drawer says why and still shows what you typed, so that you can copy it. To drop the Run instead, **Cancel** it. An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included; where your text leaves no room for the phrase, that button is disabled and says so.
+Each acts at once, without a confirmation, and **is final**. A press for questions that have since been dealt with, such as on a second device, is refused: the page says why and still shows what you typed, so that you can copy it. To drop the Run instead, **Cancel** it. An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included; where your text leaves no room for the phrase, that button is disabled and says so.
 
 As at a Gate, a warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. If they matter, Cancel and Dispatch again.
 
-After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result. Each round's questions and your Answer stay in the [drawer](#the-run-drawer), with the Attempt that asked. A [Retry](#a-run-that-failed) of a later failure keeps every round.
+After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result. Each round's questions and your Answer stay on the [Run page](#the-run-page), with the Attempt that asked. A [Retry](#a-run-that-failed) of a later failure keeps every round.
 
 An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. Nothing is written to GitHub because a step asked. Answering keeps the Issue text you approved.
 
@@ -169,11 +169,11 @@ A Run that is Asking shows **Has questions** on its Card, [under **◆ n**](#in-
 
 ## A Run that failed
 
-The bottom of the drawer shows which Step failed and why.
+The bottom of the page shows which Step failed and why.
 
 - **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its limits: `minutes`, `usd` and `turns` for Claude Code, `minutes` and `tokens` for Codex (which is how a step that failed as `token_limit` gets more); a field left empty keeps the last limit. Asking for a limit the step's Agent doesn't take (`tokens` of Claude Code, `usd` or `turns` of Codex) is refused with `limit_not_taken`, and nothing is retried.
   - An Agent step that failed before it had an Attempt has no last limit: Retry runs it under the limits in the Run's copy of the Workflow file, with the defaults where that gives none.
-  - Such a step has no limit fields, so you can't see or raise its limits in the drawer.
+  - Such a step has no limit fields, so you can't see or raise its limits on the Run's page.
   - Raised limits are kept by the Attempt that runs under them. If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
   - A Step that failed after an [Answer](#asking) before its new Attempt began is treated the same: Retry uses the file's limits, not those of the Attempt that asked, and shows no limit fields.
   - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
@@ -193,7 +193,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
-Runs and Queue have a Project picker. The Agent step limit counts each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its drawer.
+Runs and Queue have a Project picker. The Agent step limit counts each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its page.
 
 ## Editing a Workflow file
 
@@ -385,7 +385,7 @@ Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#cont
 
 ### Holding Steps back
 
-[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit of its own Agent reads at or above it: a Claude Code step is held only by Claude Code's readings and a Codex step only by Codex's. The one threshold applies to both. The Run is Queued, the drawer says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
+[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit of its own Agent reads at or above it: a Claude Code step is held only by Claude Code's readings and a Codex step only by Codex's. The one threshold applies to both. The Run is Queued, the Run page says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
 
 cdeck runs nothing to find out the figures. For each limit of the step's Agent it takes the highest that a live Session of that Agent reported, or else the final reading of the Agent's latest Attempt that has one, if that finished within 30 minutes. A Codex Attempt's reading is the last one in its conversation file. A limit past its reset time is ignored, and with nothing known **nothing is held**.
 

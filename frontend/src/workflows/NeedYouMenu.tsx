@@ -3,7 +3,7 @@ import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
 import { useRunsNeedingYou } from './api'
 import { needYouButton, needYouRows } from './needYou'
-import { openRunDrawer } from './overlays'
+import { openRun } from '../navigation'
 
 /**
  * The header's `◆ n`, shown only while Runs need you, in any Project. It opens a list of them, each
@@ -56,7 +56,7 @@ export function NeedYouMenu() {
                   style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
                   onClick={() => {
                     setOpen(false)
-                    openRunDrawer(row.runId)
+                    openRun(row.runId)
                   }}
                 >
                   <strong>{row.taskTitle}</strong>

@@ -1,4 +1,4 @@
-import { openRunDrawer } from '../workflows/overlays'
+import { openRun } from '../navigation'
 import { useProjectRuns } from '../workflows/api'
 import { queueRows } from '../workflows/projectRuns'
 import { useNow } from '../useNow'
@@ -19,7 +19,7 @@ export function QueueTab({ projectId }: { projectId: number }) {
     <ol className="run-list" aria-label="Queue">
       {rows.map((row) => (
         <li key={row.runId}>
-          <button className="run-card" onClick={() => openRunDrawer(row.runId)}>
+          <button className="run-card" onClick={() => openRun(row.runId)}>
             <strong>
               {row.position}. {row.taskTitle}
             </strong>

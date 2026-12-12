@@ -682,24 +682,15 @@ header:has(.phone-sessions-menu) {
   color: var(--muted);
 }
 
-/* The drawer lies over the right of the board, or the whole window in the phone layout. */
-.run-drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(40rem, 100%);
+/* A Run's page fills the window; the body scrolls and the docks stay pinned below. */
+.run-page {
   display: flex;
   flex-direction: column;
+  height: 100dvh;
+  max-width: 48rem;
+  margin: 0 auto;
   background: var(--panel-bg);
-  border-left: 1px solid var(--line);
-  box-shadow: var(--popover-shadow);
   overflow-wrap: anywhere;
-}
-
-.run-drawer.fits-phone {
-  width: 100%;
-  border-left: none;
 }
 
 .run-pad {

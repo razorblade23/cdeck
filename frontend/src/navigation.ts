@@ -1,8 +1,9 @@
-/** The app's own routing: the board at any path but those of the Focus view, the Workflows page and the Terminals. */
+/** The app's own routing: the board at any path but those of the Focus view, the Workflows page, a Run's page and the Terminals. */
 
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { isNarrowScreen, subscribeNarrowScreen } from './layout'
 import { departure } from './leaveGuard'
+import { runIdOfPath, runPath } from './routes'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 const FOCUS_VIEW_PATH = /^\/focus\/?$/
@@ -22,12 +23,29 @@ export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 export function navigate(path: string) {
   if (departure(window.location.pathname, path) !== 'leave') return
   if (historyDepth() > 0) window.history.replaceState(null, '', path)
-  else window.history.pushState(null, '', path)
+  else {
+    window.history.pushState(null, '', path)
+    entriesOfOurs++
+  }
   shownPath = path
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
 export const openTerminal = (taskId: number) => navigate(terminalPath(taskId))
+export const openRun = (runId: number) => navigate(runPath(runId))
+
+// How many history entries navigate() has added and the browser has not gone back over: whether
+// there is a page of ours to go back to.
+let entriesOfOurs = 0
+
+/**
+ * Leaves a page for the one before it, as the browser's back does, or for the board when the page
+ * was where this tab began, as with a Notification opening it.
+ */
+export function goBackOrHome() {
+  if (entriesOfOurs > 0) window.history.back()
+  else navigate(BOARD_PATH)
+}
 
 function subscribe(onChange: () => void) {
   window.addEventListener('popstate', onChange)
@@ -77,6 +95,7 @@ window.addEventListener('popstate', (event) => {
     matchHistory()
     return
   }
+  if (window.location.pathname !== shownPath && entriesOfOurs > 0) entriesOfOurs--
   shownPath = window.location.pathname
   const closing = isNarrowScreen() ? openLayers.slice(historyDepth()) : []
   if (goingBack || closing.length === 0) {
@@ -129,4 +148,9 @@ export function useIsFocusView(): boolean {
 /** Whether the address asks for the Workflows page. */
 export function useIsWorkflowsPage(): boolean {
   return WORKFLOWS_PATH_PATTERN.test(usePath())
+}
+
+/** The id of the Run whose page the address asks for, or null for another page. */
+export function useRunPageId(): number | null {
+  return runIdOfPath(usePath())
 }
