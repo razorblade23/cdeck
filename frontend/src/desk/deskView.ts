@@ -135,3 +135,8 @@ export function toReviewRows(items: ToReviewRun[]): RunRow[] {
     }
   })
 }
+
+/** Whether a row opens the Run with this id, as the one shown in the middle pane does. */
+export function opensRun(opens: DeskRow['opens'], runId: number | null): boolean {
+  return opens.to === 'run' && opens.runId === runId
+}

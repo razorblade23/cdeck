@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { openRun, openTerminal } from '../navigation'
+import { openRun, openTerminal, useRunPageId } from '../navigation'
 import type { Project } from '../projects/api'
 import { useDesk } from './api'
-import { deskRows, filterDesk, inProgressRows, toReviewRows, type ChildRow, type DeskRow } from './deskView'
+import { deskRows, filterDesk, inProgressRows, opensRun, toReviewRows, type ChildRow, type DeskRow } from './deskView'
 
 /** The Desk, home of the app: its Needs you, In progress and To review sections, which may be filtered to a Project. */
 export function Desk({ projects }: { projects: Project[] }) {
   const desk = useDesk()
+  const openId = useRunPageId()
   const [projectId, setProjectId] = useState<number | null>(null)
   // A Project that has since gone (archived) is no filter at all.
   const chosen = projects.some((p) => p.id === projectId) ? projectId : null
@@ -35,17 +36,17 @@ export function Desk({ projects }: { projects: Project[] }) {
         {desk.isPending && <p>Loading…</p>}
         {desk.isError && !desk.data && <p role="alert">{desk.error.message}</p>}
         {shown?.needs_you.length === 0 && <p>Nothing needs you.</p>}
-        <RowList rows={shown ? deskRows(shown.needs_you) : []} />
+        <RowList openId={openId} rows={shown ? deskRows(shown.needs_you) : []} />
       </section>
       <section aria-label="In progress">
         <h2>In progress</h2>
         {shown?.in_progress.length === 0 && <p>Nothing in progress.</p>}
-        <RowList rows={shown ? inProgressRows(shown.in_progress) : []} />
+        <RowList openId={openId} rows={shown ? inProgressRows(shown.in_progress) : []} />
       </section>
       <section aria-label="To review">
         <h2>To review</h2>
         {shown?.to_review.length === 0 && <p>Nothing to review.</p>}
-        <RowList rows={shown ? toReviewRows(shown.to_review) : []} />
+        <RowList openId={openId} rows={shown ? toReviewRows(shown.to_review) : []} />
       </section>
     </>
   )
@@ -57,13 +58,14 @@ function open(opens: DeskRow['opens']) {
   return opens.to === 'run' ? openRun(opens.runId) : openTerminal(opens.taskId)
 }
 
-function RowList({ rows }: { rows: Row[] }) {
+function RowList({ rows, openId }: { rows: Row[]; openId: number | null }) {
   return (
     <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
       {rows.map((row) => (
         <li key={row.key} style={{ marginTop: 12 }}>
           <button
             style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
+            aria-current={opensRun(row.opens, openId) ? 'true' : undefined}
             onClick={() => open(row.opens)}
           >
             <strong>{row.taskTitle}</strong>
@@ -78,6 +80,7 @@ function RowList({ rows }: { rows: Row[] }) {
                 <li key={child.key} style={{ marginTop: 6 }}>
                   <button
                     style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
+                    aria-current={opensRun(child.opens, openId) ? 'true' : undefined}
                     onClick={() => open(child.opens)}
                   >
                     <span>{child.taskTitle}</span>

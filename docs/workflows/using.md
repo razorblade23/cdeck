@@ -85,7 +85,7 @@ A cancelled Attempt's cost appears once its step has stopped, if the Agent repor
 
 ## The Run page
 
-Every Run has a page of its own at `/runs/<id>`, which fills the window, also in the [phone layout](../phone.md#phone-layout). You can link to it and reload it; an id that names no Run shows "This Run was not found." Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification. **Close**, and the browser's back button on a phone, return to the page you came from, or to the Desk where the page was the first this tab showed.
+Every Run has a page of its own at `/runs/<id>`, which fills the window in the [phone layout](../phone.md#phone-layout) and is the middle pane of the Desk in a wider one (see [panes](../desk.md#panes)). You can link to it and reload it; an id that names no Run shows "This Run was not found." Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification. **Close**, and the browser's back button on a phone, return to the page you came from, or to the Desk where the page was the first this tab showed.
 
 Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with why it is so. **Track picks** beside the Track opens the edit form of the Run's Project, where the Workflow per Track is picked. It has **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
 
@@ -200,7 +200,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 ## The Workflows page
 
-**Workflows** opens it, at `/workflows`. The button is under **More** in the header, or under **Menu** in the phone layout, and carries no count. **← Board** goes back.
+**Workflows** opens it, at `/workflows`. The button is under **More** in the header, and carries no count. In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom tab instead. **← Board** goes back.
 
 | Tab | What it lists |
 | --- | --- |

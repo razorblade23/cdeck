@@ -1,6 +1,7 @@
 import { useLiveUpdates } from './api/useLiveUpdates'
 import App from './App'
 import { FocusView } from './focus/FocusView'
+import { usePanes } from './layout'
 import { useIsFocusView, useIsWorkflowsPage, useRunPageId, useTerminalTaskId } from './navigation'
 import { useWaitingTitle } from './tasks/useWaitingTitle'
 import { WorkflowsPage } from './workflowsPage/WorkflowsPage'
@@ -18,7 +19,9 @@ export function Root() {
   const taskId = useTerminalTaskId()
   const focusView = useIsFocusView()
   const workflowsPage = useIsWorkflowsPage()
-  const runPage = useRunPageId() !== null
+  const panes = usePanes()
+  // In two or three panes a Run is the Desk's middle pane, so its address shows the Desk.
+  const runPage = useRunPageId() !== null && panes === 1
   if (taskId !== null) return <TerminalView key={taskId} taskId={taskId} />
   if (focusView) return <FocusView />
   if (runPage) return <RunPageHost />

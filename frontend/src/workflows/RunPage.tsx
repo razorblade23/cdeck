@@ -4,10 +4,11 @@ import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
 import { runModelLine } from '../tasks/modelChoices'
-import { BOARD_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
+import { BOARD_PATH, DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
 import { openProjectTrackPicks } from './overlays'
 import { runTimeline, workflowHeader, type ChildLine, type TimelineRow } from './runTimeline'
-import { useNarrowScreen } from '../layout'
+import { usePanes } from '../layout'
+import { evidencePlacement, type Panes } from '../panes'
 import {
   useAccept,
   useAnswer,
@@ -74,14 +75,56 @@ export function RunPageHost() {
 }
 
 /**
+ * The Run in the middle pane of the Desk, in two or three panes: the Run the address names, or a
+ * line saying to pick one.
+ */
+export function RunPane() {
+  const runId = useRunPageId()
+  if (runId === null) {
+    return (
+      <p className="muted run-pad" role="status">
+        Pick an item from the Desk to see its Run here.
+      </p>
+    )
+  }
+  return <RunPage key={runId} runId={runId} inPane />
+}
+
+/**
+ * The evidence of the Run the address names, as the third pane of the Desk. Read when the Run
+ * is, then once.
+ */
+export function EvidencePane() {
+  const runId = useRunPageId()
+  if (runId === null) {
+    return (
+      <aside className="evidence-pane" aria-label="Evidence">
+        <p className="muted">No Run is open.</p>
+      </aside>
+    )
+  }
+  return <EvidencePaneOf key={runId} runId={runId} />
+}
+
+function EvidencePaneOf({ runId }: { runId: number }) {
+  const run = useRun(runId)
+  return (
+    <aside className="evidence-pane run-stack" aria-label="Evidence">
+      {run.data ? <EvidenceBlocks run={run.data} /> : <p className="muted">Reading…</p>}
+    </aside>
+  )
+}
+
+/**
  * A Run's own page, at `/runs/<id>`: its header, then its Steps in order, each Agent step with a
  * fold for every Attempt, and what the Run needs of you pinned below.
  */
-function RunPage({ runId }: { runId: number }) {
-  const narrow = useNarrowScreen()
+function RunPage({ runId, inPane = false }: { runId: number; inPane?: boolean }) {
+  const panes = usePanes()
   const run = useRun(runId)
+  const classes = ['run-page', panes === 1 && 'fits-phone', inPane && 'in-pane']
   return (
-    <main aria-label="Run" className={narrow ? 'run-page fits-phone' : 'run-page'}>
+    <main aria-label="Run" className={classes.filter(Boolean).join(' ')}>
       {run.isPending && <p className="run-pad">Reading…</p>}
       {run.error && (
         <div className="run-pad run-stack">
@@ -95,7 +138,7 @@ function RunPage({ runId }: { runId: number }) {
           </button>
         </div>
       )}
-      {run.data && <RunView run={run.data} />}
+      {run.data && <RunView run={run.data} panes={panes} />}
     </main>
   )
 }
@@ -110,11 +153,15 @@ function useNow(): number {
   return now
 }
 
-function RunView({ run }: { run: Run }) {
+function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const earlier = useTaskRuns(run.task_id).data ?? []
   const notice = reviewNotice(run)
   const cancel = useCancelRun(run.id)
   const [showUnreached, setShowUnreached] = useState(false)
+  const [view, setView] = useState<'run' | 'evidence'>('run')
+  const placement = evidencePlacement(panes, evidenceSections(run).length > 0)
+  // The evidence tab is gone when the Run has none to show.
+  const onEvidenceTab = placement === 'tab' && view === 'evidence'
   const now = useNow()
   const timeline = runTimeline(run, showUnreached, now)
   const note = cancelledNote(run)
@@ -159,10 +206,30 @@ function RunView({ run }: { run: Run }) {
             Cancel Run
           </button>
         )}
-        <button type="button" onClick={goBackOrHome}>
+        <button type="button" onClick={panes === 1 ? goBackOrHome : () => navigate(DESK_PATH)}>
           Close
         </button>
       </header>
+      {placement === 'tab' && (
+        <div className="run-tabs" role="tablist" aria-label="Run pane">
+          {(['run', 'evidence'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={view === tab}
+              onClick={() => setView(tab)}
+            >
+              {tab === 'run' ? 'Run' : 'Evidence'}
+            </button>
+          ))}
+        </div>
+      )}
+      {onEvidenceTab ? (
+        <div className="run-body run-stack">
+          <EvidenceBlocks run={run} />
+        </div>
+      ) : (
       <div className="run-body run-stack">
         {notice && (
           <p className="run-warning" role="note">
@@ -182,7 +249,7 @@ function RunView({ run }: { run: Run }) {
         {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
         {modelLine && <p className="muted">{modelLine}</p>}
         <RunLinksSection run={run} />
-        <EvidencePart run={run} />
+        {placement === 'folded' && <EvidencePart run={run} />}
         {earlier.length > 1 && (
           <select
             aria-label="Earlier Runs"
@@ -230,6 +297,7 @@ function RunView({ run }: { run: Run }) {
           </ol>
         )}
       </div>
+      )}
       <FailureDock run={run} />
       <GateDock run={run} />
       <AskingDockHost run={run} />
@@ -243,19 +311,25 @@ function RunView({ run }: { run: Run }) {
  */
 function EvidencePart({ run }: { run: Run }) {
   const [open, setOpen] = useState(false)
-  const sections = evidenceSections(run)
-  if (sections.length === 0) return null
+  if (evidenceSections(run).length === 0) return null
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Evidence</summary>
-      {open && (
-        <div className="run-stack">
-          {sections.map((section) => (
-            <EvidenceBlock key={section.kind} run={run} section={section} />
-          ))}
-        </div>
-      )}
+      {open && <EvidenceBlocks run={run} />}
     </details>
+  )
+}
+
+/** Every part of a Run's evidence, in order. With none, a line says so. */
+function EvidenceBlocks({ run }: { run: Run }) {
+  const sections = evidenceSections(run)
+  if (sections.length === 0) return <p className="muted">There is no evidence for this Run.</p>
+  return (
+    <div className="run-stack">
+      {sections.map((section) => (
+        <EvidenceBlock key={section.kind} run={run} section={section} />
+      ))}
+    </div>
   )
 }
 
@@ -910,7 +984,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
       </ol>
       {steeringComposer(attempt) && (
         <form
-          className="run-stack"
+          className="run-stack run-steer"
           aria-label="Steer"
           onSubmit={(e) => {
             e.preventDefault()

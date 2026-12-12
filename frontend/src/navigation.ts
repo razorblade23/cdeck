@@ -3,15 +3,13 @@
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { isNarrowScreen, subscribeNarrowScreen } from './layout'
 import { departure } from './leaveGuard'
-import { BOARD_PATH, DESK_PATH, isBoardPath, runIdOfPath, runPath } from './routes'
+import { BOARD_PATH, DESK_PATH, WORKFLOWS_PATH, isBoardPath, isWorkflowsPath, runIdOfPath, runPath } from './routes'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 const FOCUS_VIEW_PATH = /^\/focus\/?$/
-const WORKFLOWS_PATH_PATTERN = /^\/workflows\/?$/
 
-export { BOARD_PATH, DESK_PATH }
+export { BOARD_PATH, DESK_PATH, WORKFLOWS_PATH }
 export const FOCUS_PATH = '/focus'
-export const WORKFLOWS_PATH = '/workflows'
 export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 
 /**
@@ -51,6 +49,9 @@ function subscribe(onChange: () => void) {
   window.addEventListener('popstate', onChange)
   return () => window.removeEventListener('popstate', onChange)
 }
+
+/** The path of the page on screen. */
+export const useCurrentPath = () => usePath()
 
 const usePath = () => useSyncExternalStore(subscribe, () => window.location.pathname)
 
@@ -152,7 +153,7 @@ export function useIsFocusView(): boolean {
 
 /** Whether the address asks for the Workflows page. */
 export function useIsWorkflowsPage(): boolean {
-  return WORKFLOWS_PATH_PATTERN.test(usePath())
+  return isWorkflowsPath(usePath())
 }
 
 /** The id of the Run whose page the address asks for, or null for another page. */

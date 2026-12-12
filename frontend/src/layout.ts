@@ -1,7 +1,9 @@
 import { mediaQuery } from './media'
+import { useSyncExternalStore } from 'react'
+import { ONE_PANE_MAX_WIDTH, panesForWidth, type Panes } from './panes'
 
 /** The widest window, in px, that gets the phone layout: above any phone held upright. */
-const NARROW_MAX_WIDTH = 600
+const NARROW_MAX_WIDTH = ONE_PANE_MAX_WIDTH
 
 const narrowScreen = mediaQuery(`(max-width: ${NARROW_MAX_WIDTH}px)`)
 
@@ -15,3 +17,17 @@ export const isNarrowScreen = narrowScreen.matches
  * of device or input it has.
  */
 export const useNarrowScreen = narrowScreen.useMatches
+
+const resizes = {
+  subscribe(onChange: () => void) {
+    window.addEventListener('resize', onChange)
+    return () => window.removeEventListener('resize', onChange)
+  },
+}
+
+/**
+ * How many panes the window has room for: one (the phone layout), two or three. Only its width
+ * counts, as with `useNarrowScreen`, with which one pane agrees.
+ */
+export const usePanes = (): Panes =>
+  useSyncExternalStore(resizes.subscribe, () => panesForWidth(window.innerWidth))

@@ -15,3 +15,9 @@ test('offers neither New project nor Edit project before the first Project', () 
     rare: ['workflows', 'archivedProjects', 'settings'],
   })
 })
+
+test('has Workflows in a bottom tab, not in the Menu, in the phone layout', () => {
+  const { direct, rare } = headerControls(true, true)
+  assert.ok(![...direct, ...rare].includes('workflows'))
+  assert.deepEqual(rare, ['newProject', 'editProject', 'archivedProjects', 'settings'])
+})

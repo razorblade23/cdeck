@@ -11,9 +11,17 @@ In it the board's header fits on one line:
 | The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
 | **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
 | **Sessions** | Opens the [Sessions](sessions.md#sessions) list, of every live Session. It carries no count. |
-| **Menu** | Holds, in this order, the [**Desk**](desk.md#desk) (with the number of items that need you), **Board**, **Focus view**, **Inbox**, the [**Notifications**](notifications.md#notifications) controls, [**Workflows**](workflows/using.md#the-workflows-page), **New project**, **Edit project**, **Archived projects** and [**Settings**](sessions.md#settings). Before the first Project it has neither **New project** nor **Edit project**. |
+| **Menu** | Holds, in this order, the [**Desk**](desk.md#desk) (with the number of items that need you), **Board**, **Focus view**, **Inbox**, the [**Notifications**](notifications.md#notifications) controls, **New project**, **Edit project**, **Archived projects** and [**Settings**](sessions.md#settings). Before the first Project it has neither **New project** nor **Edit project**. [**Workflows**](workflows/using.md#the-workflows-page) is not in it: it is a [bottom tab](#bottom-tabs). |
 
 A wider window has no **Menu**. Its header holds **cdeck**, the Project switcher (from the first Project on), **Desk** (with that number), **Board**, **Focus view**, **Inbox**, **Notifications**, **More** and the [**Sessions**](sessions.md#sessions) list's button. **More** holds **Workflows**, **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only **Workflows** and the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
+
+## Bottom tabs
+
+In the phone layout, the Desk, the Board and the Workflows page have **bottom tabs**, **Desk | Board | Workflows**, pinned under the page, the one for the page you are on marked. The **Desk** tab carries the number of items that [need you](desk.md#needs-you), and none at zero. A Run, the Focus view and a Terminal fill the screen and have no tabs.
+
+On the phone a [Gate](workflows/using.md#gates-and-answers) is a sheet of the full height: it hides the Run's timeline while the Run is At a Gate, with the Answers and note pinned at its foot. A [Run](workflows/using.md#the-run-page) is a full screen, and its Steering box stays at the foot of the screen while its step is shown. Back leaves the Run for the page before it, as it does any layer.
+
+A wider window has no tabs: see [panes](desk.md#panes).
 
 ## The board
 

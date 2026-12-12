@@ -36,3 +36,17 @@ With nothing to review it says **Nothing to review.**
 Items of an archived Project are left out of every section. The **Project** list above the sections filters all three to one Project. It shows all Projects until you choose one, and again after a reload.
 
 The **Desk** button in the header carries the number of Needs you items, across all Projects whatever the filter, and none at zero. The **Sessions** button lists every live Session and carries no count.
+
+## Panes
+
+How the Desk and a Run share the window depends on its width, and changes as the window is resized:
+
+| Width | Layout |
+| --- | --- |
+| 600 px or less | One pane, the [phone layout](phone.md#phone-layout): [bottom tabs](phone.md#bottom-tabs) Desk, Board and Workflows. A Run opens as a full screen at `/runs/<id>`. |
+| 601 to 1199 px | Two panes, **Desk | Run**. The Run is in the right pane, and its evidence is a tab of that pane: **Run** and **Evidence** (the tab is there only when the Run has evidence to show). |
+| 1200 px or more | Three panes, **Desk | Run | Evidence**. The evidence pane stays, and says so when the Run has none. |
+
+In two or three panes the address of a Run, `/runs/<id>`, shows the Desk with that Run in the middle: opening an item, a Run's link and a tapped Run [Notification](notifications.md#notifications) all land there, and the item is marked on the Desk. With no Run open the pane says to pick one. **Close** on the Run goes back to the Desk with no Run in the pane. The evidence is the [same](workflows/using.md#the-run-page) as in the phone layout, but in a pane or tab rather than folded.
+
+**Retry** and **Accept** of a Failed Run, like the Gate's Answers and the Asking reply, stay pinned at the foot of the Run pane in every layout. The evidence shows a Failed Run's reason and limits, and does not repeat them.

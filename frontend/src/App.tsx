@@ -25,12 +25,14 @@ import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
-import { useNarrowScreen } from './layout'
+import { usePanes, useNarrowScreen } from './layout'
+import { BottomTabs } from './BottomTabs'
 import { HeaderMenu } from './HeaderMenu'
 import { headerControls, type HeaderControl } from './headerControls'
 import { Settings } from './settings/Settings'
 import { closeProjectTrackPicks, useProjectTrackPicksTarget } from './workflows/overlays'
 import { Desk } from './desk/Desk'
+import { EvidencePane, RunPane } from './workflows/RunPage'
 import { useDesk } from './desk/api'
 import { deskNavCount } from './desk/deskView'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
@@ -46,6 +48,7 @@ export default function App() {
   useEffect(closeProjectTrackPicks, [])
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
   const narrow = useNarrowScreen()
+  const panes = usePanes()
   const deskCount = deskNavCount(useDesk().data?.needs_you)
   const boardPage = useIsBoardPage()
 
@@ -152,7 +155,7 @@ export default function App() {
   }
   const render = (controls: HeaderControl[]) =>
     controls.map((control) => <Fragment key={control}>{controlElements[control]}</Fragment>)
-  const { direct, rare } = headerControls(!firstRun)
+  const { direct, rare } = headerControls(!firstRun, narrow)
 
   return (
     <>
@@ -198,6 +201,7 @@ export default function App() {
       <main
         // In the phone layout long names and messages wrap rather than widen the page.
         style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
+        className={narrow ? 'has-bottom-tabs' : undefined}
       >
         {mode === 'inbox' ? (
           // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
@@ -221,7 +225,19 @@ export default function App() {
             onCancel={() => setMode('board')}
           />
         ) : mode === 'board' && !boardPage ? (
-          <Desk projects={list} />
+          panes === 1 ? (
+            <Desk projects={list} />
+          ) : (
+            <div className="desk-panes" data-panes={panes}>
+              <div className="desk-pane">
+                <Desk projects={list} />
+              </div>
+              <div className="run-pane">
+                <RunPane />
+              </div>
+              {panes === 3 && <EvidencePane />}
+            </div>
+          )
         ) : mode === 'edit' && current ? (
           <EditProject
             key={current.id}
@@ -249,6 +265,7 @@ export default function App() {
           )
         )}
       </main>
+      <BottomTabs onSelect={go} />
     </>
   )
 }

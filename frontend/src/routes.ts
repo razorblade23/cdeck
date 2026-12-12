@@ -18,6 +18,14 @@ export const DESK_PATH = '/'
 /** The path of the Board. */
 export const BOARD_PATH = '/board'
 
+/** The path of the Workflows page. */
+export const WORKFLOWS_PATH = '/workflows'
+
+const WORKFLOWS_PATH_PATTERN = /^\/workflows\/?$/
+
+/** Whether the path asks for the Workflows page. */
+export const isWorkflowsPath = (path: string) => WORKFLOWS_PATH_PATTERN.test(path)
+
 const BOARD_PATH_PATTERN = /^\/board\/?$/
 
 /** Whether the path asks for the Board. */

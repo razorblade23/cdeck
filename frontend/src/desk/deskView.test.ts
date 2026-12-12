@@ -6,6 +6,7 @@ import {
   filterByProject,
   filterDesk,
   inProgressRows,
+  opensRun,
   type InProgressRun,
   type NeedsYouItem,
   type NeedsYouRun,
@@ -177,4 +178,11 @@ test('the Project filter applies to all three sections', () => {
     [[2], [2], [2]],
   )
   assert.equal(filterDesk(desk, null).in_progress.length, 2)
+})
+
+test('a row is the open one when it opens the Run whose page is shown', () => {
+  assert.equal(opensRun({ to: 'run', runId: 4 }, 4), true)
+  assert.equal(opensRun({ to: 'run', runId: 4 }, 5), false)
+  assert.equal(opensRun({ to: 'run', runId: 4 }, null), false)
+  assert.equal(opensRun({ to: 'terminal', taskId: 4 }, 4), false)
 })
