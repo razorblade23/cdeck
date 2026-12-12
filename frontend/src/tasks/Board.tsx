@@ -150,9 +150,15 @@ export function Board(props: {
     else props.onOpenInProject(task.project_id, task.id)
   }
 
-  if (board.isPending) return <p>Loading…</p>
+  if (board.isPending) return <p className="board-status">Loading…</p>
   // A failed refetch keeps the board last loaded, so an open panel and its drafts survive.
-  if (!board.data) return <p role="alert">Could not load the board.</p>
+  if (!board.data) {
+    return (
+      <p className="board-status" role="alert">
+        Could not load the board.
+      </p>
+    )
+  }
 
   const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
   const alerts = (
@@ -162,7 +168,7 @@ export function Board(props: {
       )}
       {refusal && <SessionError {...refusal} />}
       {board.data.sessions_error && (
-        <p role="alert" style={{ overflowWrap: 'anywhere' }}>
+        <p role="alert" className="board-alert">
           Sessions are unavailable: {board.data.sessions_error}
         </p>
       )}
@@ -195,16 +201,8 @@ export function Board(props: {
         }}
       />
     )}
-    <div
-      style={{
-        display: 'grid',
-        gap: '1rem',
-        // Keeps Now off what is above it, by the gap between Columns.
-        marginTop: '1rem',
-        // In the phone layout nothing may widen the page, a Card dragged sideways included.
-        ...(narrow && { gridTemplateColumns: 'minmax(0, 1fr)', overflowX: 'clip' }),
-      }}
-    >
+    {/* In the phone layout nothing may widen the page, a Card dragged sideways included. */}
+    <div className="board" data-phone={narrow || undefined}>
       <Column
         projectId={projectId}
         name="now"
@@ -218,13 +216,7 @@ export function Board(props: {
         wip={board.data.wip}
         phone={narrow}
       />
-      <div
-        style={{
-          display: 'flex',
-          gap: '1rem',
-          ...(narrow ? { flexDirection: 'column' } : { alignItems: 'flex-start' }),
-        }}
-      >
+      <div className="board-below">
         <ColumnTabs
           tabbed={narrow}
           tabs={belowNow.map((c) => ({ ...c, count: board.data[c.name].length }))}
@@ -280,7 +272,7 @@ function MoveError({ message, scrollTo }: { message: string; scrollTo: boolean }
     if (scrollTo) alert.current?.scrollIntoView({ block: 'nearest' })
   }, [scrollTo])
   return (
-    <p ref={alert} role="alert">
+    <p ref={alert} role="alert" className="board-alert">
       Could not move the Task: {message}
     </p>
   )
@@ -325,17 +317,25 @@ function Column(props: {
         ...(nowGrid && { overflowX: 'clip' }),
       }}
     >
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <header className="column-head">
         <h2>
           {props.label}
-          {props.wip && (
-            <small className={props.wip.over_target ? 'warning' : undefined}>
+          {props.wip ? (
+            <span className="column-count" data-over-target={props.wip.over_target || undefined}>
               {props.wip.count} of {props.wip.target}
               {props.wip.over_target && ' (over target)'}
-            </small>
+            </span>
+          ) : (
+            // The phone layout's tabs carry the count already.
+            !props.phone &&
+            props.tasks.length > 0 && <span className="column-count">{props.tasks.length}</span>
           )}
         </h2>
-        <button aria-label={`Add task to ${props.label}`} onClick={() => setAdding(true)}>
+        <button
+          className="column-add"
+          aria-label={`Add task to ${props.label}`}
+          onClick={() => setAdding(true)}
+        >
           +
         </button>
       </header>
@@ -346,19 +346,7 @@ function Column(props: {
         </label>
       )}
       <SortableContext items={props.tasks.map((t) => t.id)} strategy={cardSortingStrategy}>
-        <ul
-          style={{
-            listStyle: 'none',
-            padding: 0,
-            margin: '0.5rem 0',
-            display: 'grid',
-            gap: 6,
-            minHeight: 40,
-            ...(nowGrid && {
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))',
-            }),
-          }}
-        >
+        <ul className="card-list" data-grid={nowGrid || undefined}>
           {props.tasks.map((task) => (
             <SortableCard
               key={task.id}
@@ -513,7 +501,7 @@ function NewTask(props: {
   }
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: 6 }}>
+    <form onSubmit={submit} className="new-task">
       <input
         aria-label="Title"
         placeholder="Title"
@@ -530,11 +518,11 @@ function NewTask(props: {
         rows={3}
       />
       {create.error && !wipRefusal(create.error) && (
-        <p role="alert" style={{ margin: 0 }}>
+        <p role="alert" className="board-alert">
           {create.error.message}
         </p>
       )}
-      <div style={{ display: 'flex', gap: 6 }}>
+      <div className="new-task-actions">
         <button type="submit" data-variant="primary" disabled={create.isPending}>
           Add
         </button>

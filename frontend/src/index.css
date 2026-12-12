@@ -254,23 +254,166 @@
   border-radius: var(--control-radius);
 }
 
+/* The Board page's heading: the Project's name, with Sync and Archive beside it. */
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.board-head h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+}
+
+.board-actions small {
+  font-size: 0.8125rem;
+}
+
+/* A failed Sync or Archive, on a line of its own under the buttons. */
+.board-actions [role='alert'] {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The board's own loading line. A failure is an alert, in the danger colour. */
+.board-status {
+  margin: 1.25rem 0;
+}
+
+.board-status:not([role='alert']) {
+  color: var(--muted);
+}
+
+.board-alert {
+  overflow-wrap: anywhere;
+}
+
+/* Now across the top, the other Columns below it: side by side in the wide layout, one under
+   another in the phone layout, where nothing may widen the page, a dragged Card included. */
+.board {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.board[data-phone] {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: clip;
+}
+
+.board-below {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.board[data-phone] .board-below {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* A Column's heading: its name and count, and its add button. */
+.column-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* After the base button styles, whose hover this keeps. */
+.column-add {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  font-size: 1.125rem;
+  line-height: 1;
+  color: var(--muted);
+  background-color: transparent;
+  border-color: var(--raised-border);
+}
+
+@media (hover: hover) {
+  .column-add:hover {
+    color: var(--text);
+    background-color: color-mix(in srgb, var(--accent) 12%, var(--button-bg));
+    border-color: var(--accent);
+  }
+}
+
+.card-list {
+  display: grid;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Now's Cards in the wide layout: equal columns, in Column order, a lone one at full width. */
+.card-list[data-grid] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+/* An empty Column still shows where a Card can be dropped. */
+.card-list:empty {
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+}
+
+.new-task {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.new-task textarea {
+  resize: vertical;
+}
+
+.new-task .board-alert {
+  margin: 0;
+}
+
+.new-task-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
 /* A Column of the board. */
 :where(.column) {
   background: var(--panel-bg);
   border: 1px solid var(--line);
   border-radius: var(--panel-radius);
-  padding: 0.5rem;
+  padding: 0.625rem;
 }
 
 :where(.column h2) {
-  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
   margin: 0;
-}
-
-/* The WIP limit status. */
-:where(.column h2 small) {
-  font-weight: normal;
-  margin-left: 8px;
+  padding-left: 0.125rem;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
 :where(.column)[data-column='now'] {
@@ -284,7 +427,13 @@
 }
 
 :where(.show-all) {
-  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.375rem;
+  padding-left: 0.125rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
 }
 
 /* A Card: its title area, then the parts below it, if any. Its left edge is a stripe in its
@@ -297,6 +446,7 @@
   border-left-width: 4px;
   border-radius: 10px;
   box-shadow: var(--raised-shadow);
+  transition: border-color 120ms ease-out;
 }
 
 @media (hover: hover) {
@@ -322,6 +472,9 @@
   padding: 0.5rem;
   background: transparent;
   border-color: transparent;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 /* Inside the Card, so that the ring doesn't cross its edge. */
@@ -331,17 +484,38 @@
 
 :where(.card-project) {
   display: block;
+  margin-bottom: 0.125rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
   color: var(--project-colour);
 }
 
 :where(.handoff-preview) {
   font-size: 0.85rem;
+  font-weight: normal;
+  line-height: 1.4;
   color: var(--muted);
 }
 
 /* In line with the title, with room below the last of them. A part with nothing in it takes none. */
 :where(.card-part:not(:empty)) {
   padding-inline: calc(0.5rem + 1px);
+}
+
+/* A field's label, such as Model:, keeps its word whole: the Card's break-anywhere wrapping is for
+   its long titles and labels, and the field beside it narrows instead. */
+:where(.card-part > *) {
+  min-width: 0;
+}
+
+:where(.card-part label) {
+  max-width: 100%;
+  overflow-wrap: normal;
+}
+
+:where(.card-part label select) {
+  min-width: 0;
+  max-width: 100%;
 }
 
 :where(.card:has(> .card-part:not(:empty))) {
@@ -1576,7 +1750,8 @@ button.step-card[aria-expanded='true'] {
 }
 
 /* The number of a section's items. */
-.desk-count {
+.desk-count,
+.column-count {
   min-width: 1.5rem;
   padding: 0 0.45rem;
   border-radius: 999px;
@@ -1594,6 +1769,17 @@ button.step-card[aria-expanded='true'] {
   background: var(--label-bg);
   border-color: var(--now-border);
   color: var(--label-text);
+}
+
+/* A Column's count, or Now's WIP status, which stays on one line. */
+.column-count {
+  white-space: nowrap;
+}
+
+.column-count[data-over-target] {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  border-color: var(--warning);
+  color: var(--warning);
 }
 
 .desk-empty {
