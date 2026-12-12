@@ -170,6 +170,11 @@
               "type": "string",
               "minLength": 1,
               "description": "The required text field of `output` that holds why."
+            },
+            "overlaps": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional. A required list-of-integers field of `output` (`type: array`, `items: {type: integer}`) naming open Issues this one overlaps. When the Track changes and it is not empty, the reason ends with `Overlaps open #12, #34.` Advisory only."
             }
           },
           "description": "When the output names a Track for the Task (ADR-0026). Not allowed in a Workflow that a Delegate step runs."

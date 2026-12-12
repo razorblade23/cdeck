@@ -9,6 +9,7 @@ from pathlib import Path
 from cdeck.git import (
     BranchNotRestored,
     FileDiff,
+    GitCli,
     GitError,
     MergeConflict,
     NewWorktree,
@@ -124,6 +125,12 @@ class FakeGit:
         old = self.branches[found]
         self.branches[found] = self._new_commit()
         self._parents[self.branches[found]] = old
+
+    def tracked_files(self, directory: str) -> list[str]:
+        return GitCli().tracked_files(directory)  # real directories, so the real git answers
+
+    def recent_commits(self, directory: str, count: int) -> list[str]:
+        return GitCli().recent_commits(directory, count)
 
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         tip = self.branches.get((self._shared(directory), branch))

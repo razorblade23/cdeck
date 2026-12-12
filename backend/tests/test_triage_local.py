@@ -29,21 +29,59 @@ def researched_prompt() -> str:
     return block.group(1).replace("{issue}", "{{ issue }}")
 
 
+def without_context(prompt: str) -> str:
+    """The prompt as researched: without the local context section ADR-0032 adds before the
+    Issue, and with the line about what the model can read as it was.
+    """
+    prompt = prompt.replace(
+        "judge from the Issue text and the context below.", "judge from the Issue text alone."
+    )
+    return re.sub(r"Open Issues of this Project.*?(?=\{\{ issue \}\})", "", prompt, flags=re.S)
+
+
 def test_it_has_one_model_step_on_the_local_backend_with_the_researched_prompt() -> None:
     first = steps(LOCAL)[0]
 
     assert first["type"] == "model"
     assert first["backend"] == "local"
-    assert first["prompt"].strip() == researched_prompt().strip()
+    assert without_context(first["prompt"]).strip() == researched_prompt().strip()
+
+
+def test_its_prompt_names_only_the_open_issues_and_the_commits_as_context() -> None:
+    prompt = steps(LOCAL)[0]["prompt"]
+
+    assert "{{ open_issues }}" in prompt and "{{ commits }}" in prompt
+    assert "{{ files }}" not in prompt and "{{ glossary }}" not in prompt
+
+
+def test_it_asks_for_the_numbers_of_overlapping_issues_always_and_shows_them_in_notifications():
+    first = steps(LOCAL)[0]
+
+    assert first["output"]["required"][-1] == "overlaps"
+    assert first["output"]["properties"]["overlaps"] == {
+        "type": "array",
+        "items": {"type": "integer"},
+        "description": "Numbers of open Issues this one duplicates or overlaps, if any",
+    }
+    messages = [
+        step["message"] for step in yaml.safe_load(LOCAL.read_text())["steps"][1]["otherwise"]
+    ]
+    assert all("{{ triage.overlaps }}" in message for message in messages)
 
 
 def test_it_keeps_the_schema_ask_track_and_branches_of_the_reference_workflow() -> None:
     local, reference = steps(LOCAL), steps(REFERENCE)
 
-    for key in ("output", "ask", "track", "id"):
+    for key in ("ask", "id"):
         assert local[0][key] == reference[0][key]
-    assert local[1:] == reference[1:]
+    # The one difference of `track` is the `overlaps` key.
+    assert local[0]["track"] == {**reference[0]["track"], "overlaps": "overlaps"}
+    # The one difference of the output is the `overlaps` field ADR-0032 adds.
+    output = {**local[0]["output"], "required": local[0]["output"]["required"][:-1]}
+    del output["properties"]["overlaps"]
+    assert output == reference[0]["output"]
     assert len(local) == len(reference)
+    assert [s["id"] for s in local] == [s["id"] for s in reference]
 
 
 def test_it_is_valid_when_the_local_backend_is_set_and_invalid_when_it_is_not(

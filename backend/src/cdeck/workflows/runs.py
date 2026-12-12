@@ -58,6 +58,9 @@ from cdeck.workflows import (
     rendering,
     triggers,
 )
+from cdeck.workflows import (
+    context as local_context,
+)
 from cdeck.workflows.models import (
     ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,
@@ -237,7 +240,14 @@ def track_change(track: dict[str, Any] | None, output: Any) -> tuple[Track, str]
         return None
     # The file's `enum` for the value is held to Tracks when the file is read.
     named = cast(Track, rendering.as_text(output[track["value"]]))
-    return named, rendering.as_text(output[track["reason"]])
+    reason = rendering.as_text(output[track["reason"]])
+    # `overlaps` is an advisory hint: it only adds to the reason, never changes the Track.
+    numbers = output.get(track["overlaps"]) if "overlaps" in track else None
+    if isinstance(numbers, list):
+        seen = list(dict.fromkeys(n for n in numbers if isinstance(n, int)))
+        if seen:
+            reason = f"{reason.rstrip()} Overlaps open {', '.join(f'#{n}' for n in seen)}."
+    return named, reason
 
 
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
@@ -260,9 +270,12 @@ def _moves_up(before: Track | None, after: Track) -> bool:
     )
 
 
-def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
-    """What `{{ ... }}` may name: the Issue, the Task's title, and what earlier Steps gave, which
-    for a Gate is its `answer` and `note`.
+def values_of(
+    run: Run, steps: list[Step], context: Callable[[str], str] | None = None
+) -> rendering.Values:
+    """What `{{ ... }}` may name: the Issue, the Task's title, what earlier Steps gave, which
+    for a Gate is its `answer` and `note`, and, where there is a `context`, the local context
+    names it works out when a text first names one.
     """
     values: dict[str, Any] = {"task.title": run.task_title}
     if run.issue_number is not None:
@@ -272,7 +285,7 @@ def values_of(run: Run, steps: list[Step]) -> dict[str, Any]:
     for step in steps:
         for name, value in (step.output or {}).items():
             values[f"{step.key}.{name}"] = value
-    return values
+    return rendering.Values(values, context)
 
 
 def reached_file_changing_step(run: Run, steps: list[Step]) -> bool:
@@ -810,7 +823,7 @@ class Runs:
                 {**base, **limits},
             )
         elif step.type == "notify":
-            if self._send_message(run, step, definition, values_of(run, steps)):
+            if self._send_message(run, step, definition, self._values(db, run, steps)):
                 self._begin_next(db, run, task)
         elif step.type == "condition" and self._take_branch(db, run, step, definition, steps):
             self._begin_next(db, run, task)
@@ -1412,7 +1425,7 @@ class Runs:
             db.add(step)
             steps.append(step)
             if definition["type"] == "notify":
-                if not self._send_message(run, step, definition, values_of(run, steps)):
+                if not self._send_message(run, step, definition, self._values(db, run, steps)):
                     return
             elif definition["type"] == "condition":
                 if not self._take_branch(db, run, step, definition, steps):
@@ -1512,7 +1525,7 @@ class Runs:
         if refused is not None:
             self._fail_step(run, step, "read_path_refused", refused)
             return
-        values = values_of(run, [s for s in steps if s is not step])
+        values = self._values(db, run, [s for s in steps if s is not step])
         rounds = self._answered_rounds(db, step.id)
         steering = self._steering_messages(db, run, step.id)
         try:
@@ -1783,6 +1796,17 @@ class Runs:
         step.state = "waiting"
         run.state = "asking"
         self._notify("asking", run, "A Run has questions for you.")
+
+    def _values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
+        """What the Run's Steps may name, with the local context filled in from the Project."""
+        return values_of(run, steps, lambda name: self._context_value(db, run, name))
+
+    def _context_value(self, db: Session, run: Run, name: str) -> str:
+        task = db.get(Task, run.task_id)
+        if task is None:
+            raise rendering.RenderError(f"{{{{ {name} }}}} has no value: the Task is gone.")
+        project = get_project(db, task.project_id)
+        return local_context.context_value(name, db, self._git, run, project)
 
     def _send_message(
         self, run: Run, step: Step, definition: dict[str, Any], values: dict[str, Any]
@@ -2171,7 +2195,7 @@ class Runs:
         items: list[_Item] = []
         try:
             if "comment" in definition:
-                comment = rendering.render(definition["comment"], values_of(run, steps))
+                comment = rendering.render(definition["comment"], self._values(db, run, steps))
             if "create" in definition:
                 items = _planned_items(definition["create"], values_of(run, steps))
         except rendering.RenderError as error:

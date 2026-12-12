@@ -21,7 +21,7 @@ steps:
     type: model
     backend: local
     prompt: |
-      You triage GitHub Issues for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Issue text alone. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Track.
+      You triage GitHub Issues for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Issue text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Track.
 
       Pick the SMALLEST Track that fits. Most mistakes are picking one Track too big.
 
@@ -38,10 +38,18 @@ steps:
 
       `category` is bug or enhancement. Always fill in every field. Answer only with the JSON object.
 
+      Open Issues of this Project, besides this one:
+      {{ open_issues }}
+
+      Latest commits:
+      {{ commits }}
+
+      If the Issue sounds like it duplicates or overlaps one of the open Issues, put their numbers in `overlaps` (an empty list if none). This is only a hint for the person: never pick a Track or an outcome because of it.
+
       {{ issue }}
     output:
       type: object
-      required: [outcome, category, comment, track, reason]
+      required: [outcome, category, comment, track, reason, overlaps]
       properties:
         outcome:
           type: string
@@ -59,12 +67,18 @@ steps:
         reason:
           type: string
           description: Why that Track, when routed
+        overlaps:
+          type: array
+          items: { type: integer }
+          description: Numbers of open Issues this one duplicates or overlaps, if any
     # Questions come to you first. The needs_info case below runs only if you carry on without
     # answering them.
     ask: { when: { outcome: [needs_info] }, questions: comment }
     # A routed Issue ends this Run and sets its Track. This step runs on a local Backend, so the
     # Run's Approval does not pass on: you Dispatch the Track's Workflow yourself (ADR-0028).
-    track: { when: { outcome: [routed] }, value: track, reason: reason }
+    # A non-empty `overlaps` adds "Overlaps open #12, #34." to the Track's reason, so the hint shows
+    # on the Card and the Run page; it never changes the Track.
+    track: { when: { outcome: [routed] }, value: track, reason: reason, overlaps: overlaps }
 
   - id: route
     type: condition
@@ -92,14 +106,14 @@ steps:
       wontfix:
         - id: tell-wontfix
           type: notify
-          message: "{{ task.title }}: triage says wontfix, your call"
+          message: "{{ task.title }}: triage says wontfix, your call. Overlapping Issues, if any: {{ triage.overlaps }}"
 
       blocked:
         - id: tell-blocked
           type: notify
-          message: "{{ task.title }}: triage says blocked, your call"
+          message: "{{ task.title }}: triage says blocked, your call. Overlapping Issues, if any: {{ triage.overlaps }}"
 
     otherwise:
       - id: tell-other
         type: notify
-        message: "{{ task.title }}: triage says {{ triage.outcome }}, your call"
+        message: "{{ task.title }}: triage says {{ triage.outcome }}, your call. Overlapping Issues, if any: {{ triage.overlaps }}"

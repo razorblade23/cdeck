@@ -58,7 +58,7 @@ and which Run's Approval it carries over. If the Project's pick for the new Trac
 unusable, the Track still changes, no Run begins, and the Card shows why. A Trigger on the Triage
 Workflow carries its Approval over like a Dispatch does. The model chosen at `▷ Run` or Dispatch
 carries over to the follow-on Run too, whether the Approval carried over or your `go` at the Gate
-begins it.
+begins it. A `track:` that names an `overlaps` field adds `Overlaps open #12, #34.` to the reason when that list is not empty, as an advisory hint.
 
 | Change made by a Run | Gate | The next Run is approved by |
 | --- | --- | --- |

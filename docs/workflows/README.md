@@ -55,7 +55,7 @@ new Run; a Run that has Completed leaves the Task free for it.
 
 [`triage-local.yaml`](triage-local.yaml) is `triage.yaml` with the Agent step replaced by one
 [Model step](spec.md) on `backend: local`: one call to a small local model, with no tools and no
-`/triage` skill, so it reads only the Issue text. Its prompt is the revised one from
+`/triage` skill, so it reads the Issue text, plus a little local context: the Project's other open Issues and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Issue adds to the Track's reason as `Overlaps open #12, #34.` (the `overlaps` key of `track:`); it is advisory and never picks a Track or outcome. Its prompt is the revised one from
 [Local models for triage](../research/local-triage.md), and its output schema, `ask:` and
 `track:` rules and branches are the same as `triage.yaml`'s. Set up a Backend named `local` first
 ([Backends](../setup.md#backends), and Ollama at `Nice=10`); until then the file is invalid and

@@ -34,7 +34,7 @@ A Track chosen by a local Backend does not pass the Run's Approval on (an except
 
 ## Consequences
 
-- Triage on a local Backend sees only the Issue text, so it cannot spot duplicates or work that is already built.
+- Triage on a local Backend sees only the Issue text, so it cannot spot duplicates or work that is already built. (ADR-0032 adds local context to the prompt, which helps with duplicates.)
 - The cap is global, unlike the Agent step limit, which is per Project (#365): local Attempts in every Project share this machine's CPU. One machine runs one local model at a time, and a second Backend on another machine would want its own cap.
 - Ollama's CPU use can slow your Sessions' builds and tests. `docs/setup.md` recommends running it at `Nice=10`.
 - The reference `triage.yaml` stays on Claude. `triage-local.yaml` holds the local variant and its prompt, and a Project picks one or the other.

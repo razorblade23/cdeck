@@ -1,15 +1,16 @@
 """Filling the `{{ ... }}` references of a Step's text (docs/workflows/spec.md).
 
-A reference is plain: `issue`, `task.title` or `<step>.<field>`, with no filters or logic. The
-Issue's text appears only where `{{ issue }}` is written.
+A reference is plain: `issue`, `task.title`, one of the local context names (`open_issues`,
+`files`, `commits`, `glossary`) or `<step>.<field>`, with no filters or logic. The Issue's text
+appears only where `{{ issue }}` is written.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from cdeck.workflows.combining import entry_text
-from cdeck.workflows.files import REFERENCE
+from cdeck.workflows.files import CONTEXT_REFERENCES, REFERENCE
 from cdeck.workflows.records import CarriedMessage
 
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -88,10 +89,39 @@ def as_text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
+class Values(dict[str, Any]):
+    """The values of a Step's references, where the local context names (`open_issues`, ...) are
+    worked out by `context` when first rendered, so that only those a text names cost anything.
+    """
+
+    def __init__(
+        self,
+        values: Mapping[str, Any],
+        context: Callable[[str], str] | None = None,
+        context_names: tuple[str, ...] = CONTEXT_REFERENCES,
+    ) -> None:
+        super().__init__(values)
+        self._context = context
+        self._context_names = context_names
+
+    def _lazy(self, name: object) -> bool:
+        return self._context is not None and name in self._context_names
+
+    def __contains__(self, name: object) -> bool:
+        return super().__contains__(name) or self._lazy(name)
+
+    def __getitem__(self, name: str) -> Any:
+        if not super().__contains__(name) and self._lazy(name):
+            assert self._context is not None
+            self[name] = self._context(name)
+        return super().__getitem__(name)
+
+
 def render(text: str, values: Mapping[str, Any]) -> str:
     """The text with each reference replaced by its value, a list one item to a line.
 
-    `values` maps `issue` and `task.title`, and each `<step>.<field>`, to what they stand for.
+    `values` maps `issue`, `task.title`, the context names and each `<step>.<field>` to what
+    they stand for.
     """
 
     def fill(match: re.Match[str]) -> str:
