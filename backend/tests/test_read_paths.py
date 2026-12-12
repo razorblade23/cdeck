@@ -391,3 +391,13 @@ def test_a_codex_home_elsewhere_is_refused_too(home: Path, monkeypatch: pytest.M
 
     assert codex_policy().problem("~/elsewhere/auth.json") is not None
     assert codex_policy().problem("~/elsewhere/skills") is None
+
+
+def test_a_codex_home_that_is_the_default_one_is_not_listed_twice(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    monkeypatch.setenv("HOME", str(home))
+
+    assert list(CodexStepAdapter().credential_paths) == ["~/.codex"]
+    assert codex_policy().problem("~/.codex/auth.json") is not None
