@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useAgentName, useAgents } from '../agents/api'
 import { agentOf, conversationLabel, installedAgents } from '../agents/agents'
 import { useModels } from './api'
@@ -11,6 +11,7 @@ import {
   type Task,
 } from './api'
 import { CopyableText } from './CopyableText'
+import { IconButton } from '../IconButton'
 import { ModelPicker } from './ModelPicker'
 import { SessionStateMarker } from './SessionStateMarker'
 
@@ -47,30 +48,33 @@ export function SessionControls({
   opening: Opening
   onCard?: boolean
 }) {
+  if (task.has_session && onCard) {
+    // Parts of the Card's action bar: its state first, then the two controls as icons.
+    return (
+      <>
+        <span className="card-status">
+          <SessionStateMarker session={task} />
+        </span>
+        <TerminalLink taskId={task.id} icon />
+        <StopSession taskId={task.id} title={task.title} agent={task.agent} icon />
+      </>
+    )
+  }
   if (task.has_session) {
     const link = <TerminalLink taskId={task.id} />
     const stop = <StopSession taskId={task.id} title={task.title} agent={task.agent} />
     return (
       <div style={{ fontSize: '0.85rem', display: 'grid', gap: 4 }}>
         <SessionStateMarker session={task} />
-        {onCard ? (
-          <div className="card-session-row">
-            {link}
-            {stop}
-          </div>
-        ) : (
-          <>
-            {link}
-            <AttachCommand session={task} />
-            {stop}
-          </>
-        )}
+        {link}
+        <AttachCommand session={task} />
+        {stop}
       </div>
     )
   }
   const offer = sessionOffer(task)
   if (offer === null) return null
-  return <OpenOffer task={task} offer={offer} opening={opening} />
+  return <OpenOffer task={task} offer={offer} opening={opening} onCard={onCard} />
 }
 
 /**
@@ -81,10 +85,13 @@ function OpenOffer({
   task,
   offer,
   opening,
+  onCard,
 }: {
   task: Task
   offer: 'resume' | 'start'
   opening: Opening
+  /** As parts of the Card's action bar: icons, with the pickers behind a chevron. */
+  onCard?: boolean
 }) {
   const [model, setModel] = useState<string | null>(null)
   // The Agent chosen, null for the default one, which Start then leaves to the server.
@@ -114,6 +121,38 @@ function OpenOffer({
     )
   }
 
+  // For a Start, which a Resume is not: it runs the Agent it was started with.
+  const pickers = (
+    <>
+      <AgentPicker
+        value={chosen?.key ?? null}
+        onChange={(key) => {
+          setAgent(key)
+          setModel(null)
+        }}
+        disabled={pending !== null}
+      />
+      {hasModels && <ModelPicker value={model} onChange={setModel} disabled={pending !== null} />}
+    </>
+  )
+
+  if (onCard) {
+    return (
+      <CardOpenOffer
+        task={task}
+        offer={offer}
+        busy={underWay ? (underWay.resume ? 'resume' : 'start') : null}
+        disabled={pending !== null}
+        conversation={offer === 'resume' ? conversationLabel(agents, task.agent) : null}
+        choice={[agent && chosen?.display_name, model].filter(Boolean).join(' · ') || null}
+        onOpen={(resume) =>
+          onOpenSession(task, resume, resume ? null : model, resume ? null : agent)
+        }
+        pickers={pickers}
+      />
+    )
+  }
+
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
       {offer === 'resume' ? (
@@ -125,17 +164,59 @@ function OpenOffer({
       ) : (
         button(false, 'Start', 'Starting…', 'primary')
       )}
-      {/* For a Start, which a Resume is not: it runs the Agent it was started with. */}
-      <AgentPicker
-        value={chosen?.key ?? null}
-        onChange={(key) => {
-          setAgent(key)
-          setModel(null)
-        }}
-        disabled={pending !== null}
-      />
-      {hasModels && <ModelPicker value={model} onChange={setModel} disabled={pending !== null} />}
+      {pickers}
     </div>
+  )
+}
+
+/**
+ * The Card's Start, or Resume and Start fresh, as icons, and a chevron that shows the Agent and
+ * model pickers under the bar. The chevron is marked while a choice other than the default stands.
+ */
+function CardOpenOffer(props: {
+  task: Task
+  offer: 'resume' | 'start'
+  busy: 'resume' | 'start' | null
+  disabled: boolean
+  /** Whose conversation a Resume carries on. */
+  conversation: string | null
+  /** The Agent and model chosen, if not the defaults. */
+  choice: string | null
+  onOpen: (resume: boolean) => void
+  pickers: ReactNode
+}) {
+  const [choosing, setChoosing] = useState(false)
+  const startLabel = props.offer === 'resume' ? 'Start fresh' : 'Start'
+  return (
+    <>
+      {props.offer === 'resume' && (
+        <IconButton
+          icon="resume"
+          variant="primary"
+          label={props.busy === 'resume' ? 'Resuming…' : 'Resume'}
+          detail={props.conversation && `Carries on the ${props.conversation}`}
+          disabled={props.disabled}
+          onClick={() => props.onOpen(true)}
+        />
+      )}
+      <IconButton
+        icon="play"
+        variant={props.offer === 'start' ? 'primary' : undefined}
+        label={props.busy === 'start' ? 'Starting…' : startLabel}
+        detail={props.choice ? `With ${props.choice}` : null}
+        disabled={props.disabled}
+        onClick={() => props.onOpen(false)}
+      />
+      <IconButton
+        icon="chevronDown"
+        label="Agent and model"
+        detail={props.choice ?? 'Defaults'}
+        marked={props.choice !== null}
+        expanded={choosing}
+        onClick={() => setChoosing(!choosing)}
+      />
+      {choosing && <div className="card-expand card-pickers">{props.pickers}</div>}
+    </>
   )
 }
 
@@ -233,12 +314,15 @@ export function StopSession({
   title,
   agent: agentKey,
   onAnswered,
+  icon,
 }: {
   taskId: number
   title: string
   /** The key of the Agent of the Session, if known; else the default Agent is named. */
   agent?: string
   onAnswered?: () => void
+  /** As an icon, for the Card's action bar. */
+  icon?: boolean
 }) {
   const stop = useStopSession()
   const agent = useAgentName(agentKey)
@@ -248,6 +332,25 @@ export function StopSession({
       stop.mutate(taskId)
     }
     onAnswered?.()
+  }
+
+  if (icon) {
+    return (
+      <>
+        <IconButton
+          icon="stop"
+          variant="danger"
+          label={stop.isPending ? 'Stopping…' : 'Stop'}
+          disabled={stop.isPending}
+          onClick={confirmStop}
+        />
+        {stop.error && (
+          <p role="alert" className="card-expand">
+            {stop.error.message}
+          </p>
+        )}
+      </>
+    )
   }
 
   return (

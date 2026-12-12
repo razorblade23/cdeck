@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { IconButton } from '../IconButton'
 import type { Task } from '../tasks/api'
 import { useTrackPicks, useWorkflows } from './api'
 import { openDispatchSheet } from './overlays'
@@ -6,8 +7,8 @@ import { runSheetWhy, trackRunButton } from './trackRun'
 
 /**
  * `▷ Run`: begins the Workflow picked for the Task's Track, or Triage while it is untriaged,
- * through the Dispatch sheet. Where the Track is `human` or its pick is blocked it is disabled and
- * says why. **Run another Workflow…** lists the Workflows that name the Task's Project, any of
+ * through the Dispatch sheet. Where the Track is `human` or its pick is blocked it is disabled, its
+ * tooltip saying why. Both are icons in the Card's action bar. **Run another Workflow…** lists the Workflows that name the Task's Project, any of
  * which can be Dispatched by hand; one that can't be used stays listed, disabled, with its reason.
  */
 export function WorkflowMenu({ task }: { task: Task }) {
@@ -19,59 +20,66 @@ export function WorkflowMenu({ task }: { task: Task }) {
     task,
     trackRuns.data?.find((entry) => entry.task_id === taskId),
   )
-  return (
-    <div style={{ display: 'grid', justifyItems: 'start', gap: '0.4rem' }}>
-      <button
-        type="button"
-        data-variant="primary"
-        disabled={run.workflowId === null}
-        aria-describedby={run.refusalReason ? `track-run-${taskId}` : undefined}
-        onClick={() => {
-          if (run.workflowId === null) return
-          openDispatchSheet({
-            taskId,
-            taskTitle: task.title,
-            workflowId: run.workflowId,
-            why: runSheetWhy(task),
-          })
-        }}
-      >
-        ▷ Run
-      </button>
-      {run.refusalReason && (
-        <small id={`track-run-${taskId}`} style={{ overflowWrap: 'anywhere' }}>
-          {run.refusalReason}
-        </small>
-      )}
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        Run another Workflow…
-      </button>
-      {open && (
-        <div role="group" aria-label="Workflows" style={{ display: 'grid', gap: '0.4rem' }}>
-          {workflows.isPending && <small>Reading…</small>}
-          {workflows.error && <small role="alert">{workflows.error.message}</small>}
-          {workflows.data?.length === 0 && <small>No Workflow names this Project.</small>}
-          {workflows.data?.map((workflow) => (
-            <div key={workflow.id} style={{ display: 'grid', gap: '0.1rem' }}>
-              <button
-                type="button"
-                disabled={!workflow.usable}
-                title={workflow.description ?? undefined}
-                aria-describedby={workflow.usable ? undefined : `workflow-${taskId}-${workflow.id}`}
-                onClick={() => {
-                  setOpen(false)
-                  openDispatchSheet({ taskId, taskTitle: task.title, workflowId: workflow.id })
-                }}
-              >
-                {workflow.name}
-              </button>
-              {workflow.unusable_reason && (
-                <small id={`workflow-${taskId}-${workflow.id}`}>{workflow.unusable_reason}</small>
-              )}
-            </div>
-          ))}
+  function dispatchTrackRun() {
+    if (run.workflowId === null) return
+    openDispatchSheet({
+      taskId,
+      taskTitle: task.title,
+      workflowId: run.workflowId,
+      why: runSheetWhy(task),
+    })
+  }
+
+  const list = open && (
+    <div
+      role="group"
+      aria-label="Workflows"
+      className="card-expand workflow-list"
+    >
+      {workflows.isPending && <small>Reading…</small>}
+      {workflows.error && <small role="alert">{workflows.error.message}</small>}
+      {workflows.data?.length === 0 && <small>No Workflow names this Project.</small>}
+      {workflows.data?.map((workflow) => (
+        <div key={workflow.id} style={{ display: 'grid', gap: '0.1rem' }}>
+          <button
+            type="button"
+            disabled={!workflow.usable}
+            title={workflow.description ?? undefined}
+            aria-describedby={workflow.usable ? undefined : `workflow-${taskId}-${workflow.id}`}
+            onClick={() => {
+              setOpen(false)
+              openDispatchSheet({ taskId, taskTitle: task.title, workflowId: workflow.id })
+            }}
+          >
+            {workflow.name}
+          </button>
+          {workflow.unusable_reason && (
+            <small id={`workflow-${taskId}-${workflow.id}`}>{workflow.unusable_reason}</small>
+          )}
         </div>
-      )}
+      ))}
     </div>
+  )
+
+  // Icons in the Card's action bar; why Run can't be used is in its tooltip.
+  return (
+    <>
+      <IconButton
+        icon="workflow"
+        // Filled only while it can be used, so it doesn't vie with Start when it can't.
+        variant={run.workflowId === null ? undefined : 'primary'}
+        label="Run"
+        detail={run.refusalReason ?? 'Begins the Workflow picked for its Track'}
+        disabled={run.workflowId === null}
+        onClick={dispatchTrackRun}
+      />
+      <IconButton
+        icon="more"
+        label="Run another Workflow…"
+        expanded={open}
+        onClick={() => setOpen(!open)}
+      />
+      {list}
+    </>
   )
 }
