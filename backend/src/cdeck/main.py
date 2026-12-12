@@ -297,6 +297,7 @@ def create_app(
         agent_step_limit=settings.agent_step_limit,
         agent_adapters=step_adapters,
         skill_listers={k: a.skill_lister for k, a in app.state.agents.items() if a.skill_lister},
+        launchers={k: a.launcher for k, a in app.state.agents.items() if a.launcher},
         stopping=stopping,
         agent_step_ceiling=settings.agent_step_ceiling,
         plan_hold_percent=settings.plan_hold_percent,

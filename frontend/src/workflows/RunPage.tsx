@@ -172,7 +172,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const waiting = queuedReason(run)
   const total = totalCost(run.steps)
   const models = useModels()
-  const modelLine = runModelLine(models.data, run.model)
+  const modelLine = runModelLine(models.data, run.model, run.model_agent)
   const track = runTrackParts(run)
   return (
     <>

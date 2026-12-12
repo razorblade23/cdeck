@@ -11,7 +11,8 @@ import stand_in_codex
 from fake_launcher import FakeLauncher
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run
+from run_helpers import dispatch, dispatched, finished, get_run
+from sqlmodel import Session
 from test_codex_step_adapter import THREAD, conversation_path
 from test_projects import make_project
 from test_sync_timer import wait_until
@@ -19,6 +20,7 @@ from test_tasks import make_task
 from workflow_helpers import write_workflow
 
 from cdeck.agents.launcher import ResumedConversation
+from cdeck.workflows.models import Run
 
 FLOW = """\
 version: 1
@@ -391,11 +393,19 @@ def succeeding(codex: Path) -> None:
     )
 
 
-def test_a_codex_step_is_given_neither_the_dispatch_pick_nor_the_default_model(
+def offering_models(client: TestClient) -> None:
+    """Codex lists the stand-in models, in place of its live list."""
+    client.app.state.runs._launchers["codex"] = FakeLauncher()
+    agents = client.app.state.agents
+    agents["codex"] = replace(agents["codex"], installed=True, launcher=FakeLauncher())
+
+
+def test_a_codex_step_is_not_given_a_claude_pick_or_default_model(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
     succeeding(codex)
-    client.put("/api/default-model", json={"model": "opus"})
+    offering_models(client)
+    client.put("/api/default-model", json={"agent": "claude-code", "model": "opus"})
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "look", FLOW)
     task = make_task(client, project["id"], "Look")
@@ -406,11 +416,73 @@ def test_a_codex_step_is_given_neither_the_dispatch_pick_nor_the_default_model(
     assert codex_models_given(codex) == [None]
 
 
+def test_a_dispatch_model_applies_only_to_steps_of_its_agent(client: TestClient) -> None:
+    offering_models(client)
+    runs = client.app.state.runs
+    codex_step = {"type": "agent", "id": "look", "agent": "codex", "model": "gpt-6"}
+    claude_step = {"type": "agent", "id": "fix", "model": "haiku"}
+    run = Run(
+        task_id=1,
+        workflow_id="w",
+        workflow_name="w",
+        workflow={"steps": [codex_step, claude_step]},
+        task_title="t",
+        model="stand-in-small",
+        model_agent="codex",
+    )
+
+    with Session(client.app.state.engine) as db:
+        assert runs._model(db, run, codex_step, runs._adapters["codex"]) == "stand-in-small"
+        assert runs._model(db, run, claude_step, runs._adapters["claude-code"]) == "haiku"
+        run.model, run.model_agent = "sonnet", "claude-code"
+        assert runs._model(db, run, codex_step, runs._adapters["codex"]) == "gpt-6"
+        assert runs._model(db, run, claude_step, runs._adapters["claude-code"]) == "sonnet"
+        # A model carried over is passed on unchanged, though Codex no longer lists it.
+        run.model, run.model_agent = "retired", "codex"
+        assert runs._model(db, run, codex_step, runs._adapters["codex"]) == "retired"
+
+
+def test_a_codex_dispatch_model_is_checked_against_codexs_list_and_recorded_with_it(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    succeeding(codex)
+    offering_models(client)
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", FLOW)
+    task = make_task(client, project["id"], "Look")
+
+    refused = dispatch(client, task["id"], "look", model="sonnet", model_agent="codex")
+    run = dispatched(client, task["id"], "look", model="stand-in-small", model_agent="codex")
+
+    assert refused.status_code == 422
+    assert refused.json()["reason"] == "unknown_model"
+    assert (run["model"], run["model_agent"]) == ("stand-in-small", "codex")
+    finished(client, run["id"])
+    assert codex_models_given(codex) == ["stand-in-small"]
+
+
+def test_a_codex_default_model_is_used_only_while_codex_lists_it(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    succeeding(codex)
+    offering_models(client)
+    client.put("/api/default-model", json={"agent": "codex", "model": "stand-in-large"})
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", FLOW)
+    task = make_task(client, project["id"], "Look")
+
+    finished(client, dispatched(client, task["id"], "look")["id"])
+    client.app.state.runs._launchers["codex"].models = ()
+    finished(client, dispatched(client, task["id"], "look")["id"])
+
+    assert codex_models_given(codex) == ["stand-in-large", None]
+
+
 def test_a_codex_step_is_given_its_own_model_as_it_is_named(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
     succeeding(codex)
-    client.put("/api/default-model", json={"model": "opus"})
+    client.put("/api/default-model", json={"agent": "claude-code", "model": "opus"})
     project = make_project(client, tmp_path, "mine")
     write_workflow(
         workflows, "look", FLOW.replace("    skill: tdd\n", "    skill: tdd\n    model: gpt-6\n")

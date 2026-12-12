@@ -150,7 +150,7 @@ A skill of the Agent that you have switched on to be offered at Start, which the
 _Avoid_: Template, preset
 
 **Default model**:
-The global setting, chosen on the Settings page, that the model picker's "Default" choice resolves to. When it is unset, the Agent's own model is used, as Claude Code's own setting or last model used.
+A global setting for each Agent, chosen on the Settings page, that the model picker's "Default" choice resolves to for that Agent. One Agent's Default model never applies to another. When it is unset, the Agent's own model is used, as its own settings or last model used decide.
 _Avoid_: Global model, fallback model
 
 **Default Agent**:

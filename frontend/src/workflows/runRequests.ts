@@ -1,29 +1,34 @@
 // The `.ts` extension lets node's test runner load this file.
 import { apiGet, apiPost } from '../api/client.ts'
+import type { DispatchModel } from '../tasks/modelChoices.ts'
 import type { ApprovedIssue, AskingReply, Evidence, Run } from './api'
 import type { RaisedLimits } from './runView'
 
 // The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds.
 
-/** Dispatch a Workflow on a Task. A chosen model goes with it; Default (null) sends none. */
+/** Dispatch a Workflow on a Task. A chosen model goes with its Agent; Default (null) sends none. */
 export const dispatchRun = (
   taskId: number,
-  vars: { workflowId: string; approved: ApprovedIssue | null; model?: string | null },
+  vars: {
+    workflowId: string
+    approved: ApprovedIssue | null
+    model?: DispatchModel | null
+  },
 ) =>
   apiPost<Run>(`/tasks/${taskId}/runs`, {
     workflow_id: vars.workflowId,
     approved: vars.approved,
-    ...(vars.model != null && { model: vars.model }),
+    ...(vars.model != null && { model: vars.model.model, model_agent: vars.model.agent }),
   })
 
 /** `▷ Run`: Dispatch the Workflow picked for the Task's Track. A chosen model goes with it. */
 export const runOnTrack = (
   taskId: number,
-  vars: { approved: ApprovedIssue | null; model?: string | null },
+  vars: { approved: ApprovedIssue | null; model?: DispatchModel | null },
 ) =>
   apiPost<Run>(`/tasks/${taskId}/track-run`, {
     approved: vars.approved,
-    ...(vars.model != null && { model: vars.model }),
+    ...(vars.model != null && { model: vars.model.model, model_agent: vars.model.agent }),
   })
 
 export const retryRun = (

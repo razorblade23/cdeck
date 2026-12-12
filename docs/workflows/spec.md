@@ -214,12 +214,12 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The cancelled Run's Card and Run page have no state or marker of their own for this, and nothing frees the Task sooner.
 - A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, as do its turns, duration, tokens and Plan limit readings, which count for the Plan limit hold like any other. Nothing else about the Attempt or the Run changes then (ADR-0017, ADR-0019).
 - The model an Agent step runs with is the first of these that is set:
-  1. the model chosen for the Run at Dispatch, which the Run keeps for a Retry and passes on to the Child Runs a Delegate step begins and to the follow-on Run after a Track change;
+  1. the model chosen for the Run at Dispatch, if it was chosen for this step's Agent. The Run records that Agent with the model (Runs from before it was recorded are Claude Code's), keeps both for a Retry, and passes both on unchanged to the Child Runs a Delegate step begins and to the follow-on Run after a Track change;
   2. the step's own `model:`;
-  3. the Default model;
+  3. the Default model of the step's Agent, unless the Agent no longer offers it;
   4. none, so the step is given no `--model` and the Agent picks its own.
 
-  A model chosen at Dispatch therefore beats the step's `model:`. Dispatch refuses a model the Agent doesn't offer (`unknown_model`) and begins no Run. The choice at Dispatch and the Default model are Claude Code's, so a Codex step is given only its own `model:`, as Codex names it, and otherwise none. A triggered Run has no chosen model. The Handoff note's model and the skill listing are not affected.
+  A model chosen at Dispatch therefore beats the `model:` of the steps of its Agent, and only theirs: the steps of another Agent take their own `model:`, then their Agent's Default model (a Codex model never reaches a Claude Code step, nor a Claude model a Codex step). The Dispatch request names the model's Agent (`model_agent`, Claude Code where left out), and Dispatch refuses a model that Agent doesn't offer (`unknown_model`) and begins no Run. A model carried over to a follow-on or Child Run is not checked again: one its Agent no longer offers is passed on as it is, and fails that Attempt with the Agent's own error. Each Agent has its own models and Default model ([ADR-0033](../adr/0033-each-agent-offers-its-own-models.md)). A Codex step takes, in order, the model chosen at Dispatch for Codex, its own `model:`, then Codex's Default model if Codex still lists it, else none, which leaves it to Codex. A Codex step's `model:` is passed on as written and is not checked against Codex's list when the file loads: an id Codex rejects fails that Attempt with Codex's own error. A triggered Run has no chosen model. The Handoff note's model and the skill listing are not affected.
 - A Model step that names no Backend is carried out as an Agent step is: Claude Code headless under the supervisor, with an Attempt record (ADR-0019) that the Run page and inspector show alike. It is given no tool (`--tools ""`) and starts in an empty directory, so it needs no Worktree and never changes files. It takes a place under the cap and is held by the Plan limits like an Agent step, takes the model by the order above, and is not offered Steering.
 
 #### Codex Agent steps (ADR-0030)
@@ -267,7 +267,7 @@ The values make the prompt longer; one too long for the Backend's context fails 
 ##### Fall back to Claude
 
 - An Attempt on a local Backend that fails as `backend_not_answering`, `time_limit`, `output_not_matching_schema` or `prompt_too_long` is followed by exactly one more Attempt of the same Step, on Claude, as a Model step on Claude is carried out (ADR-0028). It has the same prompt and output schema. Its Attempt has a note saying why the local one failed, which the Run page shows with the Attempt's Backend (none, for Claude) and model. The note is not in the prompt.
-- Its model is the one chosen at Dispatch, else the Step's `model:`, else `haiku`: not the Default model, and never the Backend's.
+- Its model is the one chosen at Dispatch if that is a Claude Code model, else the Step's `model:`, else `haiku`: not the Default model, and never the Backend's.
 - It is an Attempt on Claude in every other way: it counts against the Agent step limit and ceiling, is held by the Plan limits, and waits in the ordinary Queue, so the Run is Queued meanwhile and the failed local Attempt is not retried.
 - A fallback that fails fails the Step, as its own reason says. There is no second fallback and no return to the Backend. Cancel during either Attempt ends the Run as usual.
 - Retry of the Step starts a new Attempt on its own Backend again, and a failure of that is followed by a fallback again.

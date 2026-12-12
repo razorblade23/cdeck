@@ -128,7 +128,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0041"]
+    assert _version(engine) == ["0042"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -434,4 +434,34 @@ def test_the_starter_skill_agent_migration_keeps_existing_skills_for_claude_code
     with engine.connect() as conn:
         # Only Claude Code's remain, so the old unique indexes hold.
         assert conn.execute(text("select count(*) from starterskill")).scalar() == 2
+    engine.dispose()
+
+
+def test_the_run_model_agent_migration_makes_an_existing_model_claude_codes(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0041")
+    with engine.begin() as conn:
+        required = [
+            row
+            for row in conn.execute(text("pragma table_info(run)")).all()
+            if row.notnull and row.dflt_value is None and row.name != "id"
+        ]
+        names = ", ".join(["id", "model"] + [row.name for row in required])
+        marks = ", ".join([":id", ":model"] + [f":{row.name}" for row in required])
+        fill = {row.name: 1 if row.type in ("INTEGER", "BOOLEAN") else "x" for row in required}
+        for run_id, model in ((1, "sonnet"), (2, None)):
+            conn.execute(
+                text(f"insert into run ({names}) values ({marks})"),
+                {"id": run_id, "model": model, **fill},
+            )
+
+    _migrate(engine, "0042")
+    with engine.connect() as conn:
+        rows = conn.execute(text("select id, model_agent from run order by id")).all()
+    assert rows == [(1, "claude-code"), (2, None)]
+
+    _migrate(engine, "0041", down=True)
+    assert "model_agent" not in _columns(engine, "run")
     engine.dispose()

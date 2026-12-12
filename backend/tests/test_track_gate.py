@@ -89,6 +89,7 @@ def test_the_model_chosen_at_dispatch_carries_through_a_chain_of_follow_on_runs(
     third = get_run(client, get_run(client, second["id"])["follow_on"]["run_id"])
     assert (third["workflow_id"], third["carried_from"]["run_id"]) == ("large", second["id"])
     assert [first["model"], second["model"], third["model"]] == ["sonnet"] * 3
+    assert {r["model_agent"] for r in (first, second, third)} == {"claude-code"}
     assert models_given(claude) == ["sonnet", "sonnet"]  # the Follow-on Run's Agent step too
 
 

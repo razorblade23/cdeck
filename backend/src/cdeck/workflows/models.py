@@ -101,9 +101,11 @@ class Run(SQLModel, table=True):
     # Approval it carries over. No foreign key: a Run's id is given out again.
     follow_on_run_id: int | None = None
     carried_from_run_id: int | None = None
-    # The model chosen at Dispatch for the Run's Agent steps, one of the Launcher's `models`, which
-    # beats a step's own `model:`; None leaves each step to its `model:`, or the Default model.
+    # The model chosen at Dispatch, one of the models its Agent offers, which beats a step's own
+    # `model:` for the steps of that Agent only; None leaves each step to its `model:`, or the
+    # Default model. `model_agent` is the key of that Agent, None where there is no model.
     model: str | None = None
+    model_agent: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None

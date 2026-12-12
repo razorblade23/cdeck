@@ -28,6 +28,8 @@ from cdeck.main import create_app
 from cdeck.session_host import NewConversation, SessionHostError
 
 NOT_INSTALLED = "not-installed"
+# A Codex that is not there, so that its models are never asked of a real one.
+NO_CODEX = CodexLauncher(codex_command="no-such-codex-program")
 
 
 def codex_stand_in(launcher: FakeLauncher, installed: bool = True) -> Agent:
@@ -169,7 +171,7 @@ def test_a_model_the_chosen_agent_does_not_offer_is_refused(
     client: TestClient, session_host: FakeSessionHost, task: dict
 ) -> None:
     agents = client.app.state.agents
-    agents[CODEX] = codex_agent(Settings(), installed=True, launcher=CodexLauncher())
+    agents[CODEX] = codex_agent(Settings(), installed=True, launcher=NO_CODEX)
 
     response = start(client, task["id"], agent=CODEX, model="opus")
 
@@ -178,13 +180,54 @@ def test_a_model_the_chosen_agent_does_not_offer_is_refused(
     assert session_host.launches == []
 
 
+def set_default_model(client: TestClient, agent: str, model: str | None) -> None:
+    body = {"agent": agent, "model": model}
+    assert client.put("/api/default-model", json=body).status_code == 204
+
+
+def test_each_agent_starts_with_its_own_default_model(
+    client: TestClient, session_host: FakeSessionHost, task: dict
+) -> None:
+    set_default_model(client, CLAUDE_CODE, "stand-in-large")
+    set_default_model(client, CODEX, "stand-in-small")
+
+    started(client, task["id"], agent=CODEX)
+    assert session_host.launches[-1].model == "stand-in-small"
+    session_host.end(task["id"])
+    started(client, task["id"], agent=CLAUDE_CODE)
+    assert session_host.launches[-1].model == "stand-in-large"
+
+
+def test_an_agent_with_no_default_model_of_its_own_starts_with_none(
+    client: TestClient, session_host: FakeSessionHost, task: dict
+) -> None:
+    set_default_model(client, CLAUDE_CODE, "stand-in-large")
+
+    started(client, task["id"], agent=CODEX)
+
+    assert session_host.launches[-1].model is None
+
+
+def test_a_default_model_no_longer_offered_is_launched_as_unset_and_kept(
+    client: TestClient, session_host: FakeSessionHost, task: dict
+) -> None:
+    set_default_model(client, CODEX, "stand-in-large")
+    agents = client.app.state.agents
+    agents[CODEX] = codex_agent(Settings(), installed=True, launcher=NO_CODEX)
+
+    started(client, task["id"], agent=CODEX)
+
+    assert session_host.launches[-1].model is None
+    codex = [a for a in client.get("/api/models").json()["agents"] if a["key"] == CODEX][0]
+    assert codex["models"] == []
+    assert codex["default_model"] == "stand-in-large"
+
+
 def test_the_default_model_of_claude_is_not_passed_to_codex(
     client: TestClient, session_host: FakeSessionHost, task: dict
 ) -> None:
-    client.app.state.agents[CODEX] = codex_agent(
-        Settings(), installed=True, launcher=CodexLauncher()
-    )
-    client.put("/api/default-model", json={"model": "stand-in-large"})
+    client.app.state.agents[CODEX] = codex_agent(Settings(), installed=True, launcher=NO_CODEX)
+    client.put("/api/default-model", json={"agent": "claude-code", "model": "stand-in-large"})
 
     started(client, task["id"], agent=CODEX)
 

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPost } from '../api/client'
+import type { DispatchModel } from '../tasks/modelChoices'
 import {
   acceptRun,
   answerRun,
@@ -87,8 +88,8 @@ export function useTrackRun(taskId: number) {
   return useMutation({
     mutationFn: (vars: {
       approved: ApprovedIssue | null
-      /** The chosen model, or null (or left out) for Default. */
-      model?: string | null
+      /** The chosen model with its Agent, or null (or left out) for Default. */
+      model?: DispatchModel | null
     }) => runOnTrack(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
@@ -101,8 +102,8 @@ export function useDispatch(taskId: number) {
     mutationFn: (vars: {
       workflowId: string
       approved: ApprovedIssue | null
-      /** The chosen model, or null (or left out) for Default. */
-      model?: string | null
+      /** The chosen model with its Agent, or null (or left out) for Default. */
+      model?: DispatchModel | null
     }) => dispatchRun(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })

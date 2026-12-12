@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useDialogProps } from "../dialogProps";
-import { ModelPicker } from "../tasks/ModelPicker";
+import { DispatchModelPicker } from "../tasks/ModelPicker";
+import type { DispatchModel } from "../tasks/modelChoices";
 import { openRun, useBackToClose } from "../navigation";
 import { useDispatch, useSheet, useTrackRun, type ApprovedIssue } from "./api";
 import {
@@ -35,7 +36,7 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
   const onTrack = useTrackRun(target.taskId);
   const dispatch = target.why === undefined ? byHand : onTrack;
   // Not remembered: each opening of the sheet starts at Default.
-  const [model, setModel] = useState<string | null>(null);
+  const [model, setModel] = useState<DispatchModel | null>(null);
 
   function submit() {
     if (!sheet.data) return;
@@ -109,14 +110,15 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
             </section>
             <ApprovedText approved={sheet.data.approved} />
             <div className="run-stack">
-              <ModelPicker
+              <DispatchModelPicker
                 value={model}
                 onChange={setModel}
                 disabled={dispatch.isPending}
+                agents={sheet.data.agents}
               />
               <small className="muted">
-                A chosen model is used by every Agent step of this Run, over the
-                step’s own.
+                A chosen model is used by the Agent steps of its Agent, over the
+                step’s own; other Agents’ steps keep theirs.
                 {target.why !== undefined &&
                   " It also reaches the follow-on Run after a Track change."}{" "}
                 Default leaves each step its own.

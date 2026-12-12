@@ -4,7 +4,12 @@ import { agentName, installedAgents } from '../agents/agents'
 import { useNarrowScreen } from '../layout'
 import type { Project } from '../projects/api'
 import { useModels } from '../tasks/api'
-import { defaultModelOptions, fromOptionValue, optionValue } from '../tasks/modelChoices'
+import {
+  type AgentModels,
+  defaultModelOptions,
+  fromOptionValue,
+  optionValue,
+} from '../tasks/modelChoices'
 import {
   useSetDefaultModel,
   useSetStarterSkill,
@@ -119,36 +124,53 @@ function DefaultAgent() {
 }
 
 /**
- * The global Default model, which a Start or a Dispatch left on Default runs with. A change is
- * saved at once.
+ * The Default model of each installed Agent, which a Start or a Dispatch left on Default runs with
+ * for that Agent. A change is saved at once.
  */
 function DefaultModel() {
   const models = useModels()
-  const set = useSetDefaultModel()
-  // While a change is saved, it shows, rather than the setting it replaces.
-  const value = set.isPending ? set.variables : (models.data?.default_model ?? null)
 
   return (
     <section aria-labelledby="default-model">
       <h2 id="default-model">Default model</h2>
       <p>The model a Task or a Workflow runs with when you leave its model on Default.</p>
       {models.error && <p role="alert">Could not load the models: {models.error.message}</p>}
-      {models.data && (
+      {models.data?.agents.map((agent) => (
+        <AgentDefaultModel key={agent.key} agent={agent} />
+      ))}
+    </section>
+  )
+}
+
+/** One Agent's picker: its own, then its models. With no models listed, only its own. */
+function AgentDefaultModel({ agent }: { agent: AgentModels }) {
+  const set = useSetDefaultModel()
+  // While a change is saved, it shows, rather than the setting it replaces.
+  const value = set.isPending ? set.variables.model : agent.default_model
+  const label = `${agent.agent} model`
+
+  return (
+    <div>
+      <label>
+        {label}{' '}
         <select
-          aria-labelledby="default-model"
           value={optionValue(value)}
           disabled={set.isPending}
-          onChange={(e) => set.mutate(fromOptionValue(e.target.value))}
+          onChange={(e) =>
+            set.mutate({ agent: agent.key, model: fromOptionValue(e.target.value) })
+          }
         >
-          {defaultModelOptions(models.data, value).map((option) => (
+          {defaultModelOptions(agent, value).map((option) => (
             <option key={optionValue(option.value)} value={optionValue(option.value)}>
               {option.label}
             </option>
           ))}
         </select>
+      </label>
+      {set.error && (
+        <p role="alert">Could not save the Default model of {agent.agent}: {set.error.message}</p>
       )}
-      {set.error && <p role="alert">Could not save the Default model: {set.error.message}</p>}
-    </section>
+    </div>
   )
 }
 

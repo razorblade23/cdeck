@@ -24,7 +24,7 @@ Where **Start** or **Start fresh** is offered and more than one Agent is install
 
 A Codex Session opens in a [Terminal](terminal.md#terminal) like any other and **Stop** ends it. cdeck launches `codex --no-daemon`, with the Session's directory marked trusted, the update check off and cdeck's [hooks](#codex-sessions) given for that launch only, so that no trust, update or hook-review dialog stops the Session; nothing is written to your Codex configuration. The starting prompt is passed as the last argument, so it is limited to the same 131,071 bytes as for Claude Code and may not hold a NUL character. Put any extra `codex` arguments in `CDECK_CODEX_ARGS`. In the Terminal's prompt a newline is typed with `Ctrl+J`. A Starter skill is invoked as `$<skill>`.
 
-A Codex Session reports its [Session state](#session-state), its conversation, so a Codex Task can be **Resumed** (`codex resume`), a [Handoff note](handoff-notes.md) when it ends, and its [context use and plan limits](#context-use-and-plan-limits). Codex offers no model to choose, so the **Model** list is left out for it, and the [Default model](#default-model) isn't passed to it. Starter skills are kept [per Agent](#starter-skills).
+A Codex Session reports its [Session state](#session-state), its conversation, so a Codex Task can be **Resumed** (`codex resume`), a [Handoff note](handoff-notes.md) when it ends, and its [context use and plan limits](#context-use-and-plan-limits). Codex's models are [asked of Codex](#how-codex-models-are-listed), and each Agent has its own [Default model](#default-model). Starter skills are kept [per Agent](#starter-skills).
 
 ## Moving Claude's pane
 
@@ -49,15 +49,21 @@ The chosen skill opens the new conversation: the [starting prompt](#comments-in-
 
 ## Choosing a model
 
-Wherever **Start** or **Start fresh** is offered, a **Model** list sits beside it: on the Card, in the Task panel, in the [Focus view](focus-view.md) and in a Terminal whose Session has ended, as well as beside the **Start fresh** offered after a failed Resume. **Default** comes first and is chosen until you change it. It says what it stands for, such as **Default (Opus)** or **Default (Claude Code's own)**, following the [Default model](#default-model). After it come the models of each Agent, under the Agent's name. In the [phone layout](phone.md#phone-layout) the list is as tall as a button, so that it is easy to tap.
+Wherever **Start** or **Start fresh** is offered, a **Model** list sits beside it: on the Card, in the Task panel, in the [Focus view](focus-view.md) and in a Terminal whose Session has ended, as well as beside the **Start fresh** offered after a failed Resume. The list follows the Agent chosen for the Start (the Default Agent, with none chosen): it offers only that Agent's models, so Codex's list never shows Claude Code's and the other way round. Changing the Agent puts the list back on **Default**. **Default** comes first and is chosen until you change it. It says what it stands for, such as **Default (Opus)** or **Default (Claude Code's own)**, following that Agent's [Default model](#default-model); a Default model its Agent no longer offers counts as unset. An Agent that lists no models, such as Codex when it can't be asked, offers only **Default**. In the [phone layout](phone.md#phone-layout) the list is as tall as a button, so that it is easy to tap.
 
-A chosen model is sent with the Start, and Default sends none. Default is then the global [Default model](#default-model) if one is set, and otherwise whatever Claude Code would choose itself, from its own settings or the model last used. The server refuses a model that Claude Code isn't offered with, and then starts nothing.
+A chosen model is sent with the Start, and Default sends none. Default is then the [Default model](#default-model) of the Agent started, if one is set and still offered, and otherwise whatever that Agent would choose itself, from its own settings or the model last used. The server refuses a model that the Agent started isn't offered with (`unknown_model`), and then starts nothing.
 
 The choice is not remembered: each list is **Default** again once its Start has opened the Session, and after a reload. It holds through the questions a Start can ask before it goes through: the [Starter skill](#starter-skills-at-start), a Swap and **Stop it and continue** all keep the chosen model.
 
 The Task keeps the model its conversation was started with: the chosen one, or the Default model as it was at that Start, or none if neither was set. It is stored together with the conversation, under the same rules: once the launch succeeds, or as soon as cdeck sees that a prompt has been sent in the new conversation. **Resume** has no list and asks for no model: it runs with the stored one, so a later change of the Default model doesn't change a conversation already started. **Start fresh** stores its own. A Task whose conversation was started before cdeck kept models, or with no model at all, Resumes with none, leaving it to Claude Code. A switch made with `/model` inside the Session isn't seen by cdeck, so Resume goes back to the stored model. Resuming the conversation of a Run's Agent step runs with the Run's model, which the Task then keeps.
 
 cdeck passes the model to `claude` as `--model`. It then takes out any `--model` of yours in `CDECK_CLAUDE_ARGS` for that launch, so cdeck's choice applies. With no model to pass, nothing is added and your `--model` is kept.
+
+cdeck passes a Codex model as `-m`, before your own arguments. It then takes out any `-m`, `--model` (also as `--model=x` or `-mx`) and `-c model=...` (also `--config`) of yours in `CDECK_CODEX_ARGS` for that launch, so cdeck's choice applies; other `-c` options are kept. With no model to pass, nothing is added and yours are kept. Codex isn't asked whether it knows a model before launching, so a model it no longer has fails in the Terminal.
+
+### How Codex models are listed
+
+cdeck runs `codex app-server --listen stdio://` apart from your Sessions and sends `initialize`, the `initialized` notification and `model/list` for the visible models, asking again with each page's cursor until there are no more. No prompt or thread is sent, so no model call is made. The list depends on your plan and the Codex version, so cdeck keeps it in memory for 5 minutes and never stores it. If Codex is missing, logged out, doesn't answer within 10 seconds or fails, the list is empty and the pickers offer only **Default**; cdeck tries again after 30 seconds. A saved Codex Default model that is no longer listed is treated as unset when launching.
 
 ## Comments in the starting prompt
 
@@ -75,7 +81,9 @@ The **Default Agent** section lists the installed Agents, Claude Code until you 
 
 ### Default model
 
-The **Default model** section comes first. Its list offers **Claude Code's own**, which leaves the choice to Claude Code and your own settings, then each model Claude Code offers: Opus, Sonnet and Haiku. A change is saved at once. The Default model is what a Task or a Workflow runs with when its model is left on **Default**, so wherever a model is chosen, **Default** says what it stands for, such as **Default (Opus)**, or **Default (Claude Code's own)** with none set. Those labels follow a change straight away.
+The **Default model** section comes first, with one list for each installed Agent: **Claude Code model**, and **Codex model** when Codex is installed. Each Agent has its own Default model, and one Agent's never applies to another. A list offers **Claude Code's own** (or **Codex's own**), which leaves the choice to the Agent and your own settings, then each model that Agent offers: for Claude Code, Opus, Sonnet and Haiku. Codex's are the visible models it lists itself; if Codex can't be asked, its list shows only its own. A change is saved at once, and a model the Agent doesn't offer is refused (`unknown_model`). What was saved before Codex had its own is Claude Code's.
+
+The Default model is what a Task or a Workflow of that Agent runs with when its model is left on **Default**, so wherever a model is chosen, **Default** says what it stands for, such as **Default (Opus)**, or **Default (Claude Code's own)** with none set. Those labels follow a change straight away. A Default model that its Agent no longer offers is shown as **<id> (no longer offered)**, still saved but treated as unset when a Session or an Agent step is launched, so that the Agent's own model is used.
 
 ### Starter skills
 

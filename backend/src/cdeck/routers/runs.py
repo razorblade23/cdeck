@@ -1,4 +1,5 @@
 import contextlib
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -7,7 +8,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlmodel import Session, col, select
 
-from cdeck.board import default_model, sessions, track_workflow
+from cdeck.agents.registry import CLAUDE_CODE, Agent
+from cdeck.board import default_agent, default_model, sessions, track_workflow
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
@@ -19,7 +21,6 @@ from cdeck.routers.deps import (
     ChangedDep,
     GitDep,
     GitHubDep,
-    LauncherDep,
     ReadPathsDep,
     RunsDep,
     SessionDep,
@@ -67,9 +68,11 @@ class RunDispatch(BaseModel):
     workflow_id: str
     # Needed for a Linked Task, and ignored for a Local one.
     approved: ApprovedIssue | None = None
-    # The model for the Run's Agent steps, one of the Launcher's `models`; None leaves each step
-    # to its own `model:`, or the Default model.
+    # The model for the Agent `model_agent`'s steps, one of its Launcher's `models`; None leaves
+    # each step to its own `model:`, or the Default model. `model_agent` is the key of an Agent,
+    # Claude Code where omitted.
     model: str | None = None
+    model_agent: str | None = None
 
 
 class TrackRunDispatch(BaseModel):
@@ -77,6 +80,7 @@ class TrackRunDispatch(BaseModel):
     approved: ApprovedIssue | None = None
     # As for a Dispatch by hand; the follow-on Run after a Track change inherits it.
     model: str | None = None
+    model_agent: str | None = None
 
 
 class RaisedLimits(BaseModel):
@@ -315,8 +319,9 @@ class RunRead(BaseModel):
     # one carries over; None for any other.
     follow_on: RunLinkRead | None
     carried_from: RunLinkRead | None
-    # The model chosen for its Agent steps at Dispatch; None if none was.
+    # The model chosen at Dispatch, and the key of the Agent whose steps it is for; None if none.
     model: str | None
+    model_agent: str | None
     created_at: datetime
     finished_at: datetime | None
     # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
@@ -464,6 +469,17 @@ def _get_run(db: Session, run_id: int) -> Run:
     return run
 
 
+def _check_model(agents: Mapping[str, Agent], model: str | None, key: str | None) -> str | None:
+    """The key of the Agent the Dispatch model belongs to (Claude Code where none is named), None
+    with no model. Raises InvalidInput `unknown_model` unless that Agent offers the model.
+    """
+    if model is None:
+        return None
+    key = key or CLAUDE_CODE
+    default_model.check_model(default_agent.launcher_of(agents, key), model)
+    return key
+
+
 @router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=201)
 def dispatch_run(
     task_id: int,
@@ -471,15 +487,16 @@ def dispatch_run(
     session: SessionDep,
     github: GitHubDep,
     runs: RunsDep,
-    launcher: LauncherDep,
+    agents: AgentsDep,
 ):
-    """Dispatch a Workflow on the Task, which is the Approval of a Run. A model the Agent doesn't
+    """Dispatch a Workflow on the Task, which is the Approval of a Run. A model its Agent doesn't
     offer is refused with InvalidInput `unknown_model`, and begins nothing.
     """
-    if body.model is not None:
-        default_model.check_model(launcher, body.model)
+    model_agent = _check_model(agents, body.model, body.model_agent)
     approved = approval.Approved.from_issue(body.approved)
-    run_id = runs.dispatch(session, github, task_id, body.workflow_id, approved, body.model)
+    run_id = runs.dispatch(
+        session, github, task_id, body.workflow_id, approved, body.model, model_agent
+    )
     return read_run(session, _get_run(session, run_id))
 
 
@@ -491,18 +508,17 @@ def run_on_track(
     github: GitHubDep,
     runs: RunsDep,
     read_paths: ReadPathsDep,
-    launcher: LauncherDep,
+    agents: AgentsDep,
 ):
     """`▷ Run`: Dispatch the Workflow picked for the Task's Track (Triage while untriaged). It is
     refused, with no fallback, where the Track is `human` or the pick is empty or unusable. A model
-    the Agent doesn't offer is refused with InvalidInput `unknown_model`, and begins nothing.
+    its Agent doesn't offer is refused with InvalidInput `unknown_model`, and begins nothing.
     """
-    if body.model is not None:
-        default_model.check_model(launcher, body.model)
+    model_agent = _check_model(agents, body.model, body.model_agent)
     task = get_task(session, task_id)
     workflow_id = track_workflow.read_for(session, task, read_paths).require()
     approved = approval.Approved.from_issue(body.approved)
-    run_id = runs.dispatch(session, github, task_id, workflow_id, approved, body.model)
+    run_id = runs.dispatch(session, github, task_id, workflow_id, approved, body.model, model_agent)
     return read_run(session, _get_run(session, run_id))
 
 

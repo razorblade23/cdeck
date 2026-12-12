@@ -66,7 +66,13 @@ class AgentCommand:
 class Launcher(Protocol):
     display_name: str  # what messages call the Agent
     max_prompt_bytes: int  # the most a starting prompt may take, encoded in UTF-8
-    models: tuple[ModelChoice, ...]  # what a launch may run with, in the order to offer them
+
+    @property
+    def models(self) -> tuple[ModelChoice, ...]:
+        """What a launch may run with, in the order to offer them. An Agent that lists its models
+        itself may take a while to answer, and gives none if it can't.
+        """
+        ...
 
     # An adapter whose Agent makes its own conversation ids has no `new_conversation_id`; callers
     # then begin a `NewConversation` with no id.
