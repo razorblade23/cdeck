@@ -62,6 +62,7 @@ from cdeck.workflows import (
 from cdeck.workflows import (
     context as local_context,
 )
+from cdeck.workflows.activity import ActivityLines
 from cdeck.workflows.models import (
     ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,
@@ -452,6 +453,7 @@ class Runs:
         self._agent_step_ceiling = agent_step_ceiling
         self._plan_hold_percent = plan_hold_percent
         self._read_paths = read_paths
+        self.activity = ActivityLines(engine, self._activity_has_room, changed)
         # The Notifications a thread's transaction has called for, sent once it has committed.
         self._outgoing = threading.local()
         # The Projects whose turn is held to make a Queued step's Worktree.
@@ -975,8 +977,33 @@ class Runs:
                 changed |= self._look_at(run_id)
             except Exception:
                 logger.exception("Looking at Run %s", run_id)
+        try:
+            self.activity.look()
+        except Exception:
+            logger.exception("Looking for Activity lines to make")
         if changed:
             self._changed()
+
+    def _activity_has_room(self, db: Session) -> bool:
+        """Whether an Activity line may be started now (ADR-0034): a slot of the local cap is
+        free and no Model step on a local Backend waits for one, which it yields to. A Queued
+        local Model step held up by something else (its blocker, a stopping step, a Session) does
+        not stop it. Called with the write lock taken, as admission counts the same slots.
+        """
+        taken = occupancy.running_step_count(db, local=True) + self.activity.in_flight()
+        if taken >= backends.get_local_cap(db):
+            return False
+        for run in db.exec(select(Run).where(Run.state == "queued")):
+            step = self._waiting_step(db, run)
+            if step is None:
+                continue
+            definition = local_steps.carried_out_by(_definition(run, step.key), step)
+            if not local_steps.names_backend(definition):
+                continue
+            held = self._held_up_by(db, run, get_task(db, run.task_id), definition)
+            if held is None or held[0] == "cap":
+                return False  # it would take the slot now, or waits for it
+        return True
 
     def _release_stopped(self) -> bool:
         """Forget the cancelled steps that have stopped, and try to remove the Worktree of each of
@@ -1366,7 +1393,9 @@ class Runs:
         if occupancy.has_stopping_step(db, task.id):  # first: the cap may well have room
             return "stopping", None
         if local:
-            if occupancy.running_step_count(db, local=True) >= backends.get_local_cap(db):
+            # An Activity line being made holds a slot, so a Model step waits for at most one.
+            taken = occupancy.running_step_count(db, local=True) + self.activity.in_flight()
+            if taken >= backends.get_local_cap(db):
                 return "cap", None
         else:
             if (

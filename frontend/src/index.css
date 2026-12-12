@@ -1414,6 +1414,15 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--text);
 }
 
+/* An Activity line: what the running Agent step is doing, above its live log. */
+.run-activity {
+  margin: 0.25rem 0;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
 /* Details, Result and each Attempt: quieter than the Steps they belong to. */
 .run-step-details > summary,
 .run-step-details details > summary {
@@ -2821,6 +2830,16 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   position: absolute;
   left: 0.28rem;
   opacity: 0.6;
+}
+
+/* An Activity line under a running Run's details. */
+.desk-activity {
+  display: block;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-style: italic;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .desk-state {

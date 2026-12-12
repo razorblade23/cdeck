@@ -17,12 +17,14 @@ from cdeck.db import lock_out_other_changes
 
 BACKENDS_KEY = "backends"  # its key among the AppSettings
 LOCAL_CAP_KEY = "local_cap"
+ACTIVITY_BACKEND_KEY = "activity_backend"  # the Backend Activity lines are made on (ADR-0034)
 DEFAULT_CONTEXT_SIZE = 16384
 DEFAULT_LOCAL_CAP = 1
 # What a name may be: as a Step id (the schema's `name`), so that a Workflow file can name it.
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 # Claude is what naming no Backend means, so no Backend may be called so.
-RESERVED_NAMES = frozenset({"claude"})
+# `claude` is Claude's own; the others are settings paths beside `/backends/{name}`.
+RESERVED_NAMES = frozenset({"claude", "local-cap", "activity-lines"})
 
 
 @dataclass(frozen=True)
@@ -67,7 +69,10 @@ def edit_backend(session: Session, name: str, backend: Backend) -> Backend:
         raise _not_found(name)
     if backend.name != name:
         _require_unused(found, backend.name)
-    _save(session, [backend if b.name == name else b for b in found])
+    _save(session, [backend if b.name == name else b for b in found], commit=False)
+    if _activity_setting(session) == name:  # the setting follows the Backend's new name
+        _set(session, ACTIVITY_BACKEND_KEY, backend.name)
+    session.commit()  # the list and the setting change together
     return backend
 
 
@@ -77,7 +82,10 @@ def remove_backend(session: Session, name: str) -> None:
     found = list_backends(session)
     if not any(b.name == name for b in found):
         raise _not_found(name)
-    _save(session, [b for b in found if b.name != name])
+    _save(session, [b for b in found if b.name != name], commit=False)
+    if _activity_setting(session) == name:  # Activity lines are Off once their Backend is gone
+        _set(session, ACTIVITY_BACKEND_KEY, "")
+    session.commit()  # the list and the setting change together
 
 
 def get_local_cap(session: Session) -> int:
@@ -94,6 +102,29 @@ def set_local_cap(session: Session, cap: int) -> None:
     session.commit()
 
 
+def get_activity_backend(session: Session) -> str | None:
+    """The name of the Backend Activity lines are made on (ADR-0034), None while they are Off,
+    which they are by default and once the named Backend is gone.
+    """
+    name = _activity_setting(session)
+    return name if name in backend_names(session) else None
+
+
+def _activity_setting(session: Session) -> str | None:
+    """The name as stored, whether or not that Backend is still there."""
+    setting = session.get(AppSetting, ACTIVITY_BACKEND_KEY)
+    return setting.value or None if setting is not None else None
+
+
+def set_activity_backend(session: Session, name: str | None) -> None:
+    """Make Activity lines on the Backend, or Off with None. Raises NotFound `backend_not_found`."""
+    lock_out_other_changes(session)
+    if name is not None and name not in backend_names(session):
+        raise _not_found(name)
+    _set(session, ACTIVITY_BACKEND_KEY, name or "")
+    session.commit()
+
+
 def _checked(backend: Backend) -> Backend:
     name, address = backend.name.strip(), backend.address.strip()
     model = backend.model.strip()
@@ -101,7 +132,7 @@ def _checked(backend: Backend) -> Backend:
         raise InvalidInput(
             "backend_name_invalid",
             "A Backend's name starts with a letter and has letters, digits, `_` and `-` only,"
-            " and is not `claude`.",
+            " and is not `claude`, `local-cap` or `activity-lines`.",
         )
     if not re.fullmatch(r"https?://[^\s/]+\S*", address):
         raise InvalidInput(
@@ -123,9 +154,10 @@ def _require_unused(found: list[Backend], name: str) -> None:
         raise RuleViolation("backend_exists", f"There is a Backend {name!r} already.")
 
 
-def _save(session: Session, backends: list[Backend]) -> None:
+def _save(session: Session, backends: list[Backend], *, commit: bool = True) -> None:
     _set(session, BACKENDS_KEY, json.dumps([asdict(b) for b in backends]))
-    session.commit()
+    if commit:
+        session.commit()
 
 
 def _set(session: Session, key: str, value: str) -> None:

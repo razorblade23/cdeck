@@ -217,6 +217,10 @@ class Attempt(SQLModel, table=True):
     # None where it did not ask; the Answer is None until there is one.
     questions: str | None = None
     answer: str | None = None
+    # The latest Activity line of a running Agent step (ADR-0034), overwritten each time, and when
+    # it was made (UTC). Shown only while the Attempt runs; there is no history.
+    activity_line: str | None = None
+    activity_at: datetime | None = None
 
     def record_facts(self, facts: dict[str, Any]) -> None:
         """Keep what the outcome reports the Agent used. What it does not report stays None."""

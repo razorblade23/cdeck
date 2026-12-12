@@ -124,3 +124,37 @@ test('the Gate count reads in words', () => {
 test('the header names the Workflow it picked and its Gate count', () => {
   assert.equal(workflowHeader({ workflow_name: 'Small change', gate_count: 2 }), 'Small change · 2 Gates')
 })
+
+const withAttempt = (state: string, over: Record<string, unknown> = {}) => ({
+  ...step('work', 'agent', 'running'),
+  attempts: [
+    {
+      state,
+      activity_line: 'running tests on the marker helper',
+      activity_at: '2026-01-01T10:01:00',
+      ...over,
+    },
+  ],
+})
+
+const activityOf = (s: ReturnType<typeof withAttempt> | ReturnType<typeof step>) =>
+  runTimeline({ steps: [s], outline: [], children: [] }, false, NOW).rows[0].activity
+
+test('the running Agent step shows its Activity line, with its age for the hover', () => {
+  assert.deepEqual(activityOf(withAttempt('running')), {
+    line: 'running tests on the marker helper',
+    age: 'Updated 1 min 5 s ago',
+  })
+})
+
+test('there is no Activity line before the first, with the setting Off, or once the Attempt ended', () => {
+  assert.equal(activityOf(withAttempt('running', { activity_line: null, activity_at: null })), null)
+  assert.equal(activityOf(withAttempt('running', { activity_line: undefined })), null)
+  assert.equal(activityOf(withAttempt('succeeded')), null)
+  assert.equal(activityOf(step('work', 'agent', 'running')), null)
+})
+
+test('no other Step gets an Activity line, nor a Step that is not running', () => {
+  assert.equal(activityOf({ ...withAttempt('running'), type: 'model' }), null)
+  assert.equal(activityOf({ ...withAttempt('running'), state: 'succeeded' }), null)
+})

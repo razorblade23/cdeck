@@ -113,3 +113,9 @@ export const useRemoveBackend = () =>
 
 export const useSetLocalCap = () =>
   useChangedBackends((cap: number) => apiPut<void>('/backends/local-cap', { cap }))
+
+/** Makes Activity lines on a Backend, or with null turns them Off. */
+export const useSetActivityBackend = () =>
+  useChangedBackends((backend: string | null) =>
+    apiPut<void>('/backends/activity-lines', { backend }),
+  )

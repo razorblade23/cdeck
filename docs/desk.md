@@ -20,6 +20,7 @@ With nothing waiting it says **Nothing needs you.**
 
 Each item is a Task whose latest Run is Queued, Running or At a Join. It names its Project and Task, and shows the Run's state, its Track and its current Step. A Queued Run also says what it waits for: a free place, its Session ending, its Worktree, the Plan limits, or the Child Run it builds on. A Queued Run with no Step yet waits for the Child Run it builds on, or else for a free place under the Agent step cap. Pressing it opens the Run's page.
 
+- A Run whose Agent step has an [Activity line](workflows/using.md#activity-lines) shows it under the item.
 - A Run on the `trivial` Track is never listed here. If it fails, asks or reaches a Gate, it is listed under Needs you.
 - A Child Run is never listed on its own. Its Parent Run's item nests it, with its Task, state and current Step, and each opens that Child Run's page. A Child Run that needs you is also listed under Needs you.
 

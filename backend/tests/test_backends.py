@@ -55,7 +55,7 @@ def is_valid(client: TestClient) -> bool:
 
 
 def test_there_are_no_backends_at_first_and_the_local_cap_is_one(client: TestClient) -> None:
-    assert settings(client) == {"backends": [], "local_cap": 1}
+    assert settings(client) == {"backends": [], "local_cap": 1, "activity_backend": None}
 
 
 def test_a_backend_is_added_with_a_context_size_of_16384_unless_given(client: TestClient) -> None:
@@ -124,6 +124,8 @@ def test_renaming_a_backend_to_another_name_in_use_is_refused(client: TestClient
         {"name": "has space"},
         {"name": ""},
         {"name": "claude"},
+        {"name": "local-cap"},
+        {"name": "Activity-Lines"},
         {"address": "localhost:11434"},
         {"address": "ftp://box"},
         {"address": ""},
@@ -237,3 +239,69 @@ def test_the_workflows_page_lists_the_file_with_the_error(
 
     assert overview["usable"] is False
     assert "'local'" in overview["unusable_reason"]
+
+
+# --- the Activity lines setting follows its Backend, in the same commit -----------------------
+
+
+def _commits_of(client: TestClient, change) -> list[dict]:
+    """What the settings are at each commit `change` makes, which is given a Session."""
+    from sqlalchemy import event
+    from sqlmodel import Session
+
+    from cdeck.board import backends
+
+    engine = client.app.state.engine
+    seen: list[dict] = []
+
+    with Session(engine) as session:
+        event.listen(session, "before_commit", lambda s: seen.append(_state(s)))
+        change(session, backends)
+    return seen
+
+
+def _state(session) -> dict:
+    from cdeck.board import backends
+
+    session.flush()
+    return {
+        "names": sorted(b.name for b in backends.list_backends(session)),
+        "setting": backends._activity_setting(session),
+    }
+
+
+def test_removing_the_named_backend_turns_activity_lines_off_in_the_same_commit(
+    client: TestClient,
+) -> None:
+    add(client)
+    assert client.put("/api/backends/activity-lines", json={"backend": "local"}).status_code == 204
+
+    commits = _commits_of(client, lambda s, b: b.remove_backend(s, "local"))
+
+    assert commits == [{"names": [], "setting": None}]  # one commit, with both changes in it
+    assert settings(client)["activity_backend"] is None
+
+
+def test_renaming_the_named_backend_moves_the_setting_in_the_same_commit(
+    client: TestClient,
+) -> None:
+    add(client)
+    assert client.put("/api/backends/activity-lines", json={"backend": "local"}).status_code == 204
+
+    commits = _commits_of(
+        client,
+        lambda s, b: b.edit_backend(s, "local", b.Backend(**{**OLLAMA, "name": "other"})),
+    )
+
+    assert commits == [{"names": ["other"], "setting": "other"}]
+    assert settings(client)["activity_backend"] == "other"
+
+
+def test_removing_another_backend_leaves_the_setting_alone(client: TestClient) -> None:
+    add(client)
+    add(client, name="second")
+    assert client.put("/api/backends/activity-lines", json={"backend": "local"}).status_code == 204
+
+    assert client.delete("/api/backends/second").status_code == 204
+
+    assert settings(client)["activity_backend"] == "local"

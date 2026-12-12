@@ -81,12 +81,14 @@ Unlike the settings above, Backends are set in cdeck's Settings page (Backends),
 
 | Field | Default | What it is |
 | --- | --- | --- |
-| Name | none | What a Model step's `backend:` names. Letters, digits, `_` and `-`, starting with a letter, and not `claude`. |
+| Name | none | What a Model step's `backend:` names. Letters, digits, `_` and `-`, starting with a letter, and not `claude`, `local-cap` or `activity-lines` (any case). |
 | Address | none | The base URL, such as `http://localhost:11434`. It is never written in a Workflow file. |
 | Model | none | The model the server runs, such as `gemma4:e4b`. |
 | Context size | `16384` | The tokens of context the model is given. |
 
 Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). The cap counts only Attempts on local Backends; the Claude Agent step limit and ceiling (`CDECK_AGENT_STEP_LIMIT`, `CDECK_AGENT_STEP_CEILING`) are separate. Attempts on a Backend don't wait for the Plan limits.
+
+**Activity lines** is a setting of the same section: Off, or the name of one of these Backends (Off by default, and Off again if that Backend is removed). Set to a Backend, cdeck asks it, directly and never on Claude, for a one-line summary of what each running Agent step is doing, shown on the [Run page and the Desk](workflows/using.md#activity-lines). It uses that Backend's model and context size, so what the Agent says and does goes to that Backend. A round counts against the local cap above while it runs, and starts only when a place is free and no Model step on a local Backend is Queued, so it never makes one wait for long.
 
 A local Attempt that fails is [followed once by one on Claude](workflows/spec.md#fall-back-to-claude), so a Backend that is down or too slow costs time and never a Run. A Track a local Backend chooses [waits for your Dispatch](workflows/tracks.md) instead of beginning the next Run.
 

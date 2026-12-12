@@ -922,6 +922,11 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
       )}
       {step.failure_message && <p className="run-failure">{step.failure_message}</p>}
       {row.children.length > 0 && <ChildRuns lines={row.children} />}
+      {row.activity && (
+        <p className="run-activity" title={row.activity.age}>
+          {row.activity.line}
+        </p>
+      )}
       {(step.output || step.attempts.length > 0) && (
         <details className="run-step-details" open={row.expanded}>
           <summary>{row.expanded ? 'Running now' : 'Details'}</summary>
