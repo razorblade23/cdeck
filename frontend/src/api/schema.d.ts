@@ -843,6 +843,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Evidence
+         * @description The diff stats of the Task's branch against the default branch, and the Task's Pull
+         *     request if GitHub shows one. Read when asked, never kept; a read that fails is UpstreamFailure.
+         */
+        get: operations["get_evidence_api_runs__run_id__evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/cancel": {
         parameters: {
             query?: never;
@@ -1599,6 +1620,30 @@ export interface components {
             }[];
         };
         /**
+         * EvidenceRead
+         * @description What the Run page shows besides the Run itself: what the Task's branch changes, and its
+         *     Pull request. Empty for a Task with no Worktree branch.
+         */
+        EvidenceRead: {
+            /** Files */
+            files: components["schemas"]["FileChangeRead"][];
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+            /** Pull Request Url */
+            pull_request_url: string | null;
+        };
+        /** FileChangeRead */
+        FileChangeRead: {
+            /** Path */
+            path: string;
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+        };
+        /**
          * GateRead
          * @description The Gate a Run At a Gate waits at: what the pinned dock asks.
          */
@@ -2104,6 +2149,15 @@ export interface components {
             workflow_name: string;
             /** State */
             state: string;
+            /** Base */
+            base: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
         };
         /**
          * RunNeedingYou
@@ -2129,10 +2183,14 @@ export interface components {
             id: number;
             /** Task Id */
             task_id: number;
+            /** Project Id */
+            project_id: number;
             /** Workflow Id */
             workflow_id: string;
             /** Workflow Name */
             workflow_name: string;
+            /** Gate Count */
+            gate_count: number;
             /** State */
             state: string;
             /** Task Title */
@@ -4365,6 +4423,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_evidence_api_runs__run_id__evidence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceRead"];
                 };
             };
             /** @description Validation Error */

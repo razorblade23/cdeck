@@ -1,6 +1,6 @@
 // The `.ts` extension lets node's test runner load this file.
 import { apiGet, apiPost } from '../api/client.ts'
-import type { ApprovedIssue, AskingReply, Run } from './api'
+import type { ApprovedIssue, AskingReply, Evidence, Run } from './api'
 import type { RaisedLimits } from './runView'
 
 // The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds.
@@ -48,6 +48,8 @@ export const steerRun = (runId: number, vars: { attemptId: number; text: string 
 
 export const getIssueChange = (runId: number) =>
   apiGet<{ changed: boolean | null }>(`/runs/${runId}/issue-change`)
+
+export const getEvidence = (runId: number) => apiGet<Evidence>(`/runs/${runId}/evidence`)
 
 export const getRunIssue = (runId: number) => apiGet<ApprovedIssue>(`/runs/${runId}/issue`)
 

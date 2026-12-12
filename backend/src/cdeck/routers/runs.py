@@ -1,3 +1,4 @@
+import contextlib
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -11,6 +12,8 @@ from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
+from cdeck.git import GitError, deleted_by_hand
+from cdeck.github import GitHubError
 from cdeck.routers.deps import (
     AgentsDep,
     ChangedDep,
@@ -25,6 +28,7 @@ from cdeck.routers.deps import (
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import approval, files, records
+from cdeck.workflows.files import walk
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
     answer_effects,
@@ -214,6 +218,11 @@ class RunLinkRead(BaseModel):
     task_title: str
     workflow_name: str
     state: str
+    # What a Child Run's line on the Run page shows: the commit its branch started from, once
+    # its Worktree is made (None otherwise), and when it began and ended.
+    base: str | None
+    created_at: datetime
+    finished_at: datetime | None
 
 
 class ApprovalRead(BaseModel):
@@ -280,8 +289,12 @@ class IssueChangeRead(BaseModel):
 class RunRead(BaseModel):
     id: int
     task_id: int
+    # The Task's Project, which the header links to for its Track picks.
+    project_id: int
     workflow_id: str
     workflow_name: str
+    # How many Gates the Workflow, as the Run began with it, has.
+    gate_count: int
     state: str
     task_title: str
     issue_number: int | None
@@ -408,6 +421,8 @@ def read_run(db: Session, run: Run) -> RunRead:
     carried = db.get(Run, run.carried_from_run_id) if run.carried_from_run_id is not None else None
     return RunRead(
         **run.model_dump(),
+        project_id=db.get(Task, run.task_id).project_id,
+        gate_count=sum(1 for step in walk(run.workflow["steps"]) if step["type"] == "gate"),
         follow_on=_link(follow_on) if follow_on else None,
         carried_from=_link(carried) if carried else None,
         parent=_link(parent) if parent else None,
@@ -434,6 +449,9 @@ def _link(run: Run) -> RunLinkRead:
         task_title=run.task_title,
         workflow_name=run.workflow_name,
         state=run.state,
+        base=run.base,
+        created_at=run.created_at,
+        finished_at=run.finished_at,
     )
 
 
@@ -497,6 +515,55 @@ def list_runs(task_id: int, session: SessionDep):
 @router.get("/runs/{run_id}", response_model=RunRead)
 def get_run(run_id: int, session: SessionDep):
     return read_run(session, _get_run(session, run_id))
+
+
+class FileChangeRead(BaseModel):
+    path: str
+    added: int
+    removed: int
+
+
+class EvidenceRead(BaseModel):
+    """What the Run page shows besides the Run itself: what the Task's branch changes, and its
+    Pull request. Empty for a Task with no Worktree branch.
+    """
+
+    files: list[FileChangeRead]
+    added: int
+    removed: int
+    pull_request_url: str | None
+
+
+@router.get("/runs/{run_id}/evidence", response_model=EvidenceRead)
+def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDep):
+    """The diff stats of the Task's branch against the default branch, and the Task's Pull
+    request if GitHub shows one. Read when asked, never kept; a read that fails is UpstreamFailure.
+    """
+    run = _get_run(session, run_id)
+    task = get_task(session, run.task_id)
+    repo = get_project(session, task.project_id).github_repo
+    branch, worktree, cached = task.worktree_branch, task.worktree_path, task.pull_request_url
+    session.commit()  # no transaction stays open while git or GitHub is asked
+    if branch is None or worktree is None:
+        return EvidenceRead(files=[], added=0, removed=0, pull_request_url=None)
+    files = []
+    if not deleted_by_hand(worktree):
+        try:
+            files = git.diff_stat(worktree, branch)
+        except GitError as error:
+            raise UpstreamFailure(
+                "git_unavailable", f"Could not read what the branch {branch} changes: {error}"
+            ) from error
+    url = cached
+    if repo is not None:
+        with contextlib.suppress(GitHubError):  # the link last known stands
+            url = github.open_pull_request(repo, branch)
+    return EvidenceRead(
+        files=[FileChangeRead(path=f.path, added=f.added, removed=f.removed) for f in files],
+        added=sum(f.added for f in files),
+        removed=sum(f.removed for f in files),
+        pull_request_url=url,
+    )
 
 
 @router.post("/runs/{run_id}/cancel", response_model=RunRead)
