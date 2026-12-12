@@ -32,7 +32,7 @@ export function SyncNow({ projectId }: { projectId: number }) {
         {sync.isPending ? 'Syncing…' : 'Sync now'}
       </button>
       {status && (
-        <small className="muted" style={{ marginLeft: 8 }}>
+        <small className="muted">
           {status.last_synced_at ? (
             <>
               Last synced{' '}
@@ -46,7 +46,7 @@ export function SyncNow({ projectId }: { projectId: number }) {
         </small>
       )}
       {error && (
-        <p role="alert" style={{ overflowWrap: 'anywhere' }}>
+        <p role="alert">
           Sync failed: {error}
         </p>
       )}

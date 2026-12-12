@@ -247,14 +247,18 @@ export default function App() {
         ) : (
           current && (
             <>
-              <h1 style={{ overflowWrap: 'anywhere' }}>
-                {current.name}{' '}
-                <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
-              </h1>
-              <ArchiveButton key={`archive-${current.id}`} project={current} />
-              {current.github_repo && (
-                <SyncNow key={`sync-${current.id}`} projectId={current.id} />
-              )}
+              <div className="board-head">
+                <h1>
+                  {current.name}{' '}
+                  <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
+                </h1>
+                <div className="board-actions">
+                  {current.github_repo && (
+                    <SyncNow key={`sync-${current.id}`} projectId={current.id} />
+                  )}
+                  <ArchiveButton key={`archive-${current.id}`} project={current} />
+                </div>
+              </div>
               <Board
                 key={current.id}
                 projectId={current.id}
