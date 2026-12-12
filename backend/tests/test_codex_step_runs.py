@@ -319,3 +319,53 @@ def test_a_skill_named_with_its_plugin_must_match_in_full(
 
     assert run["steps"][0]["failure_reason"] == "unknown_skill"
     assert stand_in_codex.calls(codex) == []
+
+
+class WatchingLister:
+    """Lists what the real lister does, noting whether the database could be written to meanwhile
+    and what `stop` it was given.
+    """
+
+    def __init__(self, engine, inner) -> None:  # noqa: ANN001
+        self._engine, self._inner = engine, inner
+        self.writable: list[bool] = []
+        self.stops: list[object] = []
+
+    def list_skills(self, working_dir, stop=None):  # noqa: ANN001, ANN201
+        from sqlmodel import Session
+
+        from cdeck.db import lock_out_other_changes
+
+        self.stops.append(stop)
+        with Session(self._engine) as other:
+            other.connection().exec_driver_sql("PRAGMA busy_timeout = 100")
+            try:
+                lock_out_other_changes(other)
+                self.writable.append(True)
+            except Exception:  # noqa: BLE001
+                self.writable.append(False)
+            other.rollback()
+        return self._inner.list_skills(working_dir, stop)
+
+
+def test_skills_are_listed_with_no_lock_held_and_the_apps_stop_event(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    stand_in_codex.script(
+        codex,
+        skills=["tdd"],
+        lines=[
+            stand_in_codex.thread_started(THREAD),
+            stand_in_codex.agent_message('{"ok": true}'),
+            stand_in_codex.turn_completed(),
+        ],
+    )
+    runs = client.app.state.runs
+    watching = WatchingLister(client.app.state.engine, runs._skill_listers["codex"])
+    runs._skill_listers["codex"] = watching
+
+    run = run_flow(client, tmp_path, workflows)
+
+    assert run["state"] == "completed"
+    assert watching.writable == [True]
+    assert watching.stops == [client.app.state.stopping]
