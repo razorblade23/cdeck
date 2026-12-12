@@ -20,13 +20,13 @@ Each Column's heading carries the number of its Tasks, none at zero; **Now**'s c
 
 A Card keeps to its title and one row of controls under it, each shown as an icon that names itself in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:
 
-- the [Session state](sessions.md#session-state), then **Open terminal** and **Stop**, while a Session is live;
+- the [Session state](sessions.md#session-state), then **Open terminal** and **Stop**, while a Session is live; in the [phone layout](phone.md#phone-layout) the state is a line of its own above the icons, so that they keep to one row;
 - otherwise **Start**, or **Resume** and **Start fresh**, with a chevron that shows the Agent and model pickers under the row, marked with a dot while a choice other than the default stands;
 - **▷ Run** and **Run another Workflow…** ([Workflows](workflows/using.md));
 - the Track, as a chip that opens **Set Track…**, in amber while it waits for your Dispatch, its tooltip saying where it came from;
 - **Pull request**, and in the [phone layout](phone.md#move) **Move**.
 
-What a control opens, such as the pickers, the Columns of **Move**, the Track form or the list of Workflows, opens under the whole row. The Task panel and the Focus view keep their controls in words.
+What a control opens, such as the pickers, the Track form or the list of Workflows, opens under the whole row. **Move** is the exception: its Columns open in a small menu over the Cards below, so the Card keeps its height. The Task panel and the Focus view keep their controls in words.
 
 ## Live updates
 

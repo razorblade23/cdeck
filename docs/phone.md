@@ -35,7 +35,7 @@ Cards and what is on them work as on a wider window, with bigger controls to tap
 
 ## Move
 
-In the [phone layout](#phone-layout), each Card and the [Task panel](#task-panel-and-dialogs) have a **Move** button, which changes a Task's Column. Tap it, then **Now**, **Next**, **Later** or **Done**; the Task's own Column can't be picked, and tapping **Move** again leaves the Task where it is.
+In the [phone layout](#phone-layout), each Card and the [Task panel](#task-panel-and-dialogs) have a **Move** button, which changes a Task's Column. Tap it, then **Now**, **Next**, **Later** or **Done**; the Task's own Column is ticked and can't be picked. On a Card the Columns open in a menu over the Cards below; tapping **Move** again, tapping anywhere else or pressing Escape closes it and leaves the Task where it is.
 
 - The Task goes to the bottom of the Column. In **Done** it goes to the top instead, as Done always lists the newest finished first.
 - Moving into a full **Now** asks for a **Swap**, so that the WIP limit holds: pick the Task that leaves and where it goes, or **Cancel**.
