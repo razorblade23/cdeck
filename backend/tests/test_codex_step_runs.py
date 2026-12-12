@@ -369,3 +369,55 @@ def test_skills_are_listed_with_no_lock_held_and_the_apps_stop_event(
     assert run["state"] == "completed"
     assert watching.writable == [True]
     assert watching.stops == [client.app.state.stopping]
+
+
+def codex_models_given(codex: Path) -> list[str | None]:
+    models = []
+    for call in stand_in_codex.calls(codex):
+        argv = call["argv"]
+        models.append(argv[argv.index("-m") + 1] if "-m" in argv else None)
+    return models
+
+
+def succeeding(codex: Path) -> None:
+    stand_in_codex.script(
+        codex,
+        skills=["tdd"],
+        lines=[
+            stand_in_codex.thread_started(THREAD),
+            stand_in_codex.agent_message('{"ok": true}'),
+            stand_in_codex.turn_completed(),
+        ],
+    )
+
+
+def test_a_codex_step_is_given_neither_the_dispatch_pick_nor_the_default_model(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    succeeding(codex)
+    client.put("/api/default-model", json={"model": "opus"})
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", FLOW)
+    task = make_task(client, project["id"], "Look")
+
+    run = finished(client, dispatched(client, task["id"], "look", model="sonnet")["id"])
+
+    assert run["state"] == "completed"
+    assert codex_models_given(codex) == [None]
+
+
+def test_a_codex_step_is_given_its_own_model_as_it_is_named(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    succeeding(codex)
+    client.put("/api/default-model", json={"model": "opus"})
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(
+        workflows, "look", FLOW.replace("    skill: tdd\n", "    skill: tdd\n    model: gpt-6\n")
+    )
+    task = make_task(client, project["id"], "Look")
+
+    run = finished(client, dispatched(client, task["id"], "look")["id"])
+
+    assert run["state"] == "completed"
+    assert codex_models_given(codex) == ["gpt-6"]

@@ -1846,7 +1846,7 @@ class Runs:
                 **step.get("limits", {}),
             },
             # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
-            "model": backend.model if backend else self._model(db, run, step),
+            "model": backend.model if backend else self._model(db, run, step, adapter),
             "backend": asdict(backend) if backend else None,
             "no_tools": step["type"] == "model",
         }
@@ -1895,10 +1895,13 @@ class Runs:
         return found
 
     @staticmethod
-    def _model(db: Session, run: Run, step: dict[str, Any]) -> str | None:
-        """The model an Agent step runs with: the one chosen for the Run at Dispatch, else the
-        step's own `model:`, else the Default model, else None, which leaves it to the Agent.
+    def _model(db: Session, run: Run, step: dict[str, Any], adapter: StepAdapter) -> str | None:
+        """The model an Agent step runs with. For an Agent that offers models: the one chosen for
+        the Run at Dispatch, else the step's own `model:`, else the Default model. For another,
+        only the step's own `model:`. Else None, which leaves it to the Agent.
         """
+        if not adapter.offers_models:
+            return step.get("model")
         chosen = run.model if run.model is not None else step.get("model")
         return default_model.resolve(db, chosen)
 

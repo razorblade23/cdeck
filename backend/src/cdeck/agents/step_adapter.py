@@ -38,6 +38,10 @@ class StepAdapter(Protocol):
     # Agent that takes an unknown skill's name for text and spends on it, and does not say so
     # (Codex). One that says so in its own output (Claude Code) is left to.
     checks_skill_before_launch: bool
+    # Whether the Agent offers models of its own to choose from, as the choice made at Dispatch
+    # and the Default model are among (Claude Code). A step of one that does not runs only with
+    # the `model:` it names, passed to the Agent as that Agent calls it.
+    offers_models: bool
 
     @property
     def module_path(self) -> str:

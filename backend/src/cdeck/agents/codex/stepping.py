@@ -66,6 +66,9 @@ class CodexStepAdapter:
 
     # Codex makes its own id and can't be given one: it comes in the stream, after launch.
     gives_conversation_id = False
+    # Its models are not Claude's: only a step's own `model:` is given to it, never the choice
+    # made at Dispatch or the Default model.
+    offers_models = False
     # Codex treats an unknown `$name` as text, so the skill is checked against its list first.
     checks_skill_before_launch = True
 
