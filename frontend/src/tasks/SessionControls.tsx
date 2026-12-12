@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useAgentName, useAgents } from '../agents/api'
-import { agentOf, installedAgents } from '../agents/agents'
+import { agentOf, conversationLabel, installedAgents } from '../agents/agents'
 import { useModels } from './api'
 import { TerminalLink } from '../terminal/TerminalLink'
 import {
@@ -119,6 +119,7 @@ function OpenOffer({
       {offer === 'resume' ? (
         <>
           {button(true, 'Resume', 'Resuming…', 'primary')}
+          <small data-testid="conversation-agent">{conversationLabel(agents, task.agent)}</small>
           {button(false, 'Start fresh', 'Starting…')}
         </>
       ) : (

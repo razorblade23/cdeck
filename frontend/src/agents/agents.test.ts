@@ -4,6 +4,7 @@ import {
   agentName,
   agentNames,
   agentOf,
+  conversationLabel,
   defaultAgent,
   installedAgents,
   UNKNOWN_AGENT_NAME,
@@ -49,4 +50,9 @@ test('several Sessions share a name if their Agents do', () => {
   const agents = { default: 'claude-code', agents: [claude, codex] }
   assert.equal(agentNames(agents, ['codex', 'codex']), 'Codex')
   assert.equal(agentNames(agents, ['codex', 'claude-code']), 'the Agents')
+})
+
+test('a conversation is labelled with its own Agent, whatever the default is', () => {
+  const agents = { default: 'claude-code', agents: [claude, codex] }
+  assert.equal(conversationLabel(agents, 'codex'), 'Codex conversation')
 })
