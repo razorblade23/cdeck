@@ -628,7 +628,7 @@ test('carrying on without answering names the round and sends no text', () => {
 
 test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {
   assert.equal(isUnfinished('asking'), true)
-  assert.equal(canResumeAttempt('asking'), false)
+  assert.equal(canResumeAttempt('asking', { conversation_id: 'abc' }), false)
   assert.equal(runStateLabel('asking'), 'Asking')
 })
 
@@ -682,16 +682,31 @@ test('the review notice is shown once a Run reached a step that changes files', 
 })
 
 test('an Attempt can be Resumed only once its Run has ended', () => {
-  for (const state of ['queued', 'running', 'at_gate']) assert.equal(canResumeAttempt(state), false)
+  const attempt = { backend: null, conversation_id: 'abc' }
+  for (const state of ['queued', 'running', 'at_gate']) {
+    assert.equal(canResumeAttempt(state, attempt), false)
+  }
   for (const state of ['completed', 'failed', 'cancelled']) {
-    assert.equal(canResumeAttempt(state), true)
+    assert.equal(canResumeAttempt(state, attempt), true)
   }
 })
 
 test('the confirmation names the Task and the Attempt', () => {
-  const text = resumeConfirmation('Fix it', 2)
+  const text = resumeConfirmation('Fix it', 2, 'Codex')
   assert.match(text, /Attempt 2/)
   assert.match(text, /"Fix it"/)
+})
+
+test('the confirmation names the Agent that opens, not Claude Code by default', () => {
+  assert.match(resumeConfirmation('Fix it', 1, 'Codex'), /Codex opens in its directory/)
+  assert.doesNotMatch(resumeConfirmation('Fix it', 1, 'Codex'), /Claude Code/)
+})
+
+test('an Attempt with no conversation id offers no Resume', () => {
+  assert.equal(canResumeAttempt('completed', { backend: null, conversation_id: null }), false)
+  assert.equal(canResumeAttempt('completed', { backend: 'ollama', conversation_id: 'x' }), false)
+  assert.equal(canResumeAttempt('running', { backend: null, conversation_id: 'x' }), false)
+  assert.equal(canResumeAttempt('completed', { backend: null, conversation_id: 'x' }), true)
 })
 
 test('a Queued Run on the Card says what it waits for', () => {

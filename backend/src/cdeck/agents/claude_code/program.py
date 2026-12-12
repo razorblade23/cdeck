@@ -26,15 +26,23 @@ def find_claude(command: str) -> str:
 
 
 def run_claude(
-    command: list[str], material: str, directory: str, timeout_seconds: float, stop: Event
+    command: list[str],
+    material: str,
+    directory: str,
+    timeout_seconds: float,
+    stop: Event,
+    *,
+    agent: str = "Claude Code",
+    stop_signal: signal.Signals = signal.SIGTERM,
 ) -> subprocess.CompletedProcess[str]:
     """Run the command, a call to `claude` apart from the Sessions, in the directory, giving it
     the material, and wait for it to end. Whatever it started is ended with it if it takes too
-    long or `stop` is set.
+    long or `stop` is set, first by `stop_signal`. Another Agent's call is run the same way, with
+    `agent` its name.
 
     Raises SessionHostError in those two cases, and OSError if it can't be run.
     """
-    unfinished = CondensingUnfinished("The call to Claude Code was told to stop.")
+    unfinished = CondensingUnfinished(f"The call to {agent} was told to stop.")
     if stop.is_set():
         raise unfinished
     process = subprocess.Popen(
@@ -61,12 +69,12 @@ def run_claude(
             except subprocess.TimeoutExpired:
                 given = None
             if stop.is_set():
-                _signal_group(process, signal.SIGTERM)
+                _signal_group(process, stop_signal)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     process.wait(STOP_SECONDS)
                 raise unfinished
             if time.monotonic() >= deadline:
-                raise SessionHostError(f"Claude Code did not answer within {timeout_seconds} s.")
+                raise SessionHostError(f"{agent} did not answer within {timeout_seconds} s.")
     finally:
         if process.returncode is None or stop.is_set():
             _signal_group(process, signal.SIGKILL)

@@ -853,13 +853,23 @@ export function reviewNotice(run: { reached_file_changing_step: boolean }): stri
     : null
 }
 
-/** Whether an Attempt's conversation can be Resumed in a Session: only once its Run has ended. */
-export const canResumeAttempt = (runState: string) => !isUnfinished(runState)
+/**
+ * Whether an Attempt's conversation can be Resumed in a Session: only once its Run has ended, for
+ * an Attempt that has a conversation id and did not run on a local Backend.
+ */
+export const canResumeAttempt = (
+  runState: string,
+  attempt: { backend?: string | null; conversation_id?: string | null },
+) => !isUnfinished(runState) && !attempt.backend && !!attempt.conversation_id
 
 /** The question asked before an Attempt's conversation is Resumed in a Session. */
-export function resumeConfirmation(taskTitle: string, attemptNumber: number): string {
+export function resumeConfirmation(
+  taskTitle: string,
+  attemptNumber: number,
+  agentName: string,
+): string {
   return (
     `Resume the conversation of Attempt ${attemptNumber} in a Session? "${taskTitle}" moves into ` +
-    `Now and Claude Code opens in its directory. What you do there is yours, not the Workflow's.`
+    `Now and ${agentName} opens in its directory. What you do there is yours, not the Workflow's.`
   )
 }

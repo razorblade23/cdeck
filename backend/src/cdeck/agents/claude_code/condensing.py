@@ -94,7 +94,7 @@ def condense(
         raise SessionHostError(
             f"Claude Code exited with status {result.returncode}: {why or 'it printed nothing'}"
         )
-    note = _short_note(result.stdout)
+    note = short_note(result.stdout)
     if not note:
         raise SessionHostError("Claude Code answered with nothing.")
     return note
@@ -107,7 +107,7 @@ def _material(exchange: Exchange) -> str:
     return f"<prompt>\n{prompt}\n</prompt>\n<reply>\n{reply}\n</reply>\n"
 
 
-def _short_note(answer: str) -> str:
+def short_note(answer: str) -> str:
     """The answer held to two short lines: its first two that say anything, each cut if long;
     empty if none does.
     """

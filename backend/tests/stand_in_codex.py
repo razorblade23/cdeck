@@ -1,5 +1,8 @@
 """A stand-in for `codex exec` for the tests of Codex Agent steps, which never call the real one.
 
+Run as `codex app-server` it answers the listing of skills with the `skills` of the scenario (by
+default just `tdd`), noting it in `listings.jsonl`, not `calls.jsonl`.
+
 `install(directory)` puts an executable `codex` in the directory, which a test puts on PATH. The
 stand-in notes how it was called in `calls.jsonl` beside it (with the prompt it read on standard
 input), then does what `scenario.json` beside it says: write the `rollouts` (conversation files,
@@ -21,6 +24,20 @@ PROGRAM = """#!{python}
 import json, os, signal, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[1:]
+if argv[:1] == ["app-server"]:  # the listing of skills, which is no call of a step
+    scenario = json.load(open(os.path.join(here, "scenario.json")))
+    with open(os.path.join(here, "listings.jsonl"), "a") as f:
+        f.write(json.dumps({{"argv": argv, "cwd": os.getcwd()}}) + "\\n")
+    names = scenario.get("skills", ["tdd"])
+    skills = [{{"name": n, "description": "", "enabled": True}} for n in names]
+    for line in sys.stdin:
+        message = json.loads(line)
+        if message.get("method") == "initialize":
+            print(json.dumps({{"id": message["id"], "result": {{}}}}), flush=True)
+        elif message.get("method") == "skills/list":
+            result = {{"data": [{{"cwd": os.getcwd(), "errors": [], "skills": skills}}]}}
+            print(json.dumps({{"id": message["id"], "result": result}}), flush=True)
+    sys.exit(0)
 stdin = sys.stdin.read()
 with open(os.path.join(here, "calls.jsonl"), "a") as f:
     f.write(json.dumps({{"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
@@ -74,6 +91,12 @@ def script(directory: Path, **scenario: Any) -> None:
 
 def calls(directory: Path) -> list[dict[str, Any]]:
     path = directory / "calls.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def listings(directory: Path) -> list[dict[str, Any]]:
+    """The listings of skills the stand-in was asked for."""
+    path = directory / "listings.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 

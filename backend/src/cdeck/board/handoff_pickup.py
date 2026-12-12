@@ -5,7 +5,7 @@ replaces the excerpt, which takes a while, so a thread of its own does that.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from threading import Event, Thread
 from time import monotonic
 
@@ -25,24 +25,28 @@ EXCERPT_LENGTH = 200  # characters
 CALLS_STOP_SECONDS = 3.0
 
 
+# What condenses an Agent's exchanges: its condenser, and the model that asks.
+Condensing = tuple[Condenser, str]
+
+
 def run_pickup(
     engine: Engine,
     host: SessionHost,
-    condenser: Condenser,
+    condensing: Mapping[str, Condensing],
     changed: Callable[[], object],
     interval_seconds: float,
-    model: str | None,
     stop: Event,
 ) -> None:
     """Pick up the exchanges of ended Sessions now and again `interval_seconds` after each time,
-    until `stop` is set. They are condensed with the model of this name, or not at all if it is
-    None. `changed` is called after each Handoff note saved.
+    until `stop` is set. Each is condensed by the condenser of the Agent of its Task, with that
+    Agent's model, as `condensing` has them by the Agent's key; one whose Agent has none is not
+    condensed. `changed` is called after each Handoff note saved.
 
     Setting `stop` also cuts short the calls condensing exchanges, which this waits a moment
     for. An exchange whose call is cut short, or fails once `stop` is set, is left to be picked
     up at the next start.
     """
-    pickup = _Pickup(engine, host, condenser, changed, model, stop)
+    pickup = _Pickup(engine, host, condensing, changed, stop)
     while True:
         pickup.pick_up()
         if stop.wait(interval_seconds):
@@ -57,16 +61,14 @@ class _Pickup:
         self,
         engine: Engine,
         host: SessionHost,
-        condenser: Condenser,
+        condensing: Mapping[str, Condensing],
         changed: Callable[[], object],
-        model: str | None,
         stop: Event,
     ) -> None:
         self._engine = engine
         self._host = host
-        self._condenser = condenser
+        self._condensing = condensing
         self._changed = changed
-        self._model = model
         self._stop = stop
         # The ids of the exchanges ever given to a thread to condense, none of which is to be
         # condensed again, of those whose thread is not done with them, and of those whose call
@@ -110,12 +112,13 @@ class _Pickup:
                 self._changed()
             # Asked even if no excerpt was saved, as one saved before a restart is still to be
             # replaced.
-            if self._model is not None and _may_be_written(self._engine, exchange):
+            agent = _agent_to_condense(self._engine, exchange)
+            if agent in self._condensing:
                 self._taken.add(exchange.id)
                 self._in_progress.add(exchange.id)
                 thread = Thread(
                     target=self._condense,
-                    args=(exchange, self._model),
+                    args=(exchange, *self._condensing[agent]),
                     name="handoff-note",
                     daemon=True,  # a call that will not end must not keep the process alive
                 )
@@ -125,13 +128,13 @@ class _Pickup:
                 return
         self._host.discard_exchange(exchange)
 
-    def _condense(self, exchange: Exchange, model: str) -> None:
+    def _condense(self, exchange: Exchange, condenser: Condenser, model: str) -> None:
         """Replace the excerpt with the written note, if the call for it succeeds, and discard
         the exchange. One whose call is cut short is left as it is. Never raises.
         """
         try:
             try:
-                note = self._condenser.condense(exchange, model, self._stop)
+                note = condenser.condense(exchange, model, self._stop)
             except CondensingUnfinished:
                 self._unfinished.add(exchange.id)
                 return
@@ -178,12 +181,13 @@ def _task_to_note(db: Session, exchange: Exchange, *, is_excerpt: bool) -> Task 
     return task if own_turn and not is_excerpt else None
 
 
-def _may_be_written(engine: Engine, exchange: Exchange) -> bool:
-    """Whether a written note of the exchange could be saved as things are. If not, it never can
-    be, so there is nothing to condense.
+def _agent_to_condense(engine: Engine, exchange: Exchange) -> str | None:
+    """The key of the Agent that condenses the exchange, the Task's own, if a written note of it
+    could be saved as things are. If not, it never can be, so there is nothing to condense.
     """
     with Session(engine) as db:
-        return _task_to_note(db, exchange, is_excerpt=False) is not None
+        task = _task_to_note(db, exchange, is_excerpt=False)
+        return None if task is None else task.agent
 
 
 def _save_note(engine: Engine, exchange: Exchange, text: str, *, is_excerpt: bool) -> bool:

@@ -34,6 +34,10 @@ class StepAdapter(Protocol):
     # `conversation` event with its `id`, once it has begun; the id made is then only the
     # Attempt's, and a step that dies before the Agent gives one has no conversation to Resume.
     gives_conversation_id: bool
+    # Whether the step's skill is checked against the Agent's skill list before launch, for an
+    # Agent that takes an unknown skill's name for text and spends on it, and does not say so
+    # (Codex). One that says so in its own output (Claude Code) is left to.
+    checks_skill_before_launch: bool
 
     @property
     def module_path(self) -> str:

@@ -16,8 +16,9 @@ from fake_condenser import FakeCondenser
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
+from sqlmodel import Session
 from test_conversation_tracking import watching_app
-from test_events import QUIET_SECONDS, api, event_stream
+from test_events import QUIET_SECONDS, api, event_stream, make_settings
 from test_handoff_notes import noted, read_note
 from test_handoff_pickup import (
     client,  # noqa: F401 (a fixture)
@@ -34,7 +35,10 @@ from test_projects import make_project
 from test_sync_timer import wait_until
 from test_tasks import make_task
 
+from cdeck.agents.registry import CLAUDE_CODE, CODEX, claude_code_agent, codex_agent
+from cdeck.board.models import Task
 from cdeck.config import Settings
+from cdeck.main import create_app
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
 from cdeck.session_host import Exchange
 
@@ -143,6 +147,117 @@ def test_exchanges_are_condensed_by_haiku_unless_set_otherwise(monkeypatch) -> N
     settings = Settings(_env_file=None)
 
     assert (settings.handoff_summary, settings.handoff_model) == (True, "haiku")
+
+
+def test_codex_exchanges_are_condensed_by_gpt_6_luna_unless_set_otherwise(monkeypatch) -> None:
+    monkeypatch.delenv("CDECK_CODEX_HANDOFF_MODEL", raising=False)
+    assert Settings(_env_file=None).codex_handoff_model == "gpt-6-luna"
+
+    monkeypatch.setenv("CDECK_CODEX_HANDOFF_MODEL", "gpt-6-mini")
+    assert Settings(_env_file=None).codex_handoff_model == "gpt-6-mini"
+
+
+def codex_app(
+    tmp_path: Path,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    condensers: dict[str, FakeCondenser],
+    **changes: object,
+) -> TestClient:
+    """The app with both Agents, each with the condenser of this key."""
+    settings = make_settings(tmp_path, allowed_hosts="testserver", **changes)
+    agents = {
+        CLAUDE_CODE: claude_code_agent(settings, installed=True, condenser=condensers[CLAUDE_CODE]),
+        CODEX: codex_agent(settings, installed=True, condenser=condensers[CODEX]),
+    }
+    return TestClient(create_app(settings, github=github, session_host=session_host, agents=agents))
+
+
+def codex_task(client: TestClient, tmp_path: Path) -> dict:
+    task = new_task(client, tmp_path)
+    with Session(client.app.state.engine) as db:
+        db.get(Task, task["id"]).agent = CODEX
+        db.commit()
+    return task
+
+
+def test_a_codex_sessions_note_is_condensed_by_the_codex_condenser_and_its_model(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> None:
+    condensers = {CLAUDE_CODE: FakeCondenser(), CODEX: FakeCondenser()}
+    condensers[CODEX].condensing = lambda exchange: WRITTEN
+    with codex_app(tmp_path, github, session_host, condensers) as client:
+        task = codex_task(client, tmp_path)
+
+        ended_with(session_host, task["id"], "a long reply")
+
+        note = read_note(client, task["id"])
+        assert (note["text"], note["is_excerpt"]) == (WRITTEN, False)
+    assert condensers[CLAUDE_CODE].condense_calls == []
+    [(exchange, model)] = condensers[CODEX].condense_calls
+    assert (exchange.reply, model) == ("a long reply", "gpt-6-luna")
+
+
+def test_a_claude_code_sessions_note_is_still_condensed_by_claude_code(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> None:
+    condensers = {CLAUDE_CODE: FakeCondenser(), CODEX: FakeCondenser()}
+    with codex_app(
+        tmp_path,
+        github,
+        session_host,
+        condensers,
+        handoff_model="sonnet",
+        codex_handoff_model="gpt-6-mini",
+    ) as client:
+        ended_with(session_host, new_task(client, tmp_path)["id"], "half way")
+
+    assert [model for _, model in condensers[CLAUDE_CODE].condense_calls] == ["sonnet"]
+    assert condensers[CODEX].condense_calls == []
+
+
+def test_the_codex_model_is_the_one_set(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> None:
+    condensers = {CLAUDE_CODE: FakeCondenser(), CODEX: FakeCondenser()}
+    with codex_app(
+        tmp_path, github, session_host, condensers, codex_handoff_model="gpt-6-mini"
+    ) as client:
+        ended_with(session_host, codex_task(client, tmp_path)["id"], "half way")
+
+    assert [model for _, model in condensers[CODEX].condense_calls] == ["gpt-6-mini"]
+
+
+def test_with_the_call_off_a_codex_session_keeps_its_excerpt(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> None:
+    condensers = {CLAUDE_CODE: FakeCondenser(), CODEX: FakeCondenser()}
+    with codex_app(tmp_path, github, session_host, condensers, handoff_summary=False) as client:
+        task = codex_task(client, tmp_path)
+
+        ended_with(session_host, task["id"], "half way")
+
+        note = read_note(client, task["id"])
+        assert (note["text"], note["is_excerpt"]) == ("half way", True)
+    assert condensers[CODEX].condense_calls == []
+
+
+def test_an_agent_with_no_condenser_leaves_the_excerpt(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
+) -> None:
+    settings = make_settings(tmp_path, allowed_hosts="testserver")
+    agents = {
+        CLAUDE_CODE: claude_code_agent(settings, installed=True, condenser=FakeCondenser()),
+        CODEX: codex_agent(settings, installed=True, condenser=None),
+    }
+    app = create_app(settings, github=github, session_host=session_host, agents=agents)
+    with TestClient(app) as client:
+        task = codex_task(client, tmp_path)
+
+        ended_with(session_host, task["id"], "half way")
+
+        note = read_note(client, task["id"])
+        assert (note["text"], note["is_excerpt"]) == ("half way", True)
 
 
 def test_the_settings_are_read_from_the_environment(monkeypatch) -> None:

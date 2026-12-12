@@ -13,6 +13,15 @@ class Skill:
     description: str
 
 
+def skill_is_known(skill: str, names: list[str]) -> bool:
+    """Whether the skill is one of the names: in full, or, if it names no plugin, as the part of
+    a `plugin:skill` name after its plugin.
+    """
+    return any(
+        name == skill or (":" not in skill and name.split(":")[-1] == skill) for name in names
+    )
+
+
 class SkillLister(Protocol):
     def list_skills(self, working_dir: str | None, stop: Event | None = None) -> list[Skill]:
         """The skills the Agent lists in `working_dir`, custom slash commands included and those
