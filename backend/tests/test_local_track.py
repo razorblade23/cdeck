@@ -29,19 +29,24 @@ steps:
   - id: triage
     type: model
     prompt: Triage it.
-{backend}    track: {{ when: {{ outcome: [routed, escalate] }}, value: size, reason: why }}
+{backend}    track:
+      when: {{ outcome: [routed, escalate] }}
+      value: size
+      reason: why
+      overlaps: near
     output:
       type: object
-      required: [outcome, size, why]
+      required: [outcome, size, why, near]
       properties:
         outcome: {{type: string, enum: [routed, escalate, other]}}
         size: {{type: string, enum: [trivial, small, large, human]}}
         why: {{type: string}}
+        near: {{type: array, items: {{type: integer}}}}
 """
 
 
 def answers(output: dict) -> dict:
-    return {"outcome": "routed", "why": "It is so.", **output}
+    return {"outcome": "routed", "why": "It is so.", "near": [], **output}
 
 
 @pytest.fixture
@@ -193,3 +198,23 @@ def test_a_claude_attempt_after_a_failed_local_one_still_waits_for_your_dispatch
     assert len(runs_of(client, task)) == 1
     assert task_of(client, task)["track"] == "small"
     assert task_of(client, task)["track_awaits_dispatch"] is True
+
+
+@pytest.mark.parametrize(
+    ("near", "reason"),
+    [
+        ([12, 34], "One file. Overlaps open #12, #34."),
+        ([34, 12, 34, 12], "One file. Overlaps open #34, #12."),
+        ([], "One file.  \n"),
+    ],
+)
+def test_overlapping_issues_are_added_to_the_reason_and_nothing_else(
+    client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama, near, reason
+) -> None:
+    task = triaging(client, tmp_path, workflows, ollama, local=True)
+
+    ended = triage_on_local(client, task, ollama, size="small", why="One file.  \n", near=near)
+
+    now = task_of(client, task)
+    assert (now["track"], now["track_reason"]) == ("small", reason)
+    assert ended["track_to_reason"] == reason

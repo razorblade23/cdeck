@@ -106,6 +106,18 @@ class Git(Protocol):
         """
         ...
 
+    def tracked_files(self, directory: str) -> list[str]:
+        """The paths git tracks in the directory's checkout, as `git ls-files` lists them. Raises
+        GitError, saying why, if they can't be listed.
+        """
+        ...
+
+    def recent_commits(self, directory: str, count: int) -> list[str]:
+        """The newest `count` commits at the HEAD of the directory's checkout, newest first, each
+        as its short hash and subject. Raises GitError, saying why, if they can't be read.
+        """
+        ...
+
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         """Whether the local branch is there and the commit is on it, as its tip or in its
         history. False for a branch that is gone or a commit the repository lacks.
@@ -320,6 +332,14 @@ class GitCli:
             return not _same_path(_places(directory).repository, _places(other).repository)
         except GitError:
             return False
+
+    def tracked_files(self, directory: str) -> list[str]:
+        listed = _query(directory, "ls-files", "-z")
+        return [path for path in listed.split("\0") if path]
+
+    def recent_commits(self, directory: str, count: int) -> list[str]:
+        listed = _query(directory, "log", f"--max-count={count}", "--format=%h %s")
+        return [line for line in listed.splitlines() if line]
 
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         try:

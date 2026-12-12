@@ -32,7 +32,22 @@ def tracking(track: str, required: str = "[outcome, size, why]") -> str:
         + "        part: {type: string, enum: [trivial, nope]}\n"
         + "        why: {type: string}\n"
         + "        count: {type: integer}\n"
+        + "        near: {type: array, items: {type: integer}}\n"
+        + "        words: {type: array, items: {type: string}}\n"
+        + "        plain: {type: array}\n"
     )
+
+
+OVER = "{" + WHEN + ", value: size, reason: why, overlaps: "
+REQ = "[outcome, size, why, near, words]"
+
+
+def test_an_overlaps_naming_a_required_list_of_integers_is_valid(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    entry = only_entry(client, tmp_path, workflows, tracking(OVER + "near}", required=REQ))
+
+    assert entry["unusable_reason"] is None
 
 
 @pytest.mark.parametrize(
@@ -105,6 +120,26 @@ def test_a_track_of_a_required_enum_of_tracks_and_a_required_text_field_is_valid
             START + "  - {id: a, type: agent, track: " + TRACK + "}\n",
             "`track.when` names 'outcome', which must be a required `enum`",
         ),
+        (
+            tracking(OVER + "nope}", required=REQ),
+            "`track.overlaps` names 'nope', which must be a required list of whole numbers",
+        ),
+        (
+            tracking(OVER + "count}", required=REQ),
+            "`track.overlaps` names 'count', which must be a required list of whole numbers",
+        ),
+        (
+            tracking(OVER + "words}", required=REQ),
+            "`track.overlaps` names 'words', which must be a required list of whole numbers",
+        ),
+        (
+            tracking(OVER + "plain}", required="[outcome, size, why, plain]"),
+            "`track.overlaps` names 'plain', which must be a required list of whole numbers",
+        ),
+        (
+            tracking(OVER + "near}"),
+            "`track.overlaps` names 'near', which must be a required list of whole numbers",
+        ),
         (START + "  - {id: n, type: notify, message: hi, track: {}}\n", "track"),
     ],
 )
@@ -121,7 +156,7 @@ def test_the_published_schema_describes_track() -> None:
     track = files.schema()["$defs"]["agent"]["properties"]["track"]
 
     assert track["required"] == ["when", "value", "reason"]
-    assert set(track["properties"]) == {"when", "value", "reason"}
+    assert set(track["properties"]) == {"when", "value", "reason", "overlaps"}
     assert track["description"] and all(p["description"] for p in track["properties"].values())
 
 

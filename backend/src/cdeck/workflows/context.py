@@ -1,0 +1,106 @@
+"""The local context a Step's text may name by `{{ open_issues }}`, `{{ files }}`, `{{ commits }}`
+and `{{ glossary }}` (ADR-0032).
+
+A Model step on a local Backend has no tools (ADR-0028), so what it should know of the Project is
+written into its prompt. All of it is the Project's own and local: Issues as Sync last saw them,
+`git` on the working directory, and its `GLOSSARY.md`. Nothing here calls GitHub or the network,
+and none of it fails a Step: what can't be read is said in the text instead.
+"""
+
+from pathlib import Path
+
+from sqlmodel import Session, col, select
+
+from cdeck.board.models import Project, Task
+from cdeck.git import Git, GitError
+from cdeck.workflows.models import Run
+
+MAX_OPEN_ISSUES = 200
+MAX_FILES = 300
+COMMIT_COUNT = 20
+MAX_GLOSSARY_CHARACTERS = 8000
+GLOSSARY_FILE = "GLOSSARY.md"
+
+
+def context_value(name: str, db: Session, git: Git, run: Run, project: Project) -> str:
+    """The text `{{ <name> }}` stands for in the Run's Project. `name` is one of
+    `files.CONTEXT_REFERENCES`.
+    """
+    if name == "open_issues":
+        return open_issues(db, run, project)
+    if name == "files":
+        return files(git, project.working_dir)
+    if name == "commits":
+        return commits(git, project.working_dir)
+    if name == "glossary":
+        return glossary(project.working_dir)
+    raise ValueError(f"{name!r} is not a context reference.")
+
+
+def open_issues(db: Session, run: Run, project: Project) -> str:
+    """The Project's other open Issues as Sync last saw them, one `#<number> <title> [labels]`
+    to a line, by number. The Run's own Issue and Task are left out.
+    """
+    query = (
+        select(Task)
+        .where(
+            Task.project_id == project.id,
+            col(Task.issue_number).is_not(None),
+            Task.issue_state == "open",
+            Task.id != run.task_id,
+        )
+        .order_by(col(Task.issue_number))
+    )
+    tasks = [task for task in db.exec(query) if task.issue_number != run.issue_number]
+    if not tasks:
+        return "(no other open Issues)"
+    lines = []
+    for task in tasks:
+        labels = f" [{', '.join(task.issue_labels)}]" if task.issue_labels else ""
+        lines.append(f"#{task.issue_number} {task.title}{labels}")
+    return _capped(lines, MAX_OPEN_ISSUES)
+
+
+def files(git: Git, directory: str) -> str:
+    """The files git tracks in the working directory, one path to a line."""
+    try:
+        paths = git.tracked_files(directory)
+    except GitError as error:
+        return f"(no files: {_short(error)})"
+    return _capped(paths, MAX_FILES) if paths else "(no files: none are tracked)"
+
+
+def commits(git: Git, directory: str) -> str:
+    """The subjects of the last commits at the working directory's HEAD, each after its short
+    hash.
+    """
+    try:
+        found = git.recent_commits(directory, COMMIT_COUNT)
+    except GitError as error:
+        return f"(no commits: {_short(error)})"
+    return "\n".join(found) if found else "(no commits: there are none yet)"
+
+
+def glossary(directory: str) -> str:
+    """The working directory's `GLOSSARY.md`, cut where it is long."""
+    try:
+        text = (Path(directory) / GLOSSARY_FILE).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return f"(no {GLOSSARY_FILE})"
+    except OSError as error:
+        return f"(no {GLOSSARY_FILE}: {_short(error)})"
+    if len(text) <= MAX_GLOSSARY_CHARACTERS:
+        return text
+    more = len(text) - MAX_GLOSSARY_CHARACTERS
+    return f"{text[:MAX_GLOSSARY_CHARACTERS]}\n[… cut, {more} more characters]"
+
+
+def _capped(lines: list[str], limit: int) -> str:
+    if len(lines) <= limit:
+        return "\n".join(lines)
+    return "\n".join([*lines[:limit], f"and {len(lines) - limit} more"])
+
+
+def _short(error: Exception) -> str:
+    """Why in one short line."""
+    return " ".join(str(error).split())[:200]

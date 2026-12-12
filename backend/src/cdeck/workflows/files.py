@@ -30,6 +30,9 @@ NAME_RULE = (  # the same in words
 )
 
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
+# The references that stand for local context cdeck fills in (workflows/context.py), not for a
+# Step's field. They have no dot, so none can be a `<step>.<field>`.
+CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary")
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
 # What a Join step's `outcome` is: every Child Run Completed, or any of them Cancelled.
 JOIN_OUTCOMES = ("completed", "some_cancelled")
@@ -868,6 +871,22 @@ def _track_problem(step: dict, path: _Path) -> _Problem | None:
             "text field (`type: string`) of the step's `output`.",
             (*path, "track", "reason"),
         )
+    if "overlaps" in step["track"]:
+        overlaps = step["track"]["overlaps"]
+        schema_of_field = fields.get(overlaps, {})
+        items = schema_of_field.get("items")
+        if (
+            not schema_of_field.get("_required")
+            or schema_of_field.get("type") != "array"
+            or not isinstance(items, dict)
+            or items.get("type") != "integer"
+        ):
+            return _Problem(
+                f"Step {step['id']!r}: `track.overlaps` names {overlaps!r}, which must be a "
+                "required list of whole numbers (`type: array` with `items: {type: integer}`) "
+                "of the step's `output`.",
+                (*path, "track", "overlaps"),
+            )
     return None
 
 
@@ -879,14 +898,15 @@ def _texts(step: dict) -> Iterator[tuple[str, str]]:
 
 
 def _check_reference(reference: str, step_id: str, known: dict[str, dict[str, Any]]) -> str | None:
-    if reference in ("issue", "task.title"):
+    if reference in ("issue", "task.title", *CONTEXT_REFERENCES):
         return None
     parts = _STEP_REFERENCE.match(reference)
     if parts and parts.group(1) in known and parts.group(2) in known[parts.group(1)]:
         return None
     return (
-        f"Step {step_id!r} names {{{{ {reference} }}}}, which is not `issue`, `task.title` or a "
-        "field of a Step certain to have run before it."
+        f"Step {step_id!r} names {{{{ {reference} }}}}, which is not `issue`, `task.title`, "
+        f"{', '.join(f'`{name}`' for name in CONTEXT_REFERENCES)} or a field of a Step certain to "
+        "have run before it."
     )
 
 

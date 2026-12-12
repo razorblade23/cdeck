@@ -19,7 +19,7 @@ const triage = readFileSync(
 )
 
 const READY = ['steps', 1, 'cases', 'ready_for_agent']
-const ALWAYS = ['issue', 'task.title']
+const ALWAYS = ['issue', 'task.title', 'open_issues', 'files', 'commits', 'glossary']
 const TRIAGE = ['triage.outcome', 'triage.category', 'triage.comment']
 const APPROVE = ['approve.answer', 'approve.note']
 
@@ -116,7 +116,7 @@ const PROMPT: Path = ['steps', 0, 'prompt']
 const ONE = 'steps:\n  - id: a\n    type: agent\n    prompt: x\n'
 
 test('the list is open only where a reference is being typed in a text that may hold one', () => {
-  assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ ', 7), ['issue', 'task.title'])
+  assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ ', 7), ALWAYS)
   assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ ti', 9), ['task.title'])
   // Closed: no `{{`, nothing that matches, a field with no references, or no caret held.
   assert.deepEqual(offersAt(ONE, PROMPT, 'See ', 4), [])
