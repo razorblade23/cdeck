@@ -272,3 +272,50 @@ def test_a_retry_of_a_codex_step_refuses_spend_and_turns(
         assert response.json()["reason"] == "limit_not_taken"
         assert "Codex takes no" in response.json()["message"]
     assert get_run(client, run["id"])["state"] == "failed"  # nothing was begun
+
+
+def test_a_codex_step_with_a_skill_codex_lacks_fails_as_unknown_skill_and_is_never_launched(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    stand_in_codex.script(codex, skills=["something-else"])
+
+    run = run_flow(client, tmp_path, workflows)
+
+    assert run["state"] == "failed"
+    assert run["steps"][0]["failure_reason"] == "unknown_skill"
+    assert "tdd" in run["steps"][0]["failure_message"]
+    assert stand_in_codex.calls(codex) == []  # nothing was run, so nothing spent
+    assert len(stand_in_codex.listings(codex)) == 1
+
+
+def test_a_plugin_skill_of_codex_matches_by_its_bare_name(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    stand_in_codex.script(
+        codex,
+        skills=["mattpocock-skills:tdd"],
+        lines=[
+            stand_in_codex.thread_started(THREAD),
+            stand_in_codex.agent_message('{"ok": true}'),
+            stand_in_codex.turn_completed(),
+        ],
+    )
+
+    run = run_flow(client, tmp_path, workflows)
+
+    assert run["state"] == "completed"
+    assert len(stand_in_codex.calls(codex)) == 1
+
+
+def test_a_skill_named_with_its_plugin_must_match_in_full(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    stand_in_codex.script(codex, skills=["other-plugin:tdd"])
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", FLOW.replace("skill: tdd", "skill: mattpocock-skills:tdd"))
+    task = make_task(client, project["id"], "Look")
+
+    run = finished(client, dispatched(client, task["id"], "look")["id"])
+
+    assert run["steps"][0]["failure_reason"] == "unknown_skill"
+    assert stand_in_codex.calls(codex) == []

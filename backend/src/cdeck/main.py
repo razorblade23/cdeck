@@ -277,6 +277,7 @@ def create_app(
         session_host=app.state.session_host,
         agent_step_limit=settings.agent_step_limit,
         agent_adapters=step_adapters,
+        skill_listers={k: a.skill_lister for k, a in app.state.agents.items() if a.skill_lister},
         plan_hold_percent=settings.plan_hold_percent,
         read_paths=app.state.read_paths,
         sync=lambda project_id: sync.sync_in_background(
