@@ -102,7 +102,7 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
 - the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent, in line;
 - a composer, while the Attempt can be [steered](#steering-a-running-step);
-- **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox.
+- **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox. The Session opens with the Attempt's own Agent, and the confirmation names it: a Codex Attempt resumes with `codex resume <id>`. An Attempt that has no conversation id (a Codex step that died before Codex gave one) offers no Resume.
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
 
