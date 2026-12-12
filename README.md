@@ -96,3 +96,7 @@ make test           # the backend's tests, and the frontend's
 ## Documentation
 
 [`docs/`](docs/README.md) describes in detail how cdeck behaves and works. Terms such as Task, Session and Handoff note are defined in [`GLOSSARY.md`](GLOSSARY.md).
+
+## License
+
+[MIT](LICENSE)
