@@ -5,7 +5,6 @@ import { mayLeave } from '../leaveGuard'
 import { useProjects } from '../projects/api'
 import { pickProject, readLastProjectId, rememberProject } from '../projects/lastProject'
 import { projectColourStyle } from '../projects/colour'
-import { NeedYouMenu } from '../workflows/NeedYouMenu'
 import { QueueTab } from './QueueTab'
 import { RunsTab } from './RunsTab'
 import { WorkflowsTab } from './WorkflowsTab'
@@ -78,8 +77,6 @@ export function WorkflowsPage() {
             ))}
           </select>
         )}
-        <span style={{ marginLeft: 'auto' }} />
-        <NeedYouMenu />
       </header>
       <main style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}>
         <div

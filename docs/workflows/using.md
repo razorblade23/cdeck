@@ -39,7 +39,7 @@ A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens
 
 ### In the header
 
-**◆ n** shows while Runs need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. It lists them, with an Asking Run as **Has questions**, and each opens its page. It is in the header of the board and of the Workflows page, and there is none when no Run needs you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived.
+The [Desk](../desk.md), where cdeck opens, lists the Runs that need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. An Asking Run reads **Has questions**, and each opens its page. The **Desk** button in the header carries their number, with the Sessions that are waiting on you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived. The **Workflows** button carries no count.
 
 ### Notifications
 
@@ -85,7 +85,7 @@ A cancelled Attempt's cost appears once its step has stopped, if the Agent repor
 
 ## The Run page
 
-Every Run has a page of its own at `/runs/<id>`, which fills the window, also in the [phone layout](../phone.md#phone-layout). You can link to it and reload it; an id that names no Run shows "This Run was not found." Everything that shows a Run opens it: the Card's Run line, the **◆ n** list, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification. **Close**, and the browser's back button on a phone, return to the page you came from, or to the board where the page was the first this tab showed.
+Every Run has a page of its own at `/runs/<id>`, which fills the window, also in the [phone layout](../phone.md#phone-layout). You can link to it and reload it; an id that names no Run shows "This Run was not found." Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification. **Close**, and the browser's back button on a phone, return to the page you came from, or to the Desk where the page was the first this tab showed.
 
 Its top names the Task, the Workflow and the Run's state, with **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
 
@@ -143,7 +143,7 @@ A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks t
 - A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
 - A failed Child Run is [retried](#a-run-that-failed) like any Run.
-- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, on its page and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to **◆ n**, and it holds no place under the limit, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
+- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, on its page and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to the Desk's **Needs you**, and it holds no place under the limit, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
 - The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
 - A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
 
@@ -165,7 +165,7 @@ After **Answer** or **Go with recommended**, the same Step runs again as a new A
 
 An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. Nothing is written to GitHub because a step asked. Answering keeps the Issue text you approved.
 
-A Run that is Asking shows **Has questions** on its Card, [under **◆ n**](#in-the-header) and on the Runs tab, and is counted on the **Workflows** button. Each time it starts Asking it sends a [Notification](#notifications), which names the Task and does not hold the questions.
+A Run that is Asking shows **Has questions** on its Card, [on the Desk](#in-the-header) and on the Runs tab. Each time it starts Asking it sends a [Notification](#notifications), which names the Task and does not hold the questions.
 
 ## A Run that failed
 
@@ -185,7 +185,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 ## The Workflows page
 
-**Workflows** opens it, at `/workflows`. The button is under **More** in the header, or under **Menu** in the phone layout, and carries the number of Runs At a Gate or Asking when there are any. **← Board** goes back.
+**Workflows** opens it, at `/workflows`. The button is under **More** in the header, or under **Menu** in the phone layout, and carries no count. **← Board** goes back.
 
 | Tab | What it lists |
 | --- | --- |

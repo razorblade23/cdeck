@@ -1,5 +1,7 @@
 /** A control of the board's header, the Project switcher and the Sessions list's button apart. */
 export type HeaderControl =
+  | 'desk'
+  | 'board'
   | 'focusView'
   | 'inbox'
   | 'notifications'
@@ -21,7 +23,7 @@ export function headerControls(hasProjects: boolean): {
 } {
   const projectControls: HeaderControl[] = hasProjects ? ['newProject', 'editProject'] : []
   return {
-    direct: ['focusView', 'inbox', 'notifications'],
+    direct: ['desk', 'board', 'focusView', 'inbox', 'notifications'],
     rare: ['workflows', ...projectControls, 'archivedProjects', 'settings'],
   }
 }

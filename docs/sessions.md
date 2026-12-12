@@ -9,7 +9,7 @@ The Task's last conversation is the one in which a prompt was last sent, even if
 - You switched and sent a prompt, and the Session ended by itself, not by a Stop from the board, within about a second or while cdeck was down. With `CDECK_SESSION_WATCH_ENABLED=false` only a Stop from the board notices a switch.
 - The Session reports nothing, as when it was launched by an earlier version of cdeck or hooks are turned off (such as by `disableAllHooks`): Resume then continues the conversation cdeck launched it with.
 
-**Sessions** in the header counts the live Sessions of all Projects, and those [waiting on you](#waiting-on-you), and opens a list of them, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](terminal.md#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+**Sessions** in the header, with no count, opens a list of every live Session of all Projects, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](terminal.md#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
 A Task has at most one Session at a time, and so does a Project unless it has [Parallel Sessions](worktrees.md#parallel-sessions) on. With the switch off, a Start or Resume in a busy Project is refused, naming every Task that holds a Session, and offers **Stop it and continue** (**Stop them and continue** if there are several), which after your confirmation stops the Sessions of the Tasks named and opens the new one. If another Task of the Project has got a Session since you were asked, for example from another device, nothing is stopped or opened, and you are asked again about those that hold one then. Your confirmation is for the Tasks, so it also covers a newer Session of a Task named, and one that has ended meanwhile is no obstacle. If the new Session then fails to launch, those stopped stay stopped. Should moving or adding a Task into a full Now on the board ask for a Swap while you are being asked this, the Swap question takes its place, and if it asks while the Start or Resume is still under way, you are not asked this at all: either way, no Session is stopped or opened for that Start or Resume.
 
@@ -188,9 +188,9 @@ Claude Code heeds only one `--settings`, so cdeck combines one in `CDECK_CLAUDE_
 
 ## Waiting on you
 
-A Session in **Needs input** or **Ready** is waiting on you. cdeck shows how many are, across all Projects, so that you notice them from anywhere:
+A Session in **Needs input** or **Ready** is waiting on you. cdeck shows them, across all Projects, so that you notice them from anywhere:
 
-- The header reads like **Sessions: 3 · 2 waiting**, in a Terminal's bar too. With none waiting it reads just **Sessions: 3**. In the [Focus view](focus-view.md#focus-view) the number waiting leaves out the current Task's Session.
+- The [Desk](desk.md#needs-you) lists them, and its header button counts them with the Runs that need you.
 - The browser tab title reads like **(2) cdeck**, and has no count when none is waiting.
 
 A Session counts for as long as it is in either state, whether or not you have looked at it, in the browser or with `tmux attach`. The count drops once Claude Code gets going again, within the limits of what [Claude Code reports](#session-state).

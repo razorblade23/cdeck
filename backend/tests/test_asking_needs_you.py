@@ -39,6 +39,6 @@ def test_an_asking_run_is_listed_among_those_that_need_you(
 ) -> None:
     _, task, run = asking_run(client, tmp_path, workflows, claude)
 
-    [found] = client.get("/api/runs-needing-you").json()
+    [found] = client.get("/api/desk").json()["needs_you"]
 
     assert (found["run_id"], found["task_id"], found["state"]) == (run["id"], task["id"], "asking")
