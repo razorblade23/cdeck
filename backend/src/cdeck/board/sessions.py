@@ -134,6 +134,7 @@ class ListedSession:
     session_state: SessionState | None
     session_state_since: datetime | None
     usage: Usage | None
+    agent: str  # the key of the Agent of the Task's last conversation, which the Session runs
 
 
 def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
@@ -182,6 +183,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
             attach_blocked=SHARED_SESSION_MESSAGE if live[task.id].shared else None,
             **state_fields(live[task.id].reported),
             usage=live[task.id].usage,
+            agent=task.agent,
         )
         for task, project in found
     ]

@@ -1737,6 +1737,8 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             usage: components["schemas"]["UsageRead"] | null;
+            /** Agent */
+            agent: string;
         };
         /** LocalCapSet */
         LocalCapSet: {

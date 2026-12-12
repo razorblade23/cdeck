@@ -12,6 +12,7 @@ from typing import Any
 from test_sync_timer import wait_until
 
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
+from cdeck.agents.codex.launching import CodexLauncher
 from cdeck.session_host import NewConversation, TmuxSessionHost
 
 CONVERSATION_ID = "0b9f6a52-3c41-4f0e-9d57-6a1e2b8c4d90"
@@ -22,7 +23,7 @@ CONVERSATION_ID = "0b9f6a52-3c41-4f0e-9d57-6a1e2b8c4d90"
 # name for each event, and writes down how each one ended. For a file with a status line report, it
 # runs the settings' status line command the same way.
 STAND_IN = f"""#!{sys.executable}
-import json, os, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, time, tomllib
 from pathlib import Path
 
 here = Path(__file__).parent
@@ -33,6 +34,10 @@ if "--settings" in argv:
     given = argv[at + 1]  # the JSON itself, or the path of a file of it, as Claude Code takes
     settings = json.loads(given if given.startswith("{{") else Path(given).read_text())
     del argv[at : at + 2]
+# As Codex takes its hooks: `-c hooks.<Event>=[{{hooks=[...]}}]`, in TOML.
+for at, word in enumerate(argv):
+    if at and argv[at - 1] == "-c" and word.startswith("hooks."):
+        settings.setdefault("hooks", {{}}).update(tomllib.loads(word)["hooks"])
 (here / "settings.json").write_text(json.dumps(settings))
 record = {{"argv": argv, "cwd": os.getcwd()}}
 (here / "record.tmp").write_text(json.dumps(record))
@@ -103,6 +108,21 @@ class Tmux:
         )
         return TmuxSessionHost(
             launcher,
+            **{
+                "socket_name": self.socket,
+                "config_file": str(self.config),
+                "watch_seconds": 0.2,
+                "exchange_dir": self.exchange_dir,
+                **options,
+            },
+        )
+
+    def codex_host(self, **options: Any) -> TmuxSessionHost:
+        """As `host`, running the stand-in as `codex`: it has the hooks Codex is given with `-c`
+        report events, as it does for Claude Code's settings.
+        """
+        return TmuxSessionHost(
+            CodexLauncher(codex_command=str(self.claude)),
             **{
                 "socket_name": self.socket,
                 "config_file": str(self.config),

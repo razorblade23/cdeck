@@ -82,6 +82,14 @@ def test_start_with_an_agent_key_launches_that_agent_and_the_task_records_it(
     assert session_host.launches[-1].agent == CODEX
 
 
+def test_the_live_sessions_list_names_the_agent_of_each(
+    client: TestClient, session_host: FakeSessionHost, task: dict
+) -> None:
+    started(client, task["id"], agent=CODEX)
+
+    assert [s["agent"] for s in client.get("/api/sessions").json()] == [CODEX]
+
+
 def test_start_without_an_agent_key_uses_the_default_agent(
     client: TestClient, session_host: FakeSessionHost, task: dict
 ) -> None:
@@ -188,16 +196,14 @@ def argv_of(conversation, args: str = "", working_dir: str = "/work/dir") -> lis
 def test_the_launch_holds_trust_as_an_inline_table_and_skips_the_update_check() -> None:
     codex, *rest = argv_of(NewConversation(None, "Task: t"), "--model x", "/tmp/a.b/dir")
 
-    assert rest == [
+    assert rest[:5] == [
         "--no-daemon",
         "-c",
         'projects={"/tmp/a.b/dir"={trust_level="trusted"}}',
         "-c",
         "check_for_update_on_startup=false",
-        "--model",
-        "x",
-        "Task: t",
     ]
+    assert rest[-3:] == ["--model", "x", "Task: t"]
 
 
 def test_a_directory_with_quotes_or_backslashes_is_escaped_in_the_trust_table() -> None:

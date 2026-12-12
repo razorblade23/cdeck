@@ -6,7 +6,9 @@ import json
 import shlex
 import shutil
 import subprocess
+import sys
 
+from cdeck.agents.codex import session_hook
 from cdeck.agents.launcher import AgentCommand, Launch, ModelChoice, ResumedConversation
 from cdeck.session_errors import SessionHostError
 
@@ -14,6 +16,8 @@ from cdeck.session_errors import SessionHostError
 MAX_ARGUMENT_BYTES = 131_071
 # How long `codex login status` may take.
 LOGIN_CHECK_SECONDS = 5.0
+# How long Codex lets a hook run.
+HOOK_TIMEOUT_SECONDS = 10
 
 
 def codex_is_ready(command: str = "codex") -> bool:
@@ -41,7 +45,9 @@ class CodexLauncher:
     arguments, split as a shell would split it but run by none.
 
     Any `-c` makes Codex run in embedded mode, so `--no-daemon` is given, and the Session's
-    process holds its own environment.
+    process holds its own environment, which its hooks inherit. The hooks that report on the
+    Session are given as `-c` too, with `--dangerously-bypass-hook-trust`, which spares the
+    dialog that asks to trust them: nothing is written to the user's Codex configuration.
     """
 
     display_name = "Codex"
@@ -67,6 +73,8 @@ class CodexLauncher:
             "--no-daemon",
             *("-c", trust),
             *("-c", "check_for_update_on_startup=false"),
+            *_hook_options(launch.tmux),
+            "--dangerously-bypass-hook-trust",
             *self._codex_args,
         ]
         conversation = launch.conversation
@@ -76,6 +84,19 @@ class CodexLauncher:
             argv = [codex, *options, conversation.prompt]
         _check_arguments(argv)
         return AgentCommand(argv, {})
+
+
+def _hook_options(tmux: str) -> list[str]:
+    """The `-c` options that have Codex run cdeck's hook program for each event it reports on."""
+    # Run by path, without site packages: quick, and sure to be found. Whatever goes wrong, even
+    # with the interpreter, Codex sees success and is given no output.
+    run = [sys.executable, "-I", "-S", session_hook.__file__, tmux]
+    command = json.dumps(f"{shlex.join(run)} >/dev/null 2>&1 || :", ensure_ascii=False)
+    hook = f'{{type="command",command={command},timeout={HOOK_TIMEOUT_SECONDS}}}'
+    options = []
+    for event in session_hook.EVENTS:
+        options += ["-c", f"hooks.{event}=[{{hooks=[{hook}]}}]"]
+    return options
 
 
 def _check_arguments(argv: list[str]) -> None:

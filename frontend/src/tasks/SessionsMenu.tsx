@@ -106,7 +106,11 @@ export function SessionsMenu({
                   }}
                 />
                 <AttachCommand session={session} />
-                <StopSession taskId={session.task_id} title={session.task_title} />
+                <StopSession
+                  taskId={session.task_id}
+                  title={session.task_title}
+                  agent={session.agent}
+                />
               </li>
             ))}
           </ul>
