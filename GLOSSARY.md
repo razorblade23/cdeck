@@ -301,6 +301,10 @@ _Avoid_: Answer (which replies to a Gate or an Asking Run), prompt, nudge, inter
 Your short text to a running Agent step, which the Agent reads once its current tool call finishes, without the step restarting. It is Delivered, or Not delivered if the Attempt ended first, and any later Attempt of the same Step is given it either way. Not an Answer: it starts no Attempt and settles nothing.
 _Avoid_: Answer, comment, prompt
 
+**Activity line**:
+A one-line summary, written by a local Backend, of what a running Agent step is doing now. It is advisory: nothing acts on it, and it is never written on Claude.
+_Avoid_: Status (which is a Step's or Run's state), summary, progress
+
 **Accept**:
 To let a Run carry on past an Agent step that failed only because branches or tags changed, taking those changes as they are.
 _Avoid_: Approve (Approval lets a Run begin), ignore
