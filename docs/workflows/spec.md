@@ -223,14 +223,14 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - It runs under the supervisor as any Attempt does (ADR-0019): detached, so it survives a cdeck restart, ended by Cancel, held to the time limit (30 minutes by default) and recorded in the Attempt's directory.
 - Before the call, the prompt and schema are estimated at about 3 characters per token. If that plus room for the answer (1024 tokens) is more than the context size, the Attempt fails as `prompt_too_long` and the Backend is not called, since Ollama would trim an overlong prompt without saying so.
 - Failure reasons: `backend_not_answering` (not reached, an error status, or a reply that isn't a chat reply), `time_limit`, `output_not_matching_schema` and `prompt_too_long`. `backend_not_set` is the Backend having been removed from Settings since Dispatch: no Attempt begins, so the Step fails and there is no fallback. Of the others, see [Fall back to Claude](#fall-back-to-claude).
-- Local Attempts have their own cap (Settings, Backends; 1 by default), separate from the Agent step cap, so a local Attempt never waits for a Claude one or the other way round. They are not held by the Plan limits.
+- Local Attempts have their own cap (Settings, Backends; 1 by default), separate from the Agent step limit and ceiling, so a local Attempt never waits for a Claude one or the other way round. They are not held by the Plan limits.
 - The Attempt records its Backend and model, shows its cost as "none (local)" and not unknown, records no Plan readings, and is offered no Resume or Steering: it has no conversation.
 
 ##### Fall back to Claude
 
 - An Attempt on a local Backend that fails as `backend_not_answering`, `time_limit`, `output_not_matching_schema` or `prompt_too_long` is followed by exactly one more Attempt of the same Step, on Claude, as a Model step on Claude is carried out (ADR-0028). It has the same prompt and output schema. Its Attempt has a note saying why the local one failed, which the Run drawer shows with the Attempt's Backend (none, for Claude) and model. The note is not in the prompt.
 - Its model is the one chosen at Dispatch, else the Step's `model:`, else `haiku`: not the Default model, and never the Backend's.
-- It is an Attempt on Claude in every other way: it counts against the Agent step cap, is held by the Plan limits, and waits in the ordinary Queue, so the Run is Queued meanwhile and the failed local Attempt is not retried.
+- It is an Attempt on Claude in every other way: it counts against the Agent step limit and ceiling, is held by the Plan limits, and waits in the ordinary Queue, so the Run is Queued meanwhile and the failed local Attempt is not retried.
 - A fallback that fails fails the Step, as its own reason says. There is no second fallback and no return to the Backend. Cancel during either Attempt ends the Run as usual.
 - Retry of the Step starts a new Attempt on its own Backend again, and a failure of that is followed by a fallback again.
 - A step has no Session state and leaves the Handoff note alone. You can Resume its conversation in a Session only after its Run has ended, after a confirmation (ADR-0011, ADR-0013).
