@@ -29,8 +29,16 @@ Verification, matching CI — run what the slice touched:
 
 - Backend: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest`
   - Fix formatting with `uv run ruff format .`; lint autofixes with `uv run ruff check --fix .`.
-  - While iterating, target the relevant test file, then run the full suite before finishing.
 - Frontend: `cd frontend && npm run lint && npm test && npm run build` (build includes `tsc -b`).
+
+## Running tests
+
+1. **Iterate on affected tests only.** While working, run only the test files or node IDs the slice touches. Run the full backend suite **once**, at the end, after lint and format pass.
+2. **One run, one wait.** The full backend suite takes about 14 minutes, longer than the Bash tool's foreground maximum, so always start it as a single Bash call with `run_in_background: true`, then wait for the tool's completion notification and read the result. Use a foreground call with an explicit `timeout` only for runs that finish well under that maximum: targeted tests, lint, the frontend checks.
+3. **No hand-written waiting.** The completion notification is your only waiter. Never write `sleep` loops, `while pgrep …`, `until grep …` or `tail -f` waiters, and never start a second waiter for a run already being waited on: `pgrep -f`/`pkill -f` patterns match the waiting shell's own command line, so they never end.
+4. **Own your output file.** The background task already captures output; write a file only if you must. It lives inside your own working tree (the worktree, if you have one) and its name includes the issue number, e.g. `backend/pytest-<issue>.log`, never a generic name in the shared scratchpad or `$TMPDIR`. `*.log` is gitignored; stage files by name so it stays out of commits, and delete it before reporting.
+5. **Finish the run before handing back.** Never end your turn or write the report while a test run you started is still going. Wait for it, read the pytest summary line, then commit (only if the Git rule below allows it) and report. Quote that summary line in the report's **Tests** section.
+6. **Leave nothing running.** Before reporting, no background shell or process you started may still be alive.
 
 ## Tests
 
