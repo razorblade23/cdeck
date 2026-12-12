@@ -50,16 +50,17 @@ With [Notifications](../notifications.md#enabling) enabled, a browser is told wh
 An Agent step waits, and its Run is **Queued**, while:
 
 - a cancelled Agent step on its Task is [still stopping](#a-cancelled-step-that-is-still-stopping);
-- as many Agent steps are running as [`CDECK_AGENT_STEP_LIMIT`](../setup.md#workflows) allows, 1 by default, across all Projects (Sessions don't count);
+- as many Agent steps are running in its Project as the [Agent step limit](../setup.md#workflows) (`CDECK_AGENT_STEP_LIMIT`) allows, 1 by default (Sessions don't count), so a Run waits for another Project's step only through the ceiling;
+- as many are running across all Projects as the optional Agent step ceiling (`CDECK_AGENT_STEP_CEILING`) allows. The Card says it waits for a free place across all Projects, and the drawer says so too;
 - its Task has a Session, or cdeck can't tell whether it has one;
 - the optional [Plan limit hold](#plan-limits) applies;
 - the Task's Worktree is still to be made, for a Step that changes files.
 
 It then starts by itself. A Run never stops a Session. While a Step is running, you can't open a Session on its Task or remove the Task's Worktree.
 
-Queued Runs start oldest first, across all Projects: the oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
+Queued Runs start oldest first, across all Projects, where they compete for a place: the oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
 
-- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that an older Queued Run could use. It is Queued, waiting for a free place, even while one is free for a moment. This is so with an [Agent step limit](../setup.md#workflows) above 1 too: one such older Run holds the newer one back even when there is a free place for each, and both start on a later look.
+- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that an older Queued Run could use, when starting the older one would leave no room for it, in their shared Project or under the ceiling. An older Run on another Project never holds a newer one back while the ceiling has room for both. It is Queued, waiting for a free place, even while one is free for a moment. With a limit above 1 the newer one goes ahead where there is a free place for each.
 - With no such older Run and nothing else to wait for, the Step starts at once. Where it still needs the Task's Worktree made, it does so only after a Dispatch, a Trigger or an Answer to an Asking Run. After an Answer at a Gate, carrying on without an Answer, a Retry or an Accept, the Run shows Queued until cdeck next looks at it, which makes the Worktree and starts the Step.
 - **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of older Queued Runs. An Answer, carrying on without one, a Retry or an Accept is not going straight on, and neither is passing an Issue step, which is written a moment later, by when an older Queued Run may have the place. If the next Step has to wait, for a Worktree among other things, the Run is Queued and takes its turn by age.
 - An older Queued Run that can't start for a reason of its own (a cancelled step still stopping, its Task's Session, or a Worktree that can't be made while its Project is busy, such as while a Session is being opened) holds up no other.
@@ -72,10 +73,10 @@ Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the A
 
 - You can't open a Session on its Task, Resume included, or remove the Task's Worktree. cdeck says that the cancelled step is still stopping.
 - You can't [open a Pull request](../worktrees.md#opening-a-pull-request) for the Task, as the Agent may still be committing to its branch. One that is already open is still linked.
-- It keeps its place under the [cap](../setup.md#workflows).
-- A new Run on the Task, by Dispatch, Retry or Trigger, is Queued even if the cap has room, and starts by itself.
+- It keeps its place under the [Agent step limit and ceiling](../setup.md#workflows), in its Task's Project.
+- A new Run on the Task, by Dispatch, Retry or Trigger, is Queued even if the limit has room, and starts by itself.
 - If the Task is in Done, its Worktree is removed once the step has stopped, on the terms of [removal on Done](../worktrees.md#removal-on-done).
-- A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the cap. One with a Worktree can't be until the step has stopped, and a Sync that would remove it leaves it for a later Sync.
+- A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the limit until it stops. One with a Worktree can't be until the step has stopped, and a Sync that would remove it leaves it for a later Sync.
 - The Project can't be archived or have its working directory changed.
 
 The cancelled Run's Card and drawer show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
@@ -138,11 +139,11 @@ A Gate waits as long as you leave it, with no default, timeout or reminder, and 
 
 A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks that its creating step made to another Workflow. At the Gate before the creating step you see the list, and your Answer begins one Child Run on each Sub-issue, in the order of the list. The Parent Run goes on once they are Queued.
 
-- The children run one after another, as any Runs do, behind the cap of one Agent step and the Plan threshold. Each shows as Queued, with what it waits for, until its turn.
+- The children run one after another, as any Runs do, behind the Agent step limit of one per Project and the Plan threshold. Each shows as Queued, with what it waits for, until its turn.
 - A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
 - A failed Child Run is [retried](#a-run-that-failed) like any Run.
-- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, in its drawer and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to **◆ n**, and it holds no place under the cap, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
+- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, in its drawer and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to **◆ n**, and it holds no place under the limit, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
 - The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
 - A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
 
@@ -192,7 +193,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
-Runs and Queue have a Project picker. The cap on Agent steps counts all Projects, so a Project's Queue can wait on another's Run. Pressing a Run opens its drawer.
+Runs and Queue have a Project picker. The Agent step limit counts each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its drawer.
 
 ## Editing a Workflow file
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from sqlmodel import Session, col, func, select
 
 from cdeck.board.errors import RuleViolation
+from cdeck.board.models import Task
 from cdeck.workflows import records
 from cdeck.workflows.models import Attempt, Run, Step, StoppingAgent
 
@@ -25,17 +26,26 @@ def _any_stopping(db: Session, *where) -> bool:
     return any(is_stopping(agent) for agent in db.exec(select(StoppingAgent).where(*where)))
 
 
-def running_step_count(db: Session, *, local: bool = False) -> int:
-    """How many steps are running across cdeck, those still stopping among them: Agent steps and
-    Model steps on Claude, which share one cap, or with `local`, Attempts on local Backends, which
-    have a cap of their own (ADR-0028).
+def running_step_count(db: Session, *, local: bool = False, project_id: int | None = None) -> int:
+    """How many steps are running, those still stopping among them: Agent steps and Model steps
+    on Claude, which share the Agent step limit and ceiling, or with `local`, Attempts on local
+    Backends, which have a cap of their own (ADR-0028). With `project_id`, only those of Tasks in
+    that Project; without, across all Projects.
     """
     on_backend = col(Attempt.backend).is_not(None) if local else col(Attempt.backend).is_(None)
     query = select(func.count()).select_from(Attempt).where(Attempt.state == "running", on_backend)
+    if project_id is not None:
+        query = (
+            query.join(Step, col(Step.id) == Attempt.step_id)
+            .join(Run, col(Run.id) == Step.run_id)
+            .join(Task, col(Task.id) == Run.task_id)
+            .where(Task.project_id == project_id)
+        )
     stopping = sum(
         is_stopping(agent)
         for agent in db.exec(select(StoppingAgent))
         if (agent.backend is not None) == local
+        and (project_id is None or agent.project_id == project_id)
     )
     return db.exec(query).one() + stopping
 

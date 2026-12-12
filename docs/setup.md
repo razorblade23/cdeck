@@ -69,7 +69,8 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `CDECK_AGENT_STEP_LIMIT` | `1` | A whole number, 1 or more | How many Agent steps may run at once across all Projects. Sessions don't count. The others are [Queued](workflows/using.md#queued-runs). |
+| `CDECK_AGENT_STEP_LIMIT` | `1` | A whole number, 1 or more | The Agent step limit: how many Agent steps may run at once in each Project, so Runs in different Projects don't hold each other up. Sessions don't count. The others are [Queued](workflows/using.md#queued-runs). It once counted all Projects together, so an existing `2` now means 2 per Project. |
+| `CDECK_AGENT_STEP_CEILING` | unset (no ceiling) | A whole number, 1 or more | The Agent step ceiling: how many Agent steps may run at once across all Projects together, to protect this machine and the Plan. Below the limit, it is the one that holds. Leave it out for no ceiling: an empty value is refused. |
 | `CDECK_PLAN_HOLD_PERCENT` | unset (no hold) | A whole number from 1 to 100 | Holds an Agent step Queued while either [Plan limit](workflows/using.md#plan-limits) is at or above this percent. Leave it out to turn the hold off: an empty value is refused. |
 | `CDECK_RUN_OBSERVER_ENABLED` | `true` | `true` or `false` | Whether cdeck looks at unfinished Runs to carry them on. With `false`, a Run doesn't move past an Agent step that has ended, a Queued step is not started later, an Issue step is not written and a Done Task's Worktree is not removed when its cancelled step stops, so leave it on. |
 | `CDECK_RUN_OBSERVER_INTERVAL_SECONDS` | `1` | Above 0, at most 3600 | The pause between two of those looks. |
@@ -85,7 +86,7 @@ Unlike the settings above, Backends are set in cdeck's Settings page (Backends),
 | Model | none | The model the server runs, such as `gemma4:e4b`. |
 | Context size | `16384` | The tokens of context the model is given. |
 
-Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). The cap counts only Attempts on local Backends; the Claude Agent step cap (`CDECK_AGENT_STEP_LIMIT`) is separate. Attempts on a Backend don't wait for the Plan limits.
+Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). The cap counts only Attempts on local Backends; the Claude Agent step limit and ceiling (`CDECK_AGENT_STEP_LIMIT`, `CDECK_AGENT_STEP_CEILING`) are separate. Attempts on a Backend don't wait for the Plan limits.
 
 A local Attempt that fails is [followed once by one on Claude](workflows/spec.md#fall-back-to-claude), so a Backend that is down or too slow costs time and never a Run. A Track a local Backend chooses [waits for your Dispatch](workflows/tracks.md) instead of beginning the next Run.
 

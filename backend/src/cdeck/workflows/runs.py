@@ -392,6 +392,7 @@ class Runs:
         session_host: SessionHost | None = None,
         agent_step_limit: int = 1,
         plan_hold_percent: int | None = None,
+        agent_step_ceiling: int | None = None,
         *,
         read_paths: ReadPathPolicy,
         local_adapter: LocalModelStepAdapter | None = None,
@@ -403,10 +404,11 @@ class Runs:
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
 
         `session_host` tells which Tasks have a Session, which an Agent step waits for;
-        `agent_step_limit` is how many Agent steps may run at once (ADR-0012). Without a host,
-        no Task has a Session. `plan_hold_percent` holds a step while a Plan limit is at or above it
-        (ADR-0017); None holds nothing. `read_paths` is what the read paths of a Grant are held to,
-        when its file is read and again when a step is about to start (ADR-0013).
+        `agent_step_limit` is how many Agent steps may run at once in each Project, and
+        `agent_step_ceiling` how many across all of them, None for no ceiling (ADR-0012). Without a
+        host, no Task has a Session. `plan_hold_percent` holds a step while a Plan limit is at or
+        above it (ADR-0017); None holds nothing. `read_paths` is what the read paths of a Grant are
+        held to, when its file is read and again when a step is about to start (ADR-0013).
         `local_adapter` is the one a Model step on a local Backend is run by (ADR-0028).
         `adapter` runs the steps of Claude Code, and `agent_adapters` those of the other Agents by
         key (ADR-0030). `skill_listers` lists the skills of the Agents whose adapters check a step's
@@ -428,6 +430,7 @@ class Runs:
         self._notifier = notifier
         self._session_host = session_host
         self._agent_step_limit = agent_step_limit
+        self._agent_step_ceiling = agent_step_ceiling
         self._plan_hold_percent = plan_hold_percent
         self._read_paths = read_paths
         # The Notifications a thread's transaction has called for, sent once it has committed.
@@ -1251,14 +1254,49 @@ class Runs:
         straight on from its last step.
         """
         waiting = self._held_up_by(db, run, task, definition)
-        if waiting is None and not continuing and self._older_run_could_start(db, run):
+        if (
+            waiting is None
+            and not continuing
+            and self._older_run_could_start(db, run, task, definition)
+        ):
             return "cap", None
         return waiting
 
-    def _older_run_could_start(self, db: Session, run: Run) -> bool:
-        """Whether a Queued Run ahead of this one, in any Project, could use a free place."""
+    def _older_run_could_start(
+        self, db: Session, run: Run, task: Task, definition: dict[str, Any]
+    ) -> bool:
+        """Whether a Queued Run ahead of this one could use a free place that this one would
+        otherwise take: it competes for it, in their shared Project or under the ceiling, or on
+        local Backends.
+        """
         query = select(Run).where(Run.state == "queued", col(Run.id) < run.id)
-        return any(self._could_start(db, older) for older in db.exec(in_start_order(query)))
+        for older in db.exec(in_start_order(query)):
+            if self._could_start(db, older) and self._compete(db, older, task, definition):
+                return True
+        return False
+
+    def _compete(self, db: Session, older: Run, task: Task, definition: dict[str, Any]) -> bool:
+        """Whether the older Queued Run, were it to start, would leave a step of `task` with
+        `definition` no place.
+        """
+        older_task = get_task(db, older.task_id)
+        step = self._waiting_step(db, older)
+        if local_steps.names_backend(definition) or (
+            step is not None
+            and local_steps.names_backend(
+                local_steps.carried_out_by(_definition(older, step.key), step)
+            )
+        ):
+            return True  # the local cap is one for all Projects
+        if older_task.project_id == task.project_id and (
+            occupancy.running_step_count(db, project_id=task.project_id) + 1
+            >= self._agent_step_limit
+        ):
+            return True
+        return (
+            self._agent_step_ceiling is not None
+            and occupancy.running_step_count(db) + 1 >= self._agent_step_ceiling
+        )
 
     def _could_start(self, db: Session, run: Run) -> bool:
         """Whether nothing of its own keeps the Queued Run's step from starting."""
@@ -1290,10 +1328,11 @@ class Runs:
         self, db: Session, run: Run, task: Task, definition: dict[str, Any]
     ) -> tuple[WaitingFor, str | None] | None:
         """What an Agent step or Model step of the Run waits for, `blocker` (the Child Run it
-        builds on has not Completed), `stopping`, `cap`, `session` or `plan_limit`, and for the
-        last when the limit resets (UTC text); None if nothing holds it. A Run held up by its
-        blocker takes no place and holds up no other. A Model step on a local Backend is held by
-        the cap on local Attempts, not the Agent step cap, and never by the Plan limits
+        builds on has not Completed), `stopping`, `cap` (the Project's Agent step limit), `ceiling`
+        (the Agent step ceiling across Projects), `session` or `plan_limit`, and for the last when
+        the limit resets (UTC text); None if nothing holds it. A Run held up by its blocker
+        takes no place and holds up no other. A Model step on a local Backend is held by the cap on
+        local Attempts, not the Agent step limit or ceiling, and never by the Plan limits
         (ADR-0028).
         """
         local = local_steps.names_backend(definition)
@@ -1306,8 +1345,17 @@ class Runs:
         if local:
             if occupancy.running_step_count(db, local=True) >= backends.get_local_cap(db):
                 return "cap", None
-        elif occupancy.running_step_count(db) >= self._agent_step_limit:
-            return "cap", None
+        else:
+            if (
+                occupancy.running_step_count(db, project_id=task.project_id)
+                >= self._agent_step_limit
+            ):
+                return "cap", None
+            if (
+                self._agent_step_ceiling is not None
+                and occupancy.running_step_count(db) >= self._agent_step_ceiling
+            ):
+                return "ceiling", None
         if self._session_holds(task):
             return "session", None
         if self._plan_hold_percent is not None and not local:

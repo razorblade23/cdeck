@@ -15,7 +15,7 @@ RunState = Literal[
 ]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
-WaitingFor = Literal["stopping", "cap", "session", "worktree", "plan_limit", "blocker"]
+WaitingFor = Literal["stopping", "cap", "ceiling", "session", "worktree", "plan_limit", "blocker"]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # The kinds of Step that put a model to work as an Attempt: an Agent step and a Model step.

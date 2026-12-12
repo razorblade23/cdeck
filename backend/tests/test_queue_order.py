@@ -19,7 +19,7 @@ from test_file_changing_steps import BUILD, LOOK, script, wait_until_called
 from test_project_runs import project_runs
 from test_projects import make_project
 from test_start import started
-from test_stopping_steps import cancel
+from test_stopping_steps import TRIAGE_LOCAL, cancel
 from test_sync import sync
 from test_tasks import make_task
 from test_triggers import label, runs_of, synced_project
@@ -75,6 +75,10 @@ def limit(client: TestClient, cap: int) -> None:
     client.app.state.runs._agent_step_limit = cap
 
 
+def ceiling(client: TestClient, places: int | None) -> None:
+    client.app.state.runs._agent_step_ceiling = places
+
+
 def queued_behind_no_place(client: TestClient, task_id: int, workflow_id: str = "look") -> dict:
     """A Run Dispatched while the cap had no room, which has room from now on."""
     limit(client, 0)
@@ -98,19 +102,22 @@ def state_of(client: TestClient, run: dict) -> tuple[str, str | None]:
     return found["state"], found["queued_for"]
 
 
-def assert_waits_behind(client: TestClient, newer: dict, older: dict) -> None:
-    """The newer Run has not taken the free place, and the next look gives it to the older."""
+def assert_waits_behind(client: TestClient, newer: dict, older: dict, *, then: str = "cap") -> None:
+    """The newer Run has not taken the free place, and the next look gives it to the older. The
+    newer then waits for `then`: the limit of its own Project, or the ceiling across Projects.
+    """
     assert state_of(client, newer) == ("queued", "cap")
     assert get_run(client, older["id"])["state"] == "queued"
     client.app.state.runs.look()
     assert get_run(client, older["id"])["state"] == "running"
-    assert state_of(client, newer) == ("queued", "cap")
+    assert state_of(client, newer) == ("queued", then)
 
 
-def test_a_newly_dispatched_run_does_not_pass_an_older_queued_one_of_another_project(
+def test_a_newly_dispatched_run_does_not_pass_an_older_queued_one_it_competes_with_for_the_ceiling(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     mine, other = two_projects(client, tmp_path, workflows)
+    ceiling(client, 1)  # one place across both Projects, which the two compete for
     gate = script(claude, tmp_path, held=True)
     older = queued_behind_no_place(client, make_task(client, other["id"])["id"])
 
@@ -118,7 +125,7 @@ def test_a_newly_dispatched_run_does_not_pass_an_older_queued_one_of_another_pro
 
     [listed] = project_runs(client, mine["id"])
     assert (listed["queue_position"], listed["queued_for"]) == (1, "cap")
-    assert_waits_behind(client, newer, older)
+    assert_waits_behind(client, newer, older, then="ceiling")
     gate.touch()
     assert finished(client, older["id"])["state"] == "completed"
     assert finished(client, newer["id"])["state"] == "completed"
@@ -174,6 +181,7 @@ def test_answered_questions_do_not_pass_an_older_queued_run(
     claude: Path,
 ) -> None:
     mine, other = two_projects(client, tmp_path, workflows)
+    ceiling(client, 1)  # one place across both Projects, which the two compete for
     write_workflow(workflows, "triage", ASKS, projects="mine")
     blocked = make_task(client, other["id"])
     stand_in_claude.script(
@@ -192,7 +200,7 @@ def test_answered_questions_do_not_pass_an_older_queued_run(
     )
 
     assert response.status_code == 200, response.text
-    assert_waits_behind(client, newer, older)
+    assert_waits_behind(client, newer, older, then="ceiling")
 
 
 def test_a_retried_run_does_not_pass_an_older_queued_one(
@@ -203,6 +211,7 @@ def test_a_retried_run_does_not_pass_an_older_queued_one(
     claude: Path,
 ) -> None:
     mine, other = two_projects(client, tmp_path, workflows)
+    ceiling(client, 1)  # one place across both Projects, which the two compete for
     blocked = make_task(client, other["id"])
     stand_in_claude.script(claude, lines=[stand_in_claude.init()], exit_code=1)
     older = held_by_a_session(client, blocked)
@@ -214,7 +223,7 @@ def test_a_retried_run_does_not_pass_an_older_queued_one(
     response = client.post(f"/api/runs/{newer['id']}/retry", json={})
 
     assert response.status_code == 200, response.text
-    assert_waits_behind(client, newer, older)
+    assert_waits_behind(client, newer, older, then="ceiling")
 
 
 def test_an_older_run_answered_goes_ahead_of_a_newer_queued_one(
@@ -254,6 +263,7 @@ def test_only_a_run_going_straight_on_to_its_next_agent_step_goes_ahead_of_an_ol
 ) -> None:
     """With a Gate between, the Run is Answered, which is not going straight on."""
     mine, other = two_projects(client, tmp_path, workflows)
+    ceiling(client, 1)  # one place across both Projects, which the two compete for
     write_workflow(workflows, "two", workflow, projects="mine")
     blocked = make_task(client, other["id"])
     gate = script(claude, tmp_path, held=True)
@@ -344,3 +354,120 @@ def test_an_older_run_waiting_for_its_worktree_to_be_made_is_not_passed(
     newer = dispatched(client, make_task(client, project["id"], "b")["id"], "look")
 
     assert_waits_behind(client, newer, older)
+
+
+# The Agent step limit counts each Project alone; the optional ceiling counts them all.
+
+
+def test_runs_in_two_projects_run_at_once_under_a_limit_of_one(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    mine, other = two_projects(client, tmp_path, workflows)
+    gate = script(claude, tmp_path, held=True)
+
+    first = dispatched(client, make_task(client, mine["id"])["id"], "look")
+    second = dispatched(client, make_task(client, other["id"])["id"], "look")
+
+    assert (first["state"], second["state"]) == ("running", "running")
+    gate.touch()
+    assert finished(client, first["id"])["state"] == "completed"
+    assert finished(client, second["id"])["state"] == "completed"
+
+
+def test_two_steps_in_one_project_still_wait_for_the_limit(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", LOOK, projects="mine")
+    gate = script(claude, tmp_path, held=True)
+
+    first = dispatched(client, make_task(client, project["id"], "a")["id"], "look")
+    second = dispatched(client, make_task(client, project["id"], "b")["id"], "look")
+
+    assert (first["state"], second["state"], second["queued_for"]) == ("running", "queued", "cap")
+    gate.touch()
+    assert finished(client, first["id"])["state"] == "completed"
+    assert finished(client, second["id"])["state"] == "completed"
+
+
+def test_the_ceiling_holds_steps_across_projects_and_says_so(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    mine, other = two_projects(client, tmp_path, workflows)
+    ceiling(client, 1)
+    gate = script(claude, tmp_path, held=True)
+
+    first = dispatched(client, make_task(client, mine["id"])["id"], "look")
+    second = dispatched(client, make_task(client, other["id"])["id"], "look")
+
+    assert first["state"] == "running"
+    assert (second["state"], second["queued_for"]) == ("queued", "ceiling")
+    [listed] = project_runs(client, other["id"])
+    assert (listed["queue_position"], listed["queued_for"]) == (1, "ceiling")
+    gate.touch()
+    assert finished(client, first["id"])["state"] == "completed"
+    assert finished(client, second["id"])["state"] == "completed"
+
+
+def test_a_ceiling_below_the_limit_is_the_one_that_holds(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", LOOK, projects="mine")
+    limit(client, 3)
+    ceiling(client, 1)
+    script(claude, tmp_path, held=True)
+
+    dispatched(client, make_task(client, project["id"], "a")["id"], "look")
+    second = dispatched(client, make_task(client, project["id"], "b")["id"], "look")
+
+    assert (second["state"], second["queued_for"]) == ("queued", "ceiling")
+
+
+def test_an_older_queued_run_of_another_project_does_not_hold_back_a_newer_one(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    mine, other = two_projects(client, tmp_path, workflows)
+    script(claude, tmp_path, held=True)
+    older = queued_behind_no_place(client, make_task(client, other["id"])["id"])
+
+    newer = dispatched(client, make_task(client, mine["id"])["id"], "look")
+
+    assert newer["state"] == "running"
+    assert get_run(client, older["id"])["state"] == "queued"
+
+
+def test_an_older_queued_run_of_another_project_holds_back_a_newer_one_the_ceiling_cannot_fit(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    mine, other = two_projects(client, tmp_path, workflows)
+    (tmp_path / "c").mkdir()
+    third = make_project(client, tmp_path / "c", "third")
+    write_workflow(workflows, "look", LOOK, projects="mine, other, third")
+    ceiling(client, 2)
+    script(claude, tmp_path, held=True)
+    running = dispatched(client, make_task(client, mine["id"])["id"], "look")
+    older = queued_behind_no_place(client, make_task(client, other["id"])["id"])
+    assert running["state"] == "running"
+
+    newer = dispatched(client, make_task(client, third["id"])["id"], "look")
+
+    # One place is left under the ceiling, and the older Run has it by age.
+    assert (newer["state"], newer["queued_for"]) == ("queued", "cap")
+    assert get_run(client, older["id"])["state"] == "queued"
+
+
+def test_a_stopping_step_counts_only_in_its_own_project(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    mine, other = two_projects(client, tmp_path, workflows)
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="other")
+    stopping = cancel(client, claude, tmp_path, make_task(client, other["id"], "gone")["id"])
+    script(claude, tmp_path, held=True)
+
+    same = dispatched(client, make_task(client, other["id"], "same")["id"], "look")
+    elsewhere = dispatched(client, make_task(client, mine["id"])["id"], "look")
+
+    assert (same["state"], same["queued_for"]) == ("queued", "cap")
+    assert elsewhere["state"] == "running"
+    stopping.stop()

@@ -18,7 +18,7 @@ A local Attempt that fails is followed once by an Attempt on Claude, with the sa
 
 ## Limits
 
-Local Attempts don't count towards the Plan threshold (ADR-0017) or the Claude Agent step cap (ADR-0012). They have a global cap of their own, 1 by default, because this machine's CPU is the bottleneck. They also have a default time limit of 30 minutes. Each Attempt records its Backend and model. A local Attempt shows its cost as none, not unknown, and records no Plan readings. It has no conversation, so it can't be Steered or Resumed.
+Local Attempts don't count towards the Plan threshold (ADR-0017) or the Agent step limit and ceiling (ADR-0012). They have a global cap of their own, 1 by default, because this machine's CPU is the bottleneck. They also have a default time limit of 30 minutes. Each Attempt records its Backend and model. A local Attempt shows its cost as none, not unknown, and records no Plan readings. It has no conversation, so it can't be Steered or Resumed.
 
 ## Approval
 
@@ -35,7 +35,7 @@ A Track chosen by a local Backend does not pass the Run's Approval on (an except
 ## Consequences
 
 - Triage on a local Backend sees only the Issue text, so it cannot spot duplicates or work that is already built.
-- The cap is global, as the Agent step cap is today (#365). One machine runs one local model at a time, and a second Backend on another machine would want its own cap.
+- The cap is global, unlike the Agent step limit, which is per Project (#365): local Attempts in every Project share this machine's CPU. One machine runs one local model at a time, and a second Backend on another machine would want its own cap.
 - Ollama's CPU use can slow your Sessions' builds and tests. `docs/setup.md` recommends running it at `Nice=10`.
 - The reference `triage.yaml` stays on Claude. `triage-local.yaml` holds the local variant and its prompt, and a Project picks one or the other.
 - Approval passing on from a local Track can be reconsidered once its record earns trust. That would amend this ADR.
