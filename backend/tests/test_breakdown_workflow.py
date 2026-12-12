@@ -31,9 +31,22 @@ SUBTASKS = [
     {"title": "First", "body": "Do A.\n\nAcceptance: A works."},
     {"title": "Second", "body": "Do B on top of A.", "blocked_by": 0},
 ]
-STAY = {"track": "small", "reason": "-"}
 SUMMARY = {"outcome": "done", "summary": "built"}
-SKILLS = ["mattpocock-skills:triage", "mattpocock-skills:implement"]
+SKILLS = [
+    "breakdown-grill",
+    "breakdown-spec",
+    "breakdown-tickets",
+    "mattpocock-skills:implement",
+]
+GRILLED = {
+    "outcome": "done",
+    "decisions": "Term: Foo.",
+    "questions": "",
+    "track": "small",
+    "reason": "-",
+}
+SPECCED = {"outcome": "done", "spec": SPEC, "questions": ""}
+PLANNED = {"outcome": "done", "subtasks": SUBTASKS, "questions": ""}
 
 
 def steps_of(text: str) -> dict[str, dict]:
@@ -55,9 +68,23 @@ def test_the_file_has_the_shape_it_promises() -> None:
     steps = steps_of(SHIPPED.read_text())
 
     assert "triage" not in steps
-    assert "escalate" in steps["spec"]["output"]["properties"]["outcome"]["enum"]
+    assert steps["grill"]["skill"] == "breakdown-grill"
+    assert steps["spec"]["skill"] == "breakdown-spec"
+    assert steps["decompose"]["skill"] == "breakdown-tickets"
+    assert steps["grill"]["changes_files"] is False
+    assert "escalate" in steps["grill"]["output"]["properties"]["outcome"]["enum"]
+    assert steps["grill"]["ask"] == {"when": {"outcome": ["needs_info"]}, "questions": "questions"}
+    assert steps["grill"]["track"]["when"] == {"outcome": ["escalate"]}
+    assert "{{ issue }}" in steps["grill"]["prompt"]
     assert steps["spec"]["changes_files"] is False
+    assert "escalate" not in steps["spec"]["output"]["properties"]["outcome"]["enum"]
+    assert "track" not in steps["spec"]
     assert steps["spec"]["ask"]["when"] == {"outcome": ["needs_info"]}
+    assert "spec" in steps["spec"]["output"]["required"]
+    assert "{{ issue }}" in steps["spec"]["prompt"]
+    assert "{{ grill.decisions }}" in steps["spec"]["prompt"]
+    assert steps["decompose"]["ask"]["when"] == {"outcome": ["needs_info"]}
+    assert "escalate" not in steps["decompose"]["output"]["properties"]["outcome"]["enum"]
     assert steps["decompose"]["changes_files"] is False
     assert "subtasks" in steps["decompose"]["output"]["required"]
     subtasks = steps["decompose"]["output"]["properties"]["subtasks"]
@@ -169,9 +196,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     repository = tmp_path / "repository"
     built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
     review = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
-    script(
-        claude, {"outcome": "done", "spec": SPEC, **STAY}, {"subtasks": SUBTASKS}, *built, review
-    )
+    script(claude, GRILLED, SPECCED, PLANNED, *built, review)
     run = dispatched(client, task["id"], "breakdown", approved_text("Big thing", "Many parts."))
     gated = at_a_gate(client, run["id"])
     assert gated["gate"]["step_key"] == "spec-gate"
@@ -183,6 +208,8 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert gated["gate"]["step_key"] == "plan-gate"
     [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
     assert body.startswith(SPEC)
+    spec_call = stand_in_claude.calls(claude)[1]
+    assert "Term: Foo." in spec_call["stdin"] + " ".join(spec_call["argv"])
     decompose = stand_in_claude.calls(claude)[-1]
     assert SPEC in decompose["stdin"] + " ".join(decompose["argv"])
 
@@ -249,12 +276,15 @@ def test_a_cancelled_child_is_named_in_the_notify_message(
         sequence=[
             {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)]}
             for r in (
-                {"outcome": "done", "spec": SPEC, **STAY},
+                GRILLED,
+                SPECCED,
                 {
+                    "outcome": "done",
+                    "questions": "",
                     "subtasks": [
                         {"title": "First", "body": "Do A."},
                         {"title": "Second", "body": "B."},
-                    ]
+                    ],
                 },
             )
         ]
@@ -271,9 +301,9 @@ def test_a_cancelled_child_is_named_in_the_notify_message(
     answer(client, run["id"], "go")
     joined = settle(client, run["id"], "at_join")
     first = joined["children"][0]
-    # The first child's Agent is hanging before it is cancelled: the third call, after the plan's.
+    # The first child's Agent hangs before it is cancelled: the call after grill, spec, decompose.
     deadline = time.monotonic() + 30
-    while len(stand_in_claude.calls(claude)) < 3:
+    while len(stand_in_claude.calls(claude)) < 4:
         client.app.state.runs.look()
         assert time.monotonic() < deadline
         time.sleep(0.05)
@@ -304,7 +334,7 @@ def test_no_at_either_gate_completes_without_going_further(
     claude: Path,
 ) -> None:
     task = installed(client, github, tmp_path, workflows)
-    script(claude, {"outcome": "done", "spec": SPEC, **STAY}, {"subtasks": SUBTASKS})
+    script(claude, GRILLED, SPECCED, PLANNED)
     run = dispatched(client, task["id"], "breakdown", approved_text("Big thing", "Many parts."))
     at_a_gate(client, run["id"])
     if gate == "plan-gate":

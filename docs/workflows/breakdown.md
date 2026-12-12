@@ -1,14 +1,14 @@
 # Breaking down big Issues
 
-How a Breakdown takes one big Issue to one reviewed, combined branch, with you answering a few questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
+How a Breakdown takes one big Issue to one reviewed, combined branch, with you answering rounds of questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
 
 ## The idea
 
-A large Issue goes in, already routed here by [Triage](README.md#triageyaml). What comes out is one branch that holds the work of every sub-issue, ready for you to review and open as one Pull request. Each sub-issue is built on its own branch first, and a Combine step merges them. If the spec shows the Issue isn't large after all, the Agent escalates to another Track instead.
+A large Issue goes in, already routed here by [Triage](README.md#triageyaml). It is first grilled: an Agent asks you rounds of questions, each with a recommended answer, until the design is settled, much as `/grill-with-docs` does in a conversation. A spec is written from your answers, then the sub-issues from the spec, mirroring `/to-spec`, `/to-tickets` and `/implement-spec`. What comes out is one branch that holds the work of every sub-issue, ready for you to review and open as one Pull request. Each sub-issue is built on its own branch first, and a Combine step merges them. If the grilling shows the Issue isn't large after all, the Agent escalates to another Track instead.
 
 Your attention goes to three places only:
 
-1. **Questions.** Any Agent step that can't decide something asks you in cdeck, with a recommended answer (ADR-0021). One press on "Go with recommended" is the usual reply.
+1. **Questions.** The grilling is where most of them come: round after round, each question with a recommended answer (ADR-0021), and one press on "Go with recommended" is the usual reply. The spec and decompose steps ask only if something can't be decided. Carry on without answering and the step goes on with the decisions it has.
 2. **The spec Gate.** You read what will be built before anything is planned on it.
 3. **The plan Gate.** You read the list of Sub-issues before any of them is created or worked on. Your `go` here is the Approval for every Child Run (ADR-0024).
 
@@ -18,9 +18,10 @@ Everything else, including labelling, posting, creating Issues, running the chil
 
 | Stage | Step kind | In `breakdown.yaml`? |
 | --- | --- | --- |
-| Spec: goal, acceptance criteria, what changes, test plan | Agent, read-only, `ask:` | Yes |
+| Grill: rounds of questions that settle the design, the terms and the ADR-worthy decisions | Agent, read-only, `ask:` | Yes |
+| Spec: the Issue and the decisions as a spec | Agent, read-only, `ask:` | Yes |
 | Spec Gate, then post the spec on the Issue | Gate, Issue | Yes |
-| Decompose: the spec as small, testable sub-issues with blockers | Agent, read-only | Yes |
+| Decompose: the spec as small, testable sub-issues with blockers | Agent, read-only, `ask:` | Yes |
 | Plan Gate | Gate | Yes |
 | Create the sub-issues | Issue with `create:` | Yes |
 | Implement each sub-issue in its own Worktree | Delegate | Yes |
@@ -33,7 +34,7 @@ Triage is its own Workflow, `triage.yaml`. Triage routes a small Issue to the `s
 
 ## The files
 
-Two files, both in `~/.config/cdeck/workflows/`. `implement.yaml` is what each Child Run carries out on its Sub-issue: one `/implement` Agent step whose prompt tells it to commit its work (a Child Run that commits nothing Fails with `nothing_committed`), and a Notify. It has no Delegate step. `breakdown.yaml` is the parent, shown here shortened (the file has the full prompts and outputs):
+Two files, both in `~/.config/cdeck/workflows/`, and three skills in `~/.claude/skills/`: [`breakdown-grill`](skills/breakdown-grill/SKILL.md), [`breakdown-spec`](skills/breakdown-spec/SKILL.md) and [`breakdown-tickets`](skills/breakdown-tickets/SKILL.md), automation-adapted copies of the `mattpocock-skills` ones (MIT, see [`skills/LICENSE`](skills/LICENSE)). They are read-only: the grill step returns the glossary terms and ADRs it would write in `decisions` rather than writing them, and the spec lists them for the Sub-issues that introduce them. Each Child Run keeps `/implement`. `implement.yaml` is what each Child Run carries out on its Sub-issue: one `/implement` Agent step whose prompt tells it to commit its work (a Child Run that commits nothing Fails with `nothing_committed`), and a Notify. It has no Delegate step. `breakdown.yaml` is the parent, shown here shortened (the file has the full prompts and outputs):
 
 ```yaml
 version: 1
@@ -42,18 +43,30 @@ projects: [cdeck]
 trigger: { label: agent }
 
 steps:
-  - id: spec
+  - id: grill
     type: agent
-    skill: mattpocock-skills:triage
+    skill: breakdown-grill
     changes_files: false
     prompt: |
-      Write a spec for the Issue: goal, acceptance criteria, the files you expect to change,
-      and a test plan. Ask only what you can't decide, with a recommended answer each.
+      Grill the Issue until its design is settled. Nobody can answer you while you work:
+      return needs_info with the round of questions, a recommended answer with each, and you
+      are run again with the answers. `decisions` holds every decision settled so far.
       If the Issue is not large after all, return escalate with the Track it needs.
       {{ issue }}
-    output: { ... outcome: [done, needs_info, escalate], required: [outcome, spec, track, reason] ... }
-    ask: { when: { outcome: [needs_info] }, questions: spec }
+    output: { ... outcome: [done, needs_info, escalate], required: [outcome, decisions, questions, track, reason] ... }
+    ask: { when: { outcome: [needs_info] }, questions: questions }
     track: { when: { outcome: [escalate] }, value: track, reason: reason }
+
+  - id: spec
+    type: agent
+    skill: breakdown-spec
+    changes_files: false
+    prompt: |
+      Write the spec for the Issue from the decisions: ...
+      {{ issue }}
+      {{ grill.decisions }}
+    output: { ... outcome: [done, needs_info], required: [outcome, spec, questions] ... }
+    ask: { when: { outcome: [needs_info] }, questions: questions }
 
   - id: spec-gate
     type: gate
@@ -69,6 +82,7 @@ steps:
 
         - id: decompose
           type: agent
+          skill: breakdown-tickets
           changes_files: false
           prompt: |
             Split the spec into sub-issues an Agent can each finish and test alone.
@@ -76,7 +90,8 @@ steps:
             (the index of one earlier item it builds on, if any).
             Each body must stand alone: its acceptance criteria and the context it needs.
             {{ spec.spec }}
-          output: { ... required: [subtasks] ... }
+          output: { ... outcome: [done, needs_info], required: [outcome, subtasks, questions] ... }
+          ask: { when: { outcome: [needs_info] }, questions: questions }
 
         - id: plan-gate
           type: gate
@@ -138,6 +153,7 @@ All of the stages above are built: one `go` at the plan Gate creates the Sub-iss
 
 Each is its own decision, for later:
 
+- A plan Gate answer that reruns decompose with your note.
 - Children with several blockers. ADR-0029 merges branches, but the creating Issue step still refuses them.
 - Letting an Agent resolve a conflict that fails the Combine step.
 - Running children side by side, which needs lifting ADR-0012's cap of one Agent step.

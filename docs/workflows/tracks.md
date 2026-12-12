@@ -125,9 +125,9 @@ The reference files in this folder have one Workflow per Track, described in
   `wontfix` and `blocked`.
 - `trivial.yaml`: `/implement` at once, with no Gate.
 - `small.yaml`: a brief, a Gate on posting it, then `/implement`.
-- `breakdown.yaml`, picked for `large`: the spec, the plan Gate, Sub-issues, Child Runs, the Join,
+- `breakdown.yaml`, picked for `large`: the grilling, the spec, the plan Gate, Sub-issues, Child Runs, the Join,
   the Combine step and the review, without the triage part.
 - `implement.yaml`: the Child Runs' Workflow. It declares no `track:`.
 
-The `implement`, `spec` and `review` steps of the Track Workflows have an `escalate` outcome, wired
+The `implement`, `grill` (in breakdown) and `review` steps of the Track Workflows have an `escalate` outcome, wired
 to `track:`.

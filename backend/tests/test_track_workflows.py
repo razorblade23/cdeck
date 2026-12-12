@@ -97,7 +97,7 @@ def steps_of(name: str) -> dict[str, dict]:
     [
         ("trivial", "implement", "outcome", "escalate"),
         ("small", "implement", "outcome", "escalate"),
-        ("breakdown", "spec", "outcome", "escalate"),
+        ("breakdown", "grill", "outcome", "escalate"),
         ("breakdown", "review", "verdict", "escalate"),
     ],
 )

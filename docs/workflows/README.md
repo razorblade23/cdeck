@@ -22,6 +22,8 @@ The examples are not self-contained. Before a first Run:
    `mattpocock-skills:implement`, from the `mattpocock-skills` Claude Code plugin in the official
    marketplace. Install it in Claude Code with `/plugin install mattpocock-skills@claude-plugins-official`.
    Without it, those steps fail.
+   For `breakdown.yaml`, also copy the three skills in [`skills/`](skills/) (`breakdown-grill`,
+   `breakdown-spec` and `breakdown-tickets`) to `~/.claude/skills/`, each as its own folder.
 2. **Set the skills up for your repository.** `/triage` reads how your repository's issue tracker
    and labels are set up. Run `/setup-matt-pocock-skills` once in a Claude Code session in the
    Project's checkout.
@@ -41,7 +43,7 @@ which is what **Go with recommended** relies on. Keep that if you change them. T
 [refused](spec.md#grants-and-values), such as those exposing credentials. Review what `/implement`
 changed like a stranger's pull request.
 
-Each Track Workflow's `implement`, `spec` and `review` step has an `escalate` outcome, wired to
+Each Track Workflow's `implement`, `review` and (in breakdown) `grill` step has an `escalate` outcome, wired to
 [`track:`](spec.md#tracks-adr-0026). Its output names a Track and a reason, and when the Agent
 returns `escalate`, the Run ends there as Completed with the later Steps Skipped. Moving to a
 bigger Track asks you at a Gate that cdeck adds, whatever the file says. The `track` and `reason`
@@ -117,9 +119,13 @@ too big for one `/implement` step. It has no triage part, as Triage has routed t
 [`implement.yaml`](implement.yaml), which each Child Run carries out. The Project must be a
 repository and Linked to GitHub. It goes the long path:
 
-1. A read-only `spec` Agent step writes the goal, acceptance criteria, files and test plan. It
-   declares `ask` for `needs_info`, so it may ask you questions, each with a recommended answer, and
-   `track:` for `escalate`, to a smaller Track or to `human`.
+1. A read-only `grill` Agent step grills the Issue, a round of questions at a time. It declares
+   `ask` for `needs_info`, so each round asks you questions, each with a recommended answer, and
+   reruns with your answers until it returns `done` with the `decisions` it settled, including the
+   glossary terms and ADRs to write. It declares `track:` for `escalate`, to a smaller Track or to
+   `human`. In `breakdown.yaml` it is the `grill` step, not `spec`, that escalates. A read-only
+   `spec` Agent step then writes the spec from the Issue and those decisions. It may ask you if
+   something can't be decided, and can't escalate.
 2. The spec Gate asks whether to post the spec and plan the work. `no` writes nothing and the Run
    is Completed.
 3. On `go`, an Issue step posts the spec as a Comment on the Issue. The spec stays a Comment: it
@@ -127,7 +133,7 @@ repository and Linked to GitHub. It goes the long path:
 4. A read-only `decompose` Agent step returns `subtasks`: a list of items, each with a `title`, a
    `body` and an optional `blocked_by`, the index of one earlier item. Its prompt requires each
    body to stand alone, with acceptance criteria and the context a Child Run needs, as that run
-   sees only its own Issue. Read the list in the Run's page.
+   sees only its own Issue. It may ask you, too, if it can't choose the granularity or blockers. Read the list in the Run's page.
 5. The plan Gate asks whether to approve the plan, and shows the Workflow and the Issues as they
    will be written. `no` completes the Run. Your `go` is the Approval of every Child Run, and then:
    - An Issue step creates the items as Sub-issues of the Issue, labelled `ready-for-agent` (at

@@ -184,7 +184,7 @@ To move a Task to another Track from inside a Run, which ends that Run. Moving u
 _Avoid_: Promote (which turns an Idea into Tasks), reroute
 
 **Breakdown**:
-The long path for an Issue too big for one step: a spec, a list of Sub-issues, and a Child Run on each.
+The long path for an Issue too big for one step: questions that settle the design, a spec, a list of Sub-issues, and a Child Run on each.
 _Avoid_: Pipeline, decomposition
 
 **Step**:
