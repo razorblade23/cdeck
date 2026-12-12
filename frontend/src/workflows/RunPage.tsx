@@ -13,6 +13,7 @@ import {
   useAnswer,
   useAttemptLog,
   useCancelRun,
+  useEvidence,
   useIssueChange,
   useReplyToAsking,
   useResumeAttempt,
@@ -27,6 +28,7 @@ import {
   type RunStep,
 } from './api'
 import { ApprovedText } from './DispatchSheet'
+import { diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runHeaderTrack, trackHandover } from './trackRun'
 import {
   acceptOffer,
@@ -179,6 +181,7 @@ function RunView({ run }: { run: Run }) {
         {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
         {modelLine && <p className="muted">{modelLine}</p>}
         <RunLinksSection run={run} />
+        <EvidencePart run={run} />
         {earlier.length > 1 && (
           <select
             aria-label="Earlier Runs"
@@ -230,6 +233,152 @@ function RunView({ run }: { run: Run }) {
       <GateDock run={run} />
       <AskingDockHost run={run} />
     </>
+  )
+}
+
+/**
+ * The evidence of a Run: what cdeck chooses to show for what the Run is. Nothing is read until it
+ * is opened, and then only once, so the polls of the Run do not read it again.
+ */
+function EvidencePart({ run }: { run: Run }) {
+  const [open, setOpen] = useState(false)
+  const sections = evidenceSections(run)
+  if (sections.length === 0) return null
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Evidence</summary>
+      {open && (
+        <div className="run-stack">
+          {sections.map((section) => (
+            <EvidenceBlock key={section.kind} run={run} section={section} />
+          ))}
+        </div>
+      )}
+    </details>
+  )
+}
+
+function EvidenceBlock({ run, section }: { run: Run; section: EvidenceSection }) {
+  switch (section.kind) {
+    case 'diff':
+      return <DiffEvidence runId={run.id} />
+    case 'pull-request':
+      return (
+        <PullRequestSection
+          taskId={run.task_id}
+          hasBranch
+          unfinishedRun={isUnfinished(run.state)}
+        />
+      )
+    case 'issue':
+      return <IssueEvidence run={run} />
+    case 'summary':
+      return (
+        <section aria-label="Summary">
+          <strong>Latest summary</strong>
+          <pre className="run-plain">{section.text}</pre>
+        </section>
+      )
+    case 'plan-limits':
+      return (
+        <section aria-label="Plan limits">
+          {section.lines.map((line) => (
+            <p key={line} className="muted">
+              {line}
+            </p>
+          ))}
+        </section>
+      )
+    case 'questions':
+      return (
+        <section aria-label="Questions">
+          <strong>Questions</strong>
+          <p className="run-gate-message">{section.text}</p>
+        </section>
+      )
+    case 'delegations':
+      return (
+        <section aria-label="Delegate list">
+          {section.items.map((delegation) => (
+            <div key={delegation.heading} className="run-delegation">
+              <p>{delegation.heading}</p>
+              {delegation.problem && <p role="alert">{delegation.problem}</p>}
+              <ol>
+                {delegation.items.map((item, index) => (
+                  <li key={index}>
+                    <strong>{item.title}</strong>
+                    {item.body && <pre>{item.body}</pre>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </section>
+      )
+    case 'track-change':
+      return (
+        <dl aria-label="Track change" className="run-gate-message">
+          <dt>Track</dt>
+          <dd>{section.view.change}</dd>
+          <dt>Reason, from the Agent</dt>
+          <dd>{section.view.reason}</dd>
+          <dt>Workflow that would run</dt>
+          <dd>{section.view.workflow}</dd>
+        </dl>
+      )
+    case 'failure':
+      return (
+        <p className="run-failure" role="note">
+          {section.reason}
+        </p>
+      )
+    case 'limits':
+      return <p className="muted">Limits: {section.text}</p>
+  }
+}
+
+function DiffEvidence({ runId }: { runId: number }) {
+  const evidence = useEvidence(runId, true)
+  if (evidence.isPending) return <p>Reading…</p>
+  if (evidence.error) return <p role="alert">{evidence.error.message}</p>
+  const rows = diffRows(evidence.data)
+  return (
+    <section aria-label="Changed files">
+      <p>{rows.total}</p>
+      <ul className="run-plain">
+        {rows.files.map((file) => (
+          <li key={file.path}>
+            <code>{file.path}</code> <small>{file.text}</small>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The Issue as it reads now, its Comments too, and a warning if it changed since you approved. */
+function IssueEvidence({ run }: { run: Run }) {
+  const issue = useRunIssue(run.id, true)
+  const change = useIssueChange(run.id, true, run.asking?.attempt_id)
+  if (issue.isPending) return <p>Reading…</p>
+  if (issue.error) return <p role="alert">{issue.error.message}</p>
+  const text = issue.data
+  return (
+    <section aria-label="Issue text" className="run-stack">
+      {change.data?.changed && (
+        <p className="run-warning" role="status">
+          The Issue has changed since you approved it. You can still answer.
+        </p>
+      )}
+      <strong>{text.title}</strong>
+      <pre className="run-plain">{text.body || '(no body)'}</pre>
+      {text.comments?.map((comment, index) => (
+        <div key={index}>
+          <small className="muted">{comment.author ?? 'unknown'}</small>
+          <pre className="run-plain">{comment.text}</pre>
+        </div>
+      ))}
+    </section>
   )
 }
 

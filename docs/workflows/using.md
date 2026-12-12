@@ -98,6 +98,17 @@ The timeline is a vertical list of the Steps the Run reached, in order, with no 
 
 Under a Delegate step the timeline lists its [Child Runs](#child-runs), each with its Task, its state, its branch base and its time. The base is the commit its branch builds on, such as the tip of the Child Run it was stacked on, "starts from the default branch" for one that builds on nothing, or "base set when it starts" while it is Queued. The time is how long it has run or took, and "not started" while it is Queued. Each is a link to that Child Run's page.
 
+### Evidence
+
+Above the timeline, a fold named **Evidence** shows what cdeck chooses for what the Run is, whatever the Workflow file says. It reads nothing until you open it, and then once: the page's refreshing does not read it again.
+
+- **At a Gate**: the Delegate list or the Track change, the spec and Comments of a Linked Task's Issue, with a warning if the Issue changed since you approved it, and the [Plan limit](#plan-limits) readings.
+- **Asking**: the questions, and the Issue text with the same warning.
+- **Failed**: the reason and the limits the Step ran under. **Retry** and **Accept** stay pinned at the bottom.
+- **Any other Run that reached a Step that changes files**, running or ended: the files its Task's branch changes against the default branch, each with the lines added and removed and the totals; the latest Agent step's summary; Plan limit readings; and **Open Pull request**, or the link to the Pull request GitHub shows for the branch.
+
+It shows no CI checks and no acceptance criteria. The diff comes from `GET /api/runs/{id}/evidence`, which is empty for a Task with no Worktree branch, and answers a 502 if git cannot read the branch.
+
 An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits, and inside it:
 
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
