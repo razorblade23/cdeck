@@ -27,8 +27,8 @@ It is for staying focused across several projects: the board makes the next task
 
 ## Requirements
 
-- Python 3.12+ and [uv](https://docs.astral.sh/uv/)
-- Node 24+
+- [uv](https://docs.astral.sh/uv/), which installs Python 3.12+ for you if needed
+- Node 24+ with npm
 - tmux
 - Claude Code (`claude`), for sessions; or Codex (`codex`, logged in), which [Start can run instead](docs/sessions.md#codex)
 - The [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`, for syncing issues
@@ -36,12 +36,37 @@ It is for staying focused across several projects: the board makes the next task
 
 ## Run it
 
+cdeck runs on Linux. On Windows it runs inside [WSL2](https://learn.microsoft.com/windows/wsl/install), as it needs tmux: open PowerShell as Administrator, run `wsl --install -d Ubuntu`, restart, and do everything below in the Ubuntu terminal. You then open cdeck from your Windows browser.
+
+### With the setup wizard
+
+[`scripts/setup-wizard.sh`](scripts/setup-wizard.sh) walks you through the whole setup, one step at a time: it checks what is already installed, offers to install what is missing (git, tmux, uv, Node, the GitHub CLI, Claude Code and, if you want it, Codex), logs you in, installs and builds cdeck, writes `backend/.env`, and can set up Tailscale and a systemd service. It asks before each install and can be run again at any time.
+
 ```sh
-make install
+bash scripts/setup-wizard.sh
+```
+
+Run from outside a checkout, it clones cdeck for you once the GitHub CLI is logged in.
+
+### By hand
+
+```sh
+git clone https://github.com/razorblade23/cdeck.git
+cd cdeck
+make install        # backend dependencies with uv, frontend with npm
 make serve          # builds the frontend, then serves everything on :8420
 ```
 
-Then open <http://127.0.0.1:8420>. Settings come from `CDECK_*` environment variables or `backend/.env`; see [`.env.example`](.env.example).
+Then open <http://127.0.0.1:8420>. The database (`backend/cdeck.db`) is created on first start. Settings come from `CDECK_*` environment variables or `backend/.env`; the defaults work, and [`.env.example`](.env.example) lists the rest. Stop it with `Ctrl+C`: running Sessions keep going in tmux.
+
+## First steps
+
+1. **Create your first Project.** cdeck opens on that form. Give it a name and the absolute path of a checkout on this machine, such as `/home/you/code/my-app`. Add the GitHub repo as `owner/name` to have its open issues synced onto the board; leave it empty for a board of your own Tasks only.
+2. **Add a Task.** On the Board (**Board** in the header), the **+** on a Column adds one. Synced issues land on the board by themselves within a few minutes, or at once with **Sync now**.
+3. **Start a Session.** Press **Start** on a Task's Card, which also moves it into **Now** (two Tasks at most, across all Projects). Claude Code opens in a terminal in your browser, in the Project's directory, with the Task as its prompt. You can also join it from any shell with the `tmux attach` command the Task shows.
+4. **Get back to it later.** The **Desk** lists every Session that is waiting for you. When a Session ends, its Task keeps a [Handoff note](docs/handoff-notes.md), and **Resume** continues the conversation.
+
+From there: turn on [Parallel Sessions](docs/worktrees.md) to work on several Tasks of one Project at once, each in its own git worktree, and set up [Notifications](docs/notifications.md). [Workflows](docs/workflows/README.md) run agent steps on a Task for you; they need a little more setup, described there.
 
 To reach it from your phone or another machine, use [`tailscale serve`](docs/setup.md#over-tailscale-with-https), never `tailscale funnel`. To keep it running, see [running it under systemd](docs/setup.md#under-systemd).
 
@@ -71,3 +96,7 @@ make test           # the backend's tests, and the frontend's
 ## Documentation
 
 [`docs/`](docs/README.md) describes in detail how cdeck behaves and works. Terms such as Task, Session and Handoff note are defined in [`GLOSSARY.md`](GLOSSARY.md).
+
+## License
+
+[MIT](LICENSE)
