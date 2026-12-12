@@ -572,6 +572,105 @@ def test_a_sandbox_that_could_not_start_is_said_to_be(codex: Path) -> None:
     assert (outcome["result"], outcome["reason"]) == ("failed", "sandbox_unavailable")
 
 
+REACHED = {
+    "primary": {"used_percent": 100.0, "window_minutes": 300, "resets_at": 1_800_000_000},
+    "secondary": {"used_percent": 45.0, "window_minutes": 10080, "resets_at": 1_800_100_000},
+    "rate_limit_reached_type": "primary",
+}
+
+
+def test_a_last_token_count_that_says_a_limit_was_reached_stops_the_step_with_its_reset(
+    codex: Path, tmp_path: Path
+) -> None:
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(50, rate_limits=REACHED))
+
+    outcome = judged(STARTED, exit_code=1)
+
+    assert (outcome["result"], outcome["reason"]) == ("stopped_by_plan_limit", None)
+    assert outcome["reset"] == "2027-01-15T08:00:00+00:00"
+    assert outcome["facts"]["plan_limits"]["five_hour"]["utilization"] == 1.0
+
+
+def test_the_reset_is_that_of_the_window_the_type_names(codex: Path, tmp_path: Path) -> None:
+    reached = {**REACHED, "rate_limit_reached_type": "secondary"}
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(50, rate_limits=reached))
+
+    outcome = judged(STARTED, exit_code=1)
+
+    assert outcome["result"] == "stopped_by_plan_limit"
+    assert outcome["reset"] == "2027-01-16T11:46:40+00:00"
+
+
+def test_an_earlier_token_count_that_reached_a_limit_no_longer_counts(
+    codex: Path, tmp_path: Path
+) -> None:
+    clear = {**REACHED, "rate_limit_reached_type": None}
+    rollout_of(
+        tmp_path / "home",
+        stand_in_codex.token_count(50, rate_limits=REACHED),
+        stand_in_codex.token_count(60, rate_limits=clear),
+    )
+
+    outcome = judged(STARTED, exit_code=1)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
+
+
+@pytest.mark.parametrize("kind", ["turn.failed", "error"])
+def test_an_error_that_names_a_usage_limit_stops_the_step(codex: Path, kind: str) -> None:
+    message = "You've hit your usage limit. Try again later."
+    event = (
+        {"type": kind, "error": {"message": message}}
+        if kind == "turn.failed"
+        else {
+            "type": kind,
+            "message": message,
+        }
+    )
+
+    outcome = judged(STARTED, event, exit_code=1)
+
+    assert (outcome["result"], outcome["reset"]) == ("stopped_by_plan_limit", None)
+
+
+def test_an_error_naming_a_usage_limit_takes_its_reset_from_the_last_reading(
+    codex: Path, tmp_path: Path
+) -> None:
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(50, rate_limits=REACHED))
+    event = {"type": "error", "message": "Usage limit reached"}
+
+    outcome = judged(STARTED, event, exit_code=1)
+
+    assert outcome["result"] == "stopped_by_plan_limit"
+    assert outcome["reset"] == "2027-01-15T08:00:00+00:00"
+
+
+def test_output_that_merely_mentions_a_limit_is_not_one(codex: Path, tmp_path: Path) -> None:
+    rollout_of(
+        tmp_path / "home",
+        stand_in_codex.token_count(
+            50,
+            rate_limits=REACHED
+            | {
+                "rate_limit_reached_type": None,
+            },
+        ),
+    )
+    talk = stand_in_codex.agent_message("Docs: you hit your usage limit when the quota is gone.")
+
+    done = judged(STARTED, talk, DONE)
+    failed = judged(STARTED, talk, {"type": "error", "message": "tool crashed"}, exit_code=1)
+
+    assert done["result"] == "succeeded"
+    assert (failed["result"], failed["reason"]) == ("failed", "error_result")
+
+
+def test_a_completed_turn_succeeded_whatever_a_reading_says(codex: Path, tmp_path: Path) -> None:
+    rollout_of(tmp_path / "home", stand_in_codex.token_count(50, rate_limits=REACHED))
+
+    assert judged(STARTED, DONE)["result"] == "succeeded"
+
+
 def test_refused_patches_are_kept_as_facts_and_fail_nothing(codex: Path, tmp_path: Path) -> None:
     rollout_of(tmp_path / "home", REFUSED)
 
