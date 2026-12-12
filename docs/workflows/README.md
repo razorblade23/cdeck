@@ -2,7 +2,7 @@
 
 Workflow files are YAML (`.yaml` or `.yml`) in `~/.config/cdeck/workflows/` (ADR-0014); cdeck never reads them from a
 repository. Copy one there, set `projects:` to the name of your Project, and it appears under
-`▷ Workflow` on a Task of that Project. The format is in [`spec.md`](spec.md). In the browser,
+**Run another Workflow…** on a Task of that Project. The format is in [`spec.md`](spec.md). In the browser,
 **New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) `triage.yaml`.
 
 There is one reference Workflow per [Track](tracks.md), and a local variant of Triage. Copy the ones you want, then pick them in
@@ -14,14 +14,30 @@ they are off the file is listed as unusable and can't be Dispatched. `triage.yam
 `triage-local.yaml` change no files and have no such need. Pick `triage-local.yaml` instead of
 `triage.yaml` only where a [Backend](../setup.md#backends) is set.
 
-The labels `bug`, `enhancement`, `needs-triage`, `needs-info` and `ready-for-agent` must exist in
-the repository. An Issue step that names a missing label fails before it writes anything; what
-earlier steps wrote stays.
+## Before you start
+
+The examples are not self-contained. Before a first Run:
+
+1. **Install the skills they call.** Their Agent steps run `mattpocock-skills:triage` and
+   `mattpocock-skills:implement`, from the `mattpocock-skills` Claude Code plugin in the official
+   marketplace. Install it in Claude Code with `/plugin install mattpocock-skills@claude-plugins-official`.
+   Without it, those steps fail.
+2. **Set the skills up for your repository.** `/triage` reads how your repository's issue tracker
+   and labels are set up. Run `/setup-matt-pocock-skills` once in a Claude Code session in the
+   Project's checkout.
+3. **Create the labels.** The labels `bug`, `enhancement`, `needs-triage`, `needs-info` and
+   `ready-for-agent` must exist in the repository, for example with
+   `gh label create needs-triage --repo owner/name`. An Issue step that names a missing label
+   fails before it writes anything; what earlier steps wrote stays.
+4. **Fix the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`
+   and `implement.yaml` names one machine's Node install (`~/.nvm/versions/node/v24.11.0`). Point
+   it at yours, such as the directory `dirname $(dirname $(which node))` prints.
+5. **Turn on Parallel Sessions** for the Project under **Edit project** if you copy a Workflow that
+   changes files, then pick the Workflow for each Track in the same form.
 
 The prompts of every Agent step that may ask ask for a recommended answer with every question,
 which is what **Go with recommended** relies on. Keep that if you change them. The `node` and
-`tests` grants and the `usd` and `minutes` limits are the ones the prototype used. The `node` read
-path names one machine's Node version: change it to yours. Some read paths are
+`tests` grants and the `usd` and `minutes` limits are the ones the prototype used. Some read paths are
 [refused](spec.md#grants-and-values), such as those exposing credentials. Review what `/implement`
 changed like a stranger's pull request.
 
