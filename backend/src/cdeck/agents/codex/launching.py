@@ -19,6 +19,8 @@ MAX_ARGUMENT_BYTES = 131_071
 LOGIN_CHECK_SECONDS = 5.0
 # How long Codex lets a hook run.
 HOOK_TIMEOUT_SECONDS = 10
+# Codex clamps an Interrupt hook to 3 seconds, and warns at every launch if given more.
+INTERRUPT_TIMEOUT_SECONDS = 3
 
 
 def codex_is_ready(command: str = "codex") -> bool:
@@ -93,9 +95,10 @@ def _hook_options(tmux: str, destination: ExchangeDestination) -> list[str]:
     # with the interpreter, Codex sees success and is given no output.
     run = [sys.executable, "-I", "-S", session_hook.__file__, tmux, *map(str, destination)]
     command = json.dumps(f"{shlex.join(run)} >/dev/null 2>&1 || :", ensure_ascii=False)
-    hook = f'{{type="command",command={command},timeout={HOOK_TIMEOUT_SECONDS}}}'
     options = []
     for event in session_hook.EVENTS:
+        timeout = INTERRUPT_TIMEOUT_SECONDS if event == "Interrupt" else HOOK_TIMEOUT_SECONDS
+        hook = f'{{type="command",command={command},timeout={timeout}}}'
         options += ["-c", f"hooks.{event}=[{{hooks=[{hook}]}}]"]
     return options
 

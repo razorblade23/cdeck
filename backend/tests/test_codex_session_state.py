@@ -165,7 +165,8 @@ def test_the_launch_passes_one_hook_per_event_and_the_trust_bypass(
     for event in session_hook.EVENTS:
         [group] = settings[event]
         [hook] = group["hooks"]
-        assert hook["type"] == "command" and hook["timeout"] == 10
+        # Codex clamps an Interrupt hook to 3 s and warns at every launch when given more.
+        assert hook["type"] == "command" and hook["timeout"] == (3 if event == "Interrupt" else 10)
         command = shlex.split(hook["command"])
         assert command[:4] == [sys.executable, "-I", "-S", str(HOOK)]
         assert hook["command"].endswith(" >/dev/null 2>&1 || :")
