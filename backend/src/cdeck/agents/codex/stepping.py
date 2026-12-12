@@ -648,8 +648,8 @@ def _plan_limit_stop(thread_id: str, error: str | None) -> tuple[bool, str | Non
     """Whether a Plan limit stopped a step whose turn did not complete, and when it resets if the
     conversation's last reading says. It did if that reading says a limit was reached, or an
     error the step printed names a Plan limit (Codex says "usage limit"). What the Agent merely
-    says about a limit is not an error and is never looked at. The shapes are from the prototype, and the first
-    real hit confirms them (ADR-0017).
+    says about a limit is not an error and is never looked at. The shapes are from the prototype,
+    and the first real hit confirms them (ADR-0017).
     """
     path = _conversation_file(thread_id) if thread_id else None
     reading = _from_tail(path, _reached_of) if path else None
