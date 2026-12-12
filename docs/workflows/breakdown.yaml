@@ -1,20 +1,21 @@
 # The Breakdown Workflow, picked for the large Track. Copy it and implement.yaml to
-# ~/.config/cdeck/workflows/ (the file name is the id). See docs/workflows/breakdown.md for what it
-# does.
+# ~/.config/cdeck/workflows/ (the file name is the id), and the three skills in skills/ to
+# ~/.claude/skills/. See docs/workflows/breakdown.md for what it does.
 #
-# Triage has already routed the Issue here, so this is the spec, a spec Gate, posting the spec,
-# decomposing, and a plan Gate whose "go" creates the Sub-issues, runs implement.yaml on each in
-# order, waits for them, combines their branches into one and reviews that against the spec. The spec and review steps may
+# Triage has already routed the Issue here, so this is the grilling, which asks you rounds of
+# questions until the design is settled, the spec, a spec Gate, posting the spec, decomposing, and a
+# plan Gate whose "go" creates the Sub-issues, runs implement.yaml on each in order, waits for them,
+# combines their branches into one and reviews that against the spec. The grill and review steps may
 # escalate. Like the other Track Workflows it is unusable where Parallel Sessions are off, because
 # /implement changes files.
 version: 1
 name: breakdown
 description: >-
-  Write a spec for a large Issue, which you approve at a Gate and which is posted as a Comment,
-  then a list of Sub-issues, which you approve at a plan Gate. Its go creates them as Sub-issues,
-  builds each on its own branch with the implement Workflow, reviews the stack against the spec and
-  notifies you. Questions are asked of you in cdeck. The Agent may escalate if the work is not as
-  large as it looked.
+  Grill a large Issue with rounds of questions until the design is settled, write a spec from the
+  answers, which you approve at a Gate and which is posted as a Comment, then a list of Sub-issues,
+  which you approve at a plan Gate. Its go creates them as Sub-issues, builds each on its own branch
+  with the implement Workflow, reviews the stack against the spec and notifies you. Questions are
+  asked of you in cdeck. The Agent may escalate if the work is not as large as it looked.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
@@ -24,17 +25,16 @@ grants:
     read: [~/.local/bin, ~/.local/share/uv/python]
 
 steps:
-  - id: spec
+  - id: grill
     type: agent
-    skill: mattpocock-skills:triage
+    skill: breakdown-grill
     changes_files: false
     grants: [python]
     prompt: |
-      Write a spec for the Issue below: the goal, acceptance criteria, the files you expect
-      to change, and a test plan. Change nothing. Nobody can answer you while you work.
-      Ask only what you cannot decide yourself: return needs_info with your questions in
-      `spec`, and give a recommended answer with every question. Otherwise return done with
-      the spec in `spec`.
+      Grill the Issue below until its design is settled. Change nothing. Nobody can answer you
+      while you work: return needs_info with the round of questions in `questions`, with a
+      recommended answer with every question, and you are run again with the answers. Return done
+      when nothing is left to ask. `decisions` holds every decision settled so far, every time.
       If the Issue is not large after all, return escalate: put the Track it needs in `track`
       (trivial or small, or human if it is yours to do) and why in `reason`. `track` and `reason`
       only matter then.
@@ -42,14 +42,40 @@ steps:
       {{ issue }}
     output:
       type: object
-      required: [outcome, spec, track, reason]
+      required: [outcome, decisions, questions, track, reason]
       properties:
         outcome: { type: string, enum: [done, needs_info, escalate] }
-        spec: { type: string, description: "The spec, or your questions" }
+        decisions: { type: string, description: "Every decision settled so far, with the glossary terms and ADRs to write" }
+        questions: { type: string, description: "This round's questions, each with a recommended answer" }
         track: { type: string, enum: [trivial, small, human], description: "The Track it needs, when escalating" }
         reason: { type: string, description: "Why, when escalating" }
-    ask: { when: { outcome: [needs_info] }, questions: spec }
+    ask: { when: { outcome: [needs_info] }, questions: questions }
     track: { when: { outcome: [escalate] }, value: track, reason: reason }
+
+  - id: spec
+    type: agent
+    skill: breakdown-spec
+    changes_files: false
+    grants: [python]
+    prompt: |
+      Write the spec for the Issue below from the decisions given. Change nothing. Nobody can
+      answer you while you work. Return done with the spec in `spec`. Only if something cannot be
+      decided, return needs_info with your questions in `questions`, and a recommended answer with
+      every question.
+
+      ## Issue
+      {{ issue }}
+
+      ## Decisions
+      {{ grill.decisions }}
+    output:
+      type: object
+      required: [outcome, spec, questions]
+      properties:
+        outcome: { type: string, enum: [done, needs_info] }
+        spec: { type: string, description: "The spec" }
+        questions: { type: string, description: "Your questions, when you need info" }
+    ask: { when: { outcome: [needs_info] }, questions: questions }
 
   - id: spec-gate
     type: gate
@@ -67,12 +93,15 @@ steps:
           comment: "{{ spec.spec }}"
         - id: decompose
           type: agent
+          skill: breakdown-tickets
           changes_files: false
           grants: [python]
           prompt: |
             Split the spec below into Sub-issues that an Agent can each finish and test
             alone, in the order they should be built. Change nothing. Nobody can answer you
-            while you work.
+            while you work. Return done with `subtasks`. Only if you cannot choose the
+            granularity or the blocking edges, return needs_info with your questions in
+            `questions`, and a recommended answer with every question.
             Give each one a title, a body, and `blocked_by`: the index (from 0) of the one
             earlier Sub-issue it builds on, if any.
             Each body must stand alone, because the Agent that works on it sees only its own
@@ -81,8 +110,10 @@ steps:
             {{ spec.spec }}
           output:
             type: object
-            required: [subtasks]
+            required: [outcome, subtasks, questions]
             properties:
+              outcome: { type: string, enum: [done, needs_info] }
+              questions: { type: string, description: "Your questions, when you need info" }
               subtasks:
                 type: array
                 items:
@@ -92,6 +123,7 @@ steps:
                     title: { type: string }
                     body: { type: string, description: "Stands alone, with acceptance criteria and context" }
                     blocked_by: { type: integer, minimum: 0, description: "Index of one earlier item" }
+          ask: { when: { outcome: [needs_info] }, questions: questions }
         - id: plan-gate
           type: gate
           message: "{{ task.title }}: the Sub-issues are in this Run's decompose step. Approve the plan? Go creates them and runs the implement Workflow on each, in order."

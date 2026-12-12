@@ -256,8 +256,14 @@ FOLLOW_ON = {
     "small": ("small", {"outcome": "done", "category": "bug", "brief": "Brief."}, "at_gate"),
     "large": (
         "breakdown",
-        {"outcome": "done", "spec": "Spec.", "track": "human", "reason": "x"},
-        "at_gate",
+        {
+            "outcome": "needs_info",
+            "decisions": "-",
+            "questions": "Q1 - Which? Recommended: A.",
+            "track": "human",
+            "reason": "x",
+        },
+        "asking",
     ),
 }
 
@@ -288,7 +294,9 @@ def test_a_routed_issue_sets_the_track_ends_the_run_and_begins_the_picked_workfl
     picks = {"triage": "triage", "trivial": "trivial", "small": "small", "large": "breakdown"}
     patched = client.patch(f"/api/projects/{project['id']}", json={"track_workflows": picks})
     assert patched.status_code == 200, patched.text
-    init = stand_in_claude.init(skills=["mattpocock-skills:triage", "mattpocock-skills:implement"])
+    init = stand_in_claude.init(
+        skills=["mattpocock-skills:triage", "mattpocock-skills:implement", "breakdown-grill"]
+    )
     stand_in_claude.script(
         claude,
         sequence=[
