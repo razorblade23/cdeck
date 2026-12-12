@@ -41,9 +41,17 @@ function NewWorkflow({ onCreated }: { onCreated: (id: string) => void }) {
  */
 function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
   const workflows = useAllWorkflows()
-  if (workflows.isPending) return <p>Reading…</p>
-  if (workflows.error) return <p role="alert">{workflows.error.message}</p>
-  if (workflows.data.length === 0) return <p>There are no Workflow files.</p>
+  if (workflows.isPending) return <p className="workflows-status">Reading…</p>
+  if (workflows.error) {
+    return (
+      <p className="workflows-status" role="alert">
+        {workflows.error.message}
+      </p>
+    )
+  }
+  if (workflows.data.length === 0) {
+    return <p className="workflows-status">There are no Workflow files.</p>
+  }
 
   return (
     <ul className="run-list">
@@ -51,13 +59,17 @@ function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
         const row = workflowRow(entry)
         return (
           <li key={row.id} className="workflow-card" data-usable={row.usable}>
-            <strong>{row.name}</strong>
-            {row.description && <small>{row.description}</small>}
-            <small>Projects: {row.projects}</small>
-            <small>
+            <span className="workflow-card-head">
+              <strong className="workflow-card-name">{row.name}</strong>
               <span className="workflow-status" data-usable={row.usable}>
                 {row.statusLabel}
               </span>
+            </span>
+            {row.description && (
+              <small className="workflow-card-description">{row.description}</small>
+            )}
+            <small className="workflow-card-meta">
+              <span className="muted">Projects:</span> {row.projects}
             </small>
             {row.problem && (
               <small role="alert" className="workflow-problem">
@@ -65,8 +77,8 @@ function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
               </small>
             )}
             {row.trigger && (
-              <small>
-                Trigger <code>{row.trigger.label}</code>{' '}
+              <small className="workflow-card-meta">
+                <span className="muted">Trigger</span> <code>{row.trigger.label}</code>{' '}
                 <span className="workflow-trigger" data-state={row.trigger.state}>
                   {row.trigger.stateLabel}
                 </span>

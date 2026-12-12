@@ -19,9 +19,9 @@ export function StepCard({
   const card = stepCard(step)
   const content = (
     <>
-      <span className="run-row">
-        <strong>{step.id}</strong>
-        <small className="muted">{card.kind}</small>
+      <span className="step-card-head">
+        <strong className="step-card-id">{step.id}</strong>
+        <small className="step-card-kind">{card.kind}</small>
       </span>
       {card.facts.map((fact) => (
         <small key={fact.label} className="step-fact">

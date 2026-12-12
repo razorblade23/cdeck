@@ -581,12 +581,6 @@
   gap: 0.3rem;
 }
 
-.workflow-list {
-  display: grid;
-  justify-items: start;
-  gap: 0.4rem;
-}
-
 /* A control shown as an icon alone (IconButton), quiet until hovered, which names itself in a
    tooltip. After the base button and link styles, whose looks it replaces. */
 .icon-button {
@@ -1005,7 +999,12 @@ header:has(.phone-sessions-menu) {
 }
 
 :where(.run-group-title) {
-  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.625rem;
+  font-size: 1.05rem;
+  font-weight: 600;
 }
 
 :where(.run-row) {
@@ -1121,6 +1120,10 @@ header:has(.phone-sessions-menu) {
 
 .run-state:is([data-state='at_gate'], [data-state='asking']) {
   color: var(--warning);
+}
+
+.run-state[data-state='completed'] {
+  color: var(--state-ready);
 }
 
 .run-failure {
@@ -1275,26 +1278,101 @@ header:has(.phone-sessions-menu) {
   width: 5.5rem;
 }
 
-/* The Workflows page: its tabs, a segmented control on a phone, and the Runs as cards. */
+/* The Workflows page: its header, its tabs (a segmented control on a phone), and the Runs as cards. */
+.workflows-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 2rem;
+}
+
+.workflows-header[data-phone] {
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.workflows-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.workflows-header .project-switcher {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.workflows-header[data-phone] .project-switcher {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.workflows-main {
+  padding: 2rem;
+}
+
+.workflows-main[data-phone] {
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+/* A tab's loading, empty or failed line. A failure is an alert, in the danger colour. */
+.workflows-status {
+  margin: 0.5rem 0;
+}
+
+.workflows-status:not([role='alert']) {
+  color: var(--muted);
+}
+
 .tab-bar {
   display: flex;
   gap: 0.5rem;
-  margin-bottom: 1rem;
+  margin-bottom: 1.5rem;
 }
 
+/* The tab open: tinted and edged in the accent, as the phone layout's bottom tab is. After the
+   base button styles, whose hover this keeps for the others. */
+.tab-bar > button[aria-selected='true'] {
+  font-weight: 600;
+  background-color: var(--selected-bg);
+  border-color: var(--accent);
+}
+
+/* One control: the buttons share their borders, and only the outer corners are rounded. */
 .tab-bar.segmented {
   gap: 0;
 }
 
 .tab-bar.segmented > button {
+  position: relative;
   flex: 1 1 0;
   min-height: 2.75rem;
   border-radius: 0;
 }
 
-.tab-bar > button[aria-selected='true'] {
-  font-weight: 600;
-  border-color: currentColor;
+.tab-bar.segmented > button + button {
+  margin-left: -1px;
+}
+
+.tab-bar.segmented > button:first-child {
+  border-radius: var(--control-radius) 0 0 var(--control-radius);
+}
+
+.tab-bar.segmented > button:last-child {
+  border-radius: 0 var(--control-radius) var(--control-radius) 0;
+}
+
+/* The open one's accent edge, and a hovered or focused one's, shows over its neighbours'. */
+.tab-bar.segmented > button:is([aria-selected='true'], :hover, :focus-visible) {
+  z-index: 1;
+}
+
+/* A group of Runs on the Runs tab, set apart from the one above as the Desk's sections are. */
+.run-group + .run-group {
+  margin-top: 1.75rem;
 }
 
 /* Cards in a grid; on a phone, one full-width column, as a column cannot be narrower than 100%. */
@@ -1307,27 +1385,134 @@ header:has(.phone-sessions-menu) {
   grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
 }
 
+/* A Run: its Task, then lines of its Workflow and state. Raised, as the Desk's items are, and edged
+   in its state's colour where it waits on you or has failed. After the base button styles. */
 .run-card {
+  --run-edge: var(--raised-border);
   display: grid;
+  align-content: start;
   gap: 0.2rem;
   width: 100%;
+  height: 100%;
+  padding: 0.55rem 0.75rem;
   text-align: left;
+  background: var(--raised-bg);
+  border-color: var(--run-edge);
+  border-radius: 10px;
+  box-shadow: var(--raised-shadow);
+  transition:
+    border-color 120ms ease-out,
+    background-color 120ms ease-out;
 }
 
-/* A Workflow file on the Workflows tab: one card, in a single column on a phone by `.run-list`. */
+.run-card:is([data-state='at_gate'], [data-state='asking']) {
+  --run-edge: color-mix(in srgb, var(--warning) 45%, var(--raised-border));
+}
+
+.run-card[data-state='failed'] {
+  --run-edge: color-mix(in srgb, var(--danger) 45%, var(--raised-border));
+}
+
+@media (hover: hover) {
+  .run-card:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--accent) 8%, var(--raised-bg));
+    border-color: var(--raised-hover-border);
+  }
+}
+
+.run-card-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.run-card-position {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-card-meta {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.run-card-meta .run-state {
+  font-weight: 600;
+}
+
+/* A Workflow file on the Workflows tab: one raised card, in a single column on a phone by
+   `.run-list`, its name and status at the top and Edit at the foot, level along a row. */
 .workflow-card {
-  display: grid;
-  gap: 0.2rem;
-  align-content: start;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--control-radius);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
   min-width: 0;
+  padding: 0.7rem 0.8rem;
+  background: var(--raised-bg);
+  border: 1px solid var(--raised-border);
+  border-radius: 10px;
+  box-shadow: var(--raised-shadow);
 }
 
-.workflow-card[data-usable='false'],
+.workflow-card[data-usable='false'] {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--raised-border));
+}
+
+.workflow-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+.workflow-card-name {
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.workflow-card-description {
+  margin-bottom: 0.15rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.workflow-card-meta {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+/* Usable or not, as a chip. */
+.workflow-status {
+  flex-shrink: 0;
+  padding: 0 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--state-ready) 45%, transparent);
+  border-radius: 999px;
+  color: var(--state-ready);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35rem;
+  white-space: nowrap;
+}
+
+.workflow-status[data-usable='false'] {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+
 .workflow-problem {
   color: var(--danger);
+}
+
+.workflow-trigger {
+  font-weight: 600;
 }
 
 .workflow-trigger[data-state='live'] {
@@ -1343,8 +1528,13 @@ header:has(.phone-sessions-menu) {
 }
 
 .workflow-card > button {
-  justify-self: start;
-  margin-top: 0.4rem;
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+/* Room above Edit, where the card's last line ends higher than its neighbours'. */
+.workflow-card > :nth-last-child(2) {
+  margin-bottom: 0.4rem;
 }
 
 /* The Workflows list: its New Workflow button above the cards. */
@@ -1384,16 +1574,76 @@ header:has(.phone-sessions-menu) {
   align-items: center;
 }
 
-/* One Workflow file being edited: nothing in it is wider than the page. */
+/* One Workflow file being edited: nothing in it is wider than the page. Its file's name and
+   buttons share the top row, where there is room. */
 .workflow-editor {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem 1rem;
   overflow-wrap: anywhere;
 }
 
+.workflow-editor > * {
+  grid-column: 1 / -1;
+}
+
+.workflow-editor > .workflow-editor-head {
+  grid-column: 1;
+}
+
+.workflow-editor > .workflow-file-actions {
+  grid-column: 2;
+  grid-row: 1;
+  justify-content: flex-end;
+}
+
+.workflow-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+}
+
+.workflow-editor-name {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+/* Whether the text is valid: a dot in the colour of what it says, then the words. */
 .workflow-check {
   margin: 0;
+  font-size: 0.875rem;
+}
+
+.workflow-check[data-state] {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.workflow-check[data-state]::before {
+  content: '';
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.workflow-check[data-state='valid']::before {
+  background: var(--state-ready);
+}
+
+.workflow-check[data-state='invalid']::before {
+  background: var(--danger);
+}
+
+.workflow-check[data-state='unchecked']::before {
+  background: var(--warning);
 }
 
 /* What a save widens, to be confirmed. */
@@ -1415,9 +1665,43 @@ header:has(.phone-sessions-menu) {
   overflow-wrap: anywhere;
 }
 
-/* The switch between the Step tree and the YAML. */
+/* The switch between the Step tree and the YAML, and Settings and Grants beside it. */
+.workflow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
 .workflow-views {
   margin: 0;
+}
+
+.workflow-views > button {
+  min-width: 6rem;
+}
+
+/* Save and what is unsaved, kept in reach at the foot of the window while the Steps scroll. */
+.workflow-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-inline: -0.5rem;
+  padding: 0.6rem 0.5rem;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+
+.workflow-save > button {
+  min-width: 5.5rem;
+}
+
+.workflow-save[data-dirty] > .muted {
+  color: var(--warning);
 }
 
 /* The Step tree: one column from top to bottom at every width, each branch indented by a little,
@@ -1433,30 +1717,77 @@ header:has(.phone-sessions-menu) {
 
 .step-card {
   display: grid;
-  gap: 0.15rem;
+  gap: 0.2rem;
   min-width: 0;
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: var(--control-radius);
+  padding: 0.55rem 0.75rem;
+  background: var(--raised-bg);
+  border: 1px solid var(--raised-border);
+  border-radius: 10px;
+  box-shadow: var(--raised-shadow);
 }
 
 .step-card[data-invalid] {
   border-color: var(--danger);
 }
 
+/* Its id, and its kind as a label beside it. */
+.step-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 0.1rem;
+}
+
+.step-card-id {
+  font-size: 0.95rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.step-card-kind {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--label-bg);
+  color: var(--label-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35rem;
+  white-space: nowrap;
+}
+
 .step-fact {
+  font-size: 0.8125rem;
+  line-height: 1.45;
   white-space: pre-wrap;
 }
 
-/* A card that opens its Step: the base button's looks, laid out as the card it is. */
+/* A card that opens its Step: laid out as the card it is, hovered as the Desk's items are, and
+   tinted in the accent while it is open. After the base button styles. */
 button.step-card {
   font: inherit;
   width: 100%;
   text-align: left;
+  transition:
+    border-color 120ms ease-out,
+    background-color 120ms ease-out;
 }
 
-button.step-card[aria-expanded='true'] {
+@media (hover: hover) {
+  button.step-card:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--accent) 8%, var(--raised-bg));
+    border-color: var(--raised-hover-border);
+  }
+}
+
+button.step-card[aria-expanded='true'],
+button.step-card[aria-expanded='true']:hover {
+  background-color: var(--selected-bg);
   border-color: var(--accent);
+}
+
+button.step-card[data-invalid]:not([aria-expanded='true']) {
+  border-color: var(--danger);
 }
 
 /* The editor's panel, down the right side; in the phone layout a sheet up from the bottom, which
@@ -1609,6 +1940,7 @@ button.step-card[aria-expanded='true'] {
 
 .step-none {
   margin: 0;
+  font-size: 0.875rem;
 }
 
 @media (max-width: 600px) {
@@ -1619,6 +1951,26 @@ button.step-card[aria-expanded='true'] {
   /* Smaller text in a field makes a phone zoom in on it. */
   .workflow-source {
     font-size: 1rem;
+  }
+
+  /* The file's name and buttons each take a row of their own. */
+  .workflow-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workflow-editor > .workflow-file-actions {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-start;
+  }
+
+  .workflow-views {
+    flex: 1 1 100%;
+  }
+
+  /* Above the bottom tabs, which cover the foot of the window. */
+  .has-bottom-tabs .workflow-save {
+    bottom: calc(2.5rem + env(safe-area-inset-bottom));
   }
 
   .workflow-card > button,
