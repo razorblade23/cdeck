@@ -2,7 +2,9 @@
 
 The **Desk** is where cdeck opens, at `/`: one place, across all Projects, for what needs you. The [Board](board.md) is at `/board`; **Desk** and **Board** in the header switch between them. A path cdeck has no page for shows the Desk too.
 
-The Desk has three sections, **Needs you**, **In progress** and **To review**. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading.
+The Desk has three sections, **Needs you**, **In progress** and **To review**. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading. Each section's heading carries the number of its items, none at zero.
+
+Each item marks its Project with the Project's colour, as its Cards on the Board do, and colours its state: Failed and Cancelled red, At a Gate, Has questions and a Session's Needs input amber, Running and At a Join blue, Completed and a Session's Ready green, and Queued not at all. A Failed or Cancelled item, and one At a Gate or with questions, also has an edge of that colour.
 
 ## Needs you
 

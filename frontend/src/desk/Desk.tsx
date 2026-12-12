@@ -1,10 +1,20 @@
-import { useState } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { useDeskKeys } from '../shortcuts'
 import { moveSelection } from './deskKeys'
 import { openRun, openTerminal, useRunPageId } from '../navigation'
 import type { Project } from '../projects/api'
+import { projectColourStyle } from '../projects/colour'
 import { useDesk } from './api'
-import { deskRows, filterDesk, inProgressRows, opensRun, selectableRows, toReviewRows, type DeskRow } from './deskView'
+import {
+  deskRows,
+  filterDesk,
+  inProgressRows,
+  opensRun,
+  selectableRows,
+  toReviewRows,
+  type ChildRow,
+  type DeskRow,
+} from './deskView'
 
 /** The Desk, home of the app: its Needs you, In progress and To review sections, which may be filtered to a Project. */
 export function Desk({ projects }: { projects: Project[] }) {
@@ -30,43 +40,35 @@ export function Desk({ projects }: { projects: Project[] }) {
       if (row) open(row.opens)
     }
   })
+  const list = { openId, selected }
 
   return (
-    <>
-      <h1>Desk</h1>
-      <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-        Project
-        <select
-          aria-label="Filter by Project"
-          value={chosen ?? ''}
-          onChange={(e) => setProjectId(e.target.value === '' ? null : Number(e.target.value))}
-        >
-          <option value="">All Projects</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <section aria-label="Needs you">
-        <h2>Needs you</h2>
-        {desk.isPending && <p>Loading…</p>}
+    <div className="desk">
+      <div className="desk-head">
+        <h1>Desk</h1>
+        <label className="desk-filter">
+          <span className="muted">Project</span>
+          <select
+            aria-label="Filter by Project"
+            value={chosen ?? ''}
+            onChange={(e) => setProjectId(e.target.value === '' ? null : Number(e.target.value))}
+          >
+            <option value="">All Projects</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <DeskSection title="Needs you" rows={sections[0]} empty="Nothing needs you." urgent {...list}>
+        {desk.isPending && <p className="desk-empty">Loading…</p>}
         {desk.isError && !desk.data && <p role="alert">{desk.error.message}</p>}
-        {shown?.needs_you.length === 0 && <p>Nothing needs you.</p>}
-        <RowList openId={openId} rows={sections[0] ?? []} selected={selected} />
-      </section>
-      <section aria-label="In progress">
-        <h2>In progress</h2>
-        {shown?.in_progress.length === 0 && <p>Nothing in progress.</p>}
-        <RowList openId={openId} rows={sections[1] ?? []} selected={selected} />
-      </section>
-      <section aria-label="To review">
-        <h2>To review</h2>
-        {shown?.to_review.length === 0 && <p>Nothing to review.</p>}
-        <RowList openId={openId} rows={sections[2] ?? []} selected={selected} />
-      </section>
-    </>
+      </DeskSection>
+      <DeskSection title="In progress" rows={sections[1]} empty="Nothing in progress." {...list} />
+      <DeskSection title="To review" rows={sections[2]} empty="Nothing to review." {...list} />
+    </div>
   )
 }
 
@@ -74,55 +76,108 @@ function open(opens: DeskRow['opens']) {
   return opens.to === 'run' ? openRun(opens.runId) : openTerminal(opens.taskId)
 }
 
-function RowList({
+/** One section of the Desk: its heading with the number of its items, then the items or a line saying there are none. */
+function DeskSection({
+  title,
   rows,
+  empty,
+  urgent = false,
   openId,
   selected,
+  children,
 }: {
-  rows: DeskRow[]
+  title: string
+  /** Undefined until the Desk is read. */
+  rows: DeskRow[] | undefined
+  empty: string
+  /** Its count stands out while it has items, as Needs you's does. */
+  urgent?: boolean
   openId: number | null
   selected: string | null
+  children?: ReactNode
 }) {
   return (
-    <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-      {rows.map((row) => (
-        <li key={row.key} style={{ marginTop: 12 }}>
-          <button
-            style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
-            aria-current={opensRun(row.opens, openId) ? 'true' : undefined}
-            data-row-key={row.key}
-            data-selected={row.key === selected ? 'true' : undefined}
-            onClick={() => open(row.opens)}
-          >
-            <strong>{row.taskTitle}</strong>
-            <small>
-              {row.projectName} · {row.stateLabel}
-              {row.details.map((detail) => ` · ${detail}`).join('')}
-            </small>
-          </button>
-          {row.children.length > 0 && (
-            <ul style={{ listStyle: 'none', paddingLeft: 24, margin: 0 }}>
-              {row.children.map((child) => (
-                <li key={child.key} style={{ marginTop: 6 }}>
-                  <button
-                    style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left' }}
-                    aria-current={opensRun(child.opens, openId) ? 'true' : undefined}
-                    data-row-key={child.key}
-                    data-selected={child.key === selected ? 'true' : undefined}
-                    onClick={() => open(child.opens)}
-                  >
-                    <span>{child.taskTitle}</span>
-                    <small>
-                      Child Run · {child.stateLabel}
-                      {child.details.map((detail) => ` · ${detail}`).join('')}
-                    </small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </li>
-      ))}
-    </ul>
+    <section className="desk-section" aria-label={title}>
+      <h2>
+        {title}
+        {rows && rows.length > 0 && (
+          <span className="desk-count" data-urgent={urgent ? 'true' : undefined}>
+            {rows.length}
+          </span>
+        )}
+      </h2>
+      {children}
+      {rows?.length === 0 && <p className="desk-empty">{empty}</p>}
+      {rows && rows.length > 0 && (
+        <ul className="desk-rows">
+          {rows.map((row) => (
+            <li key={row.key}>
+              <RowButton row={row} openId={openId} selected={selected}>
+                <span className="desk-row-title">{row.taskTitle}</span>
+                <RowMeta
+                  lead={
+                    <span className="desk-project" style={projectColourStyle(row.projectId) as CSSProperties}>
+                      {row.projectName}
+                    </span>
+                  }
+                  row={row}
+                />
+              </RowButton>
+              {row.children.length > 0 && (
+                <ul className="desk-rows desk-children" aria-label={`Child Runs of ${row.taskTitle}`}>
+                  {row.children.map((child) => (
+                    <li key={child.key}>
+                      <RowButton row={child} openId={openId} selected={selected}>
+                        <span className="desk-row-title">{child.taskTitle}</span>
+                        <RowMeta lead="Child Run" row={child} />
+                      </RowButton>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function RowButton({
+  row,
+  openId,
+  selected,
+  children,
+}: {
+  row: DeskRow | ChildRow
+  openId: number | null
+  selected: string | null
+  children: ReactNode
+}) {
+  return (
+    <button
+      className="desk-row"
+      data-tone={row.tone}
+      aria-current={opensRun(row.opens, openId) ? 'true' : undefined}
+      data-row-key={row.key}
+      data-selected={row.key === selected ? 'true' : undefined}
+      onClick={() => open(row.opens)}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** The line under a row's title: what leads it, then the state in its tone, then the details. */
+function RowMeta({ lead, row }: { lead: ReactNode; row: DeskRow | ChildRow }) {
+  const parts = [lead, <span key="state" className="desk-state">{row.stateLabel}</span>, ...row.details]
+  return (
+    <span className="desk-row-meta">
+      <span className="desk-meta-parts">
+        {parts.map((part, i) => (
+          <span key={i}>{part}</span>
+        ))}
+      </span>
+    </span>
   )
 }

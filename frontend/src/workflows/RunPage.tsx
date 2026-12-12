@@ -83,7 +83,7 @@ export function RunPane() {
   const runId = useRunPageId()
   if (runId === null) {
     return (
-      <p className="muted run-pad" role="status">
+      <p className="muted run-pane-empty" role="status">
         Pick an item from the Desk to see its Run here.
       </p>
     )

@@ -39,11 +39,38 @@ export function deskNavCount(items: NeedsYouItem[] | undefined) {
 
 const SESSION_LABELS = { needs_input: 'Needs input', ready: 'Ready', working: 'Working' }
 
+/**
+ * How a row's state is coloured, as the Board's Card colours a Run: `failed` and `gate` need you,
+ * `active` is working, `done` is finished or ready, and `quiet` is waiting its turn.
+ */
+export type RowTone = 'failed' | 'gate' | 'active' | 'done' | 'quiet'
+
+const RUN_TONES: Record<string, RowTone> = {
+  failed: 'failed',
+  cancelled: 'failed',
+  at_gate: 'gate',
+  asking: 'gate',
+  running: 'active',
+  at_join: 'active',
+  completed: 'done',
+  queued: 'quiet',
+}
+
+/** The tone of a Run's state. */
+export const runTone = (state: string): RowTone => RUN_TONES[state] ?? 'quiet'
+
+const SESSION_TONES: Record<NeedsYouSession['session_state'], RowTone> = {
+  needs_input: 'gate',
+  ready: 'done',
+  working: 'active',
+}
+
 /** A Child Run nested under its Parent Run's row. */
 export type ChildRow = {
   key: string
   taskTitle: string
   stateLabel: string
+  tone: RowTone
   details: string[]
   opens: { to: 'run'; runId: number }
 }
@@ -53,9 +80,11 @@ export type DeskRow = {
   /** Unique across the whole Desk: a Run listed in two sections has a key in each. */
   key: string
   taskTitle: string
+  projectId: number
   projectName: string
   /** The state: the Run's, or the Session's. */
   stateLabel: string
+  tone: RowTone
   /** The rest of the line: Track, current Step, Parent. Empty for a Session. */
   details: string[]
   opens: { to: 'run'; runId: number } | { to: 'terminal'; taskId: number }
@@ -73,6 +102,7 @@ function childRows(parentKey: string, children: ChildRunItem[]): ChildRow[] {
     key: `${parentKey}/run-${child.run_id}`,
     taskTitle: child.task_title,
     stateLabel: runListLabel(child.state),
+    tone: runTone(child.state),
     details: child.step_key ? [`Step ${child.step_key}`] : [],
     opens: { to: 'run', runId: child.run_id },
   }))
@@ -101,8 +131,10 @@ function runRow(section: Section, item: NeedsYouRun | InProgressRun | ToReviewRu
   return {
     key,
     taskTitle: item.task_title,
+    projectId: item.project_id,
     projectName: item.project_name,
     stateLabel: runListLabel(item.state),
+    tone: runTone(item.state),
     details,
     opens: { to: 'run', runId: item.run_id } as const,
     children: childRows(key, item.children),
@@ -115,8 +147,10 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
       return {
         key: `needs-you-session-${item.task_id}`,
         taskTitle: item.task_title,
+        projectId: item.project_id,
         projectName: item.project_name,
         stateLabel: `Session: ${SESSION_LABELS[item.session_state]}`,
+        tone: SESSION_TONES[item.session_state],
         details: [],
         opens: { to: 'terminal', taskId: item.task_id },
         children: [],
