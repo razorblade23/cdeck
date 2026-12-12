@@ -21,7 +21,7 @@ One of:
 Backend (`backend/`, pytest via uv). Run from `backend/`:
 
 - Specific tests: `uv run pytest -q -rfE <paths-or-node-ids>`
-- Full suite: `uv run pytest -q -rfE`
+- Full suite: `uv run pytest -q -rfE`. It takes about 14 minutes, longer than the Bash tool's foreground maximum, so start it as a single Bash call with `run_in_background: true` and wait for the tool's completion notification before reading the result. That notification is your only waiter: never write `sleep` loops, `while pgrep …` or `until grep …` waiters (`pgrep -f` patterns match the waiting shell's own command line, so they never end). If you write output to a file, give it a unique name inside the working tree (e.g. `backend/pytest-<issue-or-branch>.log`) and delete it before reporting. Report only once the run has finished and nothing you started is still running.
 - If asked for lint too: `uv run ruff check .` and `uv run ruff format --check .`
 
 Frontend (`frontend/`, Node's built-in `node:test`, files `src/**/*.test.ts`). Run from `frontend/`:
