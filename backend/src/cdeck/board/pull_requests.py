@@ -125,9 +125,16 @@ def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
         ahead = git.commits_ahead_of_default(worktree, branch)
     except GitError as error:
         return state(reason=f"Could not tell whether the branch has new commits: {error}")
-    if ahead == 0:
-        return state(reason="The branch has no commits that the default branch lacks.")
     unfinished = git.unfinished_work(worktree)
+    if ahead == 0:
+        # A state that can't be checked says nothing of uncommitted work.
+        if unfinished is None or unfinished.startswith("its state can't be checked"):
+            return state(reason="The branch has no commits that the default branch lacks.")
+        # Work left uncommitted reads as "no changes made", so say what is really the matter.
+        return state(
+            reason="The branch has no commits yet, and the Worktree's work is not committed: "
+            f"{unfinished.rstrip('.')}. Commit it to open a Pull request."
+        )
     warning = None
     if unfinished is not None:
         warning = f"The Pull request will not hold all of the Worktree's work: {unfinished}"

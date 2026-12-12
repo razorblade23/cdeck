@@ -113,7 +113,23 @@ def test_a_branch_without_new_commits_is_disabled(
 ) -> None:
     task, _ = with_worktree(client, session_host, project)
 
-    assert "no commits" in state(client, task["id"])["disabled_reason"]
+    assert (
+        state(client, task["id"])["disabled_reason"]
+        == "The branch has no commits that the default branch lacks."
+    )
+    assert open_one(client, task["id"]).status_code == 409
+
+
+def test_a_branch_without_commits_but_with_uncommitted_work_says_so(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    task, worktree = with_worktree(client, session_host, project)
+    (worktree / "notes.txt").write_text("not committed")
+
+    reason = state(client, task["id"])["disabled_reason"]
+    assert "no commits yet" in reason
+    assert "uncommitted changes or untracked files" in reason
+    assert "Commit it" in reason
     assert open_one(client, task["id"]).status_code == 409
 
 
