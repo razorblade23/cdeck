@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   pickerChoices,
-  runHeaderTrack,
+  runTrackParts,
   runSheetWhy,
   trackHandover,
   trackRunButton,
@@ -67,26 +67,30 @@ test('the sheet says which Track a Run is under and why', () => {
 })
 
 test('the Run header shows the Track and why: triage reason, override, or untriaged', () => {
-  assert.equal(
-    runHeaderTrack({ track: 'small', track_source: 'triage', track_reason: 'one file' }),
-    'small · triage: one file',
+  assert.deepEqual(
+    runTrackParts({ track: 'small', track_source: 'triage', track_reason: 'one file' }),
+    { track: 'small', why: 'triage: one file' },
   )
-  assert.equal(
-    runHeaderTrack({ track: 'small', track_source: 'escalation', track_reason: 'bigger' }),
-    'small · escalation: bigger',
+  assert.deepEqual(
+    runTrackParts({ track: 'small', track_source: 'escalation', track_reason: 'bigger' }),
+    { track: 'small', why: 'escalation: bigger' },
   )
-  assert.equal(
-    runHeaderTrack({ track: 'large', track_source: 'override', track_reason: null }),
-    'large · override',
+  assert.deepEqual(
+    runTrackParts({ track: 'large', track_source: 'override', track_reason: null }),
+    { track: 'large', why: 'override' },
   )
-  assert.equal(
-    runHeaderTrack({ track: 'large', track_source: 'override', track_reason: 'my call' }),
-    'large · override: my call',
+  assert.deepEqual(
+    runTrackParts({ track: 'large', track_source: 'override', track_reason: 'my call' }),
+    { track: 'large', why: 'override: my call' },
   )
-  assert.equal(
-    runHeaderTrack({ track: null, track_source: null, track_reason: null }),
-    'untriaged',
-  )
+  assert.deepEqual(runTrackParts({ track: 'small', track_source: null, track_reason: null }), {
+    track: 'small',
+    why: null,
+  })
+  assert.deepEqual(runTrackParts({ track: null, track_source: null, track_reason: null }), {
+    track: 'untriaged',
+    why: null,
+  })
 })
 
 test('a picker lists only the Workflows that name the Project and are valid', () => {
