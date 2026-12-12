@@ -3,8 +3,9 @@
 #
 # A brief, a Gate on posting it, then /implement in the Task's Worktree. The Gate is what makes
 # this Track "small": pick a Workflow without it to trust the Track more. If the work turns out to
-# be bigger, the Agent returns escalate; moving up asks you at a Gate cdeck adds. It is unusable
-# where Parallel Sessions are off, because /implement changes files.
+# be bigger, the Agent returns escalate; moving up asks you at a Gate cdeck adds. The Agent
+# commits what it changed to the Task's branch, never pushing, so you can open a Pull request.
+# It is unusable where Parallel Sessions are off, because /implement changes files.
 version: 1
 name: small
 description: >-
@@ -85,6 +86,8 @@ steps:
                 limits: { minutes: 60, usd: 10 }
                 prompt: |
                   Implement the Issue below, following the agent brief.
+                  Before you return, whatever the outcome, commit every change you made to the
+                  branch you are on, so that a Pull request can be opened from it. Do not push.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
                   Nobody can answer you while you work. If you need a decision from the user,
                   return needs_info with your questions in `summary`, and give a recommended

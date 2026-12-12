@@ -3,8 +3,9 @@
 #
 # /implement at once, with no Gate: the Track is one you trust an Agent with. If the work turns out
 # to be bigger, the Agent returns escalate with a Track and a reason; the Run ends there, and
-# moving up asks you at a Gate cdeck adds. It is unusable where Parallel Sessions are off, because
-# /implement changes files.
+# moving up asks you at a Gate cdeck adds. The Agent commits what it changed to the Task's branch,
+# never pushing, so you can open a Pull request. It is unusable where Parallel Sessions are off,
+# because /implement changes files.
 version: 1
 name: trivial
 description: >-
@@ -33,6 +34,8 @@ steps:
     limits: { minutes: 60, usd: 10 }
     prompt: |
       Implement the Issue below.
+      Before you return, whatever the outcome, commit every change you made to the branch you
+      are on, so that a Pull request can be opened from it. Do not push.
       Run one `cd` per command and do not override UV_CACHE_DIR.
       Nobody can answer you while you work. If you need a decision from the user,
       return needs_info with your questions in `summary`, and give a recommended
