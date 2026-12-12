@@ -2034,6 +2034,8 @@ export interface components {
             usd?: number | null;
             /** Turns */
             turns?: number | null;
+            /** Tokens */
+            tokens?: number | null;
         };
         /**
          * RefChangeRead

@@ -83,6 +83,7 @@ class RaisedLimits(BaseModel):
     minutes: float | None = Field(default=None, gt=0)
     usd: float | None = Field(default=None, gt=0)
     turns: int | None = Field(default=None, ge=1)
+    tokens: int | None = Field(default=None, ge=1)  # of a Codex step; Claude Code takes none
 
 
 class RunRetry(BaseModel):
@@ -332,6 +333,14 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt) -> AttemptRead:
     read = AttemptRead(**attempt.model_dump())
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)
+    if attempt.state == "running" and attempt.token_limit is not None:
+        # Not in the record until the step ends: the supervisor follows it as it runs.
+        used = [
+            e["used"]
+            for e in records.read_events(directory)
+            if e.get("kind") == "tokens_used" and isinstance(e.get("used"), int)
+        ]
+        read.tokens_used = used[-1] if used else None
     read.steering = records.steering_state(directory, ended=attempt.state != "running")
     return read
 

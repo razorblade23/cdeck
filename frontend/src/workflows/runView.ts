@@ -155,6 +155,9 @@ type AttemptSource = {
   duration_ms: number | null
   limits: { [key: string]: unknown }
   tokens?: { [key: string]: number } | null
+  // Of an Agent that limits tokens in place of spend (Codex): the limit, and those used so far.
+  token_limit?: number | null
+  tokens_used?: number | null
 }
 
 const usd = (amount: number) => `$${amount.toFixed(2)}`
@@ -172,23 +175,45 @@ export function attemptFigures(attempt: AttemptSource): {
   const { minutes, usd: maxUsd, turns: maxTurns } = attempt.limits
   const of = (value: string, limit: string | null) => (limit ? `${value} of ${limit}` : value)
   const turns = attempt.turns ?? 0
+  const maxTokens = attempt.token_limit
+  const counted = typeof maxTokens === 'number'
+  const breakdown = tokenText(attempt.tokens)
   return {
     time: of(formatDuration(attempt.duration_ms), typeof minutes === 'number' ? `${minutes} min` : null),
     spend: attempt.backend
       ? 'none (local)'
-      : attempt.cost_usd === null
+      : counted && attempt.cost_usd === null
+        ? 'cost not reported'
+        : attempt.cost_usd === null
         ? of('unknown', typeof maxUsd === 'number' ? usd(maxUsd) : null)
         : `${of(usd(attempt.cost_usd), typeof maxUsd === 'number' ? usd(maxUsd) : null)} (estimate)`,
     turns:
       typeof maxTurns === 'number'
         ? `${turns} of ${maxTurns} turns`
-        : `${turns} ${turns === 1 ? 'turn' : 'turns'}`,
-    tokens: tokenText(attempt.tokens),
+        : counted && attempt.turns === null
+          ? 'turns not reported'
+          : `${turns} ${turns === 1 ? 'turn' : 'turns'}`,
+    tokens: counted
+      ? [
+          of(
+            typeof attempt.tokens_used === 'number'
+              ? attempt.tokens_used.toLocaleString('en-US')
+              : 'unknown',
+            `${maxTokens.toLocaleString('en-US')} tokens`,
+          ),
+          ...(breakdown === 'tokens unknown' ? [] : [breakdown]),
+        ].join(' · ')
+      : breakdown,
   }
 }
 
 type CostedStep = {
-  attempts: { cost_usd: number | null; state: string; backend?: string | null }[]
+  attempts: {
+    cost_usd: number | null
+    state: string
+    backend?: string | null
+    token_limit?: number | null
+  }[]
 }
 
 /**
@@ -200,13 +225,18 @@ type CostedStep = {
 export function totalCost(steps: CostedStep[]): string | null {
   const all = steps.flatMap((step) => step.attempts)
   if (all.length === 0) return null
-  const attempts = all.filter((a) => !a.backend)
-  if (attempts.length === 0) return 'Total cost none (local)'
+  // An Agent that counts tokens reports no cost at all, which is not unknown, and never $0.
+  const unreportedAgent = all.filter((a) => !a.backend && typeof a.token_limit === 'number')
+  const notReported = unreportedAgent.length > 0 ? ' · Codex cost not reported' : ''
+  const attempts = all.filter((a) => !a.backend && typeof a.token_limit !== 'number')
+  if (attempts.length === 0) {
+    return unreportedAgent.length > 0 ? 'Total cost not reported' : 'Total cost none (local)'
+  }
   const known = attempts.flatMap((a) => (a.cost_usd === null ? [] : [a.cost_usd]))
-  if (known.length === 0) return 'Total cost unknown'
+  if (known.length === 0) return `Total cost unknown${notReported}`
   const sum = `${usd(known.reduce((total, cost) => total + cost, 0))} (estimate)`
   const unreported = attempts.filter((a) => a.cost_usd === null)
-  if (unreported.length === 0) return `Total cost ${sum}`
+  if (unreported.length === 0) return `Total cost ${sum}${notReported}`
   const running = unreported.filter((a) => a.state === 'running').length
   const ended = unreported.length - running
   return [
@@ -215,7 +245,7 @@ export function totalCost(steps: CostedStep[]): string | null {
     running > 0 && `${running} ${running === 1 ? 'Attempt' : 'Attempts'} still running`,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(' · ') + notReported
 }
 
 const TOKEN_NAMES: [string, string][] = [
@@ -455,6 +485,7 @@ type DockStep = {
   failure_message?: string | null
   attempts: {
     number: number
+    agent?: string
     limits: { [key: string]: unknown }
     reset?: string | null
     answer?: string | null
@@ -476,10 +507,19 @@ export type FailureDock = {
   reason: string
   /** When the Plan limit that stopped the Step resets, as UTC text; null for any other failure. */
   planLimitReset: string | null
+  /** Which of the fields the Step's Agent takes, in order. */
+  names: (keyof LimitFields)[]
   fields: LimitFields
 }
 
-export type LimitFields = { minutes: string; usd: string; turns: string }
+export type RaisedLimits = { minutes?: number; usd?: number; turns?: number; tokens?: number }
+
+export type LimitFields = { minutes: string; usd: string; turns: string; tokens: string }
+
+/** The limits an Agent takes, as the dock offers them to raise: Codex counts tokens, not spend. */
+export function limitNames(agent: string | undefined): (keyof LimitFields)[] {
+  return agent === 'codex' ? ['minutes', 'tokens'] : ['minutes', 'usd', 'turns']
+}
 
 const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
 
@@ -507,7 +547,13 @@ export function failureDock(run: { state: string; steps: DockStep[] }): FailureD
     stepKey: step.key,
     reason,
     planLimitReset,
-    fields: { minutes: asField(last.minutes), usd: asField(last.usd), turns: asField(last.turns) },
+    names: limitNames(step.attempts.at(-1)?.agent),
+    fields: {
+      minutes: asField(last.minutes),
+      usd: asField(last.usd),
+      turns: asField(last.turns),
+      tokens: asField(last.tokens),
+    },
   }
 }
 
@@ -518,22 +564,17 @@ export function failureDock(run: { state: string; steps: DockStep[] }): FailureD
 export function limitsToSend(
   fields: LimitFields,
   current: { [key: string]: unknown },
-): { limits: { minutes?: number; usd?: number; turns?: number }; error?: undefined } | {
-  limits?: undefined
-  error: string
-} {
-  const limits: { minutes?: number; usd?: number; turns?: number } = {}
-  for (const name of ['minutes', 'usd', 'turns'] as const) {
+): { limits: RaisedLimits; error?: undefined } | { limits?: undefined; error: string } {
+  const limits: RaisedLimits = {}
+  for (const name of ['minutes', 'usd', 'turns', 'tokens'] as const) {
     const text = fields[name].trim()
     if (text === asField(current[name])) continue
     if (text === '') continue // a limit cannot be taken away, only raised
     const value = Number(text)
-    if (!Number.isFinite(value) || value <= 0 || (name === 'turns' && !Number.isInteger(value))) {
+    const whole = name === 'turns' || name === 'tokens'
+    if (!Number.isFinite(value) || value <= 0 || (whole && !Number.isInteger(value))) {
       return {
-        error:
-          name === 'turns'
-            ? 'turns must be a whole number above 0.'
-            : `${name} must be a number above 0.`,
+        error: whole ? `${name} must be a whole number above 0.` : `${name} must be a number above 0.`,
       }
     }
     limits[name] = value

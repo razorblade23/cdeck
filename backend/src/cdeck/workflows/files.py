@@ -441,6 +441,14 @@ def agent_of(document: dict, step: dict) -> str:
     return step.get("agent") or document.get("agent") or CLAUDE_CODE
 
 
+def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
+    """The first of `limits` the Agent takes none of, in words; None where it takes all."""
+    for limit in _REFUSED_LIMITS[agent]:
+        if limit in limits:
+            return f"{_AGENT_NAMES[agent]} takes no `{limit}` limit."
+    return None
+
+
 def _agent_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
     """What an Agent step asks of its Agent that it doesn't have."""
     agent = agent_of(document, step)
