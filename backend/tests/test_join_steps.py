@@ -260,7 +260,7 @@ def test_a_join_is_listed_among_a_projects_unfinished_runs_and_not_among_those_n
     joined = at_a_join(client, run)
 
     summaries = client.get(f"/api/projects/{project['id']}/run-summaries").json()
-    needing = client.get("/api/runs-needing-you").json()
+    needing = client.get("/api/desk").json()["needs_you"]
 
     assert next(r for r in summaries if r["run_id"] == joined["id"])["state"] == "at_join"
     assert joined["id"] not in [r["run_id"] for r in needing]

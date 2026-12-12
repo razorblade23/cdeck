@@ -1,16 +1,15 @@
-/** The app's own routing: the board at any path but those of the Focus view, the Workflows page and the Terminals. */
+/** The app's own routing: the Desk at `/` and at any path no page has, the Board, the Focus view, the Workflows page, a Run's page and the Terminals each at their own. */
 
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { isNarrowScreen, subscribeNarrowScreen } from './layout'
 import { departure } from './leaveGuard'
+import { BOARD_PATH, DESK_PATH, WORKFLOWS_PATH, isBoardPath, isWorkflowsPath, runIdOfPath, runPath } from './routes'
 
 const TERMINAL_PATH = /^\/tasks\/(\d+)\/terminal\/?$/
 const FOCUS_VIEW_PATH = /^\/focus\/?$/
-const WORKFLOWS_PATH_PATTERN = /^\/workflows\/?$/
 
-export const BOARD_PATH = '/'
+export { BOARD_PATH, DESK_PATH, WORKFLOWS_PATH }
 export const FOCUS_PATH = '/focus'
-export const WORKFLOWS_PATH = '/workflows'
 export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 
 /**
@@ -22,17 +21,37 @@ export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
 export function navigate(path: string) {
   if (departure(window.location.pathname, path) !== 'leave') return
   if (historyDepth() > 0) window.history.replaceState(null, '', path)
-  else window.history.pushState(null, '', path)
+  else {
+    window.history.pushState(null, '', path)
+    entriesOfOurs++
+  }
   shownPath = path
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
 export const openTerminal = (taskId: number) => navigate(terminalPath(taskId))
+export const openRun = (runId: number) => navigate(runPath(runId))
+
+// How many history entries navigate() has added and the browser has not gone back over: whether
+// there is a page of ours to go back to.
+let entriesOfOurs = 0
+
+/**
+ * Leaves a page for the one before it, as the browser's back does, or for the board when the page
+ * was where this tab began, as with a Notification opening it. Home is the Desk.
+ */
+export function goBackOrHome() {
+  if (entriesOfOurs > 0) window.history.back()
+  else navigate(DESK_PATH)
+}
 
 function subscribe(onChange: () => void) {
   window.addEventListener('popstate', onChange)
   return () => window.removeEventListener('popstate', onChange)
 }
+
+/** The path of the page on screen. */
+export const useCurrentPath = () => usePath()
 
 const usePath = () => useSyncExternalStore(subscribe, () => window.location.pathname)
 
@@ -77,6 +96,7 @@ window.addEventListener('popstate', (event) => {
     matchHistory()
     return
   }
+  if (window.location.pathname !== shownPath && entriesOfOurs > 0) entriesOfOurs--
   shownPath = window.location.pathname
   const closing = isNarrowScreen() ? openLayers.slice(historyDepth()) : []
   if (goingBack || closing.length === 0) {
@@ -121,6 +141,11 @@ export function useTerminalTaskId(): number | null {
   return match ? Number(match[1]) : null
 }
 
+/** Whether the address asks for the Board. */
+export function useIsBoardPage(): boolean {
+  return isBoardPath(usePath())
+}
+
 /** Whether the address asks for the Focus view. */
 export function useIsFocusView(): boolean {
   return FOCUS_VIEW_PATH.test(usePath())
@@ -128,5 +153,10 @@ export function useIsFocusView(): boolean {
 
 /** Whether the address asks for the Workflows page. */
 export function useIsWorkflowsPage(): boolean {
-  return WORKFLOWS_PATH_PATTERN.test(usePath())
+  return isWorkflowsPath(usePath())
+}
+
+/** The id of the Run whose page the address asks for, or null for another page. */
+export function useRunPageId(): number | null {
+  return runIdOfPath(usePath())
 }

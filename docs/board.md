@@ -1,5 +1,7 @@
 # Board
 
+The Board is at `/board`; cdeck opens on the [Desk](desk.md) at `/`.
+
 ## Project colours
 
 Each Project has a colour, one of six, assigned automatically: there is nothing to choose, and it stays the same across reloads, browsers and renames. Projects created one after another get different colours, and beyond six the colours repeat. It shows, in both layouts:

@@ -1,11 +1,11 @@
 import { noDrag } from '../tasks/cardDrag'
 import { useRunSummaries } from './api'
-import { openRunDrawer } from './overlays'
+import { openRun } from '../navigation'
 import { cardRunLine, cardRunLinks } from './runView'
 
 /**
  * What a Card says of its Task's latest Run: the Step's name while it is Queued or Running, a banner
- * where it needs you, and otherwise a quiet "Last Run" line. Opens the Run's drawer.
+ * where it needs you, and otherwise a quiet "Last Run" line. Opens the Run's page.
  */
 export function CardRunLine({
   taskId,
@@ -24,7 +24,7 @@ export function CardRunLine({
         type="button"
         className="run-card-line"
         data-tone={line.tone}
-        onClick={() => openRunDrawer(line.runId)}
+        onClick={() => openRun(line.runId)}
       >
         {line.tone === 'active' && <span aria-hidden="true">▶ </span>}
         {line.text}
@@ -36,7 +36,7 @@ export function CardRunLine({
           type="button"
           className="run-card-line"
           data-tone="quiet"
-          onClick={() => openRunDrawer(link.runId)}
+          onClick={() => openRun(link.runId)}
         >
           {link.text}
         </button>

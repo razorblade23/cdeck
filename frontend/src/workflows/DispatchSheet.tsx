@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { useDialogProps } from "../dialogProps";
 import { ModelPicker } from "../tasks/ModelPicker";
-import { useBackToClose } from "../navigation";
+import { openRun, useBackToClose } from "../navigation";
 import { useDispatch, useSheet, useTrackRun, type ApprovedIssue } from "./api";
 import {
   closeDispatchSheet,
-  openRunDrawer,
   useDispatchSheetTarget,
   type SheetTarget,
 } from "./overlays";
@@ -44,7 +43,7 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
     const done = {
       onSuccess: (run: { id: number }) => {
         closeDispatchSheet();
-        openRunDrawer(run.id);
+        openRun(run.id);
       },
     };
     if (target.why === undefined) {

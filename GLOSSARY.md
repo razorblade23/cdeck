@@ -309,6 +309,24 @@ _Avoid_: Approve (Approval lets a Run begin), ignore
 A rule in a Workflow, that an Issue gaining a label you add begins a Run without you. A label that cdeck wrote never counts.
 _Avoid_: Webhook, event
 
+### Desk
+
+**Desk**:
+The single place, shared across Projects, that lists the Runs and Sessions that need you, the Runs in progress, and finished work for you to review. A Child Run is listed under its Parent Run, except when it needs you. Not the Inbox, which holds Ideas.
+_Avoid_: Inbox, queue (a Project's Queued Runs), dashboard, home
+
+**Needs you**:
+Said of a Desk item that waits on you: a Session that is Waiting on you, or a Task whose latest Run is At a Gate, Asking, Failed, or Cancelled by something other than you or than the cancelling of the Run it was blocked by. A Failed or Cancelled one stays until its Task has a newer Run.
+_Avoid_: Waiting on you (which is about a Session alone), attention, blocked
+
+**In progress**:
+Said of a Desk item whose Run is Queued, Running or At a Join. A Run on the `trivial` Track is never listed so.
+_Avoid_: Working (a Session state), active, running
+
+**To review**:
+Said of a Desk item whose Task's latest Run Completed after reaching a Step that changes files, until the Task reaches Done or a newer Run begins. A Child Run is never listed so: its Parent Run is.
+_Avoid_: Done (a Column), finished, ready
+
 ### Inbox
 
 **Inbox**:

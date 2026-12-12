@@ -1,4 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { deskKeyAction, type DeskKeyAction, type KeyPress } from './desk/deskKeys.ts'
+import { usePanes } from './layout'
 
 // The inputs that are not typed into.
 const UNTYPED_INPUTS = ['button', 'checkbox', 'radio', 'reset', 'submit']
@@ -31,4 +33,33 @@ export function useShortcut(key: string, onPress: () => void, enabled = true) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [key, onPress, enabled])
+}
+
+function targetKind(target: EventTarget | null): KeyPress['target'] {
+  if (isTextField(target) || target instanceof HTMLSelectElement) return 'text'
+  if (target instanceof HTMLElement && target.closest('button, a, summary')) return 'control'
+  return 'other'
+}
+
+/**
+ * Calls `onAction` for the Desk's keyboard shortcuts (see `deskKeyAction`) on desktop, while
+ * `enabled`. Several may listen at once; each acts on the actions it owns.
+ */
+export function useDeskKeys(onAction: (action: DeskKeyAction) => void, enabled = true) {
+  const panes = usePanes()
+  const latest = useRef(onAction)
+  useEffect(() => {
+    latest.current = onAction
+  })
+  useEffect(() => {
+    if (!enabled) return
+    const onKey = (e: KeyboardEvent) => {
+      const action = deskKeyAction({ ...e, target: targetKind(e.target) }, panes)
+      if (!action) return
+      e.preventDefault()
+      latest.current(action)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [panes, enabled])
 }

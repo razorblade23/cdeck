@@ -5,9 +5,8 @@
  */
 
 import { useEffect, useEffectEvent } from 'react'
-import { BOARD_PATH, navigate, openTerminal } from '../navigation'
-import { openRunDrawer } from '../workflows/overlays'
-import { isOpenRunMessage, runIdOfSearch, RUN_QUERY } from './runNotifications'
+import { openRun, openTerminal } from '../navigation'
+import { isOpenRunMessage } from './runNotifications'
 
 /** What the service worker sends the page it picked for a tapped Notification of a Session. */
 type OpenTerminalMessage = { type: 'open-terminal'; taskId: number }
@@ -40,7 +39,7 @@ export function handleShownNotifications() {
   if (!worker) return
   worker.addEventListener('message', (event) => {
     if (isOpenRunMessage(event.data)) {
-      showRun(event.data.runId)
+      openRun(event.data.runId)
       return
     }
     if (!isOpenTerminalMessage(event.data)) return
@@ -48,14 +47,6 @@ export function handleShownNotifications() {
     openTerminal(taskId)
     tapListeners.forEach((listener) => listener(taskId))
   })
-  // A window opened by a tapped Notification of a Run names the Run in its address.
-  const runId = runIdOfSearch(window.location.search)
-  if (runId !== null) {
-    const address = new URL(window.location.href)
-    address.searchParams.delete(RUN_QUERY)
-    window.history.replaceState(window.history.state, '', address)
-    showRun(runId)
-  }
   // Without this, messages wait until the page has finished loading.
   worker.startMessages()
 
@@ -63,12 +54,6 @@ export function handleShownNotifications() {
   // Coming back to a page, as on a phone, may show up as this rather than as focus.
   document.addEventListener('visibilitychange', clearIfLookedAt)
   clearIfLookedAt()
-}
-
-/** Opens the Run's drawer, which is on the board, so from the Focus view or a Terminal too. */
-function showRun(runId: number) {
-  navigate(BOARD_PATH)
-  openRunDrawer(runId)
 }
 
 /** Closes this browser's Notifications, if this page is visible and focused. */

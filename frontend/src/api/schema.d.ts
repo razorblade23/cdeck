@@ -843,6 +843,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Evidence
+         * @description The diff stats of the Task's branch against the default branch, and the Task's Pull
+         *     request if GitHub shows one. Read when asked, never kept; a read that fails is UpstreamFailure.
+         */
+        get: operations["get_evidence_api_runs__run_id__evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/cancel": {
         parameters: {
             query?: never;
@@ -1093,6 +1114,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/desk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Desk
+         * @description Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
+         *     review.
+         */
+        get: operations["read_desk_api_desk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/workflows/{workflow_id}/sheet": {
         parameters: {
             query?: never;
@@ -1125,26 +1167,6 @@ export interface paths {
          * @description The latest Run of each Task of the Project that has had one.
          */
         get: operations["read_run_summaries_api_projects__project_id__run_summaries_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/runs-needing-you": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Runs Needing You
-         * @description The Runs that need you, across all Projects: each Task's latest Run, if it needs you.
-         */
-        get: operations["read_runs_needing_you_api_runs_needing_you_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1352,6 +1374,16 @@ export interface components {
             agents: components["schemas"]["AgentRead"][];
         };
         /**
+         * AnswerEffectRead
+         * @description What an Answer will do: cdeck's words where it knows, else the file's `does`, else None.
+         */
+        AnswerEffectRead: {
+            /** Answer */
+            answer: string;
+            /** Effect */
+            effect: string | null;
+        };
+        /**
          * ApprovalRead
          * @description What approved a Child Run: the user's Answer at a Gate of its Parent Run.
          */
@@ -1524,6 +1556,22 @@ export interface components {
             /** Sessions Error */
             sessions_error: string | null;
         };
+        /**
+         * ChildRunItem
+         * @description A Child Run, nested under its Parent Run's item.
+         */
+        ChildRunItem: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** State */
+            state: string;
+            /** Step Key */
+            step_key: string | null;
+        };
         /** CommentRead */
         CommentRead: {
             /** Author */
@@ -1568,6 +1616,15 @@ export interface components {
             /** Problem */
             problem: string | null;
         };
+        /** DeskRead */
+        DeskRead: {
+            /** Needs You */
+            needs_you: (components["schemas"]["NeedsYouRun"] | components["schemas"]["NeedsYouSession"])[];
+            /** In Progress */
+            in_progress: components["schemas"]["InProgressRun"][];
+            /** To Review */
+            to_review: components["schemas"]["ToReviewRun"][];
+        };
         /**
          * ErrorLocationRead
          * @description What of the file an error is about.
@@ -1589,6 +1646,30 @@ export interface components {
             }[];
         };
         /**
+         * EvidenceRead
+         * @description What the Run page shows besides the Run itself: what the Task's branch changes, and its
+         *     Pull request. Empty for a Task with no Worktree branch.
+         */
+        EvidenceRead: {
+            /** Files */
+            files: components["schemas"]["FileChangeRead"][];
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+            /** Pull Request Url */
+            pull_request_url: string | null;
+        };
+        /** FileChangeRead */
+        FileChangeRead: {
+            /** Path */
+            path: string;
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+        };
+        /**
          * GateRead
          * @description The Gate a Run At a Gate waits at: what the pinned dock asks.
          */
@@ -1599,6 +1680,14 @@ export interface components {
             message: string;
             /** Answers */
             answers: string[];
+            /** Effects */
+            effects: components["schemas"]["AnswerEffectRead"][];
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Workflow Name */
+            workflow_name: string;
+            /** Workflow Gate Count */
+            workflow_gate_count: number;
             /** Delegations */
             delegations: components["schemas"]["DelegationRead"][];
             track_change?: components["schemas"]["TrackChangeRead"] | null;
@@ -1678,6 +1767,31 @@ export interface components {
             text?: string | null;
             /** Project Id */
             project_id?: number | null;
+        };
+        /** InProgressRun */
+        InProgressRun: {
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Run Id */
+            run_id: number;
+            /** State */
+            state: string;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Step Key */
+            step_key: string | null;
+            /** Children */
+            children: components["schemas"]["ChildRunItem"][];
+            /** Queued For */
+            queued_for: ("stopping" | "cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            /** Queued Reset */
+            queued_reset: string | null;
         };
         /**
          * IssueChangeRead
@@ -1761,6 +1875,71 @@ export interface components {
             default_model: string | null;
             /** Agents */
             agents: components["schemas"]["AgentModelsRead"][];
+        };
+        /**
+         * NeedsYouRun
+         * @description A Task whose latest Run needs you.
+         */
+        NeedsYouRun: {
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Run Id */
+            run_id: number;
+            /** State */
+            state: string;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Step Key */
+            step_key: string | null;
+            /** Children */
+            children: components["schemas"]["ChildRunItem"][];
+            /**
+             * Kind
+             * @default run
+             * @constant
+             */
+            kind: "run";
+            /** Has Questions */
+            has_questions: boolean;
+            /** Parent Run Id */
+            parent_run_id: number | null;
+            /** Parent Task Title */
+            parent_task_title: string | null;
+            /** Track From */
+            track_from: ("trivial" | "small" | "large" | "human") | null;
+            /** Track To */
+            track_to: ("trivial" | "small" | "large" | "human") | null;
+        };
+        /**
+         * NeedsYouSession
+         * @description A Task whose Session waits on you.
+         */
+        NeedsYouSession: {
+            /**
+             * Kind
+             * @default session
+             * @constant
+             */
+            kind: "session";
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /**
+             * Session State
+             * @enum {string}
+             */
+            session_state: "working" | "ready" | "needs_input";
         };
         /** NowTaskRead */
         NowTaskRead: {
@@ -2086,24 +2265,15 @@ export interface components {
             workflow_name: string;
             /** State */
             state: string;
-        };
-        /**
-         * RunNeedingYou
-         * @description A Run that needs you, for the header's `◆ n` and the list it opens.
-         */
-        RunNeedingYou: {
-            /** Run Id */
-            run_id: number;
-            /** Task Id */
-            task_id: number;
-            /** Project Id */
-            project_id: number;
-            /** Task Title */
-            task_title: string;
-            /** Workflow Name */
-            workflow_name: string;
-            /** State */
-            state: string;
+            /** Base */
+            base: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
         };
         /** RunRead */
         RunRead: {
@@ -2111,10 +2281,14 @@ export interface components {
             id: number;
             /** Task Id */
             task_id: number;
+            /** Project Id */
+            project_id: number;
             /** Workflow Id */
             workflow_id: string;
             /** Workflow Name */
             workflow_name: string;
+            /** Gate Count */
+            gate_count: number;
             /** State */
             state: string;
             /** Task Title */
@@ -2463,6 +2637,29 @@ export interface components {
             title?: string | null;
             /** Body */
             body?: string | null;
+        };
+        /** ToReviewRun */
+        ToReviewRun: {
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Run Id */
+            run_id: number;
+            /** State */
+            state: string;
+            /** Track */
+            track: ("trivial" | "small" | "large" | "human") | null;
+            /** Step Key */
+            step_key: string | null;
+            /** Children */
+            children: components["schemas"]["ChildRunItem"][];
+            /** Pull Request Url */
+            pull_request_url: string | null;
         };
         /**
          * TrackChangeRead
@@ -4360,6 +4557,37 @@ export interface operations {
             };
         };
     };
+    get_evidence_api_runs__run_id__evidence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cancel_run_api_runs__run_id__cancel_post: {
         parameters: {
             query?: never;
@@ -4793,6 +5021,26 @@ export interface operations {
             };
         };
     };
+    read_desk_api_desk_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeskRead"];
+                };
+            };
+        };
+    };
     read_sheet_api_tasks__task_id__workflows__workflow_id__sheet_get: {
         parameters: {
             query?: never;
@@ -4852,26 +5100,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_runs_needing_you_api_runs_needing_you_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunNeedingYou"][];
                 };
             };
         };

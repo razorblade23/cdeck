@@ -51,7 +51,7 @@ it.
 
 ## What approves the next Run
 
-The Run drawer of a Run that ended with a Track change shows "from → to" and the reason, and links
+The Run page of a Run that ended with a Track change shows "from → to" and the reason, and links
 the ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
 before it, and records its Track, what set it (`triage` for an untriaged Task, otherwise `escalation`)
 and which Run's Approval it carries over. If the Project's pick for the new Track is empty or
@@ -65,13 +65,13 @@ begins it.
 | untriaged → any Track | no | the ending Run's own Approval |
 | down, such as `large` → `small` | no | the ending Run's own Approval |
 | up, such as `trivial` → `small` | **yes**, one cdeck adds | your `go` at that Gate |
-| → `human` | no | no Run begins; you are notified (the Notification names the Task only; the Agent's reason is in the Run drawer) |
+| → `human` | no | no Run begins; you are notified (the Notification names the Task only; the Agent's reason is in the Run page) |
 | → the Track it already has | no | no Run begins |
 | any change by a Step that had an Attempt on a local Backend, unless it moves up | no | no Run begins; you Dispatch it (see below) |
 
 The Gate for moving up is not in any file, so no Workflow can leave it out. It shows the old Track,
-the new one, the reason and the Workflow that would run. It appears in the Run drawer's dock like
-any Gate, notifies, counts in `◆ n` and is listed among Runs At a Gate, and only you answer it, in
+the new one, the reason and the Workflow that would run. It appears in the Run page's dock like
+any Gate, notifies, is listed on the Desk among Runs At a Gate, and only you answer it, in
 cdeck. `go` changes the Track, Completes the Run and begins the follow-on Run, which records your
 `go` as its Approval. `no` leaves the Track as it was and Completes the Run, with a note. The reason
 is text from an Agent and is shown as such.
@@ -102,7 +102,7 @@ chosen model is used by every Agent step of that Run, and carries over to the fo
 Track change. A Run begun by a Trigger has no chosen model.
 
 Every Run records the Track it runs under and what set it (triage, escalation or override), and
-the Run drawer's header shows "Track · why", or *untriaged*. A Run dispatched by hand records the
+the Run page's header shows "Track · why", or *untriaged*. A Run dispatched by hand records the
 Task's Track too. The reason is text from an Agent or from you, and is shown as text only.
 
 A Project's settings have one picker for Triage and one each for `trivial`, `small` and `large`,

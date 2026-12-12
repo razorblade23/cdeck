@@ -1,16 +1,21 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
 import { runModelLine } from '../tasks/modelChoices'
-import { useBackToClose } from '../navigation'
-import { useNarrowScreen } from '../layout'
-import { LAYERS } from '../layers'
+import { BOARD_PATH, DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
+import { openProjectTrackPicks } from './overlays'
+import { runTimeline, workflowHeader, type ChildLine, type TimelineRow } from './runTimeline'
+import { usePanes } from '../layout'
+import { useDeskKeys } from '../shortcuts'
+import { evidencePlacement, type Panes } from '../panes'
 import {
   useAccept,
   useAnswer,
   useAttemptLog,
   useCancelRun,
+  useEvidence,
   useIssueChange,
   useReplyToAsking,
   useResumeAttempt,
@@ -24,9 +29,10 @@ import {
   type RunAttempt,
   type RunStep,
 } from './api'
-import { closeRunDrawer, openRunDrawer, useOpenRunId } from './overlays'
 import { ApprovedText } from './DispatchSheet'
+import { diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runHeaderTrack, trackHandover } from './trackRun'
+import { gateSheet } from './gateSheet'
 import {
   acceptOffer,
   attemptFigures,
@@ -54,59 +60,114 @@ import {
   gateDock,
   isUnfinished,
   limitsToSend,
-  reachedSteps,
   planLimitLines,
   queuedReason,
   runLinks,
   runStateLabel,
-  stepsNotReached,
   totalCost,
   type LimitFields,
 } from './runView'
 
-/** The drawer of the Run that is open, if one is. */
-export function RunDrawerHost() {
-  const runId = useOpenRunId()
+/** The page of the Run the address names, if it names one. */
+export function RunPageHost() {
+  const runId = useRunPageId()
   if (runId === null) return null
-  return <RunDrawer key={runId} runId={runId} />
+  return <RunPage key={runId} runId={runId} />
 }
 
 /**
- * A Run, over the board, or the whole screen on a phone: its header, then its Steps in order,
- * each Agent step with a fold for every Attempt. What a Run needs of you is pinned below, by the
- * tickets that build those controls.
+ * The Run in the middle pane of the Desk, in two or three panes: the Run the address names, or a
+ * line saying to pick one.
  */
-function RunDrawer({ runId }: { runId: number }) {
-  useBackToClose(closeRunDrawer)
-  const narrow = useNarrowScreen()
+export function RunPane() {
+  const runId = useRunPageId()
+  if (runId === null) {
+    return (
+      <p className="muted run-pad" role="status">
+        Pick an item from the Desk to see its Run here.
+      </p>
+    )
+  }
+  return <RunPage key={runId} runId={runId} inPane />
+}
+
+/**
+ * The evidence of the Run the address names, as the third pane of the Desk. Read when the Run
+ * is, then once.
+ */
+export function EvidencePane() {
+  const runId = useRunPageId()
+  if (runId === null) {
+    return (
+      <aside className="evidence-pane" aria-label="Evidence">
+        <p className="muted">No Run is open.</p>
+      </aside>
+    )
+  }
+  return <EvidencePaneOf key={runId} runId={runId} />
+}
+
+function EvidencePaneOf({ runId }: { runId: number }) {
   const run = useRun(runId)
   return (
-    <aside
-      aria-label="Run"
-      className={narrow ? 'run-drawer fits-phone' : 'run-drawer'}
-      style={{ zIndex: LAYERS.runDrawer }}
-    >
-      {run.isPending && <p className="run-pad">Reading…</p>}
-      {run.error && (
-        <div className="run-pad run-stack">
-          <p role="alert">{run.error.message}</p>
-          <button type="button" onClick={closeRunDrawer}>
-            Close
-          </button>
-        </div>
-      )}
-      {run.data && <RunView run={run.data} />}
+    <aside className="evidence-pane run-stack" aria-label="Evidence">
+      {run.data ? <EvidenceBlocks run={run.data} /> : <p className="muted">Reading…</p>}
     </aside>
   )
 }
 
-function RunView({ run }: { run: Run }) {
+/**
+ * A Run's own page, at `/runs/<id>`: its header, then its Steps in order, each Agent step with a
+ * fold for every Attempt, and what the Run needs of you pinned below.
+ */
+function RunPage({ runId, inPane = false }: { runId: number; inPane?: boolean }) {
+  const panes = usePanes()
+  useDeskKeys((action) => {
+    if (action.type === 'close') navigate(DESK_PATH)
+  })
+  const run = useRun(runId)
+  const classes = ['run-page', panes === 1 && 'fits-phone', inPane && 'in-pane']
+  return (
+    <main aria-label="Run" className={classes.filter(Boolean).join(' ')}>
+      {run.isPending && <p className="run-pad">Reading…</p>}
+      {run.error && (
+        <div className="run-pad run-stack">
+          <p role="alert">
+            {run.error instanceof ApiError && run.error.status === 404
+              ? 'This Run was not found.'
+              : run.error.message}
+          </p>
+          <button type="button" onClick={goBackOrHome}>
+            Close
+          </button>
+        </div>
+      )}
+      {run.data && <RunView run={run.data} panes={panes} />}
+    </main>
+  )
+}
+
+/** The time, read each second, for the Child Runs still running. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const earlier = useTaskRuns(run.task_id).data ?? []
   const notice = reviewNotice(run)
   const cancel = useCancelRun(run.id)
   const [showUnreached, setShowUnreached] = useState(false)
-  const reached = reachedSteps(run.steps)
-  const unreached = stepsNotReached(run.steps, run.outline)
+  const [view, setView] = useState<'run' | 'evidence'>('run')
+  const placement = evidencePlacement(panes, evidenceSections(run).length > 0)
+  // The evidence tab is gone when the Run has none to show.
+  const onEvidenceTab = placement === 'tab' && view === 'evidence'
+  const now = useNow()
+  const timeline = runTimeline(run, showUnreached, now)
   const note = cancelledNote(run)
   const waiting = queuedReason(run)
   const total = totalCost(run.steps)
@@ -119,14 +180,15 @@ function RunView({ run }: { run: Run }) {
           <strong>{run.task_title}</strong>
           <br />
           <small>
-            {run.workflow_name} ·{' '}
+            {workflowHeader(run)} ·{' '}
             <span className="run-state" data-state={run.state}>
               {runStateLabel(run.state)}
             </span>
           </small>
           <br />
           <small className="muted" style={{ overflowWrap: 'anywhere' }}>
-            Track: {runHeaderTrack(run)}
+            Track: {runHeaderTrack(run)} ·{' '}
+            <TrackPicksButton projectId={run.project_id} />
           </small>
         </div>
         {isUnfinished(run.state) && (
@@ -140,10 +202,30 @@ function RunView({ run }: { run: Run }) {
             Cancel Run
           </button>
         )}
-        <button type="button" onClick={closeRunDrawer}>
+        <button type="button" onClick={panes === 1 ? goBackOrHome : () => navigate(DESK_PATH)}>
           Close
         </button>
       </header>
+      {placement === 'tab' && (
+        <div className="run-tabs" role="tablist" aria-label="Run pane">
+          {(['run', 'evidence'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={view === tab}
+              onClick={() => setView(tab)}
+            >
+              {tab === 'run' ? 'Run' : 'Evidence'}
+            </button>
+          ))}
+        </div>
+      )}
+      {onEvidenceTab ? (
+        <div className="run-body run-stack">
+          <EvidenceBlocks run={run} />
+        </div>
+      ) : (
       <div className="run-body run-stack">
         {notice && (
           <p className="run-warning" role="note">
@@ -163,11 +245,12 @@ function RunView({ run }: { run: Run }) {
         {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
         {modelLine && <p className="muted">{modelLine}</p>}
         <RunLinksSection run={run} />
+        {placement === 'folded' && <EvidencePart run={run} />}
         {earlier.length > 1 && (
           <select
             aria-label="Earlier Runs"
             value={run.id}
-            onChange={(e) => openRunDrawer(Number(e.target.value))}
+            onChange={(e) => openRun(Number(e.target.value))}
           >
             {earlier.map((r) => (
               <option key={r.id} value={r.id}>
@@ -179,12 +262,17 @@ function RunView({ run }: { run: Run }) {
         )}
         {total && <p className="muted">{total}</p>}
         <ol className="run-timeline" aria-label="Steps">
-          {reached.map((step) => (
-            <StepEntry key={step.id} run={run} step={step} />
+          {timeline.rows.map((row) => (
+            <StepEntry
+              key={row.key}
+              run={run}
+              step={run.steps.find((step) => step.key === row.key)!}
+              row={row}
+            />
           ))}
         </ol>
-        {reached.length === 0 && <p className="muted">Nothing has begun yet.</p>}
-        {unreached.length > 0 && (
+        {timeline.rows.length === 0 && <p className="muted">Nothing has begun yet.</p>}
+        {timeline.hasUnreached && (
           <label>
             <input
               type="checkbox"
@@ -196,7 +284,7 @@ function RunView({ run }: { run: Run }) {
         )}
         {showUnreached && (
           <ol className="run-timeline muted" aria-label="Steps not reached">
-            {unreached.map((row) => (
+            {timeline.unreached.map((row) => (
               <li key={row.key} data-state="not-reached">
                 <strong>{row.key}</strong> <small>{row.type}</small>
                 {row.detail && <small> · {row.detail}</small>}
@@ -205,10 +293,163 @@ function RunView({ run }: { run: Run }) {
           </ol>
         )}
       </div>
+      )}
       <FailureDock run={run} />
       <GateDock run={run} />
       <AskingDockHost run={run} />
     </>
+  )
+}
+
+/**
+ * The evidence of a Run: what cdeck chooses to show for what the Run is. Nothing is read until it
+ * is opened, and then only once, so the polls of the Run do not read it again.
+ */
+function EvidencePart({ run }: { run: Run }) {
+  const [open, setOpen] = useState(false)
+  if (evidenceSections(run).length === 0) return null
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Evidence</summary>
+      {open && <EvidenceBlocks run={run} />}
+    </details>
+  )
+}
+
+/** Every part of a Run's evidence, in order. With none, a line says so. */
+function EvidenceBlocks({ run }: { run: Run }) {
+  const sections = evidenceSections(run)
+  if (sections.length === 0) return <p className="muted">There is no evidence for this Run.</p>
+  return (
+    <div className="run-stack">
+      {sections.map((section) => (
+        <EvidenceBlock key={section.kind} run={run} section={section} />
+      ))}
+    </div>
+  )
+}
+
+function EvidenceBlock({ run, section }: { run: Run; section: EvidenceSection }) {
+  switch (section.kind) {
+    case 'diff':
+      return <DiffEvidence runId={run.id} />
+    case 'pull-request':
+      return (
+        <PullRequestSection
+          taskId={run.task_id}
+          hasBranch
+          unfinishedRun={isUnfinished(run.state)}
+        />
+      )
+    case 'issue':
+      return <IssueEvidence run={run} />
+    case 'summary':
+      return (
+        <section aria-label="Summary">
+          <strong>Latest summary</strong>
+          <pre className="run-plain">{section.text}</pre>
+        </section>
+      )
+    case 'plan-limits':
+      return (
+        <section aria-label="Plan limits">
+          {section.lines.map((line) => (
+            <p key={line} className="muted">
+              {line}
+            </p>
+          ))}
+        </section>
+      )
+    case 'questions':
+      return (
+        <section aria-label="Questions">
+          <strong>Questions</strong>
+          <p className="run-gate-message">{section.text}</p>
+        </section>
+      )
+    case 'delegations':
+      return (
+        <section aria-label="Delegate list">
+          {section.items.map((delegation) => (
+            <div key={delegation.heading} className="run-delegation">
+              <p>{delegation.heading}</p>
+              {delegation.problem && <p role="alert">{delegation.problem}</p>}
+              <ol>
+                {delegation.items.map((item, index) => (
+                  <li key={index}>
+                    <strong>{item.title}</strong>
+                    {item.body && <pre>{item.body}</pre>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </section>
+      )
+    case 'track-change':
+      return (
+        <dl aria-label="Track change" className="run-gate-message">
+          <dt>Track</dt>
+          <dd>{section.view.change}</dd>
+          <dt>Reason, from the Agent</dt>
+          <dd>{section.view.reason}</dd>
+          <dt>Workflow that would run</dt>
+          <dd>{section.view.workflow}</dd>
+        </dl>
+      )
+    case 'failure':
+      return (
+        <p className="run-failure" role="note">
+          {section.reason}
+        </p>
+      )
+    case 'limits':
+      return <p className="muted">Limits: {section.text}</p>
+  }
+}
+
+function DiffEvidence({ runId }: { runId: number }) {
+  const evidence = useEvidence(runId, true)
+  if (evidence.isPending) return <p>Reading…</p>
+  if (evidence.error) return <p role="alert">{evidence.error.message}</p>
+  const rows = diffRows(evidence.data)
+  return (
+    <section aria-label="Changed files">
+      <p>{rows.total}</p>
+      <ul className="run-plain">
+        {rows.files.map((file) => (
+          <li key={file.path}>
+            <code>{file.path}</code> <small>{file.text}</small>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The Issue as it reads now, its Comments too, and a warning if it changed since you approved. */
+function IssueEvidence({ run }: { run: Run }) {
+  const issue = useRunIssue(run.id, true)
+  const change = useIssueChange(run.id, true, run.asking?.attempt_id)
+  if (issue.isPending) return <p>Reading…</p>
+  if (issue.error) return <p role="alert">{issue.error.message}</p>
+  const text = issue.data
+  return (
+    <section aria-label="Issue text" className="run-stack">
+      {change.data?.changed && (
+        <p className="run-warning" role="status">
+          The Issue has changed since you approved it. You can still answer.
+        </p>
+      )}
+      <strong>{text.title}</strong>
+      <pre className="run-plain">{text.body || '(no body)'}</pre>
+      {text.comments?.map((comment, index) => (
+        <div key={index}>
+          <small className="muted">{comment.author ?? 'unknown'}</small>
+          <pre className="run-plain">{comment.text}</pre>
+        </div>
+      ))}
+    </section>
   )
 }
 
@@ -227,21 +468,21 @@ function RunLinksSection({ run }: { run: Run }) {
       {handover.note && <p className="muted">{handover.note}</p>}
       {carriedFrom && (
         <p>
-          <button type="button" onClick={() => openRunDrawer(carriedFrom.runId)}>
+          <button type="button" onClick={() => openRun(carriedFrom.runId)}>
             {carriedFrom.text}
           </button>
         </p>
       )}
       {followOn && (
         <p>
-          <button type="button" onClick={() => openRunDrawer(followOn.runId)}>
+          <button type="button" onClick={() => openRun(followOn.runId)}>
             {followOn.text}
           </button>
         </p>
       )}
       {parent && (
         <p>
-          <button type="button" onClick={() => openRunDrawer(parent.runId)}>
+          <button type="button" onClick={() => openRun(parent.runId)}>
             {parent.text}
           </button>
           {links.approval && <small className="muted"> {links.approval}</small>}
@@ -255,7 +496,7 @@ function RunLinksSection({ run }: { run: Run }) {
               <li key={child.runId}>
                 <button
                   type="button"
-                  onClick={() => openRunDrawer(child.runId)}
+                  onClick={() => openRun(child.runId)}
                 >
                   {child.text}
                 </button>
@@ -390,66 +631,106 @@ function GateDock({ run }: { run: Run }) {
   return dock ? <GateDockBody run={run} dock={dock} /> : null
 }
 
+/** Opens the Project's Track picks, which are in its edit form on the board. */
+function TrackPicksButton({ projectId }: { projectId: number }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        openProjectTrackPicks(projectId)
+        navigate(BOARD_PATH)
+      }}
+    >
+      Track picks
+    </button>
+  )
+}
+
 function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof gateDock>> }) {
   const answer = useAnswer(run.id)
   const change = useIssueChange(run.id, run.issue_number !== null)
   const [note, setNote] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  // Chosen by key, and sent only by Ctrl/Cmd+Enter.
+  const [picked, setPicked] = useState<string | null>(null)
+  useDeskKeys((action) => {
+    if (action.type === 'pick') setPicked(dock.answers[action.index] ?? picked)
+    if (action.type === 'send' && !answer.isPending) submit(picked)
+  })
 
-  function submit(picked: string) {
+  function submit(picked: string | null) {
     const sending = answerToSend(picked, note, dock.answers)
     if (sending.error !== undefined) return setProblem(sending.error)
     setProblem(null)
     answer.mutate({ answer: sending.answer, note: sending.note })
   }
 
+  const sheet = gateSheet(dock)
   return (
     <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
-      {dock.trackChange ? (
-        <dl className="run-gate-message">
-          <dt>Track</dt>
-          <dd>{dock.trackChange.change}</dd>
-          <dt>Reason, from the Agent</dt>
-          <dd>{dock.trackChange.reason}</dd>
-          <dt>Workflow that would run</dt>
-          <dd>{dock.trackChange.workflow}</dd>
-        </dl>
-      ) : (
-        <p className="run-gate-message">{dock.message}</p>
-      )}
-      {dock.delegations.map((delegation) => (
-        <div key={delegation.heading} className="run-delegation">
-          <p>{delegation.heading}</p>
-          {delegation.problem && <p role="alert">{delegation.problem}</p>}
-          <ol>
-            {delegation.items.map((item, index) => (
-              <li key={index}>
-                <strong>{item.title}</strong>
-                {item.body && <pre>{item.body}</pre>}
-              </li>
+      <div className="run-gate-sheet">
+        <p className="run-gate-message">{sheet.wants}</p>
+        {sheet.effects.length > 0 && (
+          <dl className="run-gate-effects" aria-label="What each Answer will do">
+            {sheet.effects.map(({ answer, effect }) => (
+              <Fragment key={answer}>
+                <dt>{answer}</dt>
+                <dd>{effect}</dd>
+              </Fragment>
             ))}
-          </ol>
-        </div>
-      ))}
-      {change.data?.changed && (
-        <p className="run-warning" role="status">
-          The Issue has changed since you approved it. You can still answer.
-        </p>
-      )}
-      <label className="run-limit">
-        Note (optional)
-        <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-      </label>
-      <div className="run-row">
-        {dock.answers.map((text) => (
-          <button key={text} type="button" disabled={answer.isPending} onClick={() => submit(text)}>
-            {text}
-          </button>
+          </dl>
+        )}
+        {sheet.evidence.map((section) => (
+          <details key={section.title} open={section.open}>
+            <summary>{section.title}</summary>
+            {section.problem && <p role="alert">{section.problem}</p>}
+            {section.items ? (
+              <ol className="run-delegation">
+                {section.items.map((item, index) => (
+                  <li key={index}>
+                    <strong>{item.title}</strong>
+                    {item.body && <pre>{item.body}</pre>}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              section.lines.map((line, index) => (
+                <p key={index} className="run-gate-message">
+                  {line}
+                </p>
+              ))
+            )}
+            {section.trackPicks && <TrackPicksButton projectId={run.project_id} />}
+          </details>
         ))}
+        {change.data?.changed && (
+          <p className="run-warning" role="status">
+            The Issue has changed since you approved it. You can still answer.
+          </p>
+        )}
       </div>
-      <p className="muted">Your Answer is final.</p>
-      {problem && <p role="alert">{problem}</p>}
-      {answer.error && <p role="alert">{answer.error.message}</p>}
+      <div className="run-gate-answers">
+        <label className="run-limit">
+          Note (optional)
+          <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+        <div className="run-row">
+          {sheet.answers.map((text) => (
+            <button
+              key={text}
+              type="button"
+              disabled={answer.isPending}
+              aria-pressed={text === picked}
+              onClick={() => submit(text)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <p className="muted">Your Answer is final.</p>
+        {problem && <p role="alert">{problem}</p>}
+        {answer.error && <p role="alert">{answer.error.message}</p>}
+      </div>
     </footer>
   )
 }
@@ -520,6 +801,9 @@ function AskingDockBody({
   const sending = answerReply(dock, text)
   const recommended = recommendedReply(dock, text)
   const blocked = recommendedBlocked(dock, text)
+  useDeskKeys((action) => {
+    if (action.type === 'send' && sending && !reply.isPending) reply.mutate(sending)
+  })
   return (
     <footer className="run-dock" data-kind="asking" aria-label="Asking">
       <p className="run-gate-message">{dock.questions}</p>
@@ -571,7 +855,7 @@ function AskingDockBody({
   )
 }
 
-function StepEntry({ run, step }: { run: Run; step: RunStep }) {
+function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
   const combined = combineView(step)
   return (
     <li data-state={step.state}>
@@ -608,19 +892,43 @@ function StepEntry({ run, step }: { run: Run; step: RunStep }) {
           )}
         </div>
       )}
-      {step.failure_message &&<p className="run-failure">{step.failure_message}</p>}
-      {step.output && (
-        <details>
-          <summary>Result</summary>
-          <pre className="run-plain" aria-label="Result">
-            {JSON.stringify(step.output, null, 2)}
-          </pre>
+      {step.failure_message && <p className="run-failure">{step.failure_message}</p>}
+      {row.children.length > 0 && <ChildRuns lines={row.children} />}
+      {(step.output || step.attempts.length > 0) && (
+        <details open={row.expanded}>
+          <summary>{row.expanded ? 'Running now' : 'Details'}</summary>
+          {step.output && (
+            <details>
+              <summary>Result</summary>
+              <pre className="run-plain" aria-label="Result">
+                {JSON.stringify(step.output, null, 2)}
+              </pre>
+            </details>
+          )}
+          {step.attempts.map((attempt) => (
+            <AttemptFold key={attempt.id} run={run} attempt={attempt} />
+          ))}
         </details>
       )}
-      {step.attempts.map((attempt) => (
-        <AttemptFold key={attempt.id} run={run} attempt={attempt} />
-      ))}
     </li>
+  )
+}
+
+/** The Child Runs a Delegate step began, each with its state, where its branch starts and its time. */
+function ChildRuns({ lines }: { lines: ChildLine[] }) {
+  return (
+    <ol className="run-children" aria-label="Child Runs">
+      {lines.map((line) => (
+        <li key={line.runId}>
+          <button type="button" onClick={() => openRun(line.runId)}>
+            {line.title}
+          </button>{' '}
+          <small className="muted">
+            {line.state} · {line.base} · {line.time}
+          </small>
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -661,7 +969,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
             disabled={resume.isPending}
             onClick={() => {
               if (window.confirm(resumeConfirmation(run.task_title, attempt.number, agentName))) {
-                resume.mutate(attempt.id, { onSuccess: closeRunDrawer })
+                resume.mutate(attempt.id, { onSuccess: goBackOrHome })
               }
             }}
           >
@@ -698,7 +1006,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
       </ol>
       {steeringComposer(attempt) && (
         <form
-          className="run-stack"
+          className="run-stack run-steer"
           aria-label="Steer"
           onSubmit={(e) => {
             e.preventDefault()
@@ -708,6 +1016,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         >
           <label className="run-limit">
             Steer this step
+            <small className="muted">Acts after the Agent's current tool call.</small>
             <textarea
               rows={2}
               value={message}

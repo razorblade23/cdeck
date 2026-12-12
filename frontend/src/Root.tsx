@@ -1,15 +1,16 @@
 import { useLiveUpdates } from './api/useLiveUpdates'
 import App from './App'
 import { FocusView } from './focus/FocusView'
-import { useIsFocusView, useIsWorkflowsPage, useTerminalTaskId } from './navigation'
+import { usePanes } from './layout'
+import { useIsFocusView, useIsWorkflowsPage, useRunPageId, useTerminalTaskId } from './navigation'
 import { useWaitingTitle } from './tasks/useWaitingTitle'
 import { WorkflowsPage } from './workflowsPage/WorkflowsPage'
 import { TerminalView } from './terminal/TerminalView'
 import { DispatchSheetHost } from './workflows/DispatchSheet'
-import { RunDrawerHost } from './workflows/RunDrawer'
+import { RunPageHost } from './workflows/RunPage'
 
 /**
- * The board, the Focus view or a Terminal, by the address. The board is unmounted while another
+ * The board, the Focus view, a Run's page or a Terminal, by the address. The board is unmounted while another
  * is open, so that none of its keyboard shortcuts take keys meant for Claude Code.
  */
 export function Root() {
@@ -18,21 +19,17 @@ export function Root() {
   const taskId = useTerminalTaskId()
   const focusView = useIsFocusView()
   const workflowsPage = useIsWorkflowsPage()
+  const panes = usePanes()
+  // In two or three panes a Run is the Desk's middle pane, so its address shows the Desk.
+  const runPage = useRunPageId() !== null && panes === 1
   if (taskId !== null) return <TerminalView key={taskId} taskId={taskId} />
   if (focusView) return <FocusView />
-  if (workflowsPage) {
-    return (
-      <>
-        <WorkflowsPage />
-        <RunDrawerHost />
-      </>
-    )
-  }
+  if (runPage) return <RunPageHost />
+  if (workflowsPage) return <WorkflowsPage />
   return (
     <>
       <App />
       <DispatchSheetHost />
-      <RunDrawerHost />
     </>
   )
 }

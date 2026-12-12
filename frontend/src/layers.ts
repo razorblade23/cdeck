@@ -8,7 +8,6 @@ export const LAYERS = {
   sessionsMenu: 20,
   headerMenu: 25,
   taskPanel: 26, // full screen, in the phone layout
-  runDrawer: 26, // over the board, full screen in the phone layout; after the Task panel in the page
   editorPanel: 26, // the Workflow editor's side panel, a bottom sheet in the phone layout
   selectText: 27, // fills the window, over the Terminal and its page's bar
   fileDialog: 28, // makes or renames a Workflow file, above the editor's panel

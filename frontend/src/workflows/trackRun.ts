@@ -42,7 +42,7 @@ type RunTrack = {
 }
 
 /**
- * The Run drawer header's "Track · why": the triage reason, the override, or untriaged. The reason
+ * The Run page header's "Track · why": the triage reason, the override, or untriaged. The reason
  * is text from an Agent's output or the user, shown as such.
  */
 export function runHeaderTrack(run: RunTrack): string {
@@ -66,7 +66,7 @@ type RunHandover = {
 }
 
 /**
- * What the Run drawer says of a Track change: "from to" with the reason where the Run ended at a
+ * What the Run page says of a Track change: "from to" with the reason where the Run ended at a
  * Step that named a Track, a note where it changed nothing, and the links between the ending Run
  * and the follow-on Run. The reason is text from an Agent, shown as such.
  */

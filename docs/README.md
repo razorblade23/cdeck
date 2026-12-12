@@ -8,6 +8,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 
 ## Using it
 
+- [Desk](desk.md): what needs you, across all Projects, where cdeck opens.
 - [Board](board.md): project colours, layout and live updates.
 - [Phone](phone.md): the phone layout, touch and installing.
 - [Focus view](focus-view.md)
@@ -24,7 +25,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 
 ## Workflows
 
-- [Using Workflows](workflows/using.md): Dispatch, the Run drawer, Gates, Asking, the Workflows page, Triggers and Plan limits.
+- [Using Workflows](workflows/using.md): Dispatch, the Run page, Gates, Asking, the Workflows page, Triggers and Plan limits.
 - [Example Workflows](workflows/README.md): one per Track, and a local Triage.
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
 - [Tracks](workflows/tracks.md): how much process a Task gets, and which Workflow each Project runs for it.

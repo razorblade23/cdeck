@@ -78,3 +78,18 @@ test('a Step that is not filled in, or text that is not a Workflow, gives nothin
   assert.deepEqual(named('a: [\n', ['steps', 0]), [])
   assert.deepEqual(named('steps: 3\n', ['steps', 0]), [])
 })
+
+test('a Gate reads as its answer names, whether the file writes names or objects', () => {
+  const text = `steps:
+  - id: ask
+    type: gate
+    message: Go?
+    answers:
+      - go
+      - { answer: no, does: Nothing is written }
+  - id: after
+    type: notify
+    message: x
+`
+  assert.deepEqual(named(text, ['steps', 1]), ['ask.answer: go no', 'ask.note'])
+})

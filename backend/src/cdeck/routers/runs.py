@@ -1,3 +1,4 @@
+import contextlib
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -11,6 +12,8 @@ from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
+from cdeck.git import GitError, deleted_by_hand
+from cdeck.github import GitHubError
 from cdeck.routers.deps import (
     AgentsDep,
     ChangedDep,
@@ -24,9 +27,10 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
-from cdeck.workflows import approval, records
+from cdeck.workflows import approval, files, records
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
+    answer_effects,
     asking_attempt,
     can_steer,
     delegations_at,
@@ -142,7 +146,7 @@ class StepRead(BaseModel):
     state: str
     output: dict[str, Any] | None
     # Of a Condition: the case it took, or took_otherwise where none matched. A Skipped Step has
-    # state "skipped" and no attempts; the drawer hides it unless asked.
+    # state "skipped" and no attempts; the Run page hides it unless asked.
     branch: str | None
     took_otherwise: bool
     failure_reason: str | None
@@ -182,12 +186,23 @@ class TrackChangeRead(BaseModel):
     workflow_name: str | None
 
 
+class AnswerEffectRead(BaseModel):
+    """What an Answer will do: cdeck's words where it knows, else the file's `does`, else None."""
+
+    answer: str
+    effect: str | None
+
+
 class GateRead(BaseModel):
     """The Gate a Run At a Gate waits at: what the pinned dock asks."""
 
     step_key: str
     message: str  # with its references filled
-    answers: list[str]
+    answers: list[str]  # the names, in the order of the file
+    effects: list[AnswerEffectRead]  # one for each of `answers`, in the same order
+    track: Track | None  # the Task's Track now
+    workflow_name: str
+    workflow_gate_count: int  # the Gates of the Workflow as the Run began with it
     # Empty unless a Delegate step names this Gate as the one whose Answer approves its Child Runs.
     delegations: list[DelegationRead]
     # Set only for the Gate cdeck adds to a Track change that needs your go.
@@ -202,6 +217,11 @@ class RunLinkRead(BaseModel):
     task_title: str
     workflow_name: str
     state: str
+    # What a Child Run's line on the Run page shows: the commit its branch started from, once
+    # its Worktree is made (None otherwise), and when it began and ended.
+    base: str | None
+    created_at: datetime
+    finished_at: datetime | None
 
 
 class ApprovalRead(BaseModel):
@@ -268,8 +288,12 @@ class IssueChangeRead(BaseModel):
 class RunRead(BaseModel):
     id: int
     task_id: int
+    # The Task's Project, which the header links to for its Track picks.
+    project_id: int
     workflow_id: str
     workflow_name: str
+    # How many Gates the Workflow, as the Run began with it, has.
+    gate_count: int
     state: str
     task_title: str
     issue_number: int | None
@@ -315,10 +339,10 @@ class RunRead(BaseModel):
     issue_edit_note: str | None
     # The Child Runs a Delegate step of this Run began, in the order of its list.
     children: list[RunLinkRead]
-    # Whether the Run reached a step that may change files: the drawer then tells the user to
+    # Whether the Run reached a step that may change files: the Run page then tells the user to
     # review the code like a stranger's pull request (ADR-0013).
     reached_file_changing_step: bool
-    # The Steps of the Workflow as the Run began with it, so that the drawer can show those not
+    # The Steps of the Workflow as the Run began with it, so that the Run page can show those not
     # reached, which `steps` leaves out.
     outline: list[OutlineStep]
 
@@ -364,7 +388,14 @@ def read_run(db: Session, run: Run) -> RunRead:
         gate = GateRead(
             step_key=step.key,
             message=message,
-            answers=definition["answers"],
+            answers=files.answer_names(definition),
+            effects=[
+                AnswerEffectRead(answer=name, effect=effect)
+                for name, effect in answer_effects(run, steps, step.key, definition)
+            ],
+            track=get_task(db, run.task_id).track,
+            workflow_name=run.workflow_name,
+            workflow_gate_count=_gate_count(run),
             track_change=definition.get("track_change"),
             delegations=[
                 DelegationRead(
@@ -387,6 +418,8 @@ def read_run(db: Session, run: Run) -> RunRead:
     carried = db.get(Run, run.carried_from_run_id) if run.carried_from_run_id is not None else None
     return RunRead(
         **run.model_dump(),
+        project_id=db.get(Task, run.task_id).project_id,
+        gate_count=_gate_count(run),
         follow_on=_link(follow_on) if follow_on else None,
         carried_from=_link(carried) if carried else None,
         parent=_link(parent) if parent else None,
@@ -406,6 +439,11 @@ def read_run(db: Session, run: Run) -> RunRead:
     )
 
 
+def _gate_count(run: Run) -> int:
+    """The Gates of the Workflow as the Run began with it."""
+    return sum(1 for step in files.walk(run.workflow["steps"]) if step["type"] == "gate")
+
+
 def _link(run: Run) -> RunLinkRead:
     return RunLinkRead(
         run_id=run.id,
@@ -413,6 +451,9 @@ def _link(run: Run) -> RunLinkRead:
         task_title=run.task_title,
         workflow_name=run.workflow_name,
         state=run.state,
+        base=run.base,
+        created_at=run.created_at,
+        finished_at=run.finished_at,
     )
 
 
@@ -476,6 +517,55 @@ def list_runs(task_id: int, session: SessionDep):
 @router.get("/runs/{run_id}", response_model=RunRead)
 def get_run(run_id: int, session: SessionDep):
     return read_run(session, _get_run(session, run_id))
+
+
+class FileChangeRead(BaseModel):
+    path: str
+    added: int
+    removed: int
+
+
+class EvidenceRead(BaseModel):
+    """What the Run page shows besides the Run itself: what the Task's branch changes, and its
+    Pull request. Empty for a Task with no Worktree branch.
+    """
+
+    files: list[FileChangeRead]
+    added: int
+    removed: int
+    pull_request_url: str | None
+
+
+@router.get("/runs/{run_id}/evidence", response_model=EvidenceRead)
+def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDep):
+    """The diff stats of the Task's branch against the default branch, and the Task's Pull
+    request if GitHub shows one. Read when asked, never kept; a read that fails is UpstreamFailure.
+    """
+    run = _get_run(session, run_id)
+    task = get_task(session, run.task_id)
+    repo = get_project(session, task.project_id).github_repo
+    branch, worktree, cached = task.worktree_branch, task.worktree_path, task.pull_request_url
+    session.commit()  # no transaction stays open while git or GitHub is asked
+    if branch is None or worktree is None:
+        return EvidenceRead(files=[], added=0, removed=0, pull_request_url=None)
+    changed = []
+    if not deleted_by_hand(worktree):
+        try:
+            changed = git.diff_stat(worktree, branch)
+        except GitError as error:
+            raise UpstreamFailure(
+                "git_unavailable", f"Could not read what the branch {branch} changes: {error}"
+            ) from error
+    url = cached
+    if repo is not None:
+        with contextlib.suppress(GitHubError):  # the link last known stands
+            url = github.open_pull_request(repo, branch)
+    return EvidenceRead(
+        files=[FileChangeRead(path=f.path, added=f.added, removed=f.removed) for f in changed],
+        added=sum(f.added for f in changed),
+        removed=sum(f.removed for f in changed),
+        pull_request_url=url,
+    )
 
 
 @router.post("/runs/{run_id}/cancel", response_model=RunRead)

@@ -8,8 +8,8 @@ test('prefixes the path with /api exactly once', async () => {
     urls.push(url)
     return new Response('[]', { status: 200 })
   }) as typeof fetch
-  await apiGet('/runs-needing-you')
-  assert.deepEqual(urls, ['/api/runs-needing-you'])
+  await apiGet('/desk')
+  assert.deepEqual(urls, ['/api/desk'])
 })
 
 test('rejects a path that already starts with /api', async () => {
@@ -18,6 +18,6 @@ test('rejects a path that already starts with /api', async () => {
     called = true
     return new Response('<!doctype html>', { status: 200 })
   }) as typeof fetch
-  await assert.rejects(apiGet('/api/runs-needing-you'), /already prefixed|\/api/)
+  await assert.rejects(apiGet('/api/desk'), /already prefixed|\/api/)
   assert.equal(called, false)
 })

@@ -203,7 +203,7 @@ def test_cancelling_a_blocker_cancels_the_children_stacked_on_it_down_the_chain_
     assert output_of(at_gate, "wait")["outcome"] == "some_cancelled"
     assert len(stand_in_claude.calls(claude)) == 2  # the plan, then the first piece only
     # What cdeck did for the blocker's sake is no news beside it.
-    needing = client.get("/api/runs-needing-you").json()
+    needing = client.get("/api/desk").json()["needs_you"]
     assert [r["run_id"] for r in needing if r["run_id"] in (second["id"], third["id"])] == []
 
 

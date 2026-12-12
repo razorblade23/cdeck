@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  deskNavCount,
+  deskRows,
+  selectableRows,
+  filterByProject,
+  filterDesk,
+  inProgressRows,
+  opensRun,
+  type InProgressRun,
+  type NeedsYouItem,
+  type NeedsYouRun,
+  toReviewRows,
+  type ToReviewRun,
+} from './deskView.ts'
+
+const run = (run_id: number, over: Partial<NeedsYouRun> = {}): NeedsYouItem => ({
+  kind: 'run',
+  project_id: 1,
+  project_name: 'Mine',
+  task_id: run_id * 10,
+  task_title: `Task ${run_id}`,
+  run_id,
+  state: 'at_gate',
+  track: 'small',
+  step_key: 'plan',
+  has_questions: false,
+  children: [],
+  track_from: null,
+  track_to: null,
+  parent_run_id: null,
+  parent_task_title: null,
+  ...over,
+})
+const session = (task_id: number, project_id = 1): NeedsYouItem => ({
+  kind: 'session',
+  project_id,
+  project_name: 'Mine',
+  task_id,
+  task_title: `Task ${task_id}`,
+  session_state: 'needs_input',
+})
+
+test('the nav item has no count at zero or before the Desk is read', () => {
+  assert.equal(deskNavCount([]), null)
+  assert.equal(deskNavCount(undefined), null)
+})
+
+test('the nav item counts every item, and says so for a screen reader', () => {
+  assert.deepEqual(deskNavCount([run(1)]), { text: '1', label: '1 item needs you' })
+  assert.deepEqual(deskNavCount([run(1), session(2)]), { text: '2', label: '2 items need you' })
+})
+
+test('with no Project chosen every item is shown, else only that Project', () => {
+  const items = [run(1), run(2, { project_id: 2 }), session(3, 2)]
+  assert.equal(filterByProject(items, null).length, 3)
+  assert.deepEqual(
+    filterByProject(items, 2).map((item) => item.task_id),
+    [20, 3],
+  )
+  assert.deepEqual(filterByProject(items, 9), [])
+})
+
+test('a Run row names its Task, Project, state, Track and Step, and opens its Run page', () => {
+  const [row] = deskRows([run(7, { state: 'failed' })])
+  assert.deepEqual(row, {
+    key: 'needs-you-run-7',
+    taskTitle: 'Task 7',
+    projectName: 'Mine',
+    stateLabel: 'Failed',
+    details: ['small Track', 'Step plan'],
+    opens: { to: 'run', runId: 7 },
+    children: [],
+  })
+})
+
+test('an Asking Run says it has questions', () => {
+  const [row] = deskRows([run(1, { state: 'asking', has_questions: true })])
+  assert.equal(row.stateLabel, 'Has questions')
+})
+
+test('a Run whose has_questions is set reads Has questions whatever its state', () => {
+  const [row] = deskRows([run(1, { state: 'at_gate', has_questions: true })])
+  assert.equal(row.stateLabel, 'Has questions')
+})
+
+test('an escalate up item shows the Track it leaves and the one it moves to', () => {
+  const [row] = deskRows([run(1, { track: 'trivial', track_from: 'trivial', track_to: 'large' })])
+  assert.deepEqual(row.details, ['trivial → large Track', 'Step plan'])
+  const [fresh] = deskRows([run(2, { track_from: null, track_to: 'small' })])
+  assert.ok(fresh.details.includes('untriaged → small Track'))
+})
+
+test('a Parent Run that needs you nests its Child Runs', () => {
+  const [row] = deskRows([
+    run(1, {
+      children: [{ run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build' }],
+    }),
+  ])
+  assert.deepEqual(row.children, [
+    {
+      key: 'needs-you-run-1/run-2',
+      taskTitle: 'Sub',
+      stateLabel: 'Failed',
+      details: ['Step build'],
+      opens: { to: 'run', runId: 2 },
+    },
+  ])
+})
+
+test('a Queued row with no Step yet still says what it waits for', () => {
+  const [row] = inProgressRows([progress(1, { state: 'queued', step_key: null, queued_for: 'blocker' })])
+  assert.ok(row.details.includes('waiting for the Child Run it builds on'))
+})
+
+test('a Run listed in two sections, and a Child Run nested and alone, have a key in each', () => {
+  const child = { run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build' }
+  const rows = selectableRows([
+    deskRows([run(1, { state: 'failed', children: [child] }), run(2, { state: 'failed' })]),
+    inProgressRows([progress(1, { state: 'at_join', children: [child] })]),
+    toReviewRows([review(3)]),
+  ])
+  const keys = rows.map((row) => row.key)
+  assert.equal(keys.length, 6)
+  assert.equal(new Set(keys).size, keys.length)
+})
+
+test('a Child Run is labelled with its Parent', () => {
+  const [row] = deskRows([run(2, { parent_run_id: 1, parent_task_title: 'The big one' })])
+  assert.ok(row.details.includes('Child of The big one'))
+})
+
+test('a Run with no Track or Step yet leaves them out', () => {
+  const [row] = deskRows([run(1, { track: null, step_key: null })])
+  assert.deepEqual(row.details, [])
+})
+
+test('a Session row opens its Terminal', () => {
+  const [row] = deskRows([session(4)])
+  assert.equal(row.stateLabel, 'Session: Needs input')
+  assert.deepEqual(row.opens, { to: 'terminal', taskId: 4 })
+})
+
+const progress = (run_id: number, over: Partial<InProgressRun> = {}): InProgressRun => ({
+  project_id: 1,
+  project_name: 'Mine',
+  task_id: run_id * 10,
+  task_title: `Task ${run_id}`,
+  run_id,
+  state: 'running',
+  track: 'small',
+  step_key: 'build',
+  queued_for: null,
+  queued_reset: null,
+  children: [],
+  ...over,
+})
+const review = (run_id: number, over: Partial<ToReviewRun> = {}): ToReviewRun => ({
+  project_id: 1,
+  project_name: 'Mine',
+  task_id: run_id * 10,
+  task_title: `Task ${run_id}`,
+  run_id,
+  state: 'completed',
+  track: 'small',
+  step_key: 'build',
+  pull_request_url: null,
+  children: [],
+  ...over,
+})
+
+test('an In progress row names its Task, Project, state, Track and Step and opens its Run', () => {
+  const [row] = inProgressRows([progress(3)])
+  assert.deepEqual(row, {
+    key: 'in-progress-run-3',
+    taskTitle: 'Task 3',
+    projectName: 'Mine',
+    stateLabel: 'Running',
+    details: ['small Track', 'Step build'],
+    opens: { to: 'run', runId: 3 },
+    children: [],
+  })
+})
+
+test('a Queued row says what it waits for, and a Running one says nothing of waiting', () => {
+  const [queued] = inProgressRows([progress(1, { state: 'queued', queued_for: 'cap' })])
+  assert.ok(queued.details.includes('waiting for a free place'))
+  const [running] = inProgressRows([progress(2, { queued_for: 'cap' })])
+  assert.ok(!running.details.some((d) => d.startsWith('waiting')))
+})
+
+test('a Parent Run row nests its Child Runs with state and Step, each opening its Run', () => {
+  const [row] = inProgressRows([
+    progress(1, {
+      state: 'at_join',
+      children: [
+        { run_id: 2, task_id: 20, task_title: 'Sub', state: 'queued', step_key: 'build' },
+        { run_id: 3, task_id: 30, task_title: 'Other', state: 'running', step_key: null },
+      ],
+    }),
+  ])
+  assert.deepEqual(row.children, [
+    { key: 'in-progress-run-1/run-2', taskTitle: 'Sub', stateLabel: 'Queued', details: ['Step build'], opens: { to: 'run', runId: 2 } },
+    { key: 'in-progress-run-1/run-3', taskTitle: 'Other', stateLabel: 'Running', details: [], opens: { to: 'run', runId: 3 } },
+  ])
+})
+
+test('a To review row says whether a Pull request is open and opens its Run', () => {
+  const [plain, open] = toReviewRows([
+    review(1),
+    review(2, { pull_request_url: 'https://example.test/pull/2' }),
+  ])
+  assert.equal(plain.stateLabel, 'Completed')
+  assert.ok(!plain.details.some((d) => d.includes('Pull request')))
+  assert.ok(open.details.includes('Pull request open'))
+  assert.deepEqual(open.opens, { to: 'run', runId: 2 })
+})
+
+test('the Project filter applies to all three sections', () => {
+  const desk = {
+    needs_you: [run(1), run(2, { project_id: 2 })],
+    in_progress: [progress(3), progress(4, { project_id: 2 })],
+    to_review: [review(5), review(6, { project_id: 2 })],
+  }
+  const only = filterDesk(desk, 2)
+  assert.deepEqual(
+    [only.needs_you, only.in_progress, only.to_review].map((l) => l.map((i) => i.project_id)),
+    [[2], [2], [2]],
+  )
+  assert.equal(filterDesk(desk, null).in_progress.length, 2)
+})
+
+test('a row is the open one when it opens the Run whose page is shown', () => {
+  assert.equal(opensRun({ to: 'run', runId: 4 }, 4), true)
+  assert.equal(opensRun({ to: 'run', runId: 4 }, 5), false)
+  assert.equal(opensRun({ to: 'run', runId: 4 }, null), false)
+  assert.equal(opensRun({ to: 'terminal', taskId: 4 }, 4), false)
+})

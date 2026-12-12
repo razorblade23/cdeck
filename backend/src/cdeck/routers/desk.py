@@ -1,0 +1,264 @@
+"""The Desk: what waits on you, what is in progress and what is to review, across all Projects
+(ADR-0031).
+"""
+
+from typing import Literal
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+from sqlmodel import Session as Db
+from sqlmodel import col, select
+
+from cdeck.board import sessions
+from cdeck.board.models import Project, Task, Track
+from cdeck.routers.deps import SessionDep, SessionHostDep
+from cdeck.session_host import SessionState
+from cdeck.workflows import cancelling
+from cdeck.workflows.models import Run, Step, WaitingFor
+from cdeck.workflows.runs import TRACK_GATE_KEY, asking_attempt, reached_file_changing_step
+
+router = APIRouter(tags=["desk"])
+
+WAITING_SESSION_STATES: tuple[SessionState, ...] = ("needs_input", "ready")
+
+
+class NeedsYouSession(BaseModel):
+    """A Task whose Session waits on you."""
+
+    kind: Literal["session"] = "session"
+    project_id: int
+    project_name: str
+    task_id: int
+    task_title: str
+    session_state: SessionState
+
+
+class ChildRunItem(BaseModel):
+    """A Child Run, nested under its Parent Run's item."""
+
+    run_id: int
+    task_id: int
+    task_title: str
+    state: str
+    step_key: str | None
+
+
+class RunItem(BaseModel):
+    """A Task's latest Run, with its Child Runs."""
+
+    project_id: int
+    project_name: str
+    task_id: int
+    task_title: str
+    run_id: int
+    state: str
+    track: Track | None
+    step_key: str | None  # the Step it has reached last
+    children: list[ChildRunItem]
+
+
+class NeedsYouRun(RunItem):
+    """A Task whose latest Run needs you."""
+
+    kind: Literal["run"] = "run"
+    has_questions: bool  # the Run is Asking
+    # Of a Child Run, the Run that began it and that Run's Task, to label it by.
+    parent_run_id: int | None
+    parent_task_title: str | None
+    # Of a Run At the Gate for a Track change, the Track it would leave and the one it would move
+    # to; None for any other.
+    track_from: Track | None
+    track_to: Track | None
+
+
+class InProgressRun(RunItem):
+    # Of a Queued Run, what it waits for, and for a Plan limit when that resets.
+    queued_for: WaitingFor | None
+    queued_reset: str | None
+
+
+class ToReviewRun(RunItem):
+    # The Pull request last known for the Task's branch, as cdeck keeps it: None if none is open.
+    pull_request_url: str | None
+
+
+class DeskRead(BaseModel):
+    needs_you: list[NeedsYouRun | NeedsYouSession]
+    in_progress: list[InProgressRun]
+    to_review: list[ToReviewRun]
+
+
+def needs_you(run: Run) -> bool:
+    """Whether a Run is At a Gate, Asking, Failed, or Cancelled by something other than you
+    (a Child Run cancelled for its blocker's sake is no news beside the blocker). The
+    one place that decides; the frontend only shows the list.
+    """
+    if run.state == "cancelled":
+        return run.cancelled_by not in (cancelling.USER, cancelling.BLOCKER_CANCELLED)
+    return run.state in ("at_gate", "asking", "failed")
+
+
+def _latest_runs(db: Db) -> list[tuple[Run, Task, Project]]:
+    """Each Task's latest Run with its Task and Project, the Project being not archived."""
+    rows = db.exec(
+        select(Run, Task, Project)
+        .join(Task, col(Task.id) == col(Run.task_id))
+        .join(Project, col(Project.id) == col(Task.project_id))
+        .where(col(Project.archived).is_(False))
+        .order_by(col(Run.id))
+    )
+    return list({run.task_id: (run, task, project) for run, task, project in rows}.values())
+
+
+def _steps(db: Db, run: Run) -> list[Step]:
+    return list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
+
+
+def _last_step_key(steps: list[Step]) -> str | None:
+    """The key of the Step a Run has reached last."""
+    return steps[-1].key if steps else None
+
+
+def _children(db: Db, run: Run) -> list[ChildRunItem]:
+    items = []
+    for child, task in db.exec(
+        select(Run, Task)
+        .join(Task, col(Task.id) == col(Run.task_id))
+        .where(Run.parent_run_id == run.id)
+        .order_by(col(Run.id))
+    ):
+        steps = _steps(db, child)
+        items.append(
+            ChildRunItem(
+                run_id=child.id,
+                task_id=task.id,
+                task_title=child.task_title,
+                state=child.state,
+                step_key=_last_step_key(steps),
+            )
+        )
+    return items
+
+
+def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[NeedsYouRun]:
+    """The latest Runs that need you."""
+    items = []
+    for run, task, project in latest:
+        if not needs_you(run):
+            continue
+        steps = _steps(db, run)
+        parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
+        change = _track_change(run, steps)
+        items.append(
+            NeedsYouRun(
+                **_run_fields(run, task, project, steps),
+                children=_children(db, run),
+                has_questions=asking_attempt(db, run) is not None,
+                parent_run_id=run.parent_run_id,
+                parent_task_title=parent.task_title if parent else None,
+                track_from=change["from_track"] if change else None,
+                track_to=change["to_track"] if change else None,
+            )
+        )
+    return items
+
+
+def _track_change(run: Run, steps: list[Step]) -> dict | None:
+    """The Track change a Run At a Gate asks you to approve, as the Gate records it."""
+    if run.state != "at_gate" or not steps or steps[-1].key != TRACK_GATE_KEY:
+        return None
+    return steps[-1].definition["track_change"]
+
+
+def _queued_for(run: Run, steps: list[Step]) -> tuple[str | None, str | None]:
+    """What a Queued Run waits for, and when a Plan limit resets. A Run with no Step yet waits
+    for its blocker, or else for a free place under the Agent step cap.
+    """
+    if run.state != "queued":
+        return None, None
+    waiting = [s for s in steps if s.waiting_for]
+    if waiting:
+        return waiting[-1].waiting_for, waiting[-1].waiting_reset
+    if steps:
+        return None, None
+    return ("blocker" if run.blocked_by_run_id is not None else "cap"), None
+
+
+def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProgressRun]:
+    """Queued, Running and At a Join Runs, but never a `trivial` one or a Child Run."""
+    items = []
+    for run, task, project in latest:
+        if (
+            run.state not in ("queued", "running", "at_join")
+            or run.track == "trivial"
+            or run.parent_run_id is not None
+        ):
+            continue
+        steps = _steps(db, run)
+        queued_for, queued_reset = _queued_for(run, steps)
+        items.append(
+            InProgressRun(
+                **_run_fields(run, task, project, steps),
+                children=_children(db, run),
+                queued_for=queued_for,
+                queued_reset=queued_reset,
+            )
+        )
+    return items
+
+
+def _to_review(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[ToReviewRun]:
+    """Latest Runs that Completed after a Step that changes files, whose Task is not Done."""
+    items = []
+    for run, task, project in latest:
+        if run.state != "completed" or task.column == "done" or run.parent_run_id is not None:
+            continue
+        steps = _steps(db, run)
+        if not reached_file_changing_step(run, steps):
+            continue
+        items.append(
+            ToReviewRun(
+                **_run_fields(run, task, project, steps),
+                children=_children(db, run),
+                pull_request_url=task.pull_request_url,
+            )
+        )
+    return items
+
+
+def _run_fields(run: Run, task: Task, project: Project, steps: list[Step]) -> dict:
+    return {
+        "project_id": project.id,
+        "project_name": project.name,
+        "task_id": task.id,
+        "task_title": run.task_title,
+        "run_id": run.id,
+        "state": run.state,
+        "track": run.track,
+        "step_key": _last_step_key(steps),
+    }
+
+
+@router.get("/desk", response_model=DeskRead)
+def read_desk(session: SessionDep, host: SessionHostDep):
+    """Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
+    review.
+    """
+    latest = _latest_runs(session)
+    archived = set(session.exec(select(Project.id).where(col(Project.archived).is_(True))))
+    waiting = [
+        NeedsYouSession(
+            project_id=live.project_id,
+            project_name=live.project_name,
+            task_id=live.task_id,
+            task_title=live.task_title,
+            session_state=live.session_state,
+        )
+        for live in sessions.list_live(session, host)
+        if live.session_state in WAITING_SESSION_STATES and live.project_id not in archived
+    ]
+    return DeskRead(
+        needs_you=[*_runs_needing_you(session, latest), *waiting],
+        in_progress=_in_progress(session, latest),
+        to_review=_to_review(session, latest),
+    )

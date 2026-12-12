@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useNarrowScreen } from '../layout'
+import { BottomTabs } from '../BottomTabs'
 import { mayLeave } from '../leaveGuard'
 import { useProjects } from '../projects/api'
 import { pickProject, readLastProjectId, rememberProject } from '../projects/lastProject'
 import { projectColourStyle } from '../projects/colour'
-import { NeedYouMenu } from '../workflows/NeedYouMenu'
 import { QueueTab } from './QueueTab'
 import { RunsTab } from './RunsTab'
 import { WorkflowsTab } from './WorkflowsTab'
@@ -78,10 +78,11 @@ export function WorkflowsPage() {
             ))}
           </select>
         )}
-        <span style={{ marginLeft: 'auto' }} />
-        <NeedYouMenu />
       </header>
-      <main style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}>
+      <main
+        className={narrow ? 'has-bottom-tabs' : undefined}
+        style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
+      >
         <div
           role="tablist"
           aria-label="Workflows"
@@ -102,6 +103,7 @@ export function WorkflowsPage() {
         </div>
         <div role="tabpanel">{body}</div>
       </main>
+      <BottomTabs onSelect={navigate} />
     </>
   )
 }

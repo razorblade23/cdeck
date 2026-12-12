@@ -51,7 +51,7 @@ export type QueueRow = {
   workflowName: string
   /** Its place in the Queue, from 1: the order the Runs will start. */
   position: number
-  /** Why it waits, as the Run drawer says it (with when a Plan limit resets); null if unrecorded. */
+  /** Why it waits, as the Run page says it (with when a Plan limit resets); null if unrecorded. */
   reason: string | null
   /** How long it has waited. */
   waited: string

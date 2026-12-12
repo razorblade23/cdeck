@@ -7,7 +7,14 @@ import {
   useUpdateProject,
   type Project,
 } from './projects/api'
-import { FOCUS_PATH, WORKFLOWS_PATH, navigate } from './navigation'
+import {
+  BOARD_PATH,
+  DESK_PATH,
+  FOCUS_PATH,
+  WORKFLOWS_PATH,
+  navigate,
+  useIsBoardPage,
+} from './navigation'
 import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
@@ -18,24 +25,32 @@ import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
-import { useNarrowScreen } from './layout'
+import { usePanes, useNarrowScreen } from './layout'
+import { BottomTabs } from './BottomTabs'
 import { HeaderMenu } from './HeaderMenu'
 import { headerControls, type HeaderControl } from './headerControls'
 import { Settings } from './settings/Settings'
-import { NeedYouMenu } from './workflows/NeedYouMenu'
-import { useRunsNeedingYou } from './workflows/api'
-import { workflowsBadge } from './workflows/needYou'
+import { closeProjectTrackPicks, useProjectTrackPicksTarget } from './workflows/overlays'
+import { Desk } from './desk/Desk'
+import { EvidencePane, RunPane } from './workflows/RunPage'
+import { useDesk } from './desk/api'
+import { deskNavCount } from './desk/deskView'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
 
 export default function App() {
   const projects = useProjects()
-  const [lastId, setLastId] = useState<number | null>(readLastProjectId)
-  const [mode, setMode] = useState<Mode>('board')
+  // A Run page's header may ask for a Project's Track picks, which are in its edit form.
+  const picksTarget = useProjectTrackPicksTarget()
+  const [lastId, setLastId] = useState<number | null>(() => picksTarget ?? readLastProjectId())
+  const [mode, setMode] = useState<Mode>(picksTarget === null ? 'board' : 'edit')
+  useEffect(closeProjectTrackPicks, [])
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
   const narrow = useNarrowScreen()
-  const badge = workflowsBadge(useRunsNeedingYou().data)
+  const panes = usePanes()
+  const deskCount = deskNavCount(useDesk().data?.needs_you)
+  const boardPage = useIsBoardPage()
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
@@ -52,12 +67,19 @@ export default function App() {
 
   // `f` enters the Focus view from the board, except while typing in an input. Not from the
   // other screens here, whose drafts it would throw away.
-  useShortcut('f', () => navigate(FOCUS_PATH), mode === 'board' && !capturing)
+  useShortcut('f', () => navigate(FOCUS_PATH), mode === 'board' && boardPage && !capturing)
+
+  /** Go to the Desk or the Board, from whichever screen is open. */
+  function go(path: string) {
+    setMode('board')
+    navigate(path)
+  }
 
   function select(id: number) {
     setLastId(id)
     setMode('board')
     setOpenTaskId(null)
+    navigate(BOARD_PATH)
   }
 
   /** Jump to another Project's board with a Task's detail panel open (from the Now strip). */
@@ -101,6 +123,23 @@ export default function App() {
   )
 
   const controlElements: Record<HeaderControl, ReactNode> = {
+    desk: (
+      <button
+        aria-current={!boardPage && mode === 'board' ? 'page' : undefined}
+        aria-label={deskCount ? `Desk, ${deskCount.label}` : undefined}
+        onClick={() => go(DESK_PATH)}
+      >
+        Desk{deskCount && ` ${deskCount.text}`}
+      </button>
+    ),
+    board: (
+      <button
+        aria-current={boardPage && mode === 'board' ? 'page' : undefined}
+        onClick={() => go(BOARD_PATH)}
+      >
+        Board
+      </button>
+    ),
     focusView: (
       <button data-variant="primary" onClick={() => navigate(FOCUS_PATH)}>
         Focus view
@@ -108,14 +147,7 @@ export default function App() {
     ),
     inbox: <button onClick={() => setMode('inbox')}>Inbox</button>,
     notifications: <NotificationsMenu />,
-    workflows: (
-      <button
-        aria-label={badge ? `Workflows, ${badge.label}` : undefined}
-        onClick={() => navigate(WORKFLOWS_PATH)}
-      >
-        Workflows{badge && ` ${badge.text}`}
-      </button>
-    ),
+    workflows: <button onClick={() => navigate(WORKFLOWS_PATH)}>Workflows</button>,
     newProject: <button onClick={() => setMode('create')}>New project</button>,
     editProject: <button onClick={() => setMode('edit')}>Edit project</button>,
     archivedProjects: <button onClick={() => setMode('archived')}>Archived projects</button>,
@@ -123,7 +155,7 @@ export default function App() {
   }
   const render = (controls: HeaderControl[]) =>
     controls.map((control) => <Fragment key={control}>{controlElements[control]}</Fragment>)
-  const { direct, rare } = headerControls(!firstRun)
+  const { direct, rare } = headerControls(!firstRun, narrow)
 
   return (
     <>
@@ -146,7 +178,6 @@ export default function App() {
             >
               Capture idea
             </button>
-            <NeedYouMenu />
             <SessionsMenu />
             <HeaderMenu key="menu" label="Menu">{render([...direct, ...rare])}</HeaderMenu>
           </>
@@ -156,7 +187,6 @@ export default function App() {
             {projectSwitcher}
             {render(direct)}
             <HeaderMenu key="more" label="More">{render(rare)}</HeaderMenu>
-            <NeedYouMenu />
             <SessionsMenu />
           </>
         )}
@@ -171,6 +201,7 @@ export default function App() {
       <main
         // In the phone layout long names and messages wrap rather than widen the page.
         style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
+        className={narrow ? 'has-bottom-tabs' : undefined}
       >
         {mode === 'inbox' ? (
           // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
@@ -193,6 +224,20 @@ export default function App() {
             onDone={(p) => select(p.id)}
             onCancel={() => setMode('board')}
           />
+        ) : mode === 'board' && !boardPage ? (
+          panes === 1 ? (
+            <Desk projects={list} />
+          ) : (
+            <div className="desk-panes" data-panes={panes}>
+              <div className="desk-pane">
+                <Desk projects={list} />
+              </div>
+              <div className="run-pane">
+                <RunPane />
+              </div>
+              {panes === 3 && <EvidencePane />}
+            </div>
+          )
         ) : mode === 'edit' && current ? (
           <EditProject
             key={current.id}
@@ -220,6 +265,7 @@ export default function App() {
           )
         )}
       </main>
+      <BottomTabs onSelect={go} />
     </>
   )
 }
