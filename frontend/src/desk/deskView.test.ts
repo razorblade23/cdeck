@@ -67,8 +67,10 @@ test('a Run row names its Task, Project, state, Track and Step, and opens its Ru
   assert.deepEqual(row, {
     key: 'needs-you-run-7',
     taskTitle: 'Task 7',
+    projectId: 1,
     projectName: 'Mine',
     stateLabel: 'Failed',
+    tone: 'failed',
     details: ['small Track', 'Step plan'],
     opens: { to: 'run', runId: 7 },
     children: [],
@@ -103,6 +105,7 @@ test('a Parent Run that needs you nests its Child Runs', () => {
       key: 'needs-you-run-1/run-2',
       taskTitle: 'Sub',
       stateLabel: 'Failed',
+      tone: 'failed',
       details: ['Step build'],
       opens: { to: 'run', runId: 2 },
     },
@@ -175,8 +178,10 @@ test('an In progress row names its Task, Project, state, Track and Step and open
   assert.deepEqual(row, {
     key: 'in-progress-run-3',
     taskTitle: 'Task 3',
+    projectId: 1,
     projectName: 'Mine',
     stateLabel: 'Running',
+    tone: 'active',
     details: ['small Track', 'Step build'],
     opens: { to: 'run', runId: 3 },
     children: [],
@@ -201,8 +206,8 @@ test('a Parent Run row nests its Child Runs with state and Step, each opening it
     }),
   ])
   assert.deepEqual(row.children, [
-    { key: 'in-progress-run-1/run-2', taskTitle: 'Sub', stateLabel: 'Queued', details: ['Step build'], opens: { to: 'run', runId: 2 } },
-    { key: 'in-progress-run-1/run-3', taskTitle: 'Other', stateLabel: 'Running', details: [], opens: { to: 'run', runId: 3 } },
+    { key: 'in-progress-run-1/run-2', taskTitle: 'Sub', stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 } },
+    { key: 'in-progress-run-1/run-3', taskTitle: 'Other', stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 } },
   ])
 })
 
@@ -236,4 +241,13 @@ test('a row is the open one when it opens the Run whose page is shown', () => {
   assert.equal(opensRun({ to: 'run', runId: 4 }, 5), false)
   assert.equal(opensRun({ to: 'run', runId: 4 }, null), false)
   assert.equal(opensRun({ to: 'terminal', taskId: 4 }, 4), false)
+})
+
+test('a row is toned by its state: what needs you apart from what works or waits', () => {
+  assert.equal(deskRows([run(1, { state: 'failed' })])[0].tone, 'failed')
+  assert.equal(deskRows([run(1, { state: 'cancelled' })])[0].tone, 'failed')
+  assert.equal(deskRows([run(1, { state: 'asking', has_questions: true })])[0].tone, 'gate')
+  assert.equal(deskRows([session(1)])[0].tone, 'gate')
+  assert.equal(inProgressRows([progress(1, { state: 'queued' })])[0].tone, 'quiet')
+  assert.equal(toReviewRows([review(1)])[0].tone, 'done')
 })
