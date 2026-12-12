@@ -18,7 +18,7 @@ A Task has at most one Session at a time, and so does a Project unless it has [P
 
 ## Codex
 
-Besides Claude Code, a Session can run [Codex](https://github.com/openai/codex) (`codex`). It is offered once `codex` is on the `PATH` of the cdeck process and logged in, which cdeck checks as it starts with `codex login status`, a call that spends nothing. Install Codex or log in, then restart cdeck.
+Besides Claude Code, a Session can run [Codex](https://github.com/openai/codex) (`codex`). It is offered once `codex` is on the `PATH` of the cdeck process and logged in, which cdeck checks with `codex login status`, a call that spends nothing. The answer is kept for under a minute, so installing Codex, logging in or out is noticed without a restart. Claude Code is offered once `claude` is on the `PATH`; whether it is logged in is not checked.
 
 Where **Start** or **Start fresh** is offered and more than one Agent is installed, an **Agent** list sits beside it, with the default Agent chosen. A Start with no Agent chosen runs the default one. The server refuses an Agent it doesn't know, or one that isn't installed, and starts nothing. A **Resume** has no list: it runs the Agent of the Task's last conversation, which the Task keeps with the conversation. A Task that had its last conversation before Codex was supported has Claude Code. Beside **Resume**, the Task says which Agent that is, such as "Codex conversation". If that Agent is no longer installed (or Codex is not logged in), Resume is refused with a message naming it, and nothing changes: the Task keeps its conversation, and **Start fresh** runs the default Agent.
 
@@ -71,7 +71,7 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ### Default Agent
 
-The **Default Agent** section lists the installed Agents, Claude Code until you choose another. A change is saved at once. A Start that has no Agent chosen runs it, and the **Agent** lists of a Start come with it chosen.
+The **Default Agent** section lists the installed Agents, Claude Code until you choose another. A change is saved at once. If the one you chose is not installed (or Codex is not logged in), Claude Code is the Default Agent meanwhile, so that a Start is never blocked; the choice is kept and applies again once that Agent is back. A Start that has no Agent chosen runs it, and the **Agent** lists of a Start come with it chosen.
 
 ### Default model
 
@@ -166,7 +166,7 @@ The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](foc
 | **5h** | Your account's 5-hour limit. |
 | **Week** | Your account's 7-day limit. |
 
-Claude Code and Codex have plan limits of their own, so each Agent's are kept and shown apart. A limit is taken from the latest report of a live Session of that Agent only, and the other Agent's Sessions never change it. While only one Agent has limits to show, the figures read as above; once both do, each is named by its Agent, such as **Claude Code 5h 12% · Claude Code Week 30% · Codex 5h 3%**, the shown Task's Session's Agent first. `GET /api/sessions` gives each Session's `agent` beside its `usage`.
+Claude Code and Codex have plan limits of their own, so each Agent's are kept and shown apart. A limit is taken from the latest report of a live Session of that Agent only, and the other Agent's Sessions never change it. While only one Agent has limits to show, the figures read as above; once both do, each is named by its Agent, such as **Claude Code 5h 12% · Claude Code Week 30% · Codex 5h 3%**, the shown Task's Session's Agent first. Hover a figure of a limit to see when it resets, such as **Resets 14:30** (with the weekday if that is not today). `GET /api/sessions` gives each Session's `agent` beside its `usage`.
 
 The figures are the ones Claude Code gives its [status line](https://code.claude.com/docs/en/statusline), and cdeck reads no transcript and asks no service for them. The limits are the account's, so each is taken from whichever live Session reported it last, and the Focus view shows them even while the current Task has no Session, as long as another live Session has reported them. A report counts as new for a limit only if its figures differ from the Session's last ones. Changes show [without reloading](board.md#live-updates), and a limit goes within a few seconds of its reset time. While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), the readout is hidden.
 

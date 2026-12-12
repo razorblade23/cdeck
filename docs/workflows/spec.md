@@ -214,7 +214,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   3. the Default model;
   4. none, so the step is given no `--model` and the Agent picks its own.
 
-  A model chosen at Dispatch therefore beats the step's `model:`. Dispatch refuses a model the Agent doesn't offer (`unknown_model`) and begins no Run. A triggered Run has no chosen model. The Handoff note's model and the skill listing are not affected.
+  A model chosen at Dispatch therefore beats the step's `model:`. Dispatch refuses a model the Agent doesn't offer (`unknown_model`) and begins no Run. The choice at Dispatch and the Default model are Claude Code's, so a Codex step is given only its own `model:`, as Codex names it, and otherwise none. A triggered Run has no chosen model. The Handoff note's model and the skill listing are not affected.
 - A Model step that names no Backend is carried out as an Agent step is: Claude Code headless under the supervisor, with an Attempt record (ADR-0019) that the Run drawer and inspector show alike. It is given no tool (`--tools ""`) and starts in an empty directory, so it needs no Worktree and never changes files. It takes a place under the cap and is held by the Plan limits like an Agent step, takes the model by the order above, and is not offered Steering.
 
 #### Codex Agent steps (ADR-0030)
