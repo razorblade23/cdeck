@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { useAgentName } from '../agents/api'
 import { LAYERS } from '../layers'
 import { Markdown } from '../markdown/Markdown'
 import { useNarrowScreen } from '../layout'
@@ -61,6 +62,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
   const [body, setBody] = useState(task.body ?? '')
   const [editingBody, setEditingBody] = useState(false)
   const linked = task.issue_number !== null
+  const agent = useAgentName(task.agent)
   const project = useProjects().data?.find((p) => p.id === task.project_id)
   const canLink = !linked && Boolean(project?.github_repo)
 
@@ -80,7 +82,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
       ? ` Issue #${task.issue_number} will be dismissed: Sync will not bring it back.`
       : ''
     const running = task.has_session === true
-    const stopping = running ? ' Its Session will be stopped, which ends Claude Code.' : ''
+    const stopping = running ? ` Its Session will be stopped, which ends ${agent}.` : ''
     const question = `Delete "${task.title}"?${stopping}${dismissal} This cannot be undone.`
     // Confirmed only if warned: a Session not known of here makes the delete be refused.
     if (window.confirm(question)) deleteTask(running, false)

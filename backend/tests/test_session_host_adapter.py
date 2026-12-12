@@ -99,3 +99,44 @@ def test_a_stop_during_the_launch_names_the_agent(tmux: Tmux, tmp_path: Path) ->
         )
 
     assert str(failed.value) == "The Session was stopped while Stand-in Agent was starting."
+
+
+def test_a_launch_runs_the_launcher_of_the_agent_it_names(tmux: Tmux, tmp_path: Path) -> None:
+    default, other = FakeLauncher(tmp_path / "default"), FakeLauncher(tmp_path / "other")
+    for directory in ("default", "other"):
+        (tmp_path / directory).mkdir()
+    host = TmuxSessionHost(
+        default,
+        launchers={"other": other},
+        socket_name=tmux.socket,
+        config_file=str(tmux.config),
+        watch_seconds=0.2,
+        exchange_dir=tmux.exchange_dir,
+    )
+
+    host.launch(1, str(project_dir(tmp_path)), NewConversation("chat:1", "Task: t"), agent="other")
+
+    wait_until(other.record.exists)
+    assert not default.record.exists()
+    host.stop(1)
+
+
+def test_a_launch_naming_an_agent_with_no_launcher_is_refused_not_run_by_the_default(
+    tmux: Tmux, tmp_path: Path
+) -> None:
+    default = FakeLauncher(tmp_path / "default")
+    (tmp_path / "default").mkdir()
+    host = TmuxSessionHost(
+        default,
+        socket_name=tmux.socket,
+        config_file=str(tmux.config),
+        watch_seconds=0.2,
+        exchange_dir=tmux.exchange_dir,
+    )
+
+    with pytest.raises(SessionHostError, match="no launcher for the Agent 'nope'"):
+        host.launch(
+            1, str(project_dir(tmp_path)), NewConversation("chat:1", "Task: t"), agent="nope"
+        )
+
+    assert not default.record.exists()

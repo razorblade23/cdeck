@@ -7,7 +7,7 @@ Card, counts toward the WIP limit or stops a Session, so nothing here touches th
 
 import logging
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import partial
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
+from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import backends, default_model, track_workflow
 from cdeck.board.backends import backend_names
@@ -43,6 +44,7 @@ from cdeck.board.worktrees import (
 from cdeck.db import lock_out_other_changes
 from cdeck.git import BranchNotRestored, Git, GitError, MergeConflict
 from cdeck.github import GitHub, GitHubError, GitHubFeatureUnavailable
+from cdeck.session_errors import SessionHostError
 from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     approval,
@@ -80,6 +82,24 @@ DEFAULT_CREATE_MAX = 8
 _Item = tuple[str, str, int | None]  # title, body, the index of the item that blocks it
 
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
+DEFAULT_CODEX_TOKENS = 2_000_000
+
+
+def _agent_of_step(run: Run, definition: dict[str, Any]) -> str:
+    """The key of the Agent a step of the Run is run by: only an Agent step may name one."""
+    if definition["type"] != "agent":
+        return files.CLAUDE_CODE
+    return files.agent_of(run.workflow, definition)
+
+
+def default_limits(agent: str) -> dict[str, Any]:
+    """What an Agent step is held to where its file names no limit: Codex counts tokens, with no
+    spend or turns to limit (ADR-0030).
+    """
+    if agent == files.CODEX:
+        return {"minutes": 30, "tokens": DEFAULT_CODEX_TOKENS}
+    return dict(DEFAULT_LIMITS)
+
 
 # Why a Step failed, in words for the user, by the code of its reason.
 FAILURE_TEXT = {
@@ -90,6 +110,7 @@ FAILURE_TEXT = {
     "sandbox_unavailable": "The sandbox could not be used, so nothing was run.",
     "time_limit": "The step ran out of time.",
     "spend_limit": "The step reached its spend limit.",
+    "token_limit": "The step reached its token limit.",
     "turn_limit": "The step reached its limit of turns.",
     "interrupted": "The step was interrupted before it finished, such as by a reboot.",
     "stopped_by_plan_limit": "The Agent could not go on because a Plan limit was reached.",
@@ -375,6 +396,9 @@ class Runs:
         *,
         read_paths: ReadPathPolicy,
         local_adapter: LocalModelStepAdapter | None = None,
+        agent_adapters: Mapping[str, StepAdapter] | None = None,
+        skill_listers: Mapping[str, SkillLister] | None = None,
+        stopping: threading.Event | None = None,
     ) -> None:
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
@@ -386,9 +410,17 @@ class Runs:
         above it (ADR-0017); None holds nothing. `read_paths` is what the read paths of a Grant are
         held to, when its file is read and again when a step is about to start (ADR-0013).
         `local_adapter` is the one a Model step on a local Backend is run by (ADR-0028).
+        `adapter` runs the steps of Claude Code, and `agent_adapters` those of the other Agents by
+        key (ADR-0030). `skill_listers` lists the skills of the Agents whose adapters check a step's
+        skill before launch.
         """
         self._engine = engine
-        self._adapter = adapter
+        self._adapters: dict[str, StepAdapter] = {
+            files.CLAUDE_CODE: adapter,
+            **(agent_adapters or {}),
+        }
+        self._skill_listers = dict(skill_listers or {})
+        self._stopping = stopping or threading.Event()
         self._local_adapter = local_adapter or LocalModelStepAdapter()
         self._git = git
         self._changed = changed
@@ -742,6 +774,10 @@ class Runs:
         )
         step = next(s for s in steps if s.state == "failed")
         last = last_attempt(db, step.id)
+        if step.type in ATTEMPT_STEP_TYPES:
+            agent = _agent_of_step(run, _definition(run, step.key))
+            if (refused := files.refused_limit(agent, limits)) is not None:
+                raise InvalidInput("limit_not_taken", refused)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
         base = last.limits if last is not None and last.answer is None else {}
@@ -1323,7 +1359,8 @@ class Runs:
         if self._session_holds(task):
             return "session", None
         if self._plan_hold_percent is not None and not local:
-            readings = plan_hold.current_readings(db, self._session_host)
+            agent = _agent_of_step(run, definition)
+            readings = plan_hold.current_readings(db, self._session_host, agent)
             if (reading := plan_hold.holding(readings, self._plan_hold_percent)) is not None:
                 return "plan_limit", reading.resets_at.isoformat()
         return None
@@ -1448,6 +1485,12 @@ class Runs:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
             return
+        agent = _agent_of_step(run, definition)
+        if agent not in self._adapters:
+            self._fail_step(
+                run, step, "agent_not_available", f"There is no step adapter for {agent}."
+            )
+            return
         waiting = self._waits_for(db, run, task, definition, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):
             waiting = ("worktree", None)
@@ -1480,6 +1523,12 @@ class Runs:
         except RuleViolation as error:  # the Task's Worktree can't be used
             self._fail_step(run, step, "worktree_failed", error.message)
             return
+        problem = self._unknown_skill(db, run, step, agent, request)
+        if run.state != "running" or step.state != "running":
+            return  # something else ended the step while the skills were listed
+        if problem is not None:
+            self._fail_step(run, step, "unknown_skill", problem)
+            return
         if local_steps.awaits_fallback(step):
             request["model"] = local_steps.fallback_model(run, definition)
         request["limits"] = {**request["limits"], **limits}
@@ -1496,7 +1545,12 @@ class Runs:
         attempt = Attempt(
             step_id=step.id,
             number=number,
-            conversation_id=request["conversation_id"],
+            agent=agent,
+            # An Agent that makes its own id gives it later, in its output (see `_apply`).
+            conversation_id=(
+                request["conversation_id"] if self._adapters[agent].gives_conversation_id else None
+            ),
+            token_limit=request["limits"].get("tokens"),
             directory=str(directory),
             backend=(request.get("backend") or {}).get("name"),
             model=request["model"],
@@ -1512,7 +1566,7 @@ class Runs:
             adapter_path = (
                 self._local_adapter.module_path
                 if local_steps.ran_locally(attempt)
-                else self._adapter.module_path
+                else self._adapters[agent].module_path
             )
             attempt.supervisor_pid = records.start_supervisor(directory, adapter_path)
         except OSError as error:
@@ -1799,8 +1853,7 @@ class Runs:
         query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
         messages: list[records.CarriedMessage] = []
         for a in db.exec(query):
-            directory = records.attempt_directory(run.id, step_id, a.number, a.conversation_id)
-            messages += records.steering_messages(directory)
+            messages += records.steering_messages(Path(a.directory))
         return messages
 
     def _request(
@@ -1820,13 +1873,14 @@ class Runs:
             + rendering.rounds_text(rounds)
             + rendering.steering_text(steering)
         )
+        adapter = self._adapters[_agent_of_step(run, step)]
         skill = step.get("skill")  # a Model step has none
         if skill:
-            prompt = self._adapter.skill_invocation(skill) + prompt
+            prompt = adapter.skill_invocation(skill) + prompt
         backend = self._backend(db, step)
         return {
             "format": 1,
-            "conversation_id": self._adapter.new_conversation_id(),
+            "conversation_id": adapter.new_conversation_id(),
             "prompt": prompt,
             "skill": skill,
             # Where a Session of the Task would run: its Worktree, which a step that changes
@@ -1835,12 +1889,45 @@ class Runs:
             "changes_files": _changes_files(step),
             "grants": merged_grants(run.workflow, step.get("grants", [])),
             "output_schema": step.get("output"),
-            "limits": {**DEFAULT_LIMITS, **step.get("limits", {})},
+            "limits": {
+                **default_limits(_agent_of_step(run, step)),
+                **step.get("limits", {}),
+            },
             # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
-            "model": backend.model if backend else self._model(db, run, step),
+            "model": backend.model if backend else self._model(db, run, step, adapter),
             "backend": asdict(backend) if backend else None,
             "no_tools": step["type"] == "model",
         }
+
+    def _unknown_skill(
+        self, db: Session, run: Run, step: Step, agent: str, request: dict[str, Any]
+    ) -> str | None:
+        """Why the step's skill is not one the Agent lists in the step's directory, for an Agent
+        whose adapter has it checked before launch; None if it is, or needs no check. A listing
+        that can't be had checks nothing: the step is then launched, and fails by what it meets.
+
+        The listing takes a while, so no transaction is open for it: what was done so far is
+        committed, and other changes are locked out again after it, the Run and the Step read
+        afresh: the caller looks whether the step is still the one to launch.
+        """
+        skill = request.get("skill")
+        lister = self._skill_listers.get(agent)
+        if not skill or lister is None or not self._adapters[agent].checks_skill_before_launch:
+            return None
+        db.commit()
+        try:
+            names = [
+                found.name for found in lister.list_skills(request["directory"], self._stopping)
+            ]
+        except SessionHostError:
+            names = None
+        finally:
+            lock_out_other_changes(db)
+            db.refresh(run)
+            db.refresh(step)
+        if names is None or skill_is_known(skill, names):
+            return None
+        return f"There is no skill {skill!r}."
 
     @staticmethod
     def _backend(db: Session, step: dict[str, Any]) -> backends.Backend | None:
@@ -1856,10 +1943,13 @@ class Runs:
         return found
 
     @staticmethod
-    def _model(db: Session, run: Run, step: dict[str, Any]) -> str | None:
-        """The model an Agent step runs with: the one chosen for the Run at Dispatch, else the
-        step's own `model:`, else the Default model, else None, which leaves it to the Agent.
+    def _model(db: Session, run: Run, step: dict[str, Any], adapter: StepAdapter) -> str | None:
+        """The model an Agent step runs with. For an Agent that offers models: the one chosen for
+        the Run at Dispatch, else the step's own `model:`, else the Default model. For another,
+        only the step's own `model:`. Else None, which leaves it to the Agent.
         """
+        if not adapter.offers_models:
+            return step.get("model")
         chosen = run.model if run.model is not None else step.get("model")
         return default_model.resolve(db, chosen)
 
@@ -1869,6 +1959,8 @@ class Runs:
         assert step is not None
         facts = outcome.get("facts") or {}
         attempt.record_facts(facts)
+        if attempt.conversation_id is None and attempt.backend is None:
+            attempt.conversation_id = facts.get("conversation_id")  # which Codex gives late
         attempt.finished_at = utcnow()
         result = outcome.get("result")
         found = None if result == "cancelled" else self._findings(db, run, step, attempt)

@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
 from functools import partial
 from threading import Event, Thread
@@ -8,14 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from cdeck.access import AccessMiddleware
-from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
-from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
-from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
-from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
-from cdeck.agents.condenser import Condenser
-from cdeck.agents.launcher import Launcher
-from cdeck.agents.skill_lister import SkillLister
-from cdeck.agents.step_adapter import StepAdapter
+from cdeck.agents.registry import CLAUDE_CODE, CODEX, Agent, claude_code_agent, codex_agent
 from cdeck.board import (
     handoff_pickup,
     image_cleanup,
@@ -32,6 +25,7 @@ from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
 from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
+    agents,
     backends,
     dispatch_sheet,
     events,
@@ -80,6 +74,7 @@ api.include_router(pull_requests.router)
 api.include_router(project_runs.router)
 api.include_router(dispatch_sheet.router)
 api.include_router(trigger_notes.router)
+api.include_router(agents.router)
 api.include_router(models.router)
 api.include_router(backends.router)
 
@@ -166,6 +161,22 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
     return background_thread("session-watch", run)
 
 
+def condensing_of(
+    agents: Mapping[str, Agent], settings: Settings
+) -> dict[str, handoff_pickup.Condensing]:
+    """What condenses the exchanges of each Agent's Sessions, with that Agent's model setting:
+    nothing, with the model call turned off.
+    """
+    if not settings.handoff_summary:
+        return {}
+    models = {CLAUDE_CODE: settings.handoff_model, CODEX: settings.codex_handoff_model}
+    return {
+        key: (agent.condenser, models[key])
+        for key, agent in agents.items()
+        if agent.condenser is not None and key in models
+    }
+
+
 def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
     """Write Handoff notes from the exchanges of ended Sessions while the app runs. It looks for
     them as often as the watch looks at the Session host, but in a thread of its own, so as not to
@@ -175,10 +186,9 @@ def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextMana
         handoff_pickup.run_pickup,
         app.state.engine,
         app.state.session_host,
-        app.state.condenser,
+        condensing_of(app.state.agents, settings),
         app.state.changes.publish,
         settings.session_watch_interval_seconds,
-        settings.handoff_model if settings.handoff_summary else None,
     )
     return background_thread("handoff-pickup", run)
 
@@ -215,22 +225,23 @@ def create_app(
     session_host: SessionHost | None = None,
     push_sender: PushSender | None = None,
     git: Git | None = None,
-    condenser: Condenser | None = None,
-    skill_lister: SkillLister | None = None,
-    launcher: Launcher | None = None,
-    step_adapter: StepAdapter | None = None,
+    agents: Mapping[str, Agent] | None = None,
     runtime_paths: Sequence[str] = RUNTIME_PATHS,
 ) -> FastAPI:
-    """The app, wired to what it is given. `runtime_paths` are the runtime directories no Grant
-    may read, which only a test whose files are under one of them has reason to change.
+    """The app, wired to what it is given. `agents` are the Agents by key, Claude Code and Codex
+    if none are given. Starting needs the launcher of the Agent it opens, and Claude Code's
+    condenser and step adapter, and listing an Agent's skills its skill lister. `runtime_paths` are
+    the runtime directories no Grant may read, which only a test whose files are under one of them
+    has reason to change.
     """
     settings = settings or get_settings()
+    stopping = Event()  # set once the app is to stop
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         run_migrations(app.state.engine)
         app.state.changes = Changes()
-        app.state.stopping = Event()  # set once the app is to stop
+        app.state.stopping.clear()
         with (
             closed_on_shutdown(app.state.changes, app.state.stopping),
             sync_timer(app, settings),
@@ -242,19 +253,35 @@ def create_app(
             yield
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
+    app.state.stopping = stopping
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
-    app.state.launcher = launcher or ClaudeCodeLauncher(claude_args=settings.claude_args)
-    app.state.session_host = session_host or TmuxSessionHost(app.state.launcher)
-    app.state.condenser = condenser or ClaudeCodeCondenser()
-    app.state.skill_lister = skill_lister or ClaudeCodeSkillLister()
+    app.state.agents = (
+        dict(agents)
+        if agents is not None
+        else {CLAUDE_CODE: claude_code_agent(settings), CODEX: codex_agent(settings)}
+    )
+    # Claude Code's launcher and step adapter are the app's defaults.
+    agent = app.state.agents[CLAUDE_CODE]
+    app.state.launcher = agent.require_launcher()
+    app.state.session_host = session_host or TmuxSessionHost(
+        app.state.launcher,
+        launchers={key: a.launcher for key, a in app.state.agents.items() if a.launcher},
+    )
+    agent.require_condenser()  # Claude Code's, which the Agents are not to be without
     app.state.push_sender = push_sender or WebPushSender()
     app.state.git = git or GitCli()
     app.state.terminals = terminal.Terminals()
-    app.state.step_adapter = step_adapter or ClaudeCodeStepAdapter()
+    app.state.step_adapter = agent.require_step_adapter()
+    # What each Agent that can run a step keeps its login in, which no Grant may read.
+    step_adapters = {k: a.step_adapter for k, a in app.state.agents.items() if a.step_adapter}
     app.state.read_paths = ReadPathPolicy(
         database_file=database_file(app.state.engine),
-        agent_paths=app.state.step_adapter.credential_paths,
+        agent_paths={
+            path: allowed
+            for adapter in step_adapters.values()
+            for path, allowed in adapter.credential_paths.items()
+        },
         runtime_paths=runtime_paths,
     )
     app.state.runs = Runs(
@@ -266,6 +293,9 @@ def create_app(
         github=app.state.github,
         session_host=app.state.session_host,
         agent_step_limit=settings.agent_step_limit,
+        agent_adapters=step_adapters,
+        skill_listers={k: a.skill_lister for k, a in app.state.agents.items() if a.skill_lister},
+        stopping=stopping,
         agent_step_ceiling=settings.agent_step_ceiling,
         plan_hold_percent=settings.plan_hold_percent,
         read_paths=app.state.read_paths,

@@ -3,23 +3,21 @@ exchange into the text of a Handoff note.
 """
 
 import os
-import signal
 from threading import Event
 
-from cdeck.agents.claude_code.program import find_claude, run_claude
+from cdeck.agents.calls import (
+    INTERRUPTED_STATUSES,
+    MAX_ERROR_CHARACTERS,
+    NOTE_LINE_CHARACTERS,
+    TIMEOUT_SECONDS,
+    material,
+    run_call,
+    short_note,
+)
+from cdeck.agents.claude_code.program import find_claude
 from cdeck.exchange_files import Exchange, resolve_directory
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
 
-TIMEOUT_SECONDS = 60.0
-# The exit statuses of a condensing call that something else ended, as when the system tells cdeck
-# and all it started to stop: ended by one of these signals, or exited as a shell reports that.
-_TERMINATIONS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
-INTERRUPTED_STATUSES = frozenset(status for n in _TERMINATIONS for status in (-n, 128 + n))
-# The most of an exchange that is condensed: the start of the prompt and the end of the reply.
-MATERIAL_CHARACTERS = 8000
-NOTE_LINES = 2
-NOTE_LINE_CHARACTERS = 200
-MAX_ERROR_CHARACTERS = 500  # of what a failed condensing call printed, for the log
 # The options of the `claude` that condenses an exchange. It answers once and exits; it loads
 # none of the user's hooks, plugins, MCP servers or instruction files, has no tools, and saves no
 # session, so it leaves nothing to Resume.
@@ -81,7 +79,9 @@ def condense(
     command = [claude, *OPTIONS, "--model", model, "--system-prompt", INSTRUCTIONS]
     try:
         os.makedirs(directory, mode=0o700, exist_ok=True)
-        result = run_claude(command, _material(exchange), directory, timeout_seconds, stop)
+        result = run_call(
+            command, material(exchange), directory, timeout_seconds, stop, agent="Claude Code"
+        )
     except OSError as error:
         raise SessionHostError(f"Could not run Claude Code: {error}") from error
     if result.returncode in INTERRUPTED_STATUSES:
@@ -94,22 +94,7 @@ def condense(
         raise SessionHostError(
             f"Claude Code exited with status {result.returncode}: {why or 'it printed nothing'}"
         )
-    note = _short_note(result.stdout)
+    note = short_note(result.stdout)
     if not note:
         raise SessionHostError("Claude Code answered with nothing.")
     return note
-
-
-def _material(exchange: Exchange) -> str:
-    """What `claude` is given of the exchange to condense."""
-    prompt = exchange.prompt[:MATERIAL_CHARACTERS]
-    reply = exchange.reply[-MATERIAL_CHARACTERS:]
-    return f"<prompt>\n{prompt}\n</prompt>\n<reply>\n{reply}\n</reply>\n"
-
-
-def _short_note(answer: str) -> str:
-    """The answer held to two short lines: its first two that say anything, each cut if long;
-    empty if none does.
-    """
-    lines = [line.strip() for line in answer.splitlines() if line.strip()]
-    return "\n".join(line[:NOTE_LINE_CHARACTERS].rstrip() for line in lines[:NOTE_LINES])

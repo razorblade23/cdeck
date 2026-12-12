@@ -471,7 +471,8 @@ export interface paths {
         put?: never;
         /**
          * List Global Skills
-         * @description The skills Claude Code lists regardless of Project, asked of it now.
+         * @description The skills the Agent (Claude Code unless `agent` says another) lists regardless of
+         *     Project, asked of it now.
          */
         post: operations["list_global_skills_api_skills_post"];
         delete?: never;
@@ -491,7 +492,7 @@ export interface paths {
         put?: never;
         /**
          * List Project Skills
-         * @description The skills Claude Code lists only in the Project's directory, asked of it now.
+         * @description The skills the Agent lists only in the Project's directory, asked of it now.
          */
         post: operations["list_project_skills_api_projects__project_id__skills_post"];
         delete?: never;
@@ -509,7 +510,7 @@ export interface paths {
         };
         /**
          * List Starter Skills
-         * @description The Starter skills as saved; Claude Code is not asked.
+         * @description The Starter skills of every Agent as saved; no Agent is asked.
          */
         get: operations["list_starter_skills_api_starter_skills_get"];
         /** Set Starter Skill */
@@ -1186,6 +1187,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agents
+         * @description The Agents cdeck knows, and which one is the default.
+         */
+        get: operations["list_agents_api_agents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/default-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Default Agent */
+        put: operations["set_default_agent_api_default_agent_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -1293,6 +1331,26 @@ export interface components {
             /** Models */
             models: components["schemas"]["ModelRead"][];
         };
+        /** AgentRead */
+        AgentRead: {
+            /** Key */
+            key: string;
+            /** Display Name */
+            display_name: string;
+            /** Newline Keys */
+            newline_keys: string[];
+            /** Skill Prefix */
+            skill_prefix: string;
+            /** Installed */
+            installed: boolean;
+        };
+        /** AgentsRead */
+        AgentsRead: {
+            /** Default */
+            default: string;
+            /** Agents */
+            agents: components["schemas"]["AgentRead"][];
+        };
         /**
          * ApprovalRead
          * @description What approved a Child Run: the user's Answer at a Gate of its Parent Run.
@@ -1366,8 +1424,10 @@ export interface components {
             reason: string | null;
             /** Reset */
             reset: string | null;
+            /** Agent */
+            agent: string;
             /** Conversation Id */
-            conversation_id: string;
+            conversation_id: string | null;
             /** Limits */
             limits: {
                 [key: string]: unknown;
@@ -1388,6 +1448,10 @@ export interface components {
             tokens: {
                 [key: string]: number;
             } | null;
+            /** Token Limit */
+            token_limit?: number | null;
+            /** Tokens Used */
+            tokens_used?: number | null;
             /** Plan Limits */
             plan_limits: {
                 [key: string]: unknown;
@@ -1478,6 +1542,11 @@ export interface components {
             comments: components["schemas"]["CommentRead"][];
             /** Hidden Count */
             hidden_count: number;
+        };
+        /** DefaultAgentSet */
+        DefaultAgentSet: {
+            /** Agent */
+            agent: string;
         };
         /** DefaultModelSet */
         DefaultModelSet: {
@@ -1668,6 +1737,8 @@ export interface components {
             /** Session State Since */
             session_state_since: string | null;
             usage: components["schemas"]["UsageRead"] | null;
+            /** Agent */
+            agent: string;
         };
         /** LocalCapSet */
         LocalCapSet: {
@@ -1730,6 +1801,8 @@ export interface components {
             updated_at: string;
             /** Has Conversation */
             has_conversation: boolean;
+            /** Agent */
+            agent: string;
             /** Has Session */
             has_session: boolean | null;
             /** Attach Command */
@@ -1964,6 +2037,8 @@ export interface components {
             usd?: number | null;
             /** Turns */
             turns?: number | null;
+            /** Tokens */
+            tokens?: number | null;
         };
         /**
          * RefChangeRead
@@ -2157,6 +2232,8 @@ export interface components {
         StarterSkillRead: {
             /** Project Id */
             project_id: number | null;
+            /** Agent */
+            agent: string;
             /** Name */
             name: string;
         };
@@ -2168,6 +2245,11 @@ export interface components {
             name: string;
             /** On */
             on: boolean;
+            /**
+             * Agent
+             * @default claude-code
+             */
+            agent: string;
         };
         /** SteeringMessage */
         SteeringMessage: {
@@ -2314,6 +2396,8 @@ export interface components {
             updated_at: string;
             /** Has Conversation */
             has_conversation: boolean;
+            /** Agent */
+            agent: string;
             /** Has Session */
             has_session: boolean | null;
             /** Attach Command */
@@ -2370,6 +2454,8 @@ export interface components {
             starter_skill?: string | null;
             /** Model */
             model?: string | null;
+            /** Agent */
+            agent?: string | null;
         };
         /** TaskUpdate */
         TaskUpdate: {
@@ -3568,7 +3654,9 @@ export interface operations {
     };
     list_global_skills_api_skills_post: {
         parameters: {
-            query?: never;
+            query?: {
+                agent?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3584,11 +3672,22 @@ export interface operations {
                     "application/json": components["schemas"]["SkillRead"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     list_project_skills_api_projects__project_id__skills_post: {
         parameters: {
-            query?: never;
+            query?: {
+                agent?: string;
+            };
             header?: never;
             path: {
                 project_id: number;
@@ -4818,6 +4917,57 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agents_api_agents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentsRead"];
+                };
+            };
+        };
+    };
+    set_default_agent_api_default_agent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefaultAgentSet"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

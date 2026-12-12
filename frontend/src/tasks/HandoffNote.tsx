@@ -1,4 +1,5 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useAgentName } from '../agents/api'
 import { Markdown } from '../markdown/Markdown'
 import { flattenMarkdown } from '../markdown/markdown'
 import { useSetHandoffNote, type HandoffNote, type Task } from './api'
@@ -8,10 +9,11 @@ import type { NoteDrafts } from './noteDrafts'
 // The server refuses a longer note.
 const MAX_LENGTH = 500
 
-// Marks a note that is only the start of Claude's last reply.
-function ExcerptMark() {
+// Marks a note that is only the start of the Agent's last reply.
+function ExcerptMark({ agentKey }: { agentKey: string }) {
+  const agent = useAgentName(agentKey)
   return (
-    <em title="The start of Claude's last reply, not a summary" style={{ marginRight: 6 }}>
+    <em title={`The start of ${agent}'s last reply, not a summary`} style={{ marginRight: 6 }}>
       Excerpt
     </em>
   )
@@ -27,7 +29,7 @@ export function HandoffNoteSection({
   task,
   drafts,
 }: {
-  task: Pick<Task, 'id' | 'handoff_note'>
+  task: Pick<Task, 'id' | 'handoff_note' | 'agent'>
   drafts: NoteDrafts
 }) {
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(task.id))
@@ -75,7 +77,7 @@ export function HandoffNoteSection({
         Handoff note
         {note && (
           <small className="muted" style={{ marginLeft: 8, fontWeight: 'normal' }}>
-            {note.is_excerpt && <ExcerptMark />}
+            {note.is_excerpt && <ExcerptMark agentKey={task.agent} />}
             <Elapsed since={note.at} /> ago
           </small>
         )}
@@ -141,7 +143,7 @@ function NoteText({ text }: { text: string }) {
 }
 
 /** A Handoff note as a Card shows it, cut to two lines. */
-export function HandoffNotePreview({ note }: { note: HandoffNote }) {
+export function HandoffNotePreview({ note, agent }: { note: HandoffNote; agent: string }) {
   const preview = useMemo(() => flattenMarkdown(note.text), [note.text])
   return (
     <span
@@ -155,7 +157,7 @@ export function HandoffNotePreview({ note }: { note: HandoffNote }) {
         marginTop: 4,
       }}
     >
-      {note.is_excerpt && <ExcerptMark />}
+      {note.is_excerpt && <ExcerptMark agentKey={agent} />}
       {preview}
     </span>
   )

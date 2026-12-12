@@ -20,6 +20,7 @@ from test_start import start, started
 from test_sync_timer import wait_until
 from test_tasks import make_task
 
+from cdeck.agents.registry import CLAUDE_CODE, claude_code_agent
 from cdeck.main import create_app
 
 SWITCHED = "22222222-2222-4222-8222-222222222222"
@@ -138,9 +139,12 @@ def watching_app(
 ) -> TestClient:
     """The app, watching the Session host closely, with no page open on it."""
     settings = make_settings(tmp_path, allowed_hosts="testserver", **changes)
-    app = create_app(
-        settings, github=github, session_host=session_host, condenser=condenser or FakeCondenser()
-    )
+    agents = {
+        CLAUDE_CODE: claude_code_agent(
+            settings, installed=True, condenser=condenser or FakeCondenser()
+        )
+    }
+    app = create_app(settings, github=github, session_host=session_host, agents=agents)
     return TestClient(app)
 
 

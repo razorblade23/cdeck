@@ -79,7 +79,7 @@ _Avoid_: Capacity, quota
 Moving a Task into a full Now by moving another Task out in the same step.
 
 **Handoff note**:
-A short "where I left off" summary of a Task: where the work stands and what to do next. A Task keeps only the latest one. It is written for you when a Session ends, and you can edit it.
+A short "where I left off" summary of a Task: where the work stands and what to do next. A Task keeps only the latest one. It is written for you, by the Session's own Agent, when a Session ends, and you can edit it.
 _Avoid_: Summary, recap
 
 **Focus view**:
@@ -92,7 +92,7 @@ _Avoid_: Focused Task, active Task
 ### Sessions
 
 **Agent**:
-The coding program that works on a Task, in a Session or in a Run's Agent step. Claude Code is the only one so far.
+The coding program that works on a Task, in a Session or in a Run's Agent step: Claude Code or Codex. You pick one at each Start, from those installed, and a conversation belongs for good to the Agent that began it.
 _Avoid_: Assistant, tool, model, subagent (a helper the Agent itself launches)
 
 **Session**:
@@ -131,7 +131,7 @@ How much of its context window the conversation in a live Session takes up, as a
 _Avoid_: Context size, token count
 
 **Plan limits**:
-The caps of your subscription to the Agent on use within 5 hours and within a week, each over a window of time, with a percentage used and a time it resets. They belong to the account, not to a Session, and one of them alone is a plan limit.
+The caps of your subscription to an Agent on use within 5 hours and within a week, each over a window of time, with a percentage used and a time it resets. They belong to that Agent's account, not to a Session, so each Agent has its own, and one of them alone is a plan limit.
 _Avoid_: Quota, rate limit, usage limit
 
 **Notification**:
@@ -152,6 +152,10 @@ _Avoid_: Template, preset
 **Default model**:
 The global setting, chosen on the Settings page, that the model picker's "Default" choice resolves to. When it is unset, the Agent's own model is used, as Claude Code's own setting or last model used.
 _Avoid_: Global model, fallback model
+
+**Default Agent**:
+The global setting, chosen on the Settings page, of the Agent that Start opens a Session with when none is chosen there. Claude Code until another is set. When the one set is not installed (or, for Codex, not logged in), Claude Code is the Default Agent meanwhile, so that Start is never blocked; the setting is kept.
+_Avoid_: Default provider, preferred Agent
 
 **Resume**:
 To open a Session that continues a conversation of the Task, its last one or that of an ended Run's Agent step, moving the Task into Now.

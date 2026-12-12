@@ -3,14 +3,15 @@ import type { OpenSessionRequest, SwapDestination, Task } from './api'
 export type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
 
 /**
- * The request that opens a Session for `task`: a Resume, or a Start with `model` if one was
- * chosen. A Resume sends no model, as it runs with the one its conversation was started with, and
- * Default sends none either.
+ * The request that opens a Session for `task`: a Resume, or a Start with `model` and `agent` (the
+ * key of an Agent) if chosen. A Resume sends neither, as it runs with the model and Agent its
+ * conversation was started with, and Default sends none either.
  */
 export function sessionRequest(
   task: Pick<Task, 'id' | 'project_id'>,
   resume: boolean,
   model: string | null = null,
+  agent: string | null = null,
 ): OpenSessionRequest {
   return {
     taskId: task.id,
@@ -18,6 +19,7 @@ export function sessionRequest(
     resume,
     stop_session_task_ids: [],
     ...(resume || model === null ? {} : { model }),
+    ...(resume || agent === null ? {} : { agent }),
   }
 }
 

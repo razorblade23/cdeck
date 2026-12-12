@@ -200,6 +200,7 @@ import uvicorn
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
 from cdeck.config import Settings
+from cdeck.agents.registry import CLAUDE_CODE, claude_code_agent
 from cdeck.main import create_app
 from cdeck.session_host import TmuxSessionHost
 
@@ -209,7 +210,8 @@ host = TmuxSessionHost(launcher, exchange_dir=sys.argv[2])
 lister = ClaudeCodeSkillLister(
     claude_command=sys.argv[1], global_listing_dir=Path(sys.argv[2]).parent / "global-skills"
 )
-app = create_app(settings, session_host=host, skill_lister=lister)
+agents = {CLAUDE_CODE: claude_code_agent(settings, installed=True, skill_lister=lister)}
+app = create_app(settings, session_host=host, agents=agents)
 uvicorn.run(app, host="127.0.0.1", port=0, timeout_graceful_shutdown=30)
 """
 

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useAgentName, useAgents, useSetDefaultAgent } from '../agents/api'
+import { agentName, installedAgents } from '../agents/agents'
 import { useNarrowScreen } from '../layout'
 import type { Project } from '../projects/api'
 import { useModels } from '../tasks/api'
@@ -11,11 +13,12 @@ import {
   type Skill,
 } from './api'
 import { Backends } from './Backends'
+import { CLAUDE_CODE_KEY, switchedOn } from './starterSkills'
 
 /**
- * The Settings page: the global Default model, the Backends, and the skills Claude Code lists, globally and for
- * each of these Projects, each to be switched on or off as a Starter skill. `onClose` goes back
- * to the board.
+ * The Settings page: the global Default model, the Backends, and the skills the Agent lists,
+ * globally and for each of these Projects, each to be switched on or off as a Starter skill, per
+ * Agent. `onClose` goes back to the board.
  */
 export function Settings({ projects, onClose }: { projects: Project[]; onClose: () => void }) {
   const narrow = useNarrowScreen()
@@ -24,23 +27,94 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
     <div className={narrow ? 'phone-column' : undefined} style={{ maxWidth: '40rem' }}>
       <h1>Settings</h1>
       <button onClick={onClose}>Back to board</button>
+      <DefaultAgent />
       <DefaultModel />
       <Backends />
+      <StarterSkills projects={projects} />
+    </div>
+  )
+}
+
+/**
+ * The Starter skills, kept per Agent: the skills one Agent lists, globally and for each Project,
+ * each to be switched on or off. With two or more installed Agents, a list chooses whose; it
+ * starts on the default Agent.
+ */
+function StarterSkills({ projects }: { projects: Project[] }) {
+  const agents = useAgents()
+  const [chosen, setChosen] = useState<string | null>(null)
+  const installed = installedAgents(agents.data)
+  const key = chosen ?? agents.data?.default ?? CLAUDE_CODE_KEY
+  const name = agentName(agents.data, key)
+  return (
+    <>
       <h2>Starter skills</h2>
+      {installed.length >= 2 && (
+        <label>
+          Agent:{' '}
+          <select value={key} onChange={(e) => setChosen(e.target.value)}>
+            {installed.map((agent) => (
+              <option key={agent.key} value={agent.key}>
+                {agent.display_name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <p>
-        Switch on the Claude Code skills you want as Starter skills. They are listed by Claude Code
-        as you open each section.
+        Switch on the {name} skills you want as Starter skills. They are listed by {name} as you
+        open each section, and offered only when a Task is Started with {name}.
       </p>
-      <section aria-labelledby="global-skills">
+      {/* Keyed by Agent, so that another Agent's sections are listed afresh. */}
+      <section key={key} aria-labelledby="global-skills">
         <h3 id="global-skills">Global</h3>
-        <SkillList projectId={null} />
+        <SkillList agent={key} projectId={null} />
       </section>
       <h3>Projects</h3>
       {projects.length === 0 && <p>No Projects.</p>}
       {projects.map((p) => (
-        <ProjectSkills key={p.id} project={p} />
+        <ProjectSkills key={`${key}/${p.id}`} agent={key} project={p} />
       ))}
-    </div>
+    </>
+  )
+}
+
+/**
+ * The default Agent, which a Start opens its Session with unless another is chosen. Only installed
+ * Agents are offered. A change is saved at once.
+ */
+function DefaultAgent() {
+  const agents = useAgents()
+  const set = useSetDefaultAgent()
+  // While a change is saved, it shows, rather than the setting it replaces.
+  const value = set.isPending ? set.variables : agents.data?.default
+  const installed = installedAgents(agents.data)
+
+  return (
+    <section aria-labelledby="default-agent">
+      <h2 id="default-agent">Default Agent</h2>
+      <p>The Agent a Task is Started with when you don't choose another.</p>
+      {agents.error && <p role="alert">Could not load the Agents: {agents.error.message}</p>}
+      {agents.data && (
+        <select
+          aria-labelledby="default-agent"
+          value={value}
+          disabled={set.isPending}
+          onChange={(e) => set.mutate(e.target.value)}
+        >
+          {/* The default stays shown even if it is no longer installed. */}
+          {!installed.some((agent) => agent.key === value) && (
+            <option value={value}>{value}</option>
+          )}
+          {installed.map((agent) => (
+            <option key={agent.key} value={agent.key}>
+              {agent.display_name}
+            </option>
+          ))}
+        </select>
+      )}
+      {set.error && <p role="alert">Could not save the Default Agent: {set.error.message}</p>}
+    </section>
   )
 }
 
@@ -79,26 +153,27 @@ function DefaultModel() {
 }
 
 /** A Project's section, whose skills are listed only while it is expanded. */
-function ProjectSkills({ project }: { project: Project }) {
+function ProjectSkills({ agent, project }: { agent: string; project: Project }) {
   const [open, setOpen] = useState(false)
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary style={{ cursor: 'pointer', padding: '0.5rem 0', overflowWrap: 'anywhere' }}>
         {project.name}
       </summary>
-      {open && <SkillList projectId={project.id} />}
+      {open && <SkillList agent={agent} projectId={project.id} />}
     </details>
   )
 }
 
 /**
- * The skills of one section. A Starter skill that Claude Code no longer lists comes first, marked
+ * The skills of one section. A Starter skill that the Agent no longer lists comes first, marked
  * as missing. While the listing is under way, or after it failed, the Starter skills show alone.
  */
-function SkillList({ projectId }: { projectId: number | null }) {
-  const listing = useSkillListing(projectId)
+function SkillList({ agent: agentKey, projectId }: { agent: string; projectId: number | null }) {
+  const listing = useSkillListing(projectId, agentKey)
+  const agent = useAgentName(agentKey)
   const saved = useStarterSkills()
-  const on = new Set(saved.data?.filter((s) => s.project_id === projectId).map((s) => s.name))
+  const on = switchedOn(saved.data ?? [], agentKey, projectId)
   const listed: Skill[] | undefined = listing.data
   const listedNames = new Set(listed?.map((s) => s.name))
   const unlisted = [...on].filter((name) => !listedNames.has(name))
@@ -109,7 +184,7 @@ function SkillList({ projectId }: { projectId: number | null }) {
 
   return (
     <>
-      {listing.isPending && <p role="status">Asking Claude Code for its skills…</p>}
+      {listing.isPending && <p role="status">Asking {agent} for its skills…</p>}
       {listing.error && (
         <p role="alert" style={{ overflowWrap: 'anywhere' }}>
           Could not list the skills: {listing.error.message}
@@ -126,13 +201,19 @@ function SkillList({ projectId }: { projectId: number | null }) {
           {listed && rows.length === 0 && (
             <p>
               {projectId === null
-                ? 'Claude Code lists no skills.'
-                : 'Claude Code lists no skills of this Project’s own.'}
+                ? `${agent} lists no skills.`
+                : `${agent} lists no skills of this Project’s own.`}
             </p>
           )}
           <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: '1rem' }}>
             {rows.map((row) => (
-              <SkillRow key={row.name} projectId={projectId} on={on.has(row.name)} {...row} />
+              <SkillRow
+                key={row.name}
+                agentKey={agentKey}
+                projectId={projectId}
+                on={on.has(row.name)}
+                {...row}
+              />
             ))}
           </ul>
         </>
@@ -142,12 +223,14 @@ function SkillList({ projectId }: { projectId: number | null }) {
 }
 
 function SkillRow(props: {
+  agentKey: string
   projectId: number | null
   name: string
   description: string
   on: boolean
   missing: boolean
 }) {
+  const agent = useAgentName(props.agentKey)
   const set = useSetStarterSkill()
   return (
     <li style={{ overflowWrap: 'anywhere' }}>
@@ -157,14 +240,19 @@ function SkillRow(props: {
           checked={props.on}
           disabled={set.isPending}
           onChange={(e) =>
-            set.mutate({ project_id: props.projectId, name: props.name, on: e.target.checked })
+            set.mutate({
+              project_id: props.projectId,
+              name: props.name,
+              on: e.target.checked,
+              agent: props.agentKey,
+            })
           }
         />
         <span style={{ minWidth: 0 }}>{props.name}</span>
       </label>
       {props.missing && (
         <small className="warning" style={{ display: 'block' }}>
-          <strong>Missing</strong>: Claude Code no longer lists it.
+          <strong>Missing</strong>: {agent} no longer lists it.
         </small>
       )}
       {props.description && (

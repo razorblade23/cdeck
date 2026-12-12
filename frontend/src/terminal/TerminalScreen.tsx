@@ -6,7 +6,9 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { copyToClipboard } from './clipboard'
-import { handleKeys, keySequence, type Key } from './keys'
+import { useNewlineKeys } from '../agents/api'
+import { useTask } from '../tasks/api'
+import { DEFAULT_NEWLINE, handleKeys, keySequence, newlineSequence, type Key } from './keys'
 import { scrollOnSwipe } from './swipeScroll'
 import { EMPTY_SCREEN_TEXT, type ScreenText } from './unwrap'
 
@@ -88,6 +90,10 @@ export function TerminalScreen({
   const container = useRef<HTMLDivElement>(null)
   const shownTerminal = useRef<Terminal>(null)
   const shownConnection = useRef<string>(null)
+  // The Agent's newline, in a ref, as learning it must not start the screen over.
+  // The Session's own Agent's, once the Task is read; until then the default's.
+  const newlineKeys = useNewlineKeys(useTask(taskId).data?.agent)
+  const newline = useRef(DEFAULT_NEWLINE)
   // The terminal itself drops input while there is no live Session to take it.
   useImperativeHandle(
     ref,
@@ -95,7 +101,7 @@ export function TerminalScreen({
       focus: () => shownTerminal.current?.focus(),
       press: (key) => {
         const terminal = shownTerminal.current
-        terminal?.input(keySequence(key, terminal.modes.applicationCursorKeysMode))
+        terminal?.input(keySequence(key, terminal.modes.applicationCursorKeysMode, newline.current))
       },
       paste: (text) => shownTerminal.current?.paste(text),
       readText: () =>
@@ -117,13 +123,14 @@ export function TerminalScreen({
     asksForFocus.current = shouldFocus
     rewrites.current = rewriteInput
     takesFiles.current = onPasteFiles
+    newline.current = (newlineKeys && newlineSequence(newlineKeys)) ?? DEFAULT_NEWLINE
   })
 
   useEffect(() => {
     const element = container.current!
     const terminal = new Terminal({
       allowProposedApi: true, // for `terminal.unicode`
-      // Off, or an Option-click that selects nothing would send Claude Code arrow keys.
+      // Off, or an Option-click that selects nothing would send the Agent arrow keys.
       altClickMovesCursor: false,
       cursorBlink: true,
       disableStdin: true, // until there is a Session to type into
@@ -143,7 +150,7 @@ export function TerminalScreen({
     // one by itself, asking first, as their text needn't show where they lead.
     terminal.loadAddon(new WebLinksAddon())
     copyToClipboard(terminal)
-    handleKeys(terminal)
+    handleKeys(terminal, () => newline.current)
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
     // Keeps the on-screen keyboard down however the textarea gets the focus. `disableStdin` must

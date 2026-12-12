@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](worktrees.md#parallel-sessions) needs git 2.31 or newer. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
+Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](worktrees.md#parallel-sessions) needs git 2.31 or newer. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](sessions.md#codex) (`codex`, logged in). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
 
 ## Running it for real
 
@@ -60,8 +60,10 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_SESSION_WATCH_INTERVAL_SECONDS` | `1` | Above 0, at most 3600 | The pause between two checks. It also paces the writing of [Handoff notes](handoff-notes.md#handoff-notes) and the clean-up of images of ended Sessions, with the watch off too. |
 | `CDECK_NOTIFICATION_DELAY_SECONDS` | `10` | Above 0, at most 3600 | How long a Session must have been Needs input or Ready before a [Notification](notifications.md#what-notifies) is sent. |
 | `CDECK_CLAUDE_ARGS` | empty | Arguments, split as a shell would split them | Extra arguments for the `claude` of every [Session](sessions.md#sessions). Agent steps of Workflows and the Handoff note's model call don't get them. A [chosen model](sessions.md#choosing-a-model), or a set Default model, replaces a `--model` given here. |
+| `CDECK_CODEX_ARGS` | empty | Arguments, split as a shell would split them | Extra arguments for the `codex` of every [Codex Session](sessions.md#codex). |
 | `CDECK_HANDOFF_SUMMARY` | `true` | `true` or `false` | Whether a model call condenses an ended Session's last exchange into its Task's [Handoff note](handoff-notes.md#the-model-call-its-cost-and-how-to-turn-it-off). |
-| `CDECK_HANDOFF_MODEL` | `haiku` | A model, as `claude --model` takes it | The model that call uses. |
+| `CDECK_HANDOFF_MODEL` | `haiku` | A model, as `claude --model` takes it | The model that call uses for a Claude Code Session. |
+| `CDECK_CODEX_HANDOFF_MODEL` | `gpt-6-luna` | A model, as `codex -m` takes it | The model that call uses for a Codex Session. |
 
 ### Workflows
 

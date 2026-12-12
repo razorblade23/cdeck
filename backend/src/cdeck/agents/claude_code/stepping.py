@@ -59,6 +59,9 @@ class ClaudeCodeStepAdapter:
     """What cdeck asks of the adapter for an Agent step outside the supervisor's run of it."""
 
     display_name = "Claude Code"
+    checks_skill_before_launch = False  # its `init` event shows an unknown skill at once
+    offers_models = True
+    gives_conversation_id = True  # `claude --session-id` is given one before launch
     credential_paths = CREDENTIAL_PATHS
 
     @property
@@ -225,7 +228,12 @@ def _settings(
     plugins: dict[str, Any],
 ) -> dict[str, Any]:
     allow = ["Bash", *(WEB_TOOLS if grants.get("web_tools") else ())]
-    deny = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)"]
+    deny = [
+        "Edit(**/.claude/**)",
+        "Edit(**/.mcp.json)",
+        "Edit(**/.codex/**)",
+        "Edit(**/.agents/**)",
+    ]
     read = [temporary, *(os.path.expanduser(path) for path in grants.get("read", []))]
     network: dict[str, Any] = {
         "allowedDomains": list(grants.get("domains", [])),
@@ -251,6 +259,8 @@ def _settings(
         filesystem["denyWrite"] = [
             os.path.join(directory, ".claude"),
             os.path.join(directory, ".mcp.json"),
+            os.path.join(directory, ".codex"),
+            os.path.join(directory, ".agents"),
         ]
     else:
         filesystem["denyWrite"] = [directory]

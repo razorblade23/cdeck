@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { PullRequestSection } from '../tasks/PullRequestSection'
 import { useModels } from '../tasks/api'
+import { useAgentName } from '../agents/api'
 import { runModelLine } from '../tasks/modelChoices'
 import { useBackToClose } from '../navigation'
 import { useNarrowScreen } from '../layout'
@@ -315,8 +316,8 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
           submit()
         }}
       >
-        {dock.fields.minutes + dock.fields.usd + dock.fields.turns !== '' &&
-          (['minutes', 'usd', 'turns'] as const).map((name) => (
+        {dock.names.some((name) => dock.fields[name] !== '') &&
+          dock.names.map((name) => (
             <label key={name} className="run-limit">
               {name}
               <input
@@ -626,6 +627,7 @@ function StepEntry({ run, step }: { run: Run; step: RunStep }) {
 function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const runId = run.id
   const resume = useResumeAttempt(runId)
+  const agentName = useAgentName(attempt.agent)
   const steer = useSteer(runId)
   const [message, setMessage] = useState('')
   const [open, setOpen] = useState(attempt.state === 'running')
@@ -652,13 +654,13 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
       ))}
       {attempt.note && <p className="muted">{attempt.note}</p>}
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
-      {canResumeAttempt(run.state) && !attempt.backend && (
+      {canResumeAttempt(run.state, attempt) && (
         <p>
           <button
             type="button"
             disabled={resume.isPending}
             onClick={() => {
-              if (window.confirm(resumeConfirmation(run.task_title, attempt.number))) {
+              if (window.confirm(resumeConfirmation(run.task_title, attempt.number, agentName))) {
                 resume.mutate(attempt.id, { onSuccess: closeRunDrawer })
               }
             }}

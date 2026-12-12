@@ -155,7 +155,8 @@ def forget_stopped(db: Session) -> list[int | None]:
 
 def _record_from_outcome(db: Session, agent: StoppingAgent) -> None:
     """Copy onto the cancelled Attempt the facts of its outcome, which is written by now if it
-    ever will be. Only the facts: the Attempt stays Cancelled, however the outcome says it ended.
+    ever will be. Only the facts, and the conversation id where the Agent gives it late: the
+    Attempt stays Cancelled, however the outcome says it ended.
     """
     if agent.task_id is None:
         # The Attempt went with its Task, and a later one may have been given the same directory.
@@ -164,7 +165,10 @@ def _record_from_outcome(db: Session, agent: StoppingAgent) -> None:
     if outcome is None:
         return
     attempt = db.exec(select(Attempt).where(Attempt.directory == agent.directory)).one()
-    attempt.record_facts(outcome.get("facts") or {})
+    facts = outcome.get("facts") or {}
+    attempt.record_facts(facts)
+    if attempt.conversation_id is None and attempt.backend is None:
+        attempt.conversation_id = facts.get("conversation_id")  # which Codex gives late
     db.add(attempt)
 
 

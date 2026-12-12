@@ -157,10 +157,12 @@ class SessionHost(Protocol):
         conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
         model: str | None = None,
+        agent: str | None = None,
     ) -> None:
         """Open a Session for the Task: the Agent in `working_dir`, holding `conversation`, and
         running with `model`, one of the Launcher's `models`, or with None the Agent's own choice.
-        The Session then reports that model.
+        The Session then reports that model. `agent` is the key of the Agent to run, or None for
+        the host's own.
 
         `on_open` is called as soon as the Session is listed as live. This returns once the
         Session has then stayed up for a few seconds. Raises SessionHostError, leaving no
@@ -386,12 +388,14 @@ class TmuxSessionHost:
         self,
         launcher: Launcher,
         *,
+        launchers: Mapping[str, Launcher] | None = None,
         socket_name: str | None = None,
         config_file: str | None = None,
         watch_seconds: float = WATCH_SECONDS,
         exchange_dir: str | os.PathLike[str] | None = None,
     ) -> None:
         self._launcher = launcher
+        self._launchers = dict(launchers or {})
         self._socket = [] if socket_name is None else ["-L", socket_name]
         self._config = [] if config_file is None else ["-f", config_file]
         self._watch_seconds = watch_seconds
@@ -408,13 +412,19 @@ class TmuxSessionHost:
         conversation: Conversation,
         on_open: Callable[[], object] = lambda: None,
         model: str | None = None,
+        agent: str | None = None,
     ) -> None:
         # tmux and exec report none of these, or not plainly, so they are checked here.
         check_working_dir(working_dir)
+        launcher = self._launcher
+        if agent:
+            if agent not in self._launchers:
+                raise SessionHostError(f"There is no launcher for the Agent {agent!r}.")
+            launcher = self._launchers[agent]
         destination = ExchangeDestination(
             self._exchanges.directory, uuid4().hex, task_id, time.time()
         )
-        command = self._launcher.command(
+        command = launcher.command(
             Launch(
                 conversation,
                 working_dir,
@@ -439,7 +449,7 @@ class TmuxSessionHost:
                     raise
                 pane = self._open(destination, spec, working_dir, model)
             on_open()
-            self._watch(task_id, pane)
+            self._watch(task_id, pane, launcher.display_name)
         except SessionHostError:
             remove_if_there(spec)
             raise
@@ -842,7 +852,7 @@ class TmuxSessionHost:
         if result.returncode != 0 and not _gone(result.stderr):
             raise _tmux_failure(result)
 
-    def _watch(self, task_id: int, pane: str) -> None:
+    def _watch(self, task_id: int, pane: str, name: str) -> None:
         """Wait out the early-exit watch, then have the tmux session close when the Agent exits.
 
         Raises SessionHostError, leaving no tmux session behind, if the Agent exits first.
@@ -850,7 +860,7 @@ class TmuxSessionHost:
         try:
             deadline = time.monotonic() + self._watch_seconds
             while time.monotonic() < deadline:
-                self._ensure_running(pane)
+                self._ensure_running(pane, name)
                 time.sleep(WATCH_INTERVAL_SECONDS)
             # Only now that its output is no longer wanted. The pane goes first, in case the
             # user moved it elsewhere. That takes the session with it, unless it holds other
@@ -858,18 +868,18 @@ class TmuxSessionHost:
             close = f"kill-pane -t {pane} ; {_close_leftover_command(task_id)}"
             result = self._tmux("set-hook", "-p", "-t", pane, "pane-died", close)
             # It may have exited before the hook was set, and then its pane is still there.
-            self._ensure_running(pane)
+            self._ensure_running(pane, name)
             if result.returncode != 0:
                 raise _tmux_failure(result)
         except SessionHostError:
             self._discard(task_id, pane)
             raise
 
-    def _ensure_running(self, pane: str) -> None:
+    def _ensure_running(self, pane: str, name: str) -> None:
         """Raise SessionHostError unless the program in the pane is still running."""
         deadline = time.monotonic() + STATUS_WAIT_SECONDS
         while True:
-            dead, status, ended_by = self._pane_state(pane)
+            dead, status, ended_by = self._pane_state(pane, name)
             if dead == "0":
                 return
             # A pane can be dead before tmux knows how its program ended.
@@ -882,11 +892,11 @@ class TmuxSessionHost:
         elif ended_by:
             how = f"was ended by signal {ended_by}"
         raise SessionHostError(
-            f"{self._launcher.display_name} {how} right after starting.",
+            f"{name} {how} right after starting.",
             output=self._output(pane),
         )
 
-    def _pane_state(self, pane: str) -> list[str]:
+    def _pane_state(self, pane: str, name: str) -> list[str]:
         """Whether the pane is dead, and its program's exit status and ending signal, each empty
         unless known.
 
@@ -901,7 +911,6 @@ class TmuxSessionHost:
             if found == pane:
                 return state
         # An exited pane is kept during the watch, so someone ended the tmux session itself.
-        name = self._launcher.display_name
         raise SessionHostError(f"The Session was stopped while {name} was starting.")
 
     def _output(self, pane: str) -> str | None:

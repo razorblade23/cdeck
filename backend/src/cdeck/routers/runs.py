@@ -12,6 +12,7 @@ from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
 from cdeck.routers.deps import (
+    AgentsDep,
     ChangedDep,
     GitDep,
     GitHubDep,
@@ -82,6 +83,7 @@ class RaisedLimits(BaseModel):
     minutes: float | None = Field(default=None, gt=0)
     usd: float | None = Field(default=None, gt=0)
     turns: int | None = Field(default=None, ge=1)
+    tokens: int | None = Field(default=None, ge=1)  # of a Codex step; Claude Code takes none
 
 
 class RunRetry(BaseModel):
@@ -96,7 +98,9 @@ class AttemptRead(BaseModel):
     state: str
     reason: str | None
     reset: str | None  # when the Plan limit that stopped it resets
-    conversation_id: str
+    agent: str  # its key, such as `claude-code` (ADR-0030)
+    # None until the Agent says it; an Attempt with none is never offered for Resume.
+    conversation_id: str | None
     limits: dict[str, Any]
     # The local Backend it ran on (ADR-0028), None for an Attempt on Claude, and the model it ran
     # with. Where there is a Backend, the cost is none and `cost_usd` is None for that reason.
@@ -108,6 +112,8 @@ class AttemptRead(BaseModel):
     turns: int | None
     duration_ms: int | None
     tokens: dict[str, int] | None
+    token_limit: int | None = None  # of an Agent that limits tokens, with those used so far
+    tokens_used: int | None = None
     # The Plan limit readings the Agent gave, as {start, end}; None if it gave none.
     plan_limits: dict[str, Any] | None
     started_at: datetime
@@ -327,6 +333,14 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt) -> AttemptRead:
     read = AttemptRead(**attempt.model_dump())
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)
+    if attempt.state == "running" and attempt.token_limit is not None:
+        # Not in the record until the step ends: the supervisor follows it as it runs.
+        used = [
+            e["used"]
+            for e in records.read_events(directory)
+            if e.get("kind") == "tokens_used" and isinstance(e.get("used"), int)
+        ]
+        read.tokens_used = used[-1] if used else None
     read.steering = records.steering_state(directory, ended=attempt.state != "running")
     return read
 
@@ -502,15 +516,13 @@ def resume_attempt(
     body: TaskOpenSession,
     session: SessionDep,
     host: SessionHostDep,
-    launcher: LauncherDep,
+    agents: AgentsDep,
     git: GitDep,
     changed: ChangedDep,
 ):
     """Resume an Agent step's conversation in a Session, once its Run has ended."""
     options = sessions.OpenOptions(**body.model_dump())
-    task = sessions.resume_attempt(
-        session, host, launcher, git, changed, run_id, attempt_id, options
-    )
+    task = sessions.resume_attempt(session, host, agents, git, changed, run_id, attempt_id, options)
     return _read_task(task, host)
 
 

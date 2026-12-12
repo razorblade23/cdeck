@@ -161,6 +161,7 @@ export function CurrentTask({
       {askingStop && (
         <StopOnDoneDialog
           title={task.title}
+          agent={task.agent}
           onCancel={cancelDone}
           onConfirm={(stopSession) => {
             setAskingStop(false)

@@ -11,9 +11,10 @@ import cdeck
 
 PACKAGE = Path(cdeck.__file__).parent
 ADAPTER = "cdeck.agents.claude_code"
-# App startup, which picks the Agent, and the files forwarding from the old paths of the adapter's
-# hook and status line programs.
-ALLOWED = {"main.py", "session_hook.py", "session_status_line.py"}
+CODEX_ADAPTER = "cdeck.agents.codex"
+# The Agent registry, which builds the Agents for app startup, and the files forwarding from the
+# old paths of the adapter's hook and status line programs.
+ALLOWED = {"agents/registry.py", "session_hook.py", "session_status_line.py"}
 
 
 def imported_names(source: str, package: list[str]) -> set[str]:
@@ -33,22 +34,51 @@ def imported_names(source: str, package: list[str]) -> set[str]:
     return names
 
 
-def adapter_importers(root: Path) -> set[str]:
+def adapter_importers(root: Path, adapter_name: str = ADAPTER) -> set[str]:
     """The files of the `cdeck` package at `root`, outside the adapter, that import it."""
-    adapter = root.joinpath(*ADAPTER.split(".")[1:])
+    adapter = root.joinpath(*adapter_name.split(".")[1:])
     found = set()
     for path in root.rglob("*.py"):
         if path.is_relative_to(adapter):
             continue
         package = [root.name, *path.relative_to(root).parent.parts]
         names = imported_names(path.read_text(encoding="utf-8"), package)
-        if any(name == ADAPTER or name.startswith(f"{ADAPTER}.") for name in names):
+        if any(name == adapter_name or name.startswith(f"{adapter_name}.") for name in names):
             found.add(path.relative_to(root).as_posix())
     return found
 
 
-def test_only_app_startup_and_the_forwarding_files_import_the_claude_code_adapter() -> None:
+def test_only_the_agent_registry_and_the_forwarding_files_import_the_claude_code_adapter() -> None:
     assert adapter_importers(PACKAGE) - ALLOWED == set()
+
+
+def test_only_the_agent_registry_imports_the_codex_adapter() -> None:
+    assert adapter_importers(PACKAGE, CODEX_ADAPTER) - {"agents/registry.py"} == set()
+
+
+def test_the_claude_code_adapter_does_not_import_the_codex_one_nor_the_reverse() -> None:
+    claude = PACKAGE / "agents" / "claude_code"
+    codex = PACKAGE / "agents" / "codex"
+    assert (
+        adapter_importers(PACKAGE, CODEX_ADAPTER)
+        & {p.relative_to(PACKAGE).as_posix() for p in claude.rglob("*.py")}
+        == set()
+    )
+    assert (
+        adapter_importers(PACKAGE, ADAPTER)
+        & {p.relative_to(PACKAGE).as_posix() for p in codex.rglob("*.py")}
+        == set()
+    )
+
+
+def test_the_codex_check_catches_a_generic_module_importing_the_codex_adapter(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "cdeck"
+    (root / "board").mkdir(parents=True)
+    (root / "board" / "tasks.py").write_text("from ..agents.codex import stepping")
+
+    assert adapter_importers(root, CODEX_ADAPTER) == {"board/tasks.py"}
 
 
 @pytest.mark.parametrize(

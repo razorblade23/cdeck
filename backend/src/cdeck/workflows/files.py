@@ -390,6 +390,9 @@ def _meaning_problem(
                 (*path, "output", "required"),
             )
     for path, step in steps:
+        if step["type"] == "agent" and (problem := _agent_problem(document, step, path)):
+            return problem
+    for path, step in steps:
         if "backend" in step and step["backend"] not in backend_names:
             return _Problem(
                 f"Step {step['id']!r}: `backend` names {step['backend']!r}, which is not a Backend"
@@ -419,6 +422,56 @@ def _meaning_problem(
             problem := _combine_problem(document["steps"], step, path)
         ):
             return problem
+    return None
+
+
+CLAUDE_CODE = "claude-code"
+CODEX = "codex"
+_AGENT_NAMES = {CLAUDE_CODE: "Claude Code", CODEX: "Codex"}
+# The limits each Agent refuses: Claude Code reports spend and turns, Codex tokens only.
+_REFUSED_LIMITS = {CLAUDE_CODE: ("tokens",), CODEX: ("usd", "turns")}
+
+
+def agent_of(document: dict, step: dict) -> str:
+    """The key of the Agent that runs an Agent step: its own `agent`, else the file's, else Claude
+    Code. Absent never means the user's default Agent (ADR-0030).
+    """
+    return step.get("agent") or document.get("agent") or CLAUDE_CODE
+
+
+def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
+    """The first of `limits` the Agent takes none of, in words; None where it takes all."""
+    for limit in _REFUSED_LIMITS[agent]:
+        if limit in limits:
+            return f"{_AGENT_NAMES[agent]} takes no `{limit}` limit."
+    return None
+
+
+def _agent_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
+    """What an Agent step asks of its Agent that it doesn't have."""
+    agent = agent_of(document, step)
+    name = _AGENT_NAMES[agent]
+    for limit in _REFUSED_LIMITS[agent]:
+        if limit in step.get("limits", {}):
+            return _Problem(
+                f"Step {step['id']!r}: {name} takes no `{limit}` limit.",
+                (*path, "limits", limit),
+            )
+    if agent == CODEX:
+        grants = document.get("grants", {})
+        for index, grant in enumerate(step.get("grants", [])):
+            if grants.get(grant, {}).get("unix_sockets"):
+                return _Problem(
+                    f"Step {step['id']!r}: Grant {grant!r} gives `unix_sockets`, which a Codex "
+                    "step can't be granted: its sandbox blocks every socket.",
+                    (*path, "grants", index),
+                )
+            if grants.get(grant, {}).get("command_minutes") is not None:
+                return _Problem(
+                    f"Step {step['id']!r}: Grant {grant!r} gives `command_minutes`, which Codex "
+                    "has no counterpart of: limit the step with `limits: {minutes: ...}` instead.",
+                    (*path, "grants", index),
+                )
     return None
 
 

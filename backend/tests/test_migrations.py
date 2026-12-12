@@ -128,7 +128,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0038"]
+    assert _version(engine) == ["0041"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -395,4 +395,43 @@ def test_the_model_choice_migration_upgrades_and_downgrades(tmp_path: Path) -> N
 
     _migrate(engine, "0035")
     assert _version(engine) == ["0035"]
+    engine.dispose()
+
+
+def test_the_starter_skill_agent_migration_keeps_existing_skills_for_claude_code(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0040")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into project (id, name, working_dir, archived, created_at, updated_at) "
+                "values (1, 'p', :dir, 0, '2026-01-01', '2026-01-01')"
+            ),
+            {"dir": str(tmp_path)},
+        )
+        conn.execute(text("insert into starterskill (project_id, name) values (null, 'review')"))
+        conn.execute(text("insert into starterskill (project_id, name) values (1, 'review')"))
+
+    _migrate(engine, "0041")
+    with engine.begin() as conn:
+        rows = conn.execute(text("select project_id, name, agent from starterskill")).all()
+        assert sorted(rows, key=str) == sorted(
+            [(None, "review", "claude-code"), (1, "review", "claude-code")], key=str
+        )
+        # The same name is now a Starter skill of each Agent, globally and of the Project.
+        for project in ("null", "1"):
+            conn.execute(
+                text(
+                    "insert into starterskill (project_id, name, agent) "
+                    f"values ({project}, 'review', 'codex')"
+                )
+            )
+
+    _migrate(engine, "0040", down=True)
+    assert "agent" not in _columns(engine, "starterskill")
+    with engine.connect() as conn:
+        # Only Claude Code's remain, so the old unique indexes hold.
+        assert conn.execute(text("select count(*) from starterskill")).scalar() == 2
     engine.dispose()

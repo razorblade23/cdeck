@@ -23,6 +23,7 @@ from test_start import started
 from test_sync_timer import wait_until
 from test_tasks import board, make_task
 
+from cdeck.agents.registry import CLAUDE_CODE, claude_code_agent
 from cdeck.main import create_app
 
 
@@ -368,9 +369,9 @@ def port(
     tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, condenser: FakeCondenser
 ) -> Iterator[int]:
     """The port of the app, watching the Session host closely."""
-    app = create_app(
-        make_settings(tmp_path), github=github, session_host=session_host, condenser=condenser
-    )
+    settings = make_settings(tmp_path)
+    agents = {CLAUDE_CODE: claude_code_agent(settings, installed=True, condenser=condenser)}
+    app = create_app(settings, github=github, session_host=session_host, agents=agents)
     with served(app) as (_, port):
         yield port
 

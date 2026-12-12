@@ -170,7 +170,11 @@ class Attempt(SQLModel, table=True):
     state: str = "running"
     reason: str | None = None  # why it failed, as a code, or None
     reset: str | None = None  # when the Plan limit that stopped it resets, as UTC text
-    conversation_id: str
+    # The Agent it ran on, by key (ADR-0030), which is Claude Code for any Attempt before there
+    # was another. The id is None until the Agent says it, which some do only after launch, and
+    # for good for one that never did: an Attempt with none is never offered for Resume.
+    agent: str = "claude-code"
+    conversation_id: str | None = None
     directory: str  # of its record
     supervisor_pid: int | None = None
     # The local Backend it ran on (ADR-0028), None for one on Claude, and the model it ran with,
@@ -179,13 +183,18 @@ class Attempt(SQLModel, table=True):
     model: str | None = None
     # Of the fallback to Claude after a local Attempt failed: why it failed. None for any other.
     note: str | None = None
-    # The limits it ran under, `minutes`, `usd` and `turns`.
+    # The limits it ran under: `minutes` and `usd` and `turns`, or for an Agent that counts tokens
+    # in place of spend, `minutes` and `tokens`.
     limits: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
     # As the Agent reported, an estimate: None for a step that ended before it said.
     cost_usd: float | None = None
     turns: int | None = None
     duration_ms: int | None = None
     tokens: dict[str, int] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    # Of an Attempt on an Agent with a token limit (ADR-0030): that limit, and the tokens used so
+    # far as the Agent's record counts them. None for any other.
+    token_limit: int | None = None
+    tokens_used: int | None = None
     # The Plan limit readings in the Agent's stream, as {start, end}, each `{five_hour, seven_day,
     # status, resets_at}` as far as it gave them; None if it gave none. Never the Attempt's own
     # use: the user's Sessions draw on the same limits.
@@ -213,6 +222,7 @@ class Attempt(SQLModel, table=True):
         self.turns = facts.get("turns")
         self.duration_ms = facts.get("duration_ms")
         self.tokens = facts.get("tokens")
+        self.tokens_used = facts.get("tokens_used")
         if facts.get("plan_limits") or facts.get("plan_limits_start"):
             self.plan_limits = {
                 "start": facts.get("plan_limits_start"),

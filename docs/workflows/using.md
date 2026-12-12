@@ -81,7 +81,7 @@ Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the A
 
 The cancelled Run's Card and drawer show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
 
-A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, and so do its turns, duration, tokens and Plan limit readings, which count for the [Plan limit hold](#plan-limits) like any other. The Run and the Attempt stay Cancelled. What the Agent didn't report stays unknown.
+A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, and so do its turns, duration, tokens and Plan limit readings, which count for the [Plan limit hold](#plan-limits) like any other. The Run and the Attempt stay Cancelled. What the Agent didn't report stays unknown. A cancelled Codex step reports no usage of its own, but its tokens are read from its conversation file, so they and its conversation id are kept.
 
 ## The Run drawer
 
@@ -103,7 +103,7 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
 - the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent, in line;
 - a composer, while the Attempt can be [steered](#steering-a-running-step);
-- **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox.
+- **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox. The Session opens with the Attempt's own Agent, and the confirmation names it: a Codex Attempt resumes with `codex resume <id>`. An Attempt that has no conversation id (a Codex step that died before Codex gave one) offers no Resume.
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
 
@@ -171,7 +171,7 @@ A Run that is Asking shows **Has questions** on its Card, [under **◆ n**](#in-
 
 The bottom of the drawer shows which Step failed and why.
 
-- **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its `minutes`, `usd` and `turns`; a field left empty keeps the last limit.
+- **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its limits: `minutes`, `usd` and `turns` for Claude Code, `minutes` and `tokens` for Codex (which is how a step that failed as `token_limit` gets more); a field left empty keeps the last limit. Asking for a limit the step's Agent doesn't take (`tokens` of Claude Code, `usd` or `turns` of Codex) is refused with `limit_not_taken`, and nothing is retried.
   - An Agent step that failed before it had an Attempt has no last limit: Retry runs it under the limits in the Run's copy of the Workflow file, with the defaults where that gives none.
   - Such a step has no limit fields, so you can't see or raise its limits in the drawer.
   - Raised limits are kept by the Attempt that runs under them. If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
@@ -381,13 +381,13 @@ The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`
 
 ## Plan limits
 
-Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#context-use-and-plan-limits) as your Sessions. cdeck sets no spend limit across Runs. Each Attempt has time and spend limits of its own, and its cost is an estimate. Where the Agent reported readings of the Plan limits, the Attempt shows them as at its start and end, which is not its own use alone.
+Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#context-use-and-plan-limits) as your Sessions of the same Agent. Claude Code and Codex each have limits of their own, which cdeck keeps and shows apart. cdeck sets no spend limit across Runs. Each Attempt has time and spend limits of its own, and its cost is an estimate. Where the Agent reported readings of the Plan limits, the Attempt shows them as at its start and end, which is not its own use alone.
 
 ### Holding Steps back
 
-[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit reads at or above it. The Run is Queued, the drawer says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
+[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit of its own Agent reads at or above it: a Claude Code step is held only by Claude Code's readings and a Codex step only by Codex's. The one threshold applies to both. The Run is Queued, the drawer says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
 
-cdeck runs nothing to find out the figures. For each limit it takes the highest that a live Session reported, or else the final reading of the latest Attempt that has one, if that finished within 30 minutes. A limit past its reset time is ignored, and with nothing known **nothing is held**.
+cdeck runs nothing to find out the figures. For each limit of the step's Agent it takes the highest that a live Session of that Agent reported, or else the final reading of the Agent's latest Attempt that has one, if that finished within 30 minutes. A Codex Attempt's reading is the last one in its conversation file. A limit past its reset time is ignored, and with nothing known **nothing is held**.
 
 ### Stopped by Plan limit
 

@@ -10,6 +10,7 @@
     "version": { "const": 1, "description": "The version of this format." },
     "name": { "type": "string", "minLength": 1, "description": "Shown in place of the file name." },
     "description": { "type": "string", "description": "Anything worth keeping about the Workflow." },
+    "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that runs each Agent step that names none: Claude Code unless said (ADR-0030)." },
     "projects": {
       "type": "array",
       "minItems": 1,
@@ -90,6 +91,7 @@
       "properties": {
         "id": true,
         "type": true,
+        "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that runs the step: the file's `agent`, else Claude Code (ADR-0030)." },
         "skill": { "type": "string", "minLength": 1 },
         "prompt": { "type": "string" },
         "changes_files": { "type": "boolean", "description": "True unless said." },
@@ -106,7 +108,8 @@
           "properties": {
             "minutes": { "type": "number", "exclusiveMinimum": 0 },
             "usd": { "type": "number", "exclusiveMinimum": 0 },
-            "turns": { "type": "integer", "minimum": 1 }
+            "turns": { "type": "integer", "minimum": 1 },
+            "tokens": { "type": "integer", "minimum": 1, "description": "Codex only, in place of `usd`: the most tokens the step may use. 2,000,000 unless said." }
           }
         },
         "model": { "type": "string", "minLength": 1 },

@@ -56,6 +56,7 @@ def test_the_live_sessions_of_all_projects_are_listed(
         "session_state": None,
         "session_state_since": None,
         "usage": None,
+        "agent": "claude-code",
     }
     assert (second["task_title"], second["project_name"]) == ("b", "two")
     assert datetime.fromisoformat(first["started_at"]) == session_host.started_at(a["id"])

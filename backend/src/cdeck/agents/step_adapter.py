@@ -29,6 +29,19 @@ from typing import Protocol
 
 class StepAdapter(Protocol):
     display_name: str  # what messages call the Agent
+    # Whether `new_conversation_id` is the Agent's own conversation id. An Agent that makes its
+    # own (Codex) gives it in its output, as the fact `conversation_id` of the outcome, and a
+    # `conversation` event with its `id`, once it has begun; the id made is then only the
+    # Attempt's, and a step that dies before the Agent gives one has no conversation to Resume.
+    gives_conversation_id: bool
+    # Whether the step's skill is checked against the Agent's skill list before launch, for an
+    # Agent that takes an unknown skill's name for text and spends on it, and does not say so
+    # (Codex). One that says so in its own output (Claude Code) is left to.
+    checks_skill_before_launch: bool
+    # Whether the Agent offers models of its own to choose from, as the choice made at Dispatch
+    # and the Default model are among (Claude Code). A step of one that does not runs only with
+    # the `model:` it names, passed to the Agent as that Agent calls it.
+    offers_models: bool
 
     @property
     def module_path(self) -> str:
@@ -44,7 +57,8 @@ class StepAdapter(Protocol):
 
     def new_conversation_id(self) -> str:
         """An id for a new conversation, which no other has, known before launch so that it is
-        known should the step die. It holds no space or line break.
+        known should the step die; for an Agent that makes its own, one for the Attempt alone.
+        It holds no space or line break.
         """
         ...
 

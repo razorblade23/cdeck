@@ -42,10 +42,15 @@ class Settings(BaseSettings):
     plan_hold_percent: int | None = Field(default=None, ge=1, le=100)
     # Extra arguments for the `claude` of every Session, split as a shell would split them.
     claude_args: str = ""
+    # Extra arguments for the `codex` of every Codex Session, split as a shell would split them.
+    codex_args: str = ""
     # Whether the last exchange of an ended Session is condensed into its Task's Handoff note, by
     # a model call, and which model that uses. Without it the note stays an excerpt of the reply.
     handoff_summary: bool = True
     handoff_model: str = "haiku"
+    # The model that call uses for a Codex Session's exchange, as `codex -m` takes it: each Agent
+    # condenses its own Sessions' exchanges with a model of its own.
+    codex_handoff_model: str = "gpt-6-luna"
 
 
 @lru_cache

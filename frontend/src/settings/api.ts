@@ -22,21 +22,19 @@ export const SKILL_LISTING_KEY = 'skill-listing'
 const STARTER_SKILLS_KEY = ['starter-skills']
 
 /**
- * The skills Claude Code lists: the global ones, or with a Project's id those listed only in its
- * directory. They are listed when this appears, which runs Claude Code, so never again by
- * itself, and not kept once it is gone.
+ * The skills the Agent of this key lists: the global ones, or with a Project's id those listed
+ * only in its directory. They are listed when this appears, which runs the Agent, so never again
+ * by itself, and not kept once it is gone.
  */
-export function useSkillListing(projectId: number | null) {
+export function useSkillListing(projectId: number | null, agent: string) {
   const queryClient = useQueryClient()
   return useQuery({
-    queryKey: [SKILL_LISTING_KEY, projectId],
+    queryKey: [SKILL_LISTING_KEY, agent, projectId],
     queryFn: async () => {
       try {
-        // A POST, as it runs Claude Code and can change what cdeck saves.
-        return await apiPost<Skill[]>(
-          projectId === null ? '/skills' : `/projects/${projectId}/skills`,
-          undefined,
-        )
+        // A POST, as it runs the Agent and can change what cdeck saves.
+        const path = projectId === null ? '/skills' : `/projects/${projectId}/skills`
+        return await apiPost<Skill[]>(`${path}?agent=${encodeURIComponent(agent)}`, undefined)
       } finally {
         // A listing, a failed one too, can remove Starter skills of Projects, so they are read
         // again before it is shown. The invalidation replaces a read under way, except a first
@@ -58,7 +56,7 @@ export function useSkillListing(projectId: number | null) {
   })
 }
 
-/** The Starter skills of every Project and the global ones, as cdeck saved them. */
+/** The Starter skills of every Agent, Project and the global ones, as cdeck saved them. */
 export function useStarterSkills() {
   return useQuery({
     queryKey: STARTER_SKILLS_KEY,

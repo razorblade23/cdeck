@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
+from cdeck.agents.codex.stepping import CodexStepAdapter
 from cdeck.db import database_file, make_engine
 from cdeck.workflows.read_paths import ReadPathPolicy
 
@@ -354,3 +355,49 @@ def test_the_runtime_directories_are_protected_unless_told_otherwise(home: Path,
     check = ReadPathPolicy(database_file=None, agent_paths={})
 
     assert check.problem(path) is not None
+
+
+# --- Codex's own places (ADR-0030) ---------------------------------------------------------
+
+
+def codex_policy() -> ReadPathPolicy:
+    return ReadPathPolicy(
+        database_file=None,
+        agent_paths=CodexStepAdapter().credential_paths,
+        runtime_paths=("/run",),
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["~/.codex", "~/.codex/auth.json", "~/.codex/sessions", "~/.codex/config.toml", "~/.codex/.."],
+)
+def test_codexs_login_and_conversations_are_refused(home: Path, path: str) -> None:
+    assert codex_policy().problem(path) is not None
+
+
+@pytest.mark.parametrize("path", ["~/.codex/skills", "~/.codex/plugins/cache", "~/.codex/skills/x"])
+def test_codexs_skills_and_plugin_cache_may_be_read(home: Path, path: str) -> None:
+    assert codex_policy().problem(path) is None
+
+
+@pytest.mark.parametrize("path", ["~/.codex/plugins", "~/.codex/skills-old"])
+def test_an_exception_of_codex_lifts_nothing_beside_it(home: Path, path: str) -> None:
+    assert codex_policy().problem(path) is not None
+
+
+def test_a_codex_home_elsewhere_is_refused_too(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(home / "elsewhere"))
+
+    assert codex_policy().problem("~/elsewhere/auth.json") is not None
+    assert codex_policy().problem("~/elsewhere/skills") is None
+
+
+def test_a_codex_home_that_is_the_default_one_is_not_listed_twice(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    monkeypatch.setenv("HOME", str(home))
+
+    assert list(CodexStepAdapter().credential_paths) == ["~/.codex"]
+    assert codex_policy().problem("~/.codex/auth.json") is not None
