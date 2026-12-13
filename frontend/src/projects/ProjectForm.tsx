@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
+import { Icon } from '../icons'
 import { useNarrowScreen } from '../layout'
+import { Callout, Panel } from '../page'
 import { useAllWorkflows } from '../workflows/api'
 import { pickerChoices } from '../workflows/trackRun'
 import { useParallelSessionsAvailability, type Project } from './api'
@@ -67,38 +69,48 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className={narrow ? 'fits-phone' : undefined}
-      style={{ display: 'grid', gap: '0.75rem', maxWidth: '28rem' }}
-    >
-      <label>
-        Name
-        <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-      </label>
-      <label>
-        Working directory (absolute path)
-        <input
-          value={workingDir}
-          onChange={(e) => setWorkingDir(e.target.value)}
-          placeholder="/home/me/code/my-repo"
-          required
-        />
-      </label>
-      <label>
-        GitHub repo (optional, owner/name)
-        <input
-          value={githubRepo}
-          onChange={(e) => setGithubRepo(e.target.value)}
-          placeholder="owner/name"
-        />
-      </label>
-      {droppedRepo && (
-        <p role="status" className="warning" style={{ margin: 0 }}>
-          Saving unlinks {droppedRepo}: this Project&apos;s Linked Tasks become Local Tasks, and its
-          dismissed Issues and Sync status are forgotten.
-        </p>
-      )}
+    <form onSubmit={handleSubmit} className={narrow ? 'page-form fits-phone' : 'page-form'}>
+      <Panel
+        id="project-basics"
+        icon="folder"
+        title="Project"
+      >
+        <div className="fields">
+          <label className="field">
+            <span className="field-label">Name</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+          </label>
+          <label className="field">
+            <span className="field-label">Working directory</span>
+            <input
+              className="field-data"
+              value={workingDir}
+              onChange={(e) => setWorkingDir(e.target.value)}
+              placeholder="/home/me/code/my-repo"
+              required
+            />
+            <span className="field-hint">An absolute path.</span>
+          </label>
+          <label className="field">
+            <span className="field-label">
+              GitHub repo <span className="field-optional">Optional</span>
+            </span>
+            <input
+              className="field-data"
+              value={githubRepo}
+              onChange={(e) => setGithubRepo(e.target.value)}
+              placeholder="owner/name"
+            />
+            <span className="field-hint">As owner/name.</span>
+          </label>
+          {droppedRepo && (
+            <Callout tone="warning" role="status">
+              Saving unlinks {droppedRepo}: this Project&apos;s Linked Tasks become Local Tasks,
+              and its dismissed Issues and Sync status are forgotten.
+            </Callout>
+          )}
+        </div>
+      </Panel>
       {project && (
         <ParallelSessionsSwitch
           projectId={project.id}
@@ -108,12 +120,13 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       )}
       {project && <TrackPickers project={project} picks={picks} onChange={setPicks} />}
       {error && (
-        <p role="alert" style={{ margin: 0 }}>
+        <Callout tone="danger" role="alert">
           {error}
-        </p>
+        </Callout>
       )}
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
+      <div className="form-actions">
         <button type="submit" data-variant="primary" disabled={pending}>
+          <Icon name={project ? 'check' : 'plus'} />
           {submitLabel}
         </button>
         {onCancel && (
@@ -138,28 +151,35 @@ function ParallelSessionsSwitch(props: {
   const availability = useParallelSessionsAvailability(props.projectId)
   const reason = availability.data?.unavailable_reason
   return (
-    <div style={{ display: 'grid', gap: '0.25rem' }}>
-      <label>
+    <Panel id="project-sessions" icon="layers" title="Sessions">
+      <label className="setting-row">
+        <span className="setting-text">
+          <span className="setting-label">Parallel Sessions</span>
+          <span className="setting-description">
+            Each Task&apos;s Sessions run in a Worktree of its own, on its own branch.
+          </span>
+        </span>
         <input
           type="checkbox"
+          role="switch"
+          className="switch"
+          aria-label="Parallel Sessions"
           checked={props.on}
           disabled={!props.on && !availability.data?.available}
           onChange={(e) => props.onChange(e.target.checked)}
-        />{' '}
-        Parallel Sessions
+        />
       </label>
-      <small>Each Task&apos;s Sessions run in a Worktree of its own, on its own branch.</small>
       {availability.data && !availability.data.available && (
-        <small role="status" className="warning" style={{ overflowWrap: 'anywhere' }}>
+        <Callout tone="warning" role="status">
           Unavailable for the saved working directory: {reason}
-        </small>
+        </Callout>
       )}
       {availability.error && (
-        <small role="alert">
+        <Callout tone="danger" role="alert">
           Could not check whether Parallel Sessions is available: {availability.error.message}
-        </small>
+        </Callout>
       )}
-    </div>
+    </Panel>
   )
 }
 
@@ -170,35 +190,54 @@ function ParallelSessionsSwitch(props: {
 function TrackPickers(props: { project: Project; picks: Picks; onChange: (picks: Picks) => void }) {
   const all = useAllWorkflows()
   return (
-    <fieldset style={{ display: 'grid', gap: '0.5rem' }}>
-      <legend>Workflow per Track</legend>
-      <small>
-        <strong>▷ Run</strong> on a Card begins the Workflow picked for its Track, or for Triage
-        while it is untriaged. A Task on the human Track runs none.
-      </small>
+    <Panel
+      id="project-tracks"
+      icon="workflow"
+      title="Workflow per Track"
+      description={
+        <>
+          <strong className="inline-action">
+            <Icon name="play" />
+            Run
+          </strong>{' '}
+          on a Card begins the Workflow picked for its Track, or for Triage while it is untriaged. A
+          Task on the human Track runs none.
+        </>
+      }
+    >
       {props.project.track_pick_warning && (
-        <small role="alert" style={{ whiteSpace: 'pre-line' }}>
-          {props.project.track_pick_warning} Saving a changed pick clears this.
-        </small>
+        <Callout tone="danger" role="alert">
+          <span style={{ whiteSpace: 'pre-line' }}>
+            {props.project.track_pick_warning} Saving a changed pick clears this.
+          </span>
+        </Callout>
       )}
-      {all.error && <small role="alert">{all.error.message}</small>}
-      {PICKERS.map(([key, label]) => (
-        <label key={key}>
-          {label}
-          <select
-            value={props.picks[key] ?? ''}
-            disabled={all.data === undefined}
-            onChange={(e) => props.onChange({ ...props.picks, [key]: e.target.value || null })}
-          >
-            <option value="">(none: blocks Runs on this Track)</option>
-            {pickerChoices(all.data ?? [], props.project.name, props.picks[key] ?? null).map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
-    </fieldset>
+      {all.error && (
+        <Callout tone="danger" role="alert">
+          {all.error.message}
+        </Callout>
+      )}
+      <div className="track-picks">
+        {PICKERS.map(([key, label]) => (
+          <label key={key} className="track-pick">
+            <span className="track-name">{label}</span>
+            <select
+              value={props.picks[key] ?? ''}
+              disabled={all.data === undefined}
+              onChange={(e) => props.onChange({ ...props.picks, [key]: e.target.value || null })}
+            >
+              <option value="">(none: blocks Runs on this Track)</option>
+              {pickerChoices(all.data ?? [], props.project.name, props.picks[key] ?? null).map(
+                (w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+        ))}
+      </div>
+    </Panel>
   )
 }

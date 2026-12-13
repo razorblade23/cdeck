@@ -11,6 +11,8 @@ import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { StopOnDoneDialog } from '../tasks/StopOnDoneDialog'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
+import { Icon } from '../icons'
+import { ProjectTag } from '../page'
 import { FocusTerminal } from './FocusTerminal'
 
 type Props = {
@@ -77,50 +79,30 @@ export function CurrentTask({
     <>
       <div
         className="task-title-row"
-        style={{
-          display: 'flex',
-          flexWrap: slim ? undefined : 'wrap',
-          alignItems: 'center',
-          gap: oneLine ? '0.5rem' : '0.5rem 1rem',
-          padding: slim ? '0.25rem 0.75rem' : oneLine ? '0.35rem 0.75rem' : '0.75rem 1rem',
-          whiteSpace: oneLine ? 'nowrap' : undefined,
-        }}
+        data-layout={slim ? 'slim' : oneLine ? 'one-line' : 'full'}
       >
-        <h1
-          title={oneLine ? task.title : undefined}
-          style={{
-            margin: 0,
-            minWidth: 0,
-            ...(oneLine
-              ? {
-                  // A line of its own, or, while slim, what the Session state leaves of one.
-                  flex: slim ? '1 1 0' : '0 0 100%',
-                  fontSize: '1rem',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }
-              : { fontSize: '1.1rem', overflowWrap: 'anywhere' }),
-          }}
-        >
-          <span className="bar-project">{task.project_name} · </span>
-          {task.title}
+        <h1 title={oneLine ? task.title : undefined}>
+          <ProjectTag projectId={task.project_id} name={task.project_name} />
+          <span className="sr-only"> · </span>
+          <span className="task-title-text">{task.title}</span>
         </h1>
         {live && task.has_session && <SessionStateMarker session={task} />}
-        <div
-          style={{
-            display: slim ? 'none' : 'flex',
-            gap: '0.5rem',
-            marginLeft: 'auto',
-          }}
-        >
-          <button aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
+        <div className="task-title-actions" hidden={slim}>
+          <button
+            className="details-toggle"
+            aria-expanded={detailsOpen}
+            onClick={() => setDetailsOpen((open) => !open)}
+          >
+            <Icon name="chevronDown" className="details-chevron" />
             {detailsOpen ? 'Hide details' : 'Show details'}
           </button>
           {/* With a live Session, asked before the move is made, as on the board. */}
           <button
+            className="done-button"
             disabled={finishDisabled}
             onClick={() => (task.has_session ? setAskingStop(true) : onFinish(false))}
           >
+            <Icon name="check" />
             Done
           </button>
         </div>
@@ -129,11 +111,9 @@ export function CurrentTask({
           Session. Above a Terminal it takes only part of the window, and while it is not wanted
           there it is hidden rather than removed. */}
       <div
+        className="task-notes"
         style={{
           display: noteHidden ? 'none' : 'grid',
-          alignContent: 'start',
-          gap: '0.75rem',
-          padding: '0 1rem 0.75rem',
           overflowY: 'auto',
           flexShrink: live ? 0 : 1,
           // More in the phone layout, where it shows only on asking.
@@ -151,7 +131,7 @@ export function CurrentTask({
           onOver={onOver}
         />
       ) : (
-        <div style={{ padding: '0 1rem 1rem', justifyItems: 'start', display: 'grid' }}>
+        <div className="focus-start">
           {/* A Session known to be over is no longer offered, even before the board says so. */}
           {task.has_session !== true && <SessionControls task={task} opening={opening} />}
           {refusal && <SessionError {...refusal} />}

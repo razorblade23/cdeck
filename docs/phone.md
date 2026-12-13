@@ -86,11 +86,11 @@ You manage them in the phone layout as on a wider window, with each screen fitti
 
 In the phone layout both fit the width of the screen.
 
-The [Focus view](focus-view.md#focus-view)'s bar holds **Back to board**, **Capture idea** and **Sessions**, which opens the [Sessions](sessions.md#sessions) list. With two Tasks in Now, the buttons that switch between them take a line of their own.
+The [Focus view](focus-view.md#focus-view)'s bar holds **Back to board** and **Capture idea**, shown as icons that name themselves when held, and **Sessions**, which opens the [Sessions](sessions.md#sessions) list. With two Tasks in Now, the buttons that switch between them take a line of their own.
 
 While the current Task has a live Session, its Terminal gets nearly the whole screen. The title is cut to one line, with the Session state, **Show details** and **Done** under it. **Show details** opens the Handoff note, to read or edit, with the Task's body and the link to its Issue, and **Hide details** puts them all away again. **Read-only** and **Stop** stay above the Terminal. Without a live Session, the Handoff note shows as on a wider window, with **Start**, or **Resume** and **Start fresh**.
 
-The [Terminal](terminal.md#terminal) page's bar has two lines: **Back to board** beside the title and the Session state, then **Read-only**, **Stop**, **Capture idea** and **Sessions**. On a very narrow screen, or with the read-only warning, the controls take more lines.
+The [Terminal](terminal.md#terminal) page's bar has two lines: **Back to board**, as an arrow, beside the title and the Session state, then the **Read-only** switch, **Stop**, **Capture idea**, as a light bulb, and **Sessions**. On a very narrow screen, or with the read-only warning, the controls take more lines.
 
 In both bars the [usage readout](sessions.md#context-use-and-plan-limits) takes a line of its own while it has something to show.
 

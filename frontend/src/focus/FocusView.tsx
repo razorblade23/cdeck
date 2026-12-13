@@ -19,6 +19,8 @@ import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import type { ScreenHandle } from '../terminal/TerminalScreen'
 import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
+import { Icon } from '../icons'
+import { BarButton } from '../page'
 import { UsageReadout } from '../usage/UsageReadout'
 import { CurrentTask } from './CurrentTask'
 
@@ -101,7 +103,7 @@ export function FocusView() {
     display: keyboardOpen ? 'none' : undefined,
     overflowWrap: 'anywhere',
     margin: 0,
-    padding: '0 1rem',
+    padding: '0.5rem 1rem 0',
   }
   // After a visit to the bar or to capture, so that the next key goes to Claude Code again.
   const focusScreen = () => screen.current?.focus()
@@ -137,43 +139,28 @@ export function FocusView() {
       style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }}
     >
       <header
-        className="view-bar"
-        style={{
-          display: keyboardOpen ? 'none' : 'flex',
-          // In the phone layout the switch between the Tasks takes a second line.
-          flexWrap: narrow ? 'wrap' : undefined,
-          alignItems: 'center',
-          gap: narrow ? '0.5rem' : '1rem',
-          padding: narrow ? '0.5rem 0.75rem' : '0.5rem 1rem',
-        }}
+        className="view-bar focus-bar"
+        data-layout={narrow ? 'phone' : 'wide'}
+        hidden={keyboardOpen}
       >
-        <button onClick={() => navigate(BOARD_PATH)} style={{ flexShrink: 0 }}>
-          Back to board
-        </button>
+        <BarButton
+          icon="arrowLeft"
+          label="Back to board"
+          narrow={narrow}
+          onClick={() => navigate(BOARD_PATH)}
+        />
         {current && now.length > 1 && (
-          <TaskSwitcher
-            tasks={now}
-            currentId={current.id}
-            onSwitch={switchTo}
-            ownLine={narrow}
-          />
+          <TaskSwitcher tasks={now} currentId={current.id} onSwitch={switchTo} />
         )}
-        {/* In the phone layout, on a line of its own, last. */}
-        {narrow && <UsageReadout taskId={current?.id} style={{ order: 2, flexBasis: '100%' }} />}
-        {/* In the desktop layout, centred in the room between the other controls. */}
-        {!narrow && <UsageReadout taskId={current?.id} style={{ flex: '1 1 0', minWidth: 0 }} />}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: narrow ? '0.5rem' : '1rem',
-            marginLeft: 'auto',
-            flexShrink: 0,
-          }}
-        >
-          <button disabled={!canCapture} onClick={() => setCapturing(true)}>
-            Capture idea
-          </button>
+        <UsageReadout taskId={current?.id} />
+        <div className="bar-controls">
+          <BarButton
+            icon="lightbulb"
+            label="Capture idea"
+            narrow={narrow}
+            disabled={!canCapture}
+            onClick={() => setCapturing(true)}
+          />
           <SessionsMenu
             showInPlace={showInPlace}
             onClose={focusScreen}
@@ -193,13 +180,13 @@ export function FocusView() {
           </p>
         )}
         {loading ? (
-          <p style={{ padding: '0 1rem' }}>Loading…</p>
+          <p className="focus-status loading-line">Loading…</p>
         ) : unloaded ? (
-          <p role="alert" style={{ padding: '0 1rem' }}>
+          <p role="alert" className="focus-status">
             {projects.data ? 'Could not load the current Task.' : 'Backend unreachable.'}
           </p>
         ) : pulling ? (
-          <p style={{ padding: '0 1rem' }}>Pulling into Now…</p>
+          <p className="focus-status loading-line">Pulling into Now…</p>
         ) : current ? (
           <>
             {board.data?.sessions_error && (
@@ -221,7 +208,7 @@ export function FocusView() {
           </>
         ) : board.isPlaceholderData ? (
           // The board at hand is still another Project's, whose Next is not the one to offer.
-          <p style={{ padding: '0 1rem' }}>Loading…</p>
+          <p className="focus-status loading-line">Loading…</p>
         ) : (
           <EmptyNow
             project={project}
@@ -245,43 +232,24 @@ export function FocusView() {
   )
 }
 
-/** Switches between the Tasks in Now. With `ownLine`, across a line of its own, after the rest. */
+/** Switches between the Tasks in Now. In the phone layout, across a line of its own, after the rest. */
 function TaskSwitcher({
   tasks,
   currentId,
   onSwitch,
-  ownLine,
 }: {
   tasks: NowTask[]
   currentId: number
   onSwitch: (taskId: number) => void
-  ownLine: boolean
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Tasks in Now"
-      className="task-switcher"
-      style={{
-        display: 'flex',
-        gap: 4,
-        minWidth: 0,
-        order: ownLine ? 1 : undefined,
-        flexBasis: ownLine ? '100%' : undefined,
-      }}
-    >
+    <div role="group" aria-label="Tasks in Now" className="task-switcher">
       {tasks.map((task) => (
         <button
           key={task.id}
           aria-pressed={task.id === currentId}
           title={`${task.project_name} · ${task.title}`}
           onClick={() => onSwitch(task.id)}
-          style={{
-            ...(ownLine ? { flex: '1 1 0', minWidth: 0 } : { maxWidth: '20rem' }),
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
         >
           {task.title}
         </button>
@@ -304,29 +272,31 @@ function EmptyNow({
   onPull: (taskId: number) => void
 }) {
   return (
-    <div style={{ padding: '2rem', textAlign: 'center', overflowWrap: 'anywhere' }}>
-      <p>Now is empty, so there is no Task to focus on.</p>
+    <div className="empty-now">
+      <span className="empty-now-icon">
+        <Icon name="target" />
+      </span>
+      <p className="empty-now-title">Now is empty, so there is no Task to focus on.</p>
       {project && nextTask ? (
-        <>
-          <p>
-            Top of Next in {project.name}: <strong>{nextTask.title}</strong>
-          </p>
-          <button
-            data-variant="primary"
-            onClick={() => onPull(nextTask.id)}
-            style={{ marginRight: '0.5rem' }}
-          >
-            Pull into Now
-          </button>
-        </>
+        <p className="empty-now-next">
+          Top of Next in {project.name}: <strong>{nextTask.title}</strong>
+        </p>
       ) : (
-        <p>
+        <p className="empty-now-next">
           {project
             ? `${project.name} has nothing in Next to pull in.`
             : 'There is no Project to pull a Task from.'}
         </p>
       )}
-      <button onClick={() => navigate(BOARD_PATH)}>Go to the board</button>
+      <div className="empty-now-actions">
+        {project && nextTask && (
+          <button data-variant="primary" onClick={() => onPull(nextTask.id)}>
+            <Icon name="play" />
+            Pull into Now
+          </button>
+        )}
+        <button onClick={() => navigate(BOARD_PATH)}>Go to the board</button>
+      </div>
     </div>
   )
 }

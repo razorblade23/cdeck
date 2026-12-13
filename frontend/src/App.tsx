@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   useArchivedProjects,
   useCreateProject,
@@ -30,6 +30,7 @@ import { BottomTabs } from './BottomTabs'
 import { HeaderMenu } from './HeaderMenu'
 import { headerControls, type HeaderControl } from './headerControls'
 import { Settings } from './settings/Settings'
+import { Page, PageHead } from './page'
 import { closeProjectTrackPicks, useProjectTrackPicksTarget } from './workflows/overlays'
 import { Desk } from './desk/Desk'
 import { EvidencePane, RunPane } from './workflows/RunPage'
@@ -330,8 +331,11 @@ function CreateProject(props: {
 }) {
   const create = useCreateProject()
   return (
-    <>
-      <h1>{props.heading}</h1>
+    <Page>
+      <PageHead
+        title={props.heading}
+        back={props.onCancel && { label: 'Back to board', onClick: props.onCancel }}
+      />
       <ProjectForm
         submitLabel="Create"
         pending={create.isPending}
@@ -339,15 +343,25 @@ function CreateProject(props: {
         onSubmit={(values) => create.mutate(values, { onSuccess: props.onDone })}
         onCancel={props.onCancel}
       />
-    </>
+    </Page>
   )
 }
 
 function EditProject({ project, onDone }: { project: Project; onDone: () => void }) {
   const update = useUpdateProject(project.id)
   return (
-    <>
-      <h1 style={{ overflowWrap: 'anywhere' }}>Edit {project.name}</h1>
+    <Page>
+      <PageHead
+        title={
+          <>
+            Edit{' '}
+            <span className="page-project" style={projectColourStyle(project.id) as CSSProperties}>
+              {project.name}
+            </span>
+          </>
+        }
+        back={{ label: 'Back to board', onClick: onDone }}
+      />
       <ProjectForm
         project={project}
         submitLabel="Save"
@@ -356,6 +370,6 @@ function EditProject({ project, onDone }: { project: Project; onDone: () => void
         onSubmit={(values) => update.mutate(values, { onSuccess: onDone })}
         onCancel={onDone}
       />
-    </>
+    </Page>
   )
 }

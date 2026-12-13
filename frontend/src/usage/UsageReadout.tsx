@@ -30,6 +30,7 @@ export function UsageReadout({ taskId, style }: { taskId?: number; style?: CSSPr
     <div
       role="group"
       aria-label="Usage"
+      className="usage-readout"
       style={{
         display: 'flex',
         flexWrap: 'wrap',

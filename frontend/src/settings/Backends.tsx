@@ -8,6 +8,9 @@ import {
   useSetLocalCap,
   type Backend,
 } from './api'
+import { IconButton } from '../IconButton'
+import { Icon } from '../icons'
+import { Panel } from '../page'
 import { backendBody, EMPTY_BACKEND, type BackendFields } from './backendForm'
 
 /**
@@ -19,18 +22,25 @@ export function Backends() {
   const backends = useBackends()
   const [adding, setAdding] = useState(false)
   return (
-    <section aria-labelledby="backends">
-      <h2 id="backends">Backends</h2>
-      <p>
-        Local model servers, such as Ollama, that a Model step may name with{' '}
-        <code>backend: name</code>. A Model step that names none runs on Claude. A Workflow that
-        names a Backend that is not set here is invalid.
-      </p>
+    <Panel
+      id="backends"
+      icon="server"
+      title="Backends"
+      description={
+        <>
+          Local model servers, such as Ollama, that a Model step may name with{' '}
+          <code>backend: name</code>. A Model step that names none runs on Claude. A Workflow that
+          names a Backend that is not set here is invalid.
+        </>
+      }
+    >
       {backends.error && <p role="alert">Could not load the Backends: {backends.error.message}</p>}
       {backends.data && (
         <>
-          {backends.data.backends.length === 0 && <p>No Backends.</p>}
-          <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: '1rem' }}>
+          {backends.data.backends.length === 0 && !adding && (
+            <p className="panel-empty">No Backends.</p>
+          )}
+          <ul className="row-list" hidden={backends.data.backends.length === 0}>
             {backends.data.backends.map((backend) => (
               <BackendRow key={backend.name} backend={backend} />
             ))}
@@ -42,16 +52,21 @@ export function Backends() {
               onDone={() => setAdding(false)}
             />
           ) : (
-            <button onClick={() => setAdding(true)}>Add a Backend</button>
+            <button className="panel-add" onClick={() => setAdding(true)}>
+              <Icon name="plus" />
+              Add a Backend
+            </button>
           )}
-          <LocalCap cap={backends.data.local_cap} />
-          <ActivityLines
-            chosen={backends.data.activity_backend ?? null}
-            names={backends.data.backends.map((b) => b.name)}
-          />
+          <div className="row-list">
+            <LocalCap cap={backends.data.local_cap} />
+            <ActivityLines
+              chosen={backends.data.activity_backend ?? null}
+              names={backends.data.backends.map((b) => b.name)}
+            />
+          </div>
         </>
       )}
-    </section>
+    </Panel>
   )
 }
 
@@ -60,7 +75,7 @@ function BackendRow({ backend }: { backend: Backend }) {
   const remove = useRemoveBackend()
   if (editing) {
     return (
-      <li>
+      <li className="row-editing">
         <BackendForm
           original={backend.name}
           initial={{
@@ -76,15 +91,23 @@ function BackendRow({ backend }: { backend: Backend }) {
     )
   }
   return (
-    <li style={{ overflowWrap: 'anywhere' }}>
-      <strong>{backend.name}</strong>
-      <div className="muted">
-        {backend.address} · {backend.model} · context {backend.context_size}
+    <li className="backend-row">
+      <div className="backend-text">
+        <span className="setting-label">{backend.name}</span>
+        <span className="backend-meta">
+          <span className="field-data">{backend.address}</span>
+          <span className="field-data">{backend.model}</span>
+          <span>context {backend.context_size}</span>
+        </span>
       </div>
-      <button onClick={() => setEditing(true)}>Edit</button>{' '}
-      <button
-        disabled={remove.isPending}
-        onClick={() => {
+      <div className="row-actions">
+        <IconButton icon="pencil" label="Edit" onClick={() => setEditing(true)} />
+        <IconButton
+          icon="trash"
+          variant="danger"
+          label="Remove"
+          disabled={remove.isPending}
+          onClick={() => {
           if (
             window.confirm(
               `Remove the Backend ${backend.name}? Workflows that name it become invalid.`,
@@ -92,11 +115,14 @@ function BackendRow({ backend }: { backend: Backend }) {
           ) {
             remove.mutate(backend.name)
           }
-        }}
-      >
-        Remove
-      </button>
-      {remove.error && <p role="alert">Could not remove it: {remove.error.message}</p>}
+          }}
+        />
+      </div>
+      {remove.error && (
+        <p role="alert" className="row-full">
+          Could not remove it: {remove.error.message}
+        </p>
+      )}
     </li>
   )
 }
@@ -128,28 +154,31 @@ function BackendForm(props: {
   }
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: '0.5rem' }}>
-      <label>
-        Name
-        <input value={fields.name} onChange={set('name')} required />
-      </label>
-      <label>
-        Address
-        <input value={fields.address} onChange={set('address')} required />
-      </label>
-      <label>
-        Model
-        <input value={fields.model} onChange={set('model')} required />
-      </label>
-      <label>
-        Context size
-        <input value={fields.contextSize} onChange={set('contextSize')} inputMode="numeric" />
-      </label>
+    <form onSubmit={submit} className="inline-form">
+      <div className="fields fields-2">
+        <label className="field">
+          <span className="field-label">Name</span>
+          <input value={fields.name} onChange={set('name')} required />
+        </label>
+        <label className="field">
+          <span className="field-label">Address</span>
+          <input className="field-data" value={fields.address} onChange={set('address')} required />
+        </label>
+        <label className="field">
+          <span className="field-label">Model</span>
+          <input className="field-data" value={fields.model} onChange={set('model')} required />
+        </label>
+        <label className="field">
+          <span className="field-label">Context size</span>
+          <input value={fields.contextSize} onChange={set('contextSize')} inputMode="numeric" />
+        </label>
+      </div>
       {error && <p role="alert">{error}</p>}
-      <div>
-        <button type="submit" disabled={saving}>
+      <div className="form-actions">
+        <button type="submit" data-variant="primary" disabled={saving}>
+          <Icon name="check" />
           {props.submitLabel}
-        </button>{' '}
+        </button>
         <button type="button" onClick={props.onDone}>
           Cancel
         </button>
@@ -163,22 +192,25 @@ function LocalCap({ cap }: { cap: number }) {
   const set = useSetLocalCap()
   const value = set.isPending && set.variables !== undefined ? set.variables : cap
   return (
-    <p>
-      <label>
-        Local Attempts at once{' '}
+    <div className="setting-item">
+      <label className="setting-row">
+        <span className="setting-text">
+          <span className="setting-label">Local Attempts at once</span>
+        </span>
         <input
           type="number"
+          aria-label="Local Attempts at once"
           min={1}
           value={value}
-          style={{ width: '5rem' }}
+          className="number-field"
           onChange={(e) => {
             const next = Number(e.target.value)
             if (Number.isInteger(next) && next >= 1) set.mutate(next)
           }}
         />
       </label>
-      {set.error && <span role="alert"> Could not save it: {set.error.message}</span>}
-    </p>
+      {set.error && <p role="alert">Could not save it: {set.error.message}</p>}
+    </div>
   )
 }
 
@@ -190,10 +222,18 @@ function ActivityLines({ chosen, names }: { chosen: string | null; names: string
   const set = useSetActivityBackend()
   const value = set.isPending && set.variables !== undefined ? set.variables : chosen
   return (
-    <p>
-      <label>
-        Activity lines{' '}
+    <div className="setting-item">
+      <label className="setting-row">
+        <span className="setting-text">
+          <span className="setting-label">Activity lines</span>
+          <span className="setting-description">
+            A one-line summary of what a running Agent step is doing, shown on the Run page and the
+            Desk. It is made by this Backend, at most once a minute for each step, and never on
+            Claude. What the Agent says and does goes to this Backend.
+          </span>
+        </span>
         <select
+          aria-label="Activity lines"
           value={value ?? ''}
           onChange={(e) => set.mutate(e.target.value === '' ? null : e.target.value)}
         >
@@ -205,13 +245,7 @@ function ActivityLines({ chosen, names }: { chosen: string | null; names: string
           ))}
         </select>
       </label>
-      <span className="muted">
-        {' '}
-        A one-line summary of what a running Agent step is doing, shown on the Run page and the
-        Desk. It is made by this Backend, at most once a minute for each step, and never on
-        Claude. What the Agent says and does goes to this Backend.
-      </span>
-      {set.error && <span role="alert"> Could not save it: {set.error.message}</span>}
-    </p>
+      {set.error && <p role="alert">Could not save it: {set.error.message}</p>}
+    </div>
   )
 }
