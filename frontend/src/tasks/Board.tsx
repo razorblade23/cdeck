@@ -18,6 +18,7 @@ import {
   type ColumnName,
 } from './api'
 import { CardRunLine } from '../workflows/CardRunLine'
+import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
 import { WorkflowMenu } from '../workflows/WorkflowMenu'
 import { offersWorkflow } from '../workflows/workflowButton'
 import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
@@ -439,6 +440,7 @@ function SortableCard({
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <div {...noDrag} className="card-part card-runs">
         <CardRunLine taskId={task.id} projectId={task.project_id} />
+        <CardTriggerNotes taskId={task.id} projectId={task.project_id} />
       </div>
       {/* One row of icons, each naming itself in a tooltip; what one opens goes under the row. */}
       <div {...noDrag} className="card-part card-actions">

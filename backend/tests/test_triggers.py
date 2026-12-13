@@ -5,6 +5,7 @@ from threading import Thread
 
 import pytest
 from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, moved
 from run_helpers import approved_text, dispatched, finished, get_run
@@ -15,7 +16,8 @@ from test_sync_timer import wait_until
 from test_tasks import board
 from workflow_helpers import listed, write_workflow
 
-from cdeck.board.models import Task
+from cdeck.board.models import Project, Task
+from cdeck.workflows.models import OwnLabel, TriggerFiring
 
 GATE = """\
 version: 1
@@ -557,6 +559,117 @@ def test_a_gain_on_a_task_in_done_is_dropped_with_a_note(
     assert runs_of(client, project) == []
     [note] = notes_of(client, task["id"])
     assert note["reason"] == "task_done"
+
+
+@pytest.mark.parametrize("closed_first", [True, False])
+def test_a_gain_on_a_closed_issue_is_dropped_with_a_note(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, closed_first: bool
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    github.close_issue(REPO, 1)
+    if closed_first:
+        sync(client, project["id"])  # sees it closed, without the label
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+    [note] = notes_of(client, task_of(client, project, 1)["id"])
+    assert note["reason"] == "task_done"
+    assert note["label"] == "needs-triage"
+    sync(client, project["id"])  # the label stays on: no gain any more
+    assert len(notes_of(client, task_of(client, project, 1)["id"])) == 1
+
+
+def test_a_gain_on_an_issue_whose_close_is_held_back_begins_no_run(
+    client: TestClient,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    github.close_issue(REPO, 1, "not_planned")
+    label(github, 1, "needs-triage")
+    session_host.listing_failure = "tmux failed"  # the Task's removal waits, its close unrecorded
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+    task = task_of(client, project, 1)  # kept, outside Done
+    assert notes_of(client, task["id"]) == []
+
+
+def test_a_closed_issue_carrying_cdecks_label_keeps_its_record_and_leaves_no_note(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    write_a_label_no_sync_sees(client, github, project, workflows)
+    github.close_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    task = task_of(client, project, 1)
+    assert task["issue_labels"] == ["needs-triage"]
+    assert notes_of(client, task["id"]) == []
+    assert begun(client, project) == ["label"]
+    with Session(client.app.state.engine) as db:
+        assert [r.label for r in db.exec(select(OwnLabel))] == ["needs-triage"]
+        assert list(db.exec(select(TriggerFiring))) == []
+
+
+def test_the_first_sync_leaves_no_note_for_a_closed_issue_already_carrying_the_label(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    github.open_issue(REPO, 1, "issue 1")
+    github.snapshot_failure = "GitHub is down"  # the Sync on creating the Project fails
+    project = make_project(client, tmp_path, "mine", github_repo=REPO)
+    github.snapshot_failure = None
+    with Session(client.app.state.engine) as db:
+        stored = db.get(Project, project["id"])
+        assert stored is not None and stored.last_synced_at is None
+    triggered(workflows, "triage")
+    local = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "mine"}).json()
+    assert link(client, local["id"], 1).status_code == 200
+    with Session(client.app.state.engine) as db:  # a Task stored without the label
+        task = db.get(Task, local["id"])
+        assert task is not None
+        task.issue_labels = []
+        db.add(task)
+        db.commit()
+    label(github, 1, "needs-triage")
+    github.close_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+    assert notes_of(client, local["id"]) == []
+
+
+def test_a_projects_notes_are_listed_together_and_no_other_projects(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1, 2)
+    (tmp_path / "other").mkdir()
+    other = make_project(client, tmp_path / "other", "other")
+    triggered(workflows, "triage")
+    for number in (1, 2):
+        moved(client, task_of(client, project, number)["id"], "done")
+    label(github, 1, "needs-triage")
+    label(github, 2, "needs-triage")
+    sync(client, project["id"])
+    first, second = (task_of(client, project, n)["id"] for n in (1, 2))
+
+    listed_notes = client.get(f"/api/projects/{project['id']}/trigger-notes").json()
+
+    assert [n["task_id"] for n in listed_notes] == [first, second]
+    assert client.get(f"/api/projects/{other['id']}/trigger-notes").json() == []
+    assert client.get("/api/projects/9999/trigger-notes").status_code == 404
+    assert client.delete(f"/api/trigger-notes/{listed_notes[0]['id']}").status_code == 204
+    after = client.get(f"/api/projects/{project['id']}/trigger-notes").json()
+    assert [n["task_id"] for n in after] == [second]
 
 
 def test_a_gain_whose_workflow_cannot_be_dispatched_is_dropped_with_its_reason(

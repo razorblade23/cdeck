@@ -8,6 +8,8 @@ from sqlmodel import col, select
 
 from cdeck.board import task_lookup
 from cdeck.board.errors import NotFound
+from cdeck.board.models import Task
+from cdeck.board.projects import get_project
 from cdeck.routers.deps import ChangedDep, SessionDep
 from cdeck.workflows.models import TriggerNote
 
@@ -28,6 +30,19 @@ class TriggerNoteRead(BaseModel):
 def list_trigger_notes(task_id: int, session: SessionDep):
     task_lookup.get_task(session, task_id)
     query = select(TriggerNote).where(TriggerNote.task_id == task_id).order_by(col(TriggerNote.id))
+    return list(session.exec(query))
+
+
+@router.get("/projects/{project_id}/trigger-notes", response_model=list[TriggerNoteRead])
+def list_project_trigger_notes(project_id: int, session: SessionDep):
+    """The notes on every Task of the Project, so the Board reads them at once."""
+    get_project(session, project_id)
+    query = (
+        select(TriggerNote)
+        .join(Task, col(Task.id) == col(TriggerNote.task_id))
+        .where(Task.project_id == project_id)
+        .order_by(col(TriggerNote.id))
+    )
     return list(session.exec(query))
 
 

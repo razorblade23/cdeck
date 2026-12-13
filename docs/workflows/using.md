@@ -404,10 +404,10 @@ trigger:
 
 - The label is noticed by Sync, so a Run begins at the next one, however long after. A label added and removed between two Syncs is never seen.
 - Only gaining the label fires. One already there when the Project was last synced, or found by the Project's first Sync, does nothing. To run again, remove it, let a Sync see that, and add it back. The same goes for a label that cdeck wrote: removed and added back before any Sync, it does not fire. If cdeck never noted that its write succeeded (an earlier cdeck wrote the label, or cdeck stopped just after writing), your first adding may not fire either.
-- Only an open Issue of a Linked Task is looked at. Linking a Task to an Issue that already has the label fires nothing, and a Dismissed Issue never fires.
+- Only an open Issue of a Linked Task begins a Run. Linking a Task to an Issue that already has the label fires nothing, and a Dismissed Issue never fires.
 - The Run holds the title and body as that Sync read them, and the Comments as they are when the Run begins.
 - Several gains at once each get a Run, which [queue](#queued-runs) in Issue-number order.
-- A gain on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, is dropped, not queued. **Nothing on screen says so.** Add the label again to try again.
+- A gain on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, is dropped, not queued. So is a gain on a closed Issue. The Task's Card then shows a quiet note under its Run line, naming the label and why no Run began; press its **×** to dismiss it. Add the label again to try again.
 
 The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**. Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works. An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for labels already stored.
 

@@ -132,7 +132,7 @@ class Detector:
     def forget_removed(self, issues: Iterable[Issue]) -> None:
         """Drop the records of labels an Issue read no longer has, where cdeck's write of the label
         had succeeded before the read began, so that your next adding of it is a gain. `issues`
-        are every one the Sync read, open or closed; a closed one fires nothing.
+        are every one the Sync read, open or closed.
         """
         labels = {issue.number: {fold(x) for x in issue.labels} for issue in issues}
         gone = [
@@ -155,13 +155,18 @@ class Detector:
         body: str,
         labels: Sequence[str],
         stored: Sequence[str] | None,
+        *,
+        closed: bool = False,
     ) -> None:
-        """Compare an open Issue's labels with those stored on its Task: `stored` is None for a
-        Task with none stored, which has nothing to compare with, and empty for a new Task.
+        """Compare an Issue's labels with those stored on its Task: `stored` is None for a Task
+        with none stored, which has nothing to compare with, and empty for a new Task.
+
+        A gain on a `closed` Issue is a firing like any other, which `Runs.begin_triggered` then
+        drops with a note; but only an open Issue drops the records of cdeck's own labels.
         """
         own = self._own.get(number, set())
         folded = {fold(x) for x in labels}
-        if own & folded:  # taken into the baseline now, and the record dropped
+        if own & folded and not closed:  # taken into the baseline now, and the record dropped
             self._db.execute(
                 delete(OwnLabel).where(
                     col(OwnLabel.project_id) == self._project_id,
