@@ -13,6 +13,7 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from run_helpers import GOOD_OUTPUT, approved_text, dispatched, finished, get_run
+from sqlmodel import Session, col, select
 from test_agent_step_runs import linked_task
 from test_file_changing_steps import BUILD, BUILD_THEN_BUILD, LOOK, wait_until_called
 from test_projects import make_project
@@ -20,6 +21,8 @@ from test_sync import REPO
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 from worktree_helpers import switched_on, updated
+
+from cdeck.workflows.models import Attempt
 
 
 @pytest.fixture
@@ -404,3 +407,230 @@ def test_a_file_changing_step_not_yet_reached_does_not_count(
     assert run["reached_file_changing_step"] is False
     gate.touch()
     assert finished(client, run["id"])["reached_file_changing_step"] is True
+
+
+# --- ignored paths are left out when no ignore rules changed (ADR-0013) ---------------------
+
+
+def worktree_after_a_first_run(
+    client: TestClient, workflows: Path, parallel: dict, claude: Path, tmp_path: Path
+) -> tuple[dict, Path]:
+    """A Task whose Worktree exists, its first step run, ready for a second."""
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    assert run_with_change(client, "build", task, claude, tmp_path)["state"] == "completed"
+    return task, Path(client.get(f"/api/tasks/{task['id']}").json()["worktree_path"])
+
+
+def second_run(
+    client: TestClient,
+    task: dict,
+    claude: Path,
+    tmp_path: Path,
+    change: Callable[[], object] = lambda: None,
+    **scenario,
+) -> dict:
+    (tmp_path / "gate").unlink(missing_ok=True)
+    return run_with_change(client, "build", task, claude, tmp_path, change, **scenario)
+
+
+def test_configuration_a_step_installs_into_an_ignored_folder_is_not_a_change(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text(".venv/\nnode_modules/\n")
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        write_files={
+            "backend/.venv/.gitignore": "*\n",
+            "backend/.venv/lib/python3.12/site-packages/fastapi/.agents/skills/x/SKILL.md": "x",
+            "backend/.venv/lib/python3.12/site-packages/sqlmodel/.claude/y.md": "y",
+            "node_modules/pkg/.mcp.json": "{}",
+        },
+    )
+
+    assert run["state"] == "completed"
+
+
+def test_a_step_that_ignores_a_folder_and_plants_configuration_in_it_still_fails(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, _ = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        write_files={".gitignore": "foo/\n", "foo/.claude/settings.json": "{}"},
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "foo/.claude/settings.json" in step["failure_message"]
+
+
+def test_configuration_in_a_folder_that_is_not_ignored_still_fails_where_others_are(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text(".venv/\n")
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        write_files={".venv/lib/.claude/x": "x", "pkg/.claude/x": "x"},
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "pkg/.claude/x" in step["failure_message"]
+    assert ".venv" not in step["failure_message"]
+
+
+def test_a_tracked_configuration_file_is_checked_where_a_pattern_matches_it(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text("settings.json\n")
+    (top / "pkg/.claude").mkdir(parents=True)
+    (top / "pkg/.claude/settings.json").write_text("one")
+    git.tracked = {"pkg/.claude/settings.json"}
+
+    run = second_run(
+        client, task, claude, tmp_path, write_files={"pkg/.claude/settings.json": "two"}
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "pkg/.claude/settings.json" in step["failure_message"]
+
+
+def test_an_attempt_that_kept_no_ignore_rules_is_checked_as_it_was(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text(".venv/\n")
+
+    def forget_the_rules() -> None:
+        with Session(client.app.state.engine) as db:
+            for attempt in db.exec(select(Attempt).where(col(Attempt.state) == "running")):
+                attempt.ignore_rules_before = None
+                db.add(attempt)
+            db.commit()
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        forget_the_rules,
+        write_files={".venv/lib/.agents/x": "x"},
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert ".venv/lib/.agents/x" in step["failure_message"]
+
+
+def test_ignore_rules_that_cannot_be_read_after_the_step_fail_it_as_unchecked(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text(".venv/\n")
+
+    def break_git() -> None:
+        git.ignore_failure = "fatal: no rules for you"
+
+    run = second_run(
+        client, task, claude, tmp_path, break_git, write_files={".venv/.mcp.json": "{}"}
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "checks_unavailable"
+    assert "no rules for you" in step["failure_message"]
+
+
+def test_ignore_rules_that_cannot_be_read_as_the_step_begins_fail_it_before_it_runs(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    write_workflow(workflows, "build", BUILD, projects=parallel["name"])
+    task = make_task(client, parallel["id"])
+    git.ignore_failure = "fatal: no rules for you"
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)]
+    )
+
+    run = finished(client, dispatched(client, task["id"], "build")["id"])
+
+    assert failed_step(run)["failure_reason"] == "checks_unavailable"
+
+
+def test_a_step_that_untracks_configuration_in_an_ignored_folder_and_rewrites_it_still_fails(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text("vendor/\n")
+    (top / "vendor/sub/.claude").mkdir(parents=True)
+    (top / "vendor/sub/.claude/settings.json").write_text("one")
+    git.tracked = {"vendor/sub/.claude/settings.json"}
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        git.tracked.clear,  # as `git rm --cached` does
+        write_files={"vendor/sub/.claude/settings.json": "two"},
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "vendor/sub/.claude/settings.json" in step["failure_message"]
+
+
+def test_a_step_that_adds_a_gitignore_that_ignores_itself_and_plants_configuration_fails(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, _ = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        write_files={"d/.gitignore": ".claude\n", "d/.claude/settings.json": "{}"},
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "d/.claude/settings.json" in step["failure_message"]
+
+
+def test_configuration_in_a_folder_the_repository_ignores_by_name_is_still_checked(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text(".claude/\n.venv/\n")
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        write_files={
+            "packages/app/.claude/settings.json": "{}",
+            ".venv/lib/.agents/x": "x",
+        },
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "packages/app/.claude/settings.json" in step["failure_message"]
+    assert ".venv" not in step["failure_message"]

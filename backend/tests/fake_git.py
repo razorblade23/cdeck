@@ -61,6 +61,11 @@ class FakeGit:
         self.remove_crashes: dict[Path, Exception] = {}
         # Called once, as `remove_worktree` is about to remove a Worktree.
         self.during_remove: Callable[[], object] | None = None
+        # Set to make every read of the ignore rules fail with this message.
+        self.ignore_failure: str | None = None
+        # The paths, from a Worktree's top, that count as tracked, so that no ignore rule ignores
+        # them.
+        self.tracked: set[str] = set()
         # Set to make every Worktree's state unable to be checked, for this reason.
         self.unchecked_failure: str | None = None
         # Called once, as a Worktree is about to be checked for unfinished work.
@@ -127,7 +132,54 @@ class FakeGit:
         self._parents[self.branches[found]] = old
 
     def tracked_files(self, directory: str) -> list[str]:
-        return GitCli().tracked_files(directory)  # real directories, so the real git answers
+        try:
+            real = GitCli().tracked_files(directory)  # real directories, so the real git answers
+        except GitError:
+            real = []  # a Worktree this fake made is no repository
+        return sorted({*real, *(p for p in self.tracked if (Path(directory) / p).exists())})
+
+    def ignore_rules(self, directory: str) -> dict[str, str]:
+        """A hash of each `.gitignore` below the directory, but for those inside an ignored
+        folder, as git itself leaves them out.
+        """
+        if self.ignore_failure is not None:
+            raise GitError(self.ignore_failure)
+        skipped = {p.rstrip("/") for p in self.ignored_paths(directory) if p.endswith("/")}
+        found = {}
+        for folder, names, files in os.walk(directory):
+            relative = Path(folder).relative_to(directory)
+            names[:] = [
+                n for n in names if n != ".git" and (relative / n).as_posix() not in skipped
+            ]
+            if ".gitignore" in files:
+                found[(relative / ".gitignore").as_posix()] = Path(folder, ".gitignore").read_text()
+        return found
+
+    def ignored_paths(self, directory: str) -> list[str]:
+        """What the `.gitignore` at the top of the directory ignores, one name per line, as a name
+        that is a folder where it ends in `/`. A name matches at any depth, and what is ignored is
+        listed as the folders it matches. Files `self.tracked` names are never ignored.
+        """
+        if self.ignore_failure is not None:
+            raise GitError(self.ignore_failure)
+        top = Path(directory)
+        rules = top / ".gitignore"
+        if not rules.is_file():
+            return []
+        names = [n.strip() for n in rules.read_text().splitlines() if n.strip()]
+        found = []
+        for folder, subfolders, files in os.walk(top):
+            subfolders[:] = [n for n in subfolders if n != ".git"]
+            relative = Path(folder).relative_to(top)
+            for name in list(subfolders):
+                if name + "/" in names or name in names:
+                    found.append((relative / name).as_posix() + "/")
+                    subfolders.remove(name)
+            for name in files:
+                path = (relative / name).as_posix()
+                if name in names and path not in self.tracked:
+                    found.append(path)
+        return found
 
     def recent_commits(self, directory: str, count: int) -> list[str]:
         return GitCli().recent_commits(directory, count)

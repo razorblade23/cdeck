@@ -6,6 +6,7 @@ step's directory. A snapshot is taken as the step starts and another when it has
 import hashlib
 import os
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
@@ -42,22 +43,67 @@ def ref_changes(
     ]
 
 
-def nested_configuration(top: Path) -> dict[str, str]:
+def nested_configuration(
+    top: Path, ignored: Collection[str] | None = None, tracked: Collection[str] = ()
+) -> dict[str, str]:
     """A hash of each Agent configuration file below the top of the directory, by its path from
     there: `.mcp.json` and everything in a `.claude`, `.codex` or `.agents` folder, but none at the
     top itself (the sandbox keeps a step from writing there) and none inside `.git`.
+
+    Given `ignored`, as git lists it (a folder's path ends in `/`), it does not walk into an
+    ignored folder, unless the folder is named for configuration or holds a path in `tracked`.
     """
+    skipped = _skipped_folders(ignored or (), tracked)
     found: dict[str, str] = {}
     for folder, names, files in os.walk(top):
-        names[:] = [name for name in names if name != ".git"]
         relative = Path(folder).relative_to(top)
+        names[:] = [
+            name for name in names if name != ".git" and not _is_skipped(relative / name, skipped)
+        ]
         if not relative.parts or relative.parts[0] in CONFIGURATION_DIRECTORIES:
             continue  # the top, and the top's own configuration folders
-        in_configuration_folder = any(part in CONFIGURATION_DIRECTORIES for part in relative.parts)
         for name in files:
-            if in_configuration_folder or name in CONFIGURATION_FILES:
-                found[(relative / name).as_posix()] = _hash(Path(folder) / name)
+            path = (relative / name).as_posix()
+            if is_configuration(path):
+                found[path] = _hash(Path(folder) / name)
     return found
+
+
+def is_configuration(path: str) -> bool:
+    """Whether the path, from the top of a directory, is nested Agent configuration."""
+    parts = Path(path).parts
+    if len(parts) < 2 or parts[0] in CONFIGURATION_DIRECTORIES:
+        return False
+    return parts[-1] in CONFIGURATION_FILES or any(
+        part in CONFIGURATION_DIRECTORIES for part in parts[:-1]
+    )
+
+
+def without_ignored(
+    configuration: dict[str, str], ignored: Collection[str], tracked: Collection[str] = ()
+) -> dict[str, str]:
+    """The hashes left once what is in an ignored folder (as `nested_configuration` takes it) is
+    left out.
+    """
+    skipped = _skipped_folders(ignored, tracked)
+    return {
+        path: hash_
+        for path, hash_ in configuration.items()
+        if not any(_is_skipped(parent, skipped) for parent in Path(path).parents)
+    }
+
+
+def _skipped_folders(ignored: Collection[str], tracked: Collection[str]) -> set[str]:
+    """The ignored folders (as git lists them, without the `/`) that may be left out: not one
+    that holds a tracked path, which stays checked though git ignores it now.
+    """
+    holding = {parent.as_posix() for path in tracked for parent in Path(path).parents}
+    return {path.rstrip("/") for path in ignored if path.endswith("/")} - holding
+
+
+def _is_skipped(folder: Path, skipped: set[str]) -> bool:
+    """Being ignored never exempts a folder named for configuration, only one that holds it."""
+    return folder.name not in CONFIGURATION_DIRECTORIES and folder.as_posix() in skipped
 
 
 def configuration_changes(before: dict[str, str], after: dict[str, str]) -> list[str]:

@@ -1,6 +1,7 @@
 """The git adapter: the only code that runs `git`."""
 
 import contextlib
+import hashlib
 import logging
 import os
 import re
@@ -109,6 +110,22 @@ class Git(Protocol):
     def tracked_files(self, directory: str) -> list[str]:
         """The paths git tracks in the directory's checkout, as `git ls-files` lists them. Raises
         GitError, saying why, if they can't be listed.
+        """
+        ...
+
+    def ignore_rules(self, directory: str) -> dict[str, str]:
+        """A hash of each file that holds ignore rules for the directory's checkout, by its path:
+        every `.gitignore` that is tracked or lies in a folder the rules of its ancestors do not
+        ignore (whether git ignores the file itself or not), and `info/exclude` for the
+        repository's own. One that is not there is left out, one that can't be read is `unreadable`.
+        Raises GitError, saying why, if the folders can't be listed.
+        """
+        ...
+
+    def ignored_paths(self, directory: str) -> list[str]:
+        """What git ignores below the directory, as `git ls-files --others --ignored --directory`
+        lists it: a path to a folder ends in `/` and stands for all that is in it. A path git
+        tracks is never in it. Raises GitError, saying why, if it can't be listed.
         """
         ...
 
@@ -335,6 +352,33 @@ class GitCli:
 
     def tracked_files(self, directory: str) -> list[str]:
         listed = _query(directory, "ls-files", "-z")
+        return [path for path in listed.split("\0") if path]
+
+    def ignore_rules(self, directory: str) -> dict[str, str]:
+        top = _places(directory).top
+        ignored = _ignored_by_ancestors(top, self.ignored_paths(top))
+        tracked = _query(top, "ls-files", "-z", "--", ".gitignore", ":(glob)**/.gitignore")
+        names = {path for path in tracked.split("\0") if path}
+        for folder, subfolders, _ in os.walk(top):
+            relative = os.path.relpath(folder, top)
+            prefix = "" if relative == "." else relative.replace(os.sep, "/") + "/"
+            subfolders[:] = [
+                name
+                for name in subfolders
+                if name != ".git" and (prefix + name) not in ignored  # ignored by its ancestors
+            ]
+            if os.path.lexists(os.path.join(folder, ".gitignore")):
+                names.add(prefix + ".gitignore")
+        exclude = _query(top, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+        files = {name: os.path.join(top, name) for name in sorted(names)}
+        files["info/exclude"] = exclude.strip()
+        return {name: _hash_of(path) for name, path in files.items() if os.path.lexists(path)}
+
+    def ignored_paths(self, directory: str) -> list[str]:
+        listed = _query(
+            directory,
+            *("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"),
+        )
         return [path for path in listed.split("\0") if path]
 
     def recent_commits(self, directory: str, count: int) -> list[str]:
@@ -593,6 +637,35 @@ class _Registration:
     head: str | None = None  # the commit at its HEAD, None if there is none to be had
     branch: str | None = None  # the one it has checked out, None if it has none
     locked: str | None = None  # why it is locked, empty if no reason is given; None if it isn't
+
+
+def _ignored_by_ancestors(top: str, listed: list[str]) -> set[str]:
+    """Of the folders `ignored_paths` lists, those that the rules of the folders above them
+    ignore. It also lists a folder whose every file is ignored, by the folder's own `.gitignore`
+    perhaps, and such a folder has to be looked in.
+    """
+    folders = [path.rstrip("/") for path in listed if path.endswith("/")]
+    ignored: set[str] = set()
+    for start in range(0, len(folders), 100):
+        try:
+            found = _query(top, "check-ignore", "--", *folders[start : start + 100])
+        except _Refused as error:
+            if str(error) != "git exited with status 1.":
+                raise
+            continue  # none of these is ignored
+        ignored.update(found.splitlines())
+    return ignored
+
+
+def _hash_of(path: str) -> str:
+    """A hash of the file's content, or `unreadable` where it can't be read (a link that leads
+    nowhere or to a folder, a file with no permissions), so that such a file is no error.
+    """
+    try:
+        with open(path, "rb") as file:
+            return hashlib.sha256(file.read()).hexdigest()
+    except OSError:
+        return "unreadable"
 
 
 def _places(directory: str) -> _Places:

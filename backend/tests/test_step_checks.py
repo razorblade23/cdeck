@@ -90,3 +90,63 @@ def test_nothing_changed_reports_nothing(tmp_path: Path) -> None:
     snapshot = checks.nested_configuration(tmp_path)
 
     assert checks.configuration_changes(snapshot, checks.nested_configuration(tmp_path)) == []
+
+
+def test_ignored_folders_are_not_walked_and_what_is_in_them_is_left_out(tmp_path: Path) -> None:
+    write(tmp_path, ".venv/lib/.agents/x")
+    write(tmp_path, "other/.mcp.json")
+    write(tmp_path, "pkg/.claude/kept.json")
+
+    found = checks.nested_configuration(tmp_path, [".venv/"])
+
+    assert sorted(found) == ["other/.mcp.json", "pkg/.claude/kept.json"]
+
+
+def test_being_ignored_never_exempts_a_folder_named_for_configuration(tmp_path: Path) -> None:
+    write(tmp_path, "packages/app/.claude/settings.json")
+    write(tmp_path, "packages/app/.codex/config.toml")
+    write(tmp_path, ".venv/lib/.agents/x")
+
+    ignored = ["packages/app/.claude/", "packages/app/.codex/", ".venv/", "packages/app/.mcp.json"]
+    write(tmp_path, "packages/app/.mcp.json")
+
+    assert sorted(checks.nested_configuration(tmp_path, ignored)) == [
+        "packages/app/.claude/settings.json",
+        "packages/app/.codex/config.toml",
+        "packages/app/.mcp.json",
+    ]
+
+
+def test_an_ignored_folder_that_holds_tracked_configuration_is_still_walked(tmp_path: Path) -> None:
+    write(tmp_path, "vendor/sub/.claude/settings.json")
+    write(tmp_path, "vendor/other/.agents/x")
+    write(tmp_path, "build/.agents/x")
+
+    found = checks.nested_configuration(
+        tmp_path, ["vendor/", "build/"], ["vendor/sub/.claude/settings.json"]
+    )
+
+    assert sorted(found) == ["vendor/other/.agents/x", "vendor/sub/.claude/settings.json"]
+
+
+def test_a_start_snapshot_is_left_with_what_is_ignored_the_same_way(tmp_path: Path) -> None:
+    before = {
+        ".venv/lib/.agents/x": "h",
+        "pkg/.claude/y": "h",
+        "vendor/sub/.claude/s": "h",
+        "a/.mcp.json": "h",
+    }
+
+    left = checks.without_ignored(
+        before, [".venv/", "pkg/.claude/", "vendor/"], ["vendor/sub/.claude/s"]
+    )
+
+    assert sorted(left) == ["a/.mcp.json", "pkg/.claude/y", "vendor/sub/.claude/s"]
+
+
+def test_what_is_nested_configuration() -> None:
+    assert checks.is_configuration("a/.mcp.json")
+    assert checks.is_configuration("a/.claude/x/y")
+    assert not checks.is_configuration(".mcp.json")
+    assert not checks.is_configuration(".claude/x")
+    assert not checks.is_configuration("a/b.json")
