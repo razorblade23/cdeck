@@ -91,14 +91,19 @@ class DeskRead(BaseModel):
     to_review: list[ToReviewRun]
 
 
-def needs_you(run: Run) -> bool:
+def needs_you(run: Run, task: Task) -> bool:
     """Whether a Run is At a Gate, Asking, Failed, or Cancelled by something other than you
-    (a Child Run cancelled for its blocker's sake is no news beside the blocker). The
-    one place that decides; the frontend only shows the list.
+    (a Child Run cancelled for its blocker's sake is no news beside the blocker). A Failed or
+    Cancelled one does not while its own Task is in Done. The one place that decides; the
+    frontend only shows the list.
     """
+    if run.state in ("at_gate", "asking"):
+        return True
+    if task.column == "done":
+        return False
     if run.state == "cancelled":
         return run.cancelled_by not in (cancelling.USER, cancelling.BLOCKER_CANCELLED)
-    return run.state in ("at_gate", "asking", "failed")
+    return run.state == "failed"
 
 
 def _latest_runs(db: Db) -> list[tuple[Run, Task, Project]]:
@@ -147,7 +152,7 @@ def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[N
     """The latest Runs that need you."""
     items = []
     for run, task, project in latest:
-        if not needs_you(run):
+        if not needs_you(run, task):
             continue
         steps = _steps(db, run)
         parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None

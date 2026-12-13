@@ -320,7 +320,7 @@ The single place, shared across Projects, that lists the Runs and Sessions that 
 _Avoid_: Inbox, queue (a Project's Queued Runs), dashboard, home
 
 **Needs you**:
-Said of a Desk item that waits on you: a Session that is Waiting on you, or a Task whose latest Run is At a Gate, Asking, Failed, or Cancelled by something other than you or than the cancelling of the Run it was blocked by. A Failed or Cancelled one stays until its Task has a newer Run.
+Said of a Desk item that waits on you: a Session that is Waiting on you, or a Task whose latest Run is At a Gate, Asking, Failed, or Cancelled by something other than you or than the cancelling of the Run it was blocked by. A Failed or Cancelled one stays until its Task has a newer Run, and is not listed while its Task is in Done.
 _Avoid_: Waiting on you (which is about a Session alone), attention, blocked
 
 **In progress**:

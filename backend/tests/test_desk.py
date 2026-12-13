@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
@@ -69,20 +70,79 @@ def test_a_cancelled_run_needs_you_only_if_something_other_than_you_cancelled_it
 ) -> None:
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "gated", GATE)
-    mine, theirs = (
-        make_task(client, project["id"], "I cancel"),
-        make_task(client, project["id"], "Done"),
-    )
+    mine = make_task(client, project["id"], "I cancel")
     mine_run = dispatched(client, mine["id"], "gated")
-    theirs_run = dispatched(client, theirs["id"], "gated")
+    theirs = make_task(client, project["id"], "Not mine")
+    theirs_run = add_run(client, theirs, "cancelled", ("build", "agent"), cancelled_by="other")
     assert len(needing(client)) == 2
 
     client.post(f"/api/runs/{mine_run['id']}/cancel")
-    assert [r["run_id"] for r in needing(client)] == [theirs_run["id"]]
 
-    moved(client, theirs["id"], "done")  # which Cancels its Run, not at your bidding
-    found = needing(client)
-    assert [(r["run_id"], r["state"]) for r in found] == [(theirs_run["id"], "cancelled")]
+    assert [(r["run_id"], r["state"]) for r in needing(client)] == [(theirs_run, "cancelled")]
+
+
+def test_a_failed_or_cancelled_run_of_a_task_in_done_does_not_need_you(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    failed_task, other_task, kept_task = (
+        make_task(client, project["id"], t) for t in ("failed", "other", "kept")
+    )
+    add_run(client, failed_task, "failed", ("build", "agent"))
+    add_run(client, other_task, "cancelled", ("build", "agent"), cancelled_by="other")
+    kept = add_run(client, kept_task, "failed", ("build", "agent"))
+
+    moved(client, failed_task["id"], "done")
+    moved(client, other_task["id"], "done")
+
+    assert [r["run_id"] for r in needing(client)] == [kept]
+
+
+@pytest.mark.parametrize("column", ["now", "next", "later"])
+def test_a_failed_run_needs_you_again_once_its_task_leaves_done(
+    client: TestClient, tmp_path: Path, column: str
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    run = add_run(client, task, "failed", ("build", "agent"))
+    moved(client, task["id"], "done")
+    assert needing(client) == []
+
+    moved(client, task["id"], column)
+
+    assert [r["run_id"] for r in needing(client)] == [run]
+
+
+def test_a_run_cancelled_by_moving_its_task_to_done_does_not_need_you(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "gated", GATE)
+    task = make_task(client, project["id"], "Done")
+    dispatched(client, task["id"], "gated")
+    assert len(needing(client)) == 1
+
+    moved(client, task["id"], "done")  # which Cancels its Run, not at your bidding
+
+    assert needing(client) == []
+
+
+def test_done_counts_for_a_child_run_by_its_own_task(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, "mine")
+    parent_task, one, two = (make_task(client, project["id"], t) for t in ("big", "one", "two"))
+    parent = add_run(client, parent_task, "failed", ("join", "agent"))
+    finished_child = add_run(client, one, "failed", ("build", "agent"), parent_run_id=parent)
+    open_child = add_run(client, two, "failed", ("build", "agent"), parent_run_id=parent)
+
+    moved(client, one["id"], "done")
+
+    found = {r["run_id"]: r for r in needing(client)}
+    assert set(found) == {parent, open_child}
+    assert [c["run_id"] for c in found[parent]["children"]] == [finished_child, open_child]
+
+    moved(client, parent_task["id"], "done")
+
+    assert [r["run_id"] for r in needing(client)] == [open_child]
 
 
 def test_a_failed_run_stops_needing_you_once_the_task_has_a_newer_run(
