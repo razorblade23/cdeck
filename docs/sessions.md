@@ -37,7 +37,7 @@ The Session is Claude's pane, in whichever tmux session of the same server it is
 - Ending one Session never ends another Task's. If `task-<task id>` holds another Task's Claude, only the ending one's pane closes, and the tmux session stays.
 - cdeck knows the tmux sessions it made from yours, not by their names. A tmux session of yours that happens to be named `task-<task id>` is never closed or renamed, and while one is there, that Task's Start and Resume fail with `duplicate session`.
 
-If Claude's pane is closed in a way tmux doesn't tell cdeck of, such as by `tmux kill-pane` from a shell outside its tmux session, your other panes can be left in `task-<task id>`. The next Start or Resume of the Task renames that tmux session to `task-<task id>-left` (then `task-<task id>-left-2`, and so on) and carries on; what runs there keeps running. One in which nothing runs any more is removed instead.
+If Claude's pane is closed in a way tmux doesn't tell cdeck of, such as by `tmux kill-pane` from a shell outside its tmux session, or by `tmux kill-window` on its window while a tmux session of yours is newer than `task-<task id>`, your other panes can be left in `task-<task id>`. The next Start or Resume of the Task renames that tmux session to `task-<task id>-left` (then `task-<task id>-left-2`, and so on) and carries on; what runs there keeps running. One in which nothing runs any more is removed instead.
 
 A Session that was already running when cdeck was upgraded is followed too, but keeps the tmux hooks it was launched with, which don't know of other Tasks' panes: don't move another Task's Claude into its `task-<task id>`.
 

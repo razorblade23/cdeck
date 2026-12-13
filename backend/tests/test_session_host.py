@@ -1764,6 +1764,7 @@ def test_a_session_closed_from_a_newer_sessions_hook_leaves_no_error_for_the_nex
     launch_staying_session(tmux, tmp_path)
     claude = claude_pane(tmux)
     panes = tmux.run("list-panes", "-s", "-t", "=task-1:", "-F", "#{pane_id}").stdout.split()
+    # As typed in a pane of the user's in the Session, if there is one.
     for pane in panes:
         if pane != claude:
             monkeypatch.setenv("TMUX_PANE", pane)

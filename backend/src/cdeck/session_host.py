@@ -334,7 +334,8 @@ os.execv(sys.argv[1], sys.argv[1:])
 """
 
 
-def _session_name(task_id: int) -> str:
+def _session_name(task_id: int | str) -> str:
+    """The name of the tmux session made for the Task, whose id may be given as a tmux format."""
     return f"task-{task_id}"
 
 
@@ -824,7 +825,7 @@ class TmuxSessionHost:
                 *(";", "set-option", *target, "destroy-unattached", "off"),
                 *(word for command in _session_option_commands(name) for word in (";", *command)),
                 *(";", "set-hook", *target, "after-kill-pane", close),
-                # Run as if for the newest session, it closes whichever of cdeck's is left.
+                # tmux runs this one as if for the newest session, so it closes any of cdeck's.
                 *(";", "set-hook", *target, "window-unlinked", _close_leftovers_command()),
                 cwd=working_dir,
             )
@@ -1290,7 +1291,7 @@ def _close_leftover_command(task_id: int, only_if_gone: bool = False) -> str:
 
 def _close_command(task: str, only_if_gone: bool) -> str:
     """`_close_leftover_command` for the Task given as text, which may be a tmux format."""
-    name = f"task-{task}"
+    name = _session_name(task)
     condition = _leftover(name, task)
     if only_if_gone:
         condition = f"#{{?{_anywhere(_agent_mark(task))},,{condition}}}"
@@ -1305,14 +1306,15 @@ def _close_leftovers_command() -> str:
     the window left, so the hook can't know which Task's session that was. This command makes
     `_close_leftover_command` for each session named for the Task it was made for, and runs them.
     """
-    marker = "TASK"
-    # Once expanded, for each session, what runs is that command for its Task.
-    escaped = _close_command(marker, only_if_gone=True)
+    placeholder = "<task>"
+    # Escaped, so that one expansion, for each session, leaves the command for its Task.
+    close = _close_command(placeholder, only_if_gone=True)
     for character, literal in (("#", "##"), (",", "#,"), ("}", "#}")):
-        escaped = escaped.replace(character, literal)
-    each = escaped.replace(marker, f"#{{{OWN_SESSION}}}") + " ;"
-    made = f"#{{==:#{{session_name}},task-#{{{OWN_SESSION}}}}}"
-    return f'run-shell -C "#{{S:#{{?{made},{each},}}}}"'
+        close = close.replace(character, literal)
+    task = f"#{{{OWN_SESSION}}}"
+    close_its_own = close.replace(placeholder, task) + " ;"
+    made_for_its_task = f"#{{==:#{{session_name}},{_session_name(task)}}}"
+    return f'run-shell -C "#{{S:#{{?{made_for_its_task},{close_its_own},}}}}"'
 
 
 def _no_server(stderr: str) -> bool:
