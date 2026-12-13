@@ -5,6 +5,7 @@ from threading import Thread
 
 import pytest
 from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, moved
 from run_helpers import approved_text, dispatched, finished, get_run
@@ -579,6 +580,26 @@ def test_a_gain_on_a_closed_issue_is_dropped_with_a_note(
     assert note["label"] == "needs-triage"
     sync(client, project["id"])  # the label stays on: no gain any more
     assert len(notes_of(client, task_of(client, project, 1)["id"])) == 1
+
+
+def test_a_gain_on_an_issue_whose_close_is_held_back_begins_no_run(
+    client: TestClient,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    github.close_issue(REPO, 1, "not_planned")
+    label(github, 1, "needs-triage")
+    session_host.listing_failure = "tmux failed"  # the Task's removal waits, its close unrecorded
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+    task = task_of(client, project, 1)  # kept, outside Done
+    assert notes_of(client, task["id"]) == []
 
 
 def test_a_closed_issue_carrying_cdecks_label_keeps_its_record_and_leaves_no_note(

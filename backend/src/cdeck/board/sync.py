@@ -325,21 +325,23 @@ def _apply(
                 issue = closed[task.issue_number]
                 stored = None if task.issue_labels is None else list(task.issue_labels)
                 update_linked_task(session, task, issue)
-                # A gain here begins no Run: it is dropped with a note on the Card.
-                detector.see(
-                    task.id,
-                    issue.number,
-                    issue.title,
-                    issue.body or "",
-                    issue.labels,
-                    stored,
-                    closed=True,
-                )
                 column = task.column
-                if _close(session, task, closed[task.issue_number], sessions):
+                if _close(session, task, issue, sessions):
                     with_worktree.append((task.id, task.issue_number))
                 elif column != "done" and task.column == "done":
                     finished.append(task.id)
+                # Only once its close is recorded, as that drops the gain with a note on the Card.
+                # A Task kept back from removal, its close unrecorded, would begin a Run instead.
+                if task.issue_state == "closed":
+                    detector.see(
+                        task.id,
+                        issue.number,
+                        issue.title,
+                        issue.body or "",
+                        issue.labels,
+                        stored,
+                        closed=True,
+                    )
             elif task.issue_number in snapshot.gone:
                 make_local(session, task)
         # Both are read now, after the fetch, so deletions made during it count.
