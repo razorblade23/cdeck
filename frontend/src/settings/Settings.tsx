@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { useAgentName, useAgents, useSetDefaultAgent } from '../agents/api'
 import { agentName, installedAgents } from '../agents/agents'
+import { Icon } from '../icons'
 import { useNarrowScreen } from '../layout'
+import { Page, PageHead, Panel } from '../page'
+import { projectColourStyle } from '../projects/colour'
 import type { Project } from '../projects/api'
 import { useModels } from '../tasks/api'
 import {
@@ -28,15 +31,18 @@ import { CLAUDE_CODE_KEY, switchedOn } from './starterSkills'
 export function Settings({ projects, onClose }: { projects: Project[]; onClose: () => void }) {
   const narrow = useNarrowScreen()
   return (
-    // In the phone layout, controls big enough to tap.
-    <div className={narrow ? 'phone-column' : undefined} style={{ maxWidth: '40rem' }}>
-      <h1>Settings</h1>
-      <button onClick={onClose}>Back to board</button>
-      <DefaultAgent />
-      <DefaultModel />
-      <Backends />
-      <StarterSkills projects={projects} />
-    </div>
+    <Page wide>
+      <PageHead title="Settings" back={{ label: 'Back to board', onClick: onClose }} />
+      {/* In the phone layout, controls big enough to tap. */}
+      <div className={narrow ? 'page-panels phone-column' : 'page-panels'}>
+        <div className="panel-pair">
+          <DefaultAgent />
+          <DefaultModel />
+        </div>
+        <Backends />
+        <StarterSkills projects={projects} />
+      </div>
+    </Page>
   )
 }
 
@@ -52,11 +58,20 @@ function StarterSkills({ projects }: { projects: Project[] }) {
   const key = chosen ?? agents.data?.default ?? CLAUDE_CODE_KEY
   const name = agentName(agents.data, key)
   return (
-    <>
-      <h2>Starter skills</h2>
+    <Panel
+      id="starter-skills"
+      icon="zap"
+      title="Starter skills"
+      description={
+        <>
+          Switch on the {name} skills you want as Starter skills. They are listed by {name} as you
+          open each section, and offered only when a Task is Started with {name}.
+        </>
+      }
+    >
       {installed.length >= 2 && (
-        <label>
-          Agent:{' '}
+        <label className="field field-inline">
+          <span className="field-label">Agent</span>
           <select value={key} onChange={(e) => setChosen(e.target.value)}>
             {installed.map((agent) => (
               <option key={agent.key} value={agent.key}>
@@ -66,21 +81,21 @@ function StarterSkills({ projects }: { projects: Project[] }) {
           </select>
         </label>
       )}
-      <p>
-        Switch on the {name} skills you want as Starter skills. They are listed by {name} as you
-        open each section, and offered only when a Task is Started with {name}.
-      </p>
       {/* Keyed by Agent, so that another Agent's sections are listed afresh. */}
-      <section key={key} aria-labelledby="global-skills">
+      <section key={key} className="skill-group" aria-labelledby="global-skills">
         <h3 id="global-skills">Global</h3>
         <SkillList agent={key} projectId={null} />
       </section>
-      <h3>Projects</h3>
-      {projects.length === 0 && <p>No Projects.</p>}
-      {projects.map((p) => (
-        <ProjectSkills key={`${key}/${p.id}`} agent={key} project={p} />
-      ))}
-    </>
+      <section className="skill-group" aria-labelledby="project-skills">
+        <h3 id="project-skills">Projects</h3>
+        {projects.length === 0 && <p className="panel-empty">No Projects.</p>}
+        <div className="skill-projects">
+          {projects.map((p) => (
+            <ProjectSkills key={`${key}/${p.id}`} agent={key} project={p} />
+          ))}
+        </div>
+      </section>
+    </Panel>
   )
 }
 
@@ -96,12 +111,16 @@ function DefaultAgent() {
   const installed = installedAgents(agents.data)
 
   return (
-    <section aria-labelledby="default-agent">
-      <h2 id="default-agent">Default Agent</h2>
-      <p>The Agent a Task is Started with when you don't choose another.</p>
+    <Panel
+      id="default-agent"
+      icon="bot"
+      title="Default Agent"
+      description="The Agent a Task is Started with when you don't choose another."
+    >
       {agents.error && <p role="alert">Could not load the Agents: {agents.error.message}</p>}
       {agents.data && (
         <select
+          className="panel-select"
           aria-labelledby="default-agent"
           value={value}
           disabled={set.isPending}
@@ -119,7 +138,7 @@ function DefaultAgent() {
         </select>
       )}
       {set.error && <p role="alert">Could not save the Default Agent: {set.error.message}</p>}
-    </section>
+    </Panel>
   )
 }
 
@@ -131,14 +150,19 @@ function DefaultModel() {
   const models = useModels()
 
   return (
-    <section aria-labelledby="default-model">
-      <h2 id="default-model">Default model</h2>
-      <p>The model a Task or a Workflow runs with when you leave its model on Default.</p>
+    <Panel
+      id="default-model"
+      icon="sparkle"
+      title="Default model"
+      description="The model a Task or a Workflow runs with when you leave its model on Default."
+    >
       {models.error && <p role="alert">Could not load the models: {models.error.message}</p>}
-      {models.data?.agents.map((agent) => (
-        <AgentDefaultModel key={agent.key} agent={agent} />
-      ))}
-    </section>
+      <div className="fields">
+        {models.data?.agents.map((agent) => (
+          <AgentDefaultModel key={agent.key} agent={agent} />
+        ))}
+      </div>
+    </Panel>
   )
 }
 
@@ -151,8 +175,8 @@ function AgentDefaultModel({ agent }: { agent: AgentModels }) {
 
   return (
     <div>
-      <label>
-        {label}{' '}
+      <label className="field">
+        <span className="field-label">{label}</span>
         <select
           value={optionValue(value)}
           disabled={set.isPending}
@@ -178,11 +202,16 @@ function AgentDefaultModel({ agent }: { agent: AgentModels }) {
 function ProjectSkills({ agent, project }: { agent: string; project: Project }) {
   const [open, setOpen] = useState(false)
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary style={{ cursor: 'pointer', padding: '0.5rem 0', overflowWrap: 'anywhere' }}>
-        {project.name}
+    <details className="disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <Icon name="chevronRight" className="disclosure-chevron" />
+        <span className="desk-project" style={projectColourStyle(project.id) as CSSProperties}>
+          {project.name}
+        </span>
       </summary>
-      {open && <SkillList agent={agent} projectId={project.id} />}
+      <div className="disclosure-body">
+        {open && <SkillList agent={agent} projectId={project.id} />}
+      </div>
     </details>
   )
 }
@@ -206,7 +235,11 @@ function SkillList({ agent: agentKey, projectId }: { agent: string; projectId: n
 
   return (
     <>
-      {listing.isPending && <p role="status">Asking {agent} for its skills…</p>}
+      {listing.isPending && (
+        <p role="status" className="panel-empty loading-line">
+          Asking {agent} for its skills…
+        </p>
+      )}
       {listing.error && (
         <p role="alert" style={{ overflowWrap: 'anywhere' }}>
           Could not list the skills: {listing.error.message}
@@ -221,13 +254,13 @@ function SkillList({ agent: agentKey, projectId }: { agent: string; projectId: n
       {saved.data && (
         <>
           {listed && rows.length === 0 && (
-            <p>
+            <p className="panel-empty">
               {projectId === null
                 ? `${agent} lists no skills.`
                 : `${agent} lists no skills of this Project’s own.`}
             </p>
           )}
-          <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: '1rem' }}>
+          <ul className="row-list" hidden={rows.length === 0}>
             {rows.map((row) => (
               <SkillRow
                 key={row.name}
@@ -255,10 +288,26 @@ function SkillRow(props: {
   const agent = useAgentName(props.agentKey)
   const set = useSetStarterSkill()
   return (
-    <li style={{ overflowWrap: 'anywhere' }}>
-      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+    <li className="skill-row">
+      <label className="setting-row">
+        <span className="setting-text">
+          <span className="setting-label">{props.name}</span>
+          {props.missing && (
+            <span className="setting-description warning">
+              <strong>Missing</strong>: {agent} no longer lists it.
+            </span>
+          )}
+          {props.description && (
+            <span title={props.description} className="setting-description clamp-2">
+              {props.description}
+            </span>
+          )}
+        </span>
         <input
           type="checkbox"
+          role="switch"
+          className="switch"
+          aria-label={props.name}
           checked={props.on}
           disabled={set.isPending}
           onChange={(e) =>
@@ -270,27 +319,7 @@ function SkillRow(props: {
             })
           }
         />
-        <span style={{ minWidth: 0 }}>{props.name}</span>
       </label>
-      {props.missing && (
-        <small className="warning" style={{ display: 'block' }}>
-          <strong>Missing</strong>: {agent} no longer lists it.
-        </small>
-      )}
-      {props.description && (
-        <small
-          title={props.description}
-          className="muted"
-          style={{
-            display: '-webkit-box',
-            WebkitBoxOrient: 'vertical',
-            WebkitLineClamp: 2,
-            overflow: 'hidden',
-          }}
-        >
-          {props.description}
-        </small>
-      )}
       {set.error && (
         <p role="alert" style={{ margin: 0 }}>
           {set.error.message}

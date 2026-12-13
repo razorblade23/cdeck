@@ -12,6 +12,7 @@ import { SessionsMenu } from '../tasks/SessionsMenu'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { UsageReadout } from '../usage/UsageReadout'
 import { useNotificationTap } from '../webPush/shownNotifications'
+import { BarButton, BarTitle } from '../page'
 import { hasNoSession } from './status'
 import { ReadOnlyToggle } from './ReadOnlyToggle'
 import { TerminalPane } from './TerminalPane'
@@ -94,78 +95,26 @@ export function TerminalView({ taskId }: { taskId: number }) {
     >
       <header
         className="view-bar"
+        data-layout={slim ? 'slim' : twoLines ? 'phone' : narrow ? 'narrow' : 'wide'}
         data-read-only={readOnly || undefined}
-        style={{
-          display: 'flex',
-          flexWrap: twoLines ? 'wrap' : undefined,
-          alignItems: 'center',
-          gap: narrow || slim ? '0.5rem' : '1rem',
-          padding: slim ? '0.25rem 0.75rem' : narrow ? '0.5rem 0.75rem' : '0.5rem 1rem',
-        }}
       >
-        <button onClick={backToBoard} style={{ flexShrink: 0, display: slim ? 'none' : undefined }}>
-          Back to board
-        </button>
+        {/* Hidden rather than removed while slim. */}
+        <div className="bar-start" hidden={slim}>
+          <BarButton icon="arrowLeft" label="Back to board" narrow={narrow} onClick={backToBoard} />
+        </div>
         {/* Title over Session state on two lines, otherwise beside it. Either way they take what
             the controls leave, so that the title is cut short before the controls wrap. */}
-        <div
-          style={{
-            flex: '1 1 0',
-            display: twoLines ? 'block' : 'flex',
-            alignItems: 'center',
-            gap: narrow || slim ? '0.5rem' : '1rem',
-            minWidth: narrow || slim ? 0 : '16rem',
-          }}
-        >
-          {task && (
-            <h1
-              title={task.title}
-              style={{
-                fontSize: '1rem',
-                margin: 0,
-                // Slim, it takes what is left, which puts the Session state at the end.
-                flex: slim ? '1 1 0' : undefined,
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {project && <span className="bar-project">{project.name} · </span>}
-              {task.title}
-            </h1>
-          )}
+        <div className="bar-heading">
+          {task && <BarTitle title={task.title} project={project} />}
           {task?.has_session && !hasNoSession(status) && (
-            <span
-              style={{
-                display: twoLines ? 'block' : undefined,
-                flexShrink: 0,
-                whiteSpace: 'nowrap',
-                fontSize: narrow || slim ? '0.85rem' : undefined,
-              }}
-            >
+            <span className="bar-state">
               <SessionStateMarker session={task} />
             </span>
           )}
         </div>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: twoLines ? 'space-between' : 'flex-end',
-            alignItems: 'center',
-            gap: narrow ? '0.5rem' : '1rem',
-            marginLeft: 'auto',
-            flexBasis: twoLines ? '100%' : undefined,
-          }}
-        >
+        <div className="bar-controls">
           {/* In the phone layout, on a line of its own among the controls. */}
-          {!slim && (
-            <UsageReadout
-              taskId={taskId}
-              style={narrow ? { flexBasis: '100%' } : { flex: '1 1 0', minWidth: 0 }}
-            />
-          )}
+          {!slim && <UsageReadout taskId={taskId} />}
           <ReadOnlyToggle
             readOnly={readOnly}
             disabled={status !== null}
@@ -183,9 +132,13 @@ export function TerminalView({ taskId }: { taskId: number }) {
               />
             )}
             {/* Only once the Task's Project is known, as that is what capture starts from. */}
-            <button disabled={taskPending || projects.isPending} onClick={() => setCapturing(true)}>
-              Capture idea
-            </button>
+            <BarButton
+              icon="lightbulb"
+              label="Capture idea"
+              narrow={narrow}
+              disabled={taskPending || projects.isPending}
+              onClick={() => setCapturing(true)}
+            />
             <SessionsMenu
               onClose={focusScreen}
               onOpenTerminal={(openedId) => {
