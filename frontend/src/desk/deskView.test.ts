@@ -7,6 +7,7 @@ import {
   filterByProject,
   filterDesk,
   inProgressRows,
+  activityKind,
   opensRun,
   type InProgressRun,
   type NeedsYouItem,
@@ -75,6 +76,7 @@ test('a Run row names its Task, Project, state, Track and Step, and opens its Ru
     opens: { to: 'run', runId: 7 },
     children: [],
     activity: null,
+    waiting: null,
   })
 })
 
@@ -115,7 +117,7 @@ test('a Parent Run that needs you nests its Child Runs', () => {
 
 test('a Queued row with no Step yet still says what it waits for', () => {
   const [row] = inProgressRows([progress(1, { state: 'queued', step_key: null, queued_for: 'blocker' })])
-  assert.ok(row.details.includes('waiting for the Child Run it builds on'))
+  assert.equal(row.waiting, 'waiting for the Child Run it builds on')
 })
 
 test('a Run listed in two sections, and a Child Run nested and alone, have a key in each', () => {
@@ -187,14 +189,16 @@ test('an In progress row names its Task, Project, state, Track and Step and open
     opens: { to: 'run', runId: 3 },
     children: [],
     activity: null,
+    waiting: null,
   })
 })
 
-test('a Queued row says what it waits for, and a Running one says nothing of waiting', () => {
+test('a Queued row says what it waits for on a line of its own, and a Running one says nothing of waiting', () => {
   const [queued] = inProgressRows([progress(1, { state: 'queued', queued_for: 'cap' })])
-  assert.ok(queued.details.includes('waiting for a free place'))
+  assert.equal(queued.waiting, 'waiting for a free place')
+  assert.ok(!queued.details.some((d) => d.startsWith('waiting')))
   const [running] = inProgressRows([progress(2, { queued_for: 'cap' })])
-  assert.ok(!running.details.some((d) => d.startsWith('waiting')))
+  assert.equal(running.waiting, null)
 })
 
 test('a Parent Run row nests its Child Runs with state and Step, each opening its Run', () => {
@@ -264,6 +268,7 @@ test('an In progress row shows its Activity line, with its age for the hover and
   assert.deepEqual(row.activity, {
     line: 'running tests on the marker helper',
     age: 'Updated 3 min ago',
+    kind: 'run',
   })
   assert.ok(!row.details.some((d) => d.includes('12:07')))
 })
@@ -280,4 +285,19 @@ test('an In progress row has no Activity line where there is none or the setting
 test('only In progress rows carry an Activity line', () => {
   assert.equal(deskRows([run(1, { state: 'failed' })])[0].activity, null)
   assert.equal(toReviewRows([review(1)])[0].activity, null)
+})
+
+test("an Activity line's kind is named by its first word that names one", () => {
+  assert.equal(activityKind('Writing the migration for activity lines'), 'edit')
+  assert.equal(activityKind('Fixing the failing desk test'), 'edit')
+  assert.equal(activityKind('Running pytest on the backend'), 'run')
+  assert.equal(activityKind('Investigating failed pytest test for API event changes'), 'read')
+  assert.equal(activityKind('Adding a test for the marker helper'), 'edit')
+  assert.equal(activityKind('Thinking about the approach'), 'work')
+  assert.equal(activityKind(''), 'work')
+})
+
+test('only In progress rows say what they wait for', () => {
+  assert.equal(deskRows([run(1, { state: 'queued' })])[0].waiting, null)
+  assert.equal(toReviewRows([review(1)])[0].waiting, null)
 })

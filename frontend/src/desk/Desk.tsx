@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
+import { Icon, type IconName } from '../icons'
 import { useDeskKeys } from '../shortcuts'
 import { moveSelection } from './deskKeys'
 import { openRun, openTerminal, useRunPageId } from '../navigation'
@@ -12,9 +13,18 @@ import {
   opensRun,
   selectableRows,
   toReviewRows,
+  type ActivityKind,
   type ChildRow,
   type DeskRow,
 } from './deskView'
+
+/** The icon of each kind of work an Activity line describes; each moves in its own way. */
+const KIND_ICONS: Record<ActivityKind, IconName> = {
+  edit: 'pencil',
+  run: 'terminal',
+  read: 'search',
+  work: 'pulse',
+}
 
 /** The Desk, home of the app: its Needs you, In progress and To review sections, which may be filtered to a Project. */
 export function Desk({ projects }: { projects: Project[] }) {
@@ -122,9 +132,19 @@ function DeskSection({
                   }
                   row={row}
                 />
+                {row.waiting && (
+                  <span className="desk-status desk-waiting">
+                    <Icon name="hourglass" className="desk-status-icon" />
+                    <span>{row.waiting}</span>
+                  </span>
+                )}
                 {row.activity && (
-                  <span className="desk-activity" title={row.activity.age}>
-                    {row.activity.line}
+                  <span className="desk-status desk-activity" title={row.activity.age}>
+                    <Icon
+                      name={KIND_ICONS[row.activity.kind]}
+                      className={`desk-status-icon desk-activity-${row.activity.kind}`}
+                    />
+                    <span>{row.activity.line}</span>
                   </span>
                 )}
               </RowButton>
