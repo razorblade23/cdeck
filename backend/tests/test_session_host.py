@@ -232,6 +232,32 @@ def test_the_tmux_session_closes_when_the_user_closes_claudes_pane(
     assert live_ids(host) == []
 
 
+@pytest.mark.parametrize("broken_off", [False, True], ids=["alone", "in-a-window-broken-off"])
+def test_the_tmux_session_closes_when_the_user_closes_claudes_window_and_a_newer_session_is_cdecks(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken_off: bool
+) -> None:
+    kept = (";", "set-option", "-t", "=mine:", "destroy-unattached", "off")
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30", *kept).returncode == 0
+    host = tmux.host()
+    host.launch(1, str(project_dir(tmp_path)), new())
+    [claude] = tmux.run("list-panes", "-t", "=task-1:", "-F", "#{pane_id}").stdout.split()
+    if broken_off:
+        assert tmux.run("split-window", "-d", "-t", claude, "sleep", "30").returncode == 0
+        moved = tmux.run("break-pane", "-d", "-s", claude, "-t", "=task-1:")
+        assert moved.returncode == 0, moved.stderr
+    else:
+        assert tmux.run("new-window", "-d", "-t", "=task-1:", "sleep", "30").returncode == 0
+    # tmux runs the hook for a window leaving a session as if for the newest session.
+    launch_staying_session(tmux, tmp_path)
+    panes = tmux.run("list-panes", "-s", "-t", "=task-1:", "-F", "#{pane_id}").stdout.split()
+    monkeypatch.setenv("TMUX_PANE", next(pane for pane in panes if pane != claude))
+
+    assert tmux.run("kill-window", "-t", claude).returncode == 0
+
+    wait_until(lambda: tmux.session_names() == ["mine", "task-2"])
+    assert live_ids(host) == [2]
+
+
 def test_the_session_stays_while_the_users_own_panes_come_and_go(
     tmux: Tmux, tmp_path: Path
 ) -> None:
@@ -1721,6 +1747,33 @@ def test_a_session_closing_leaves_no_error_for_the_next_viewer(
     if how in ("claude-exits", "stopped"):
         wait_until(lambda: "task-1" not in tmux.session_names())
 
+    assert_the_next_viewer_is_shown_no_error(tmux)
+
+
+@pytest.mark.parametrize(
+    "where",
+    ["alone", "beside a window of the user's", "in a window the user broke off"],
+)
+def test_a_session_closed_from_a_newer_sessions_hook_leaves_no_error_for_the_next_viewer(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    assert tmux.run("new-session", "-d", "-s", "mine", "sleep", "30").returncode == 0
+    host = interactive_session(tmux, tmp_path)
+    move_claude(tmux, where)
+    # Launched after: tmux runs the hook for the window leaving Task 1's session as if for it.
+    launch_staying_session(tmux, tmp_path)
+    claude = claude_pane(tmux)
+    panes = tmux.run("list-panes", "-s", "-t", "=task-1:", "-F", "#{pane_id}").stdout.split()
+    # As typed in a pane of the user's in the Session, if there is one.
+    for pane in panes:
+        if pane != claude:
+            monkeypatch.setenv("TMUX_PANE", pane)
+
+    result = tmux.run("kill-window", "-t", claude)
+
+    assert (result.returncode, result.stderr) == (0, "")
+    wait_until(lambda: tmux.session_names() == ["mine", "task-2"])
+    assert live_ids(host) == [2]
     assert_the_next_viewer_is_shown_no_error(tmux)
 
 

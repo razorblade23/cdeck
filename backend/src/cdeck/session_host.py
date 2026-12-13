@@ -334,7 +334,8 @@ os.execv(sys.argv[1], sys.argv[1:])
 """
 
 
-def _session_name(task_id: int) -> str:
+def _session_name(task_id: int | str) -> str:
+    """The name of the tmux session made for the Task, whose id may be given as a tmux format."""
     return f"task-{task_id}"
 
 
@@ -824,7 +825,8 @@ class TmuxSessionHost:
                 *(";", "set-option", *target, "destroy-unattached", "off"),
                 *(word for command in _session_option_commands(name) for word in (";", *command)),
                 *(";", "set-hook", *target, "after-kill-pane", close),
-                *(";", "set-hook", *target, "window-unlinked", close),
+                # tmux runs this one as if for the newest session, so it closes any of cdeck's.
+                *(";", "set-hook", *target, "window-unlinked", _close_leftovers_command()),
                 cwd=working_dir,
             )
             if result.returncode != 0 or not result.stdout.strip():
@@ -1256,7 +1258,7 @@ def _session_option_commands(name: str) -> list[list[str]]:
     return [["set-option", "-t", target, option, value] for option, value in SESSION_OPTIONS]
 
 
-def _agent_mark(task_id: int) -> str:
+def _agent_mark(task_id: int | str) -> str:
     """The tmux format that is non-empty for the pane of the Task's Agent."""
     return f"#{{?#{{==:#{{{AGENT_PANE}}},{task_id}}},yes,}}"
 
@@ -1266,7 +1268,7 @@ def _anywhere(marked: str) -> str:
     return f"#{{S:#{{W:#{{P:{marked}}}}}}}"
 
 
-def _leftover(name: str, owner: int | None = None) -> str:
+def _leftover(name: str, owner: int | str | None = None) -> str:
     """The tmux format that is non-empty if the tmux session of this name is there and holds no
     Agent's pane; with `owner`, only if it is also cdeck's, made for that Task.
     """
@@ -1284,11 +1286,35 @@ def _close_leftover_command(task_id: int, only_if_gone: bool = False) -> str:
     join, and shows it there in a mode that takes what is typed. So it names no target that may
     be gone.
     """
-    name = _session_name(task_id)
-    condition = _leftover(name, task_id)
+    return _close_command(str(task_id), only_if_gone)
+
+
+def _close_command(task: str, only_if_gone: bool) -> str:
+    """`_close_leftover_command` for the Task given as text, which may be a tmux format."""
+    name = _session_name(task)
+    condition = _leftover(name, task)
     if only_if_gone:
-        condition = f"#{{?{_anywhere(_agent_mark(task_id))},,{condition}}}"
+        condition = f"#{{?{_anywhere(_agent_mark(task))},,{condition}}}"
     return f"if-shell -F '{condition}' 'kill-session -t ={name}'"
+
+
+def _close_leftovers_command() -> str:
+    """The tmux command, for a hook, that closes every tmux session cdeck made for a Task once
+    it holds no Agent's pane and the Task's Agent is nowhere either.
+
+    tmux runs the hook for a window leaving a session as if for the newest session, not the one
+    the window left, so the hook can't know which Task's session that was. This command makes
+    `_close_leftover_command` for each session named for the Task it was made for, and runs them.
+    """
+    placeholder = "<task>"
+    # Escaped, so that one expansion, for each session, leaves the command for its Task.
+    close = _close_command(placeholder, only_if_gone=True)
+    for character, literal in (("#", "##"), (",", "#,"), ("}", "#}")):
+        close = close.replace(character, literal)
+    task = f"#{{{OWN_SESSION}}}"
+    close_its_own = close.replace(placeholder, task) + " ;"
+    made_for_its_task = f"#{{==:#{{session_name}},{_session_name(task)}}}"
+    return f'run-shell -C "#{{S:#{{?{made_for_its_task},{close_its_own},}}}}"'
 
 
 def _no_server(stderr: str) -> bool:
