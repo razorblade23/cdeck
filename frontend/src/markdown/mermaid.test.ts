@@ -41,7 +41,7 @@ function blocks(text: string): Element[] {
   const processor = unified()
     .use(remarkParse)
     .use(remarkPlugins)
-    .use(remarkRehype, { allowDangerousHtml: true, ...remarkRehypeOptions('a') })
+    .use(remarkRehype, { allowDangerousHtml: true, ...remarkRehypeOptions })
     .use(rehypePlugins('a'))
   const tree = processor.runSync(processor.parse(text)) as Root
   const found: Element[] = []

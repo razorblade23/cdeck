@@ -1,3 +1,4 @@
+import GithubSlugger from 'github-slugger'
 import type { Element, Root as HastRoot } from 'hast'
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast'
 import { parseEntities } from 'parse-entities'
@@ -69,30 +70,112 @@ export function rehypeOpenLinksInNewTab() {
 }
 
 /**
- * GitHub's subset of HTML (hast-util-sanitize's default schema), with its default clobbering: `id`,
- * `name` and the aria references get a `user-content-` prefix, so that raw HTML in an Issue cannot
- * take an id the page uses. The schema has no script, style, iframe, form or event handler, and no
- * `<img>`: images are links by the time it runs. `target` and `rel` are set after it, by cdeck.
+ * GitHub's subset of HTML (hast-util-sanitize's default schema), with its clobbering: `id`, `name`
+ * and the aria references get a prefix, so that raw HTML in an Issue cannot take an id the page
+ * uses. `rehypePlugins` makes the prefix the instance's own, so that no other rendered text shares
+ * it. The schema has no script, style, iframe, form or event handler, and no `<img>`: images are
+ * links by the time it runs. `target` and `rel` are set after it, by cdeck.
  */
 export const sanitizeSchema = defaultSchema
 
-/** The prefix the sanitizer puts on ids; in-page links are rewritten to match. */
-const CLOBBER_PREFIX = 'user-content-'
+/** The sanitizer's own prefix, which an author may have written already. */
+const CLOBBER_PREFIX = defaultSchema.clobberPrefix!
+
+/** `value` without the sanitizer's prefix, so that it is not put on twice. */
+function unprefixed(value: string): string {
+  return value.startsWith(CLOBBER_PREFIX) ? value.slice(CLOBBER_PREFIX.length) : value
+}
+
+/** The prefix of every `id` and `name` in the rendered text of one instance. */
+function instancePrefix(idPrefix: string): string {
+  return `${CLOBBER_PREFIX}${idPrefix}-`
+}
+
+/** What a heading says, as its slug sees it: an image says nothing, whatever its alt text. */
+function headingText(node: Element): string {
+  return node.children
+    .map((child) => {
+      if (child.type === 'text') return child.value
+      if (child.type !== 'element' || child.tagName === 'script' || child.tagName === 'style') {
+        return ''
+      }
+      return headingText(child)
+    })
+    .join('')
+}
 
 /**
- * Rehype plugin, run after the sanitizer: points every in-page link (`#x`) at the clobbered id
- * (`#user-content-x`), which is what the sanitizer made of the id it targets.
+ * Rehype plugin, run before the sanitizer and before images become links: gives every heading
+ * without an id the slug GitHub would give it, and takes the sanitizer's prefix off ids and names
+ * that already have it. A slug never takes a footnote's id, and the hidden heading of the footnotes
+ * section gives way to an author's own "Footnote label" heading.
  */
-export function rehypePrefixFragmentLinks() {
+export function rehypeAnchorIds() {
+  return (tree: HastRoot) => {
+    const slugger = new GithubSlugger()
+    const taken = new Set<string>()
+    const references: Element[] = []
+    let footnotesHeading: Element | undefined
+    // A footnote may come after the heading whose slug would be its id.
+    const footnoteIds = new Set<string>()
+    walk(tree, (el) => {
+      if (!('tagName' in el)) return
+      const { id } = el.properties
+      if (typeof id === 'string' && /^fn(ref)?-/.test(unprefixed(id))) {
+        footnoteIds.add(unprefixed(id))
+      }
+    })
+    walk(tree, (el) => {
+      if (!('tagName' in el)) return
+      const { properties } = el
+      if (properties.dataFootnotes !== undefined) {
+        footnotesHeading = el.children.find(
+          (child): child is Element =>
+            child.type === 'element' && child.properties.id === 'footnote-label',
+        )
+      }
+      if (properties.dataFootnoteRef !== undefined) references.push(el)
+      if (el === footnotesHeading) return
+      for (const key of ['id', 'name'] as const) {
+        const value = properties[key]
+        if (typeof value === 'string') properties[key] = unprefixed(value)
+      }
+      for (const key of ['ariaDescribedBy', 'ariaLabelledBy'] as const) {
+        const value = properties[key]
+        if (Array.isArray(value)) properties[key] = value.map((id) => unprefixed(String(id)))
+      }
+      if (/^h[1-6]$/.test(el.tagName) && !properties.id) {
+        // Raw HTML may put the text on lines of its own; markdown's spaces are part of the slug.
+        const text = headingText(el).replace(/^\s*\n\s*|\s*\n\s*$/g, '')
+        let slug = slugger.slug(text)
+        while (footnoteIds.has(slug)) slug = slugger.slug(text)
+        // A link to `#user-content-…` is read without that prefix, so the id must be too.
+        if (slug) properties.id = unprefixed(slug)
+      }
+      for (const value of [properties.id, properties.name]) {
+        if (typeof value === 'string') taken.add(value)
+      }
+    })
+
+    if (!footnotesHeading) return
+    let label = 'footnote-label'
+    while (taken.has(label)) label = `section-${label}`
+    footnotesHeading.properties.id = label
+    for (const reference of references) reference.properties.ariaDescribedBy = [label]
+  }
+}
+
+/**
+ * Rehype plugin, run after the sanitizer: points every in-page link (`#x`) at what the sanitizer
+ * made of the id or name it targets (`#user-content-<instance>-x`).
+ */
+export function rehypePrefixFragmentLinks(idPrefix: string) {
   return (tree: HastRoot) => {
     walk(tree, (el) => {
       if (!('tagName' in el) || el.tagName !== 'a') return
       const href = el.properties.href
       if (typeof href !== 'string' || !href.startsWith('#')) return
-      // A link may already point at a clobbered id, as written in raw HTML: leave it.
-      if (!href.startsWith(`#${CLOBBER_PREFIX}`)) {
-        el.properties.href = `#${CLOBBER_PREFIX}${href.slice(1)}`
-      }
+      el.properties.href = `#${instancePrefix(idPrefix)}${unprefixed(href.slice(1))}`
     })
   }
 }
@@ -141,31 +224,10 @@ export function rehypeResolveRelativeLinks(baseUrl?: string) {
 }
 
 /**
- * Options for remark-rehype. `idPrefix` makes footnote ids unique to one rendered text, so that
- * several texts on a page do not share `fn-1`; it must be a valid id fragment (React's useId is).
+ * Options for remark-rehype. It adds no prefix to footnote ids: the sanitizer prefixes them, with
+ * every other id.
  */
-export function remarkRehypeOptions(idPrefix: string) {
-  return { clobberPrefix: `${idPrefix}-` }
-}
-
-/**
- * Rehype plugin: remark-rehype leaves the footnotes heading's id (`footnote-label`) unprefixed,
- * and the references' `aria-describedby` points at it. Prefix both, so they are unique too.
- */
-export function rehypePrefixFootnoteLabel(idPrefix: string) {
-  return (tree: HastRoot) => {
-    walk(tree, (el) => {
-      if (!('tagName' in el)) return
-      if (el.properties.id === 'footnote-label') el.properties.id = `${idPrefix}-footnote-label`
-      const described = el.properties.ariaDescribedBy
-      if (Array.isArray(described)) {
-        el.properties.ariaDescribedBy = described.map((id) =>
-          id === 'footnote-label' ? `${idPrefix}-footnote-label` : id,
-        )
-      }
-    })
-  }
-}
+export const remarkRehypeOptions = { clobberPrefix: '' }
 
 /**
  * Syntax highlighting, with rehype-highlight's default grammars (lowlight's `common` set), and only
@@ -217,16 +279,17 @@ export function rehypeHighlightCode() {
 /**
  * The rehype plugins of the markdown renderer, in order. Raw HTML is parsed, then made safe. Highlighting runs after
  * the sanitizer, so that its token spans are kept and everything the author wrote was vetted.
- * `idPrefix` is the one given to `remarkRehypeOptions`. Relative links resolve against `baseUrl`
- * (a Linked Task's Issue URL), or show as plain text without one.
+ * `idPrefix` makes ids and names unique to one rendered text, so that several texts on a page do
+ * not share them; it must be a valid id fragment (React's useId is). Relative links resolve against
+ * `baseUrl` (a Linked Task's Issue URL), or show as plain text without one.
  */
 export function rehypePlugins(idPrefix: string, baseUrl?: string) {
   return [
     rehypeRaw,
+    rehypeAnchorIds,
     rehypeImagesToLinks,
-    [rehypePrefixFootnoteLabel, idPrefix],
-    [rehypeSanitize, sanitizeSchema],
-    rehypePrefixFragmentLinks,
+    [rehypeSanitize, { ...sanitizeSchema, clobberPrefix: instancePrefix(idPrefix) }],
+    [rehypePrefixFragmentLinks, idPrefix],
     [rehypeResolveRelativeLinks, baseUrl],
     rehypeOpenLinksInNewTab,
     rehypeHighlightCode,

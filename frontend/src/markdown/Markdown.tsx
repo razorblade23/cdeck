@@ -6,20 +6,27 @@ import { MermaidDiagram } from './Mermaid'
 
 /**
  * An in-page link scrolls to its target without navigating: a fragment navigation would push
- * history and fire popstate, which closes the Task panel on the phone layout.
+ * history and fire popstate, which closes the Task panel on the phone layout. The target is looked
+ * up by id, then by name, in the clicked block only.
  */
 function scrollToFragment(event: MouseEvent<HTMLDivElement>) {
   if (!(event.target instanceof Element)) return
   const link = event.target.closest('a[href^="#"]')
   if (!link) return
   event.preventDefault()
-  let id = link.getAttribute('href')!.slice(1)
+  const written = link.getAttribute('href')!.slice(1)
+  let decoded = written
   try {
-    id = decodeURIComponent(id)
+    decoded = decodeURIComponent(written)
   } catch {
     // Not valid encoding: use it as written.
   }
-  document.getElementById(id)?.scrollIntoView()
+  const find = (attribute: 'id' | 'name', value: string) =>
+    event.currentTarget.querySelector(`[${attribute}="${CSS.escape(value)}"]`)
+  // A footnote labelled with non-ASCII text has a percent-encoded id: try the href as written too.
+  const target =
+    find('id', decoded) ?? find('name', decoded) ?? find('id', written) ?? find('name', written)
+  target?.scrollIntoView()
 }
 
 /** A fenced `mermaid` block is a diagram; every other block renders as react-markdown would. */
@@ -44,7 +51,7 @@ export function Markdown({ text, baseUrl }: { text: string; baseUrl?: string }) 
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins(idPrefix, baseUrl)}
-        remarkRehypeOptions={remarkRehypeOptions(idPrefix)}
+        remarkRehypeOptions={remarkRehypeOptions}
         components={components}
       >
         {text}
