@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiGet, apiPost } from '../api/client'
+import { apiDelete, apiGet, apiPost } from '../api/client'
 import type { DispatchModel } from '../tasks/modelChoices'
 import {
   acceptRun,
@@ -16,6 +16,7 @@ import {
 } from './runRequests'
 import { SLOW_POLL_MS, STEERING_POLL_MS } from '../polling'
 import { steeringPending, type RaisedLimits } from './runView'
+import { notesByTask } from './triggerNotes'
 import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
@@ -29,6 +30,7 @@ export type Evidence = components['schemas']['EvidenceRead']
 export type AskingReply = components['schemas']['AskingReply']
 export type TrackPickRead = components['schemas']['TrackPickRead']
 export type RunSummary = components['schemas']['RunSummary']
+export type TriggerNote = components['schemas']['TriggerNoteRead']
 export type ProjectRun = components['schemas']['ProjectRun']
 
 /** Queries under this key are not read again when the server says something changed. */
@@ -115,6 +117,24 @@ export function useRunSummaries(projectId: number) {
     queryKey: ['projects', projectId, 'run-summaries'],
     queryFn: () => apiGet<RunSummary[]>(`/projects/${projectId}/run-summaries`),
     select: (found) => new Map(found.map((summary) => [summary.task_id, summary])),
+  })
+}
+
+/** The notes dropped label gains left on a Project's Tasks, by Task, for the Cards. */
+export function useTriggerNotes(projectId: number) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'trigger-notes'],
+    queryFn: () => apiGet<TriggerNote[]>(`/projects/${projectId}/trigger-notes`),
+    select: notesByTask,
+  })
+}
+
+/** Dismiss a note from its Card. */
+export function useDismissTriggerNote() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (noteId: number) => apiDelete(`/trigger-notes/${noteId}`),
+    onSettled: () => queryClient.invalidateQueries(),
   })
 }
 

@@ -322,7 +322,19 @@ def _apply(
                 )
                 _see_open(session, task)
             elif task.issue_number in closed:
-                update_linked_task(session, task, closed[task.issue_number])
+                issue = closed[task.issue_number]
+                stored = None if task.issue_labels is None else list(task.issue_labels)
+                update_linked_task(session, task, issue)
+                # A gain here begins no Run: it is dropped with a note on the Card.
+                detector.see(
+                    task.id,
+                    issue.number,
+                    issue.title,
+                    issue.body or "",
+                    issue.labels,
+                    stored,
+                    closed=True,
+                )
                 column = task.column
                 if _close(session, task, closed[task.issue_number], sessions):
                     with_worktree.append((task.id, task.issue_number))

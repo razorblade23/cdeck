@@ -1535,6 +1535,28 @@ button.run-track-reason[aria-expanded='true'] {
   padding-left: 0;
 }
 
+/* A note a dropped label gain left, quiet like a "Last Run" line, with its dismiss button. */
+.trigger-note {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.trigger-note > span {
+  flex: 1;
+}
+
+.trigger-note-dismiss {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  padding: 0 0.25rem;
+  line-height: 1;
+}
+
 .run-card-line[data-tone='gate'] {
   background: color-mix(in srgb, var(--warning) 25%, var(--button-bg));
   border-color: var(--warning);
