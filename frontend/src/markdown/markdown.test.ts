@@ -317,3 +317,11 @@ test('a "Footnote label" heading does not collide with the footnotes heading', (
   assert.ok(described)
   assert.match(out, new RegExp(`<h2 class="sr-only" id="${described}">Footnotes</h2>`))
 })
+
+test("a heading does not take a footnote's id, nor one a link could not reach", () => {
+  assert.deepEqual(slugs('## Fn 1\n\n## Fnref 1\n\nText[^1].\n\n[^1]: note').slice(0, 2), [
+    'fn-1-1',
+    'fnref-1-1',
+  ])
+  assert.deepEqual(slugs('## User content policy'), ['policy'])
+})

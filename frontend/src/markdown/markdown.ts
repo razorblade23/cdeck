@@ -71,9 +71,10 @@ export function rehypeOpenLinksInNewTab() {
 
 /**
  * GitHub's subset of HTML (hast-util-sanitize's default schema), with its clobbering: `id`, `name`
- * and the aria references get a `user-content-<instance>-` prefix, so that raw HTML in an Issue
- * cannot take an id the page, or another rendered text, uses. The schema has no script, style, iframe, form or event handler, and no
- * `<img>`: images are links by the time it runs. `target` and `rel` are set after it, by cdeck.
+ * and the aria references get a prefix, so that raw HTML in an Issue cannot take an id the page
+ * uses. `rehypePlugins` makes the prefix the instance's own, so that no other rendered text shares
+ * it. The schema has no script, style, iframe, form or event handler, and no `<img>`: images are
+ * links by the time it runs. `target` and `rel` are set after it, by cdeck.
  */
 export const sanitizeSchema = defaultSchema
 
@@ -106,8 +107,8 @@ function headingText(node: Element): string {
 /**
  * Rehype plugin, run before the sanitizer and before images become links: gives every heading
  * without an id the slug GitHub would give it, and takes the sanitizer's prefix off ids and names
- * that already have it. The hidden heading of the footnotes section gives way to an author's own
- * "Footnote label" heading.
+ * that already have it. A slug never takes a footnote's id, and the hidden heading of the footnotes
+ * section gives way to an author's own "Footnote label" heading.
  */
 export function rehypeAnchorIds() {
   return (tree: HastRoot) => {
@@ -115,6 +116,15 @@ export function rehypeAnchorIds() {
     const taken = new Set<string>()
     const references: Element[] = []
     let footnotesHeading: Element | undefined
+    // A footnote may come after the heading whose slug would be its id.
+    const footnoteIds = new Set<string>()
+    walk(tree, (el) => {
+      if (!('tagName' in el)) return
+      const { id } = el.properties
+      if (typeof id === 'string' && /^fn(ref)?-/.test(unprefixed(id))) {
+        footnoteIds.add(unprefixed(id))
+      }
+    })
     walk(tree, (el) => {
       if (!('tagName' in el)) return
       const { properties } = el
@@ -130,10 +140,17 @@ export function rehypeAnchorIds() {
         const value = properties[key]
         if (typeof value === 'string') properties[key] = unprefixed(value)
       }
+      for (const key of ['ariaDescribedBy', 'ariaLabelledBy'] as const) {
+        const value = properties[key]
+        if (Array.isArray(value)) properties[key] = value.map((id) => unprefixed(String(id)))
+      }
       if (/^h[1-6]$/.test(el.tagName) && !properties.id) {
         // Raw HTML may put the text on lines of its own; markdown's spaces are part of the slug.
-        const slug = slugger.slug(headingText(el).replace(/^\s*\n\s*|\s*\n\s*$/g, ''))
-        if (slug) properties.id = slug
+        const text = headingText(el).replace(/^\s*\n\s*|\s*\n\s*$/g, '')
+        let slug = slugger.slug(text)
+        while (footnoteIds.has(slug)) slug = slugger.slug(text)
+        // A link to `#user-content-…` is read without that prefix, so the id must be too.
+        if (slug) properties.id = unprefixed(slug)
       }
       for (const value of [properties.id, properties.name]) {
         if (typeof value === 'string') taken.add(value)
