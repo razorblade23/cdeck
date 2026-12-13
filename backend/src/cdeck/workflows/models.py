@@ -211,6 +211,13 @@ class Attempt(SQLModel, table=True):
     configuration_before: dict[str, str] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
+    # And what the checks need to leave out ignored paths (ADR-0013): `rules`, a hash of each file
+    # of ignore rules by path (they leave them out only if none changed), and `tracked`, the paths
+    # of configuration git tracked (which they never leave out). None for an Attempt made before
+    # they were kept.
+    ignore_rules_before: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # A round of asking (ADR-0021): what this Attempt asked, and the user's Answer to it. Both

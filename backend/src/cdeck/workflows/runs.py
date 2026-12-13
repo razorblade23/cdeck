@@ -1586,7 +1586,7 @@ class Runs:
         request["limits"] = {**request["limits"], **limits}
         if local_steps.request_is_local(request):  # which has no spend or turns to limit
             request["limits"] = {**request["limits"], "usd": None, "turns": None}
-        before: tuple[dict[str, str], dict[str, str]] | None = None
+        before: tuple[dict[str, str], dict[str, str], dict[str, Any]] | None = None
         if changes_files:
             try:
                 before = self._snapshot(request["directory"])
@@ -1610,6 +1610,7 @@ class Runs:
             limits=request["limits"],
             refs_before=before[0] if before else None,
             configuration_before=before[1] if before else None,
+            ignore_rules_before=before[2] if before else None,
         )
         db.add(attempt)
         step.fallback_note = None  # the Attempt has it now
@@ -2116,11 +2117,43 @@ class Runs:
 
     # --- the checks after a step that changes files (ADR-0013) ---------------------------
 
-    def _snapshot(self, directory: str) -> tuple[dict[str, str], dict[str, str]]:
-        """Every branch and tag as the repository of the directory has them, and the nested Agent
-        configuration below it. Raises GitError or OSError if either can't be read.
+    def _snapshot(self, directory: str) -> tuple[dict[str, str], dict[str, str], dict[str, Any]]:
+        """Every branch and tag as the repository of the directory has them, the nested Agent
+        configuration below it (all of it, ignored or not: the checks after the step may need
+        it so) and what the checks need to leave out ignored paths: the hashes of the ignore
+        rules in force, and the paths of configuration that git tracks. Raises GitError or
+        OSError if any can't be read.
         """
-        return self._git.refs(directory), checks.nested_configuration(Path(directory))
+        rules = {
+            "rules": self._git.ignore_rules(directory),
+            "tracked": sorted(
+                path for path in self._git.tracked_files(directory) if checks.is_configuration(path)
+            ),
+        }
+        return (
+            self._git.refs(directory),
+            checks.nested_configuration(Path(directory)),
+            rules,
+        )
+
+    def _configuration_after(
+        self, directory: str, attempt: Attempt
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        """The nested Agent configuration before and after the step. Where no ignore rules
+        changed since it began, both leave out what git ignores now, so that what a step's
+        installs put in a `.venv` or `node_modules` is not a change; otherwise, or for an
+        Attempt that kept no rules, both are all there is. Neither leaves out a folder named for
+        configuration or one that held tracked configuration as the step began. Raises GitError
+        or OSError.
+        """
+        before = attempt.configuration_before or {}
+        kept = attempt.ignore_rules_before
+        if kept is None or self._git.ignore_rules(directory) != kept["rules"]:
+            return before, checks.nested_configuration(Path(directory))
+        ignored = self._git.ignored_paths(directory)
+        return checks.without_ignored(before, ignored, kept["tracked"]), (
+            checks.nested_configuration(Path(directory), ignored, kept["tracked"])
+        )
 
     def _findings(
         self, db: Session, run: Run, step: Step, attempt: Attempt
@@ -2137,13 +2170,14 @@ class Runs:
         if not isinstance(directory, str):
             return checks.Findings([], [], "The directory the step ran in is not known.")
         try:
-            refs, configuration = self._snapshot(directory)
+            refs = self._git.refs(directory)
+            configuration_before, configuration = self._configuration_after(directory, attempt)
         except (GitError, OSError) as error:
             return checks.Findings([], [], f"The branches and tags could not be read: {error}")
         own = get_task(db, run.task_id).worktree_branch
         return checks.Findings(
             checks.ref_changes(attempt.refs_before, refs, own),
-            checks.configuration_changes(attempt.configuration_before, configuration),
+            checks.configuration_changes(configuration_before, configuration),
         )
 
     # --- Accept ---------------------------------------------------------------------------
