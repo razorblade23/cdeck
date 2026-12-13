@@ -22,7 +22,9 @@ Where you approve Issue text for an Agent, cdeck shows it exactly as written, un
 
 A single line break is kept, as GitHub does in Issues and Comments.
 
-Links open in a new tab. A relative link in an Issue's body or its Comments, such as `/owner/repo/blob/main/x.md` or `../pull/3`, goes where it would on the Issue's page on GitHub. Elsewhere, in a Local Task's body or a Handoff note, there is no page to go from, so a relative link shows as plain text. In-page links other than footnotes, such as a table of contents, don't work yet.
+Links open in a new tab. A relative link in an Issue's body or its Comments, such as `/owner/repo/blob/main/x.md` or `../pull/3`, goes where it would on the Issue's page on GitHub. Elsewhere, in a Local Task's body or a Handoff note, there is no page to go from, so a relative link shows as plain text.
+
+In-page links scroll to their target: footnotes, links to headings, such as a table of contents, and links to a raw HTML `id` or `<a name="…">` anchor. A heading is linked to as on GitHub: `## Getting started` is `#getting-started`, and a second heading of the same name is `#getting-started-1`. A link reaches only targets in the same text, so one in a Comment can't point at a heading in the Task's body. Following one doesn't change the address or add to the browser's history.
 
 **Images are never loaded.** Each shows as a link labelled with its alt text, or its address if it has none. That way, someone who files an Issue on a public repo can't tell when you read it. Images attached to an Issue in a private repo need a GitHub login, so they couldn't load anyway. Open the link, or the Issue on GitHub, to see them.
 

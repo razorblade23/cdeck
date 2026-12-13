@@ -13,7 +13,7 @@ function html(text: string, idPrefix = 'a', baseUrl?: string): string {
       .use(remarkPlugins)
       .use(remarkRehype, {
         allowDangerousHtml: true,
-        ...remarkRehypeOptions(idPrefix),
+        ...remarkRehypeOptions,
       })
       .use(rehypePlugins(idPrefix, baseUrl))
       .use(rehypeStringify)
@@ -112,8 +112,8 @@ test('an image inside a link becomes text, not a nested link', () => {
 
 test('raw HTML ids and names are prefixed, not left to clobber the page', () => {
   const out = html('<a id="x" name="y">z</a>')
-  assert.match(out, /id="user-content-x"/)
-  assert.match(out, /name="user-content-y"/)
+  assert.match(out, /id="user-content-a-x"/)
+  assert.match(out, /name="user-content-a-y"/)
   assert.doesNotMatch(out, /\bid="x"|\bname="y"/)
 })
 
@@ -185,8 +185,8 @@ test('a resolved link is http(s) only, and unsafe protocols stay out', () => {
 })
 
 test('an in-page link already pointing at a clobbered id is not prefixed twice', () => {
-  assert.match(html('<a href="#user-content-x">x</a>'), /href="#user-content-x"/)
-  assert.match(html('<a href="#x">x</a>'), /href="#user-content-x"/)
+  assert.match(html('<a href="#user-content-x">x</a>'), /href="#user-content-a-x"/)
+  assert.match(html('<a href="#x">x</a>'), /href="#user-content-a-x"/)
 })
 
 test('flattening parts words at inline HTML tags', () => {
@@ -241,4 +241,79 @@ test('raw HTML in a fence is text, and dangerous HTML elsewhere is still strippe
   assert.doesNotMatch(out, /<script/)
   assert.match(out, /alert\(1\)/)
   assert.doesNotMatch(out, /alert\(2\)/)
+})
+
+/** Every `id` and `name` in the output, and the targets of its in-page links, percent-decoded. */
+function anchors(out: string) {
+  const targets = [...out.matchAll(/\s(?:id|name)="([^"]*)"/g)].map((m) => m[1])
+  const hrefs = [...out.matchAll(/href="#([^"]*)"/g)].map((m) => decodeURIComponent(m[1]))
+  return { targets, hrefs }
+}
+
+/** The ids of the headings in the output, without the prefix of the instance `a`. */
+function slugs(text: string) {
+  const ids = [...html(text).matchAll(/<h[1-6][^>]*? id="([^"]*)"/g)].map((m) => m[1])
+  for (const id of ids) assert.ok(id.startsWith('user-content-a-'), id)
+  return ids.map((id) => id.slice('user-content-a-'.length))
+}
+
+test("headings get GitHub's slugs as ids, markdown and raw HTML alike", () => {
+  assert.deepEqual(slugs('# Getting Started\n\n## `npm` & you, *again*!'), [
+    'getting-started',
+    'npm--you-again',
+  ])
+  assert.deepEqual(slugs('## Über uns'), ['über-uns'])
+  assert.deepEqual(slugs('<h3>\n  Raw <b>heading</b>\n</h3>'), ['raw-heading'])
+})
+
+test('repeated headings are numbered, afresh for each text', () => {
+  const text = '## Setup\n\n## Setup\n\n## Setup'
+  assert.deepEqual(slugs(text), ['setup', 'setup-1', 'setup-2'])
+  assert.deepEqual(slugs(text), ['setup', 'setup-1', 'setup-2'])
+})
+
+test("an image's alt text is not part of a heading's slug", () => {
+  assert.deepEqual(slugs('## Build ![passing](badge.svg)'), ['build-'])
+})
+
+test('a heading with its own id keeps it and gets no slug', () => {
+  assert.deepEqual(slugs('<h2 id="mine">Title</h2>'), ['mine'])
+})
+
+test('every in-page link points at an id or name in the same text', () => {
+  const out = html(
+    [
+      '[a](#setup) [b](#setup-1) [c](#über-uns) [d](#named) [e](#user-content-named)',
+      '[f](#raw) [g](#user-content-raw)',
+      '## Setup',
+      '## Setup',
+      '## Über uns',
+      '<a name="named"></a><span id="user-content-raw">r</span>',
+      'Text[^1].',
+      '[^1]: note',
+    ].join('\n\n'),
+  )
+  const { targets, hrefs } = anchors(out)
+  assert.equal(hrefs.length, 9)
+  for (const href of hrefs) assert.ok(targets.includes(href), `${href} not in ${targets}`)
+  for (const target of targets) assert.match(target, /^user-content-a-(?!user-content-)/)
+})
+
+test('the same text in two instances shares no id or name', () => {
+  const text = '## Setup\n\n<a name="x"></a><b id="y">b</b>\n\nText[^1].\n\n[^1]: note'
+  const first = anchors(html(text, 'one')).targets
+  const second = anchors(html(text, 'two')).targets
+  assert.equal(first.length, second.length)
+  for (const target of first) assert.ok(!second.includes(target), target)
+})
+
+test('a "Footnote label" heading does not collide with the footnotes heading', () => {
+  const out = html('[a](#footnote-label)\n\n## Footnote label\n\nText[^1].\n\n[^1]: note')
+  const { targets } = anchors(out)
+  assert.equal(new Set(targets).size, targets.length, `${targets}`)
+  // The link reaches the author's heading, and the footnote still points at the hidden one.
+  assert.match(out, /<h2 id="user-content-a-footnote-label">Footnote label<\/h2>/)
+  const described = /aria-describedby="([^"]*)"/.exec(out)?.[1]
+  assert.ok(described)
+  assert.match(out, new RegExp(`<h2 class="sr-only" id="${described}">Footnotes</h2>`))
 })
