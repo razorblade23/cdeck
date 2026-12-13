@@ -90,8 +90,33 @@ export type DeskRow = {
   opens: { to: 'run'; runId: number } | { to: 'terminal'; taskId: number }
   /** The Child Runs of a Parent Run's row. */
   children: ChildRow[]
-  /** Of an In progress Run: what its running Agent step is doing; else null. */
-  activity: ActivityLine | null
+  /** Of an In progress Run: what its running Agent step is doing, and the kind of work; else null. */
+  activity: (ActivityLine & { kind: ActivityKind }) | null
+  /** Of a Queued In progress Run: what it waits for; else null. */
+  waiting: string | null
+}
+
+/**
+ * The kind of work an Activity line describes, read from its first word that names one: `edit`
+ * writes or changes files, `run` runs commands or tests, `read` reads or searches, and `work` is
+ * anything else. It picks the line's icon, and nothing more.
+ */
+export type ActivityKind = 'edit' | 'run' | 'read' | 'work'
+
+const KIND_STEMS: [Exclude<ActivityKind, 'work'>, string[]][] = [
+  ['edit', ['writ', 'rewrit', 'edit', 'updat', 'add', 'creat', 'implement', 'refactor', 'fix', 'renam', 'remov', 'delet', 'chang', 'draft', 'patch', 'modif', 'document']],
+  ['run', ['run', 'rerun', 'test', 'retest', 'build', 'rebuild', 'install', 'lint', 'execut', 'compil', 'launch', 'start', 'deploy', 'pytest', 'npm', 'make', 'typecheck', 'benchmark']],
+  ['read', ['read', 'investigat', 'search', 'look', 'inspect', 'explor', 'review', 'analy', 'check', 'find', 'scan', 'examin', 'study', 'debug', 'diagnos', 'understand', 'grep', 'compar', 'verif']],
+]
+
+/** The kind of work an Activity line describes: its first word that names one decides. */
+export function activityKind(line: string): ActivityKind {
+  for (const word of line.toLowerCase().match(/[a-z]+/g) ?? []) {
+    for (const [kind, stems] of KIND_STEMS) {
+      if (stems.some((stem) => word.startsWith(stem))) return kind
+    }
+  }
+  return 'work'
 }
 
 /** The sections of the Desk, which scope the keys of their rows. */
@@ -145,6 +170,7 @@ function runRow(
     opens: { to: 'run', runId: item.run_id } as const,
     children: childRows(key, item.children),
     activity: null,
+    waiting: null,
   }
 }
 
@@ -162,6 +188,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
         opens: { to: 'terminal', taskId: item.task_id },
         children: [],
         activity: null,
+        waiting: null,
       }
     }
     const details = runDetails(item)
@@ -175,21 +202,20 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
 
 /**
  * Rows of In progress: a Queued one says what it waits for, and one whose Agent step has an
- * Activity line shows it.
+ * Activity line shows it with the kind of work it describes. Each is a line of its own, under the
+ * details.
  */
 export function inProgressRows(items: InProgressRun[], now: number = Date.now()): DeskRow[] {
   return items.map((item) => {
-    const details = runDetails(item)
-    const why = item.state === 'queued' ? queuedShort(item.queued_for) : null
-    if (why) details.push(why)
-    const row = runRow('in-progress', item, details)
+    const row = runRow('in-progress', item, runDetails(item))
+    const waiting = item.state === 'queued' ? queuedShort(item.queued_for) : null
     const line = activityLine(
       item.activity_line
         ? { state: 'running', activity_line: item.activity_line, activity_at: item.activity_at }
         : undefined,
       now,
     )
-    return { ...row, activity: line }
+    return { ...row, activity: line && { ...line, kind: activityKind(line.line) }, waiting }
   })
 }
 
