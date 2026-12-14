@@ -9,6 +9,7 @@ import { copyToClipboard } from './clipboard'
 import { useNewlineKeys } from '../agents/api'
 import { useTask } from '../tasks/api'
 import { DEFAULT_NEWLINE, handleKeys, keySequence, newlineSequence, type Key } from './keys'
+import { takeFilePastes } from './pastes'
 import { scrollOnSwipe } from './swipeScroll'
 import { EMPTY_SCREEN_TEXT, type ScreenText } from './unwrap'
 
@@ -272,24 +273,6 @@ function connectionName(): string {
   // Not `randomUUID`, which browsers withhold over plain HTTP to another machine.
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
-/**
- * Give `take` the files of every paste in `element` that has files and no text. Any other paste is
- * left to xterm.js, which pastes the text. Returns a function that stops this.
- */
-function takeFilePastes(element: HTMLElement, take: (files: File[]) => void): () => void {
-  function paste(event: ClipboardEvent) {
-    const data = event.clipboardData
-    if (!data || data.getData('text/plain') !== '' || data.files.length === 0) return
-    // xterm.js would paste the empty text.
-    event.preventDefault()
-    event.stopPropagation()
-    take(Array.from(data.files))
-  }
-  // As the event goes down, before it reaches xterm.js.
-  element.addEventListener('paste', paste, true)
-  return () => element.removeEventListener('paste', paste, true)
 }
 
 /**
