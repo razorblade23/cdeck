@@ -5,10 +5,10 @@ import { LAYERS } from '../layers'
 const keepFocus = (event: SyntheticEvent) => event.preventDefault()
 
 /**
- * How pasting images goes, along the bottom of the Terminal it lies over: that one is being
+ * How pasting files goes, along the bottom of the Terminal it lies over: that one is being
  * uploaded, and why any didn't arrive. Nothing if there is neither.
  */
-export function ImageNotice({
+export function UploadNotice({
   uploading,
   failures,
   onDismiss,
@@ -37,7 +37,7 @@ export function ImageNotice({
     >
       {uploading && (
         <p role="status" style={{ margin: 0 }}>
-          Uploading image…
+          Uploading…
         </p>
       )}
       {failures.length > 0 && (

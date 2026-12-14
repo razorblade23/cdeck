@@ -61,7 +61,7 @@ def upload(
     headers: dict[str, str] = OWN_PAGE,
 ) -> httpx2.Response:
     return client.post(
-        f"/api/tasks/{task_id}/terminal/images",
+        f"/api/tasks/{task_id}/terminal/files",
         params={"connection": connection, "name": name},
         content=content,
         headers={"content-type": "image/png", **headers},
@@ -132,35 +132,8 @@ def test_a_larger_image_is_refused(
 
         response = upload(client, task_id, connection, PNG.ljust(LIMIT + 1, b"\0"))
 
-    assert refused(response, session_host) == (422, "image_too_large")
+    assert refused(response, session_host) == (422, "file_too_large")
     assert "30 MB" in response.json()["message"]
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
-        b"GIF89a and the rest",
-        b"\x00\x00\x00\x18ftypheic and the rest",
-        b"%PDF-1.7",
-        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
-        b"RIFF\x20\x00\x00\x00WAVEfmt ",
-        b"\x89PNG",
-        b"plain text",
-        b"",
-    ],
-    ids=["gif", "heic", "pdf", "svg", "wave", "cut-off", "text", "empty"],
-)
-def test_anything_else_is_refused_whatever_it_calls_itself(
-    client: TestClient, session_host: FakeSessionHost, task_id: int, content: bytes
-) -> None:
-    connection = connection_name()
-    with terminal(client, task_id, query(connection)) as socket:
-        joined(socket, session_host)
-
-        # Named and declared as a PNG.
-        response = upload(client, task_id, connection, content)
-
-    assert refused(response, session_host) == (422, "image_type")
 
 
 @pytest.mark.parametrize(
@@ -204,7 +177,7 @@ def test_an_upload_may_leave_out_the_name(
         joined(socket, session_host)
 
         response = client.post(
-            f"/api/tasks/{task_id}/terminal/images?connection={connection}", content=PNG
+            f"/api/tasks/{task_id}/terminal/files?connection={connection}", content=PNG
         )
 
     assert response.status_code == 204
@@ -220,7 +193,7 @@ def test_images_arrive_in_the_order_uploaded_and_a_refused_one_stops_none(
 
         statuses = [
             upload(client, task_id, connection, content, name).status_code
-            for content, name in [(PNG, "one"), (b"GIF89a", "two"), (JPEG, "three")]
+            for content, name in [(PNG, "one"), (PNG.ljust(LIMIT + 1), "two"), (JPEG, "three")]
         ]
 
     assert statuses == [204, 422, 204]
@@ -356,7 +329,7 @@ def test_an_upload_the_browser_abandons_is_dropped_quietly(
     client: TestClient, session_host: FakeSessionHost, task_id: int
 ) -> None:
     connection = connection_name()
-    path = f"/api/tasks/{task_id}/terminal/images"
+    path = f"/api/tasks/{task_id}/terminal/files"
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -396,7 +369,7 @@ def test_an_upload_the_browser_abandons_is_dropped_quietly(
 def test_a_failure_of_the_session_host_is_reported(
     client: TestClient, session_host: FakeSessionHost, task_id: int
 ) -> None:
-    session_host.image_paste_failure = "tmux did not answer"
+    session_host.paste_failure = "tmux did not answer"
     connection = connection_name()
     with terminal(client, task_id, query(connection)) as socket:
         joined(socket, session_host)

@@ -1,6 +1,6 @@
 import asyncio
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import count
@@ -30,6 +30,14 @@ class Launch:
 @dataclass(frozen=True)
 class KeptImage:
     task_id: int
+    path: str
+    content: bytes
+
+
+@dataclass
+class KeptFile:
+    task_id: int
+    owner: str
     path: str
     content: bytes
 
@@ -108,13 +116,15 @@ class FakeSessionHost:
         self.images: list[KeptImage] = []
         self.pastes: list[tuple[int, str]] = []
         self._image_numbers = count(1)
+        self.files: list[KeptFile] = []  # the files of Tasks, until they are removed
+        self.sweeps = 0  # how often those no longer wanted have been removed
         # The path of each image of a Session that is still live.
         self._live_images: dict[int, set[str]] = {}
         # Held while images are pasted or removed and while a Session's are let go, as the app
         # removes them in a thread of its own.
         self._images_lock = Lock()
-        # Set to make every paste of an image fail with this message.
-        self.image_paste_failure: str | None = None
+        # Set to make every paste of an image or a file fail with this message.
+        self.paste_failure: str | None = None
         # Set to make every attach fail with this message.
         self.attach_failure: str | None = None
         # Set to make every launch fail with this message, and `launch_output` to have it be
@@ -311,8 +321,8 @@ class FakeSessionHost:
         return attachment
 
     def paste_image(self, task_id: int, name: str, content: bytes) -> None:
-        if self.image_paste_failure is not None:
-            raise SessionHostError(self.image_paste_failure)
+        if self.paste_failure is not None:
+            raise SessionHostError(self.paste_failure)
         with self._images_lock:
             if task_id not in self._live:
                 raise SessionHostError("The Session is no longer live.")
@@ -320,6 +330,25 @@ class FakeSessionHost:
             self.images.append(KeptImage(task_id, path, content))
             self._live_images.setdefault(task_id, set()).add(path)
             self.pastes.append((task_id, path))
+
+    def paste_file(self, task_id: int, owner: str, name: str, content: bytes) -> None:
+        if self.paste_failure is not None:
+            raise SessionHostError(self.paste_failure)
+        with self._images_lock:
+            if task_id not in self._live:
+                raise SessionHostError("The Session is no longer live.")
+            path = f"/fake/files/{owner}/{name}"
+            self.files.append(KeptFile(task_id, owner, path, content))
+            self.pastes.append((task_id, path))
+
+    def remove_task_files(self, kept: Callable[[Collection[int]], Collection[str]]) -> None:
+        if self.listing_failure is not None:
+            raise SessionHostError(self.listing_failure)
+        listed = list(self.files)
+        if listed:
+            keep = set(kept(set(self._live)))
+            self.files = [f for f in self.files if f not in listed or f.owner in keep]
+        self.sweeps += 1
 
     def remove_ended_images(self) -> None:
         if self.listing_failure is not None:

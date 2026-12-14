@@ -522,7 +522,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tasks/{task_id}/terminal/images": {
+    "/api/tasks/{task_id}/terminal/files": {
         parameters: {
             query?: never;
             header?: never;
@@ -532,11 +532,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Paste Image
-         * @description Paste the image that is the request's body into the Session that the Terminal of this
+         * Paste File
+         * @description Paste the file that is the request's body into the Session that the Terminal of this
          *     connection shows. `name` is the uploaded file's.
          */
-        post: operations["paste_image_api_tasks__task_id__terminal_images_post"];
+        post: operations["paste_file_api_tasks__task_id__terminal_files_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4038,7 +4038,7 @@ export interface operations {
             };
         };
     };
-    paste_image_api_tasks__task_id__terminal_images_post: {
+    paste_file_api_tasks__task_id__terminal_files_post: {
         parameters: {
             query: {
                 connection: string;
@@ -4052,9 +4052,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "image/png": string;
-                "image/jpeg": string;
-                "image/webp": string;
+                "application/octet-stream": string;
             };
         };
         responses: {

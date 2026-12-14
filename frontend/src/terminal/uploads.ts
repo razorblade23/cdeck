@@ -1,18 +1,18 @@
 import { ApiError, apiUpload } from '../api/client'
 
-// Enough for the largest image on a slow mobile link.
+// Enough for the largest file on a slow mobile link.
 const UPLOAD_TIMEOUT_MINUTES = 5
 
 /**
- * Upload an image, to be pasted into the Session that the Terminal of this connection shows. The
+ * Upload a file, to be pasted into the Session that the Terminal of this connection shows. The
  * server decides whether it takes it, and the error of a refusal or failure says why. An upload
  * that takes too long is given up, so that it can't hold up those after it for ever.
  */
-export async function uploadImage(taskId: number, connection: string, file: File) {
+export async function uploadFile(taskId: number, connection: string, file: File) {
   const query = new URLSearchParams({ connection, name: file.name })
   const timeout = AbortSignal.timeout(UPLOAD_TIMEOUT_MINUTES * 60 * 1000)
   try {
-    await apiUpload(`/tasks/${taskId}/terminal/images?${query}`, file, timeout)
+    await apiUpload(`/tasks/${taskId}/terminal/files?${query}`, file, timeout)
   } catch (error) {
     if (error instanceof ApiError) throw error
     if (timeout.aborted) {

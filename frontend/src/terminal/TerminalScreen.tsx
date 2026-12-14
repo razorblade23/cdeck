@@ -181,7 +181,7 @@ export function TerminalScreen({
     function connect() {
       const url = new URL(`/ws/tasks/${taskId}/terminal`, window.location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-      // A new name for each connection, which an image uploaded meanwhile gives.
+      // A new name for each connection, which a file uploaded meanwhile gives.
       const name = connectionName()
       url.searchParams.set('connection', name)
       // The size the screen is to have. It takes it only once there is output to draw.

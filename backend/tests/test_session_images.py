@@ -18,8 +18,8 @@ from test_terminal_images import PNG, connection_name, query, upload
 from tmux_server import Tmux, new, project_dir
 
 from cdeck.config import Settings
-from cdeck.image_files import ImageFiles
 from cdeck.main import create_app
+from cdeck.saved_files import SESSION_DIRECTORY, SavedFiles
 from cdeck.session_host import SessionHostError, TmuxSessionHost
 
 # The interactive stand-in, having asked for bracketed pastes as Claude Code does.
@@ -205,7 +205,7 @@ def test_only_the_ended_sessions_images_are_removed(tmux: Tmux, tmp_path: Path) 
 def test_images_that_cannot_be_removed_hold_up_no_others_and_are_logged_once(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    files = ImageFiles(str(tmp_path / "images"))
+    files = SavedFiles(str(tmp_path / "images"), SESSION_DIRECTORY, "image")
     # Two that are stuck, so that one is tried after a failure in whatever order they come.
     stuck = [Path(files.save(digit * 32, "stuck.png", PNG)) for digit in "ab"]
     removable = [Path(files.save(digit * 32, "shot.png", PNG)) for digit in "cdef"]
@@ -213,10 +213,10 @@ def test_images_that_cannot_be_removed_hold_up_no_others_and_are_logged_once(
         path.parent.chmod(0o500)  # nothing in it can be removed
 
     try:
-        with caplog.at_level(logging.WARNING, logger="cdeck.image_files"):
+        with caplog.at_level(logging.WARNING, logger="cdeck.saved_files"):
             for _ in range(2):
                 with pytest.raises(SessionHostError, match="Could not remove saved images"):
-                    files.remove_ended(set)
+                    files.remove_unkept(set)
         assert not any(path.parent.exists() for path in removable)
         assert all(path.exists() for path in stuck)
     finally:
@@ -228,7 +228,7 @@ def test_images_that_cannot_be_removed_hold_up_no_others_and_are_logged_once(
     for path, message in zip(stuck, logged, strict=True):
         assert path.parent.name in message
 
-    files.remove_ended(set)
+    files.remove_unkept(set)
     assert list((tmp_path / "images").iterdir()) == []
 
 
