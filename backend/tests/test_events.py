@@ -15,6 +15,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, Queue
 
@@ -22,16 +23,23 @@ import fastapi.routing
 import httpx2
 import pytest
 import uvicorn
+from fake_condenser import FakeCondenser
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
+from fake_skill_lister import FakeSkillLister
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from helpers import moved
+from test_start import started
 from test_sync import REPO, refuse_to_save_sync_errors
 from test_sync_timer import wait_until
 from test_sync_worktrees import with_worktrees
-from worktree_helpers import switched_on, updated
+from test_tasks import make_task
+from test_worktree_done_session_ends import done_with_session
+from worktree_helpers import directory, run_once, switched_on, updated
 
+from cdeck.agents.registry import CLAUDE_CODE, claude_code_agent
 from cdeck.changes import Changes, closed_on_shutdown
 from cdeck.config import Settings
 from cdeck.main import create_app
@@ -389,6 +397,110 @@ def test_a_sync_now_that_fails_after_removing_worktrees_is_announced(
         assert response.status_code == 500
         events.expect_message()
         assert not done.exists()
+
+
+@dataclass
+class RefusedContinue:
+    """A Done Task's Session holds a Project that another Task is to take over."""
+
+    port: int
+    done_id: int
+    wanted_id: int
+    worktree: Path | None  # the Done Task's
+
+    def refuse(self, session_host: FakeSessionHost, action: str) -> None:
+        """Stop it and continue, which stops the Session and then fails to launch."""
+        session_host.launch_failure = "tmux would not"
+        with api(self.port) as client:
+            body = {"stop_session_task_ids": [self.done_id]}
+            response = client.post(f"/tasks/{self.wanted_id}/{action}", json=body)
+        assert (response.status_code, response.json()["reason"]) == (409, "launch_failed")
+
+
+@contextmanager
+def refused_continue(
+    tmp_path: Path, session_host: FakeSessionHost, *, action: str, with_worktree: bool = True
+) -> Iterator[RefusedContinue]:
+    """The app without the watch, so that only the request can announce anything."""
+    git = FakeGit(tmp_path / "data" / "worktrees")
+
+    def app(**changes: object) -> FastAPI:
+        settings = make_settings(tmp_path, session_watch_enabled=False, **changes)
+        agent = claude_code_agent(
+            settings, installed=True, condenser=FakeCondenser(), skill_lister=FakeSkillLister()
+        )
+        return create_app(
+            settings,
+            github=FakeGitHub(),
+            session_host=session_host,
+            agents={CLAUDE_CODE: agent},
+            git=git,
+        )
+
+    with TestClient(app(allowed_hosts="testserver")) as client:
+        project = switched_on(client, git, tmp_path)
+        wanted = make_task(client, project["id"], "wanted")
+        if action == "resume":
+            run_once(client, session_host, wanted["id"])
+            moved(client, wanted["id"], "next")
+        if with_worktree:
+            done, worktree = done_with_session(client, session_host, project, "done")
+            updated(client, project["id"], parallel_sessions=False)
+        else:
+            updated(client, project["id"], parallel_sessions=False)
+            done, worktree = make_task(client, project["id"], "done"), None
+            started(client, done["id"])
+            moved(client, done["id"], "done")
+            assert directory(session_host) == tmp_path / "repository"
+    with served(app()) as (_, port):
+        yield RefusedContinue(port, done["id"], wanted["id"], worktree)
+
+
+def shown_task(port: int, task_id: int) -> dict:
+    with api(port) as client:
+        return client.get(f"/tasks/{task_id}").json()
+
+
+@pytest.mark.parametrize("action", ["start", "resume"])
+def test_a_refused_continue_that_removed_a_done_tasks_worktree_is_announced(
+    session_host: FakeSessionHost, tmp_path: Path, action: str
+) -> None:
+    with (
+        refused_continue(tmp_path, session_host, action=action) as refused,
+        event_stream(refused.port) as events,
+    ):
+        refused.refuse(session_host, action)
+
+        events.expect_message()
+        assert not refused.worktree.exists()
+        assert shown_task(refused.port, refused.done_id)["worktree_path"] is None
+
+
+@pytest.mark.parametrize("action", ["start", "resume"])
+def test_a_refused_continue_that_marked_a_done_tasks_worktree_is_announced(
+    session_host: FakeSessionHost, tmp_path: Path, action: str
+) -> None:
+    with refused_continue(tmp_path, session_host, action=action) as refused:
+        (refused.worktree / "notes.txt").write_text("not yet committed")
+        with event_stream(refused.port) as events:
+            refused.refuse(session_host, action)
+
+            events.expect_message()
+            assert refused.worktree.is_dir()
+            assert shown_task(refused.port, refused.done_id)["worktree_unfinished"] is True
+
+
+@pytest.mark.parametrize("action", ["start", "resume"])
+def test_a_refused_continue_that_changes_no_worktree_is_not_announced(
+    session_host: FakeSessionHost, tmp_path: Path, action: str
+) -> None:
+    with (
+        refused_continue(tmp_path, session_host, action=action, with_worktree=False) as refused,
+        event_stream(refused.port) as events,
+    ):
+        refused.refuse(session_host, action)
+
+        events.expect_quiet()
 
 
 @pytest.mark.parametrize(
