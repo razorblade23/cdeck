@@ -400,8 +400,8 @@ def test_a_sync_now_that_fails_after_removing_worktrees_is_announced(
 
 
 @dataclass
-class RefusedSwitch:
-    """A Done Task's Session holds a Project that is to be switched to another Task."""
+class RefusedContinue:
+    """A Done Task's Session holds a Project that another Task is to take over."""
 
     port: int
     done_id: int
@@ -418,9 +418,9 @@ class RefusedSwitch:
 
 
 @contextmanager
-def refused_switch(
+def refused_continue(
     tmp_path: Path, session_host: FakeSessionHost, *, action: str, with_worktree: bool = True
-) -> Iterator[RefusedSwitch]:
+) -> Iterator[RefusedContinue]:
     """The app without the watch, so that only the request can announce anything."""
     git = FakeGit(tmp_path / "data" / "worktrees")
 
@@ -453,7 +453,7 @@ def refused_switch(
             moved(client, done["id"], "done")
             assert directory(session_host) == tmp_path / "repository"
     with served(app()) as (_, port):
-        yield RefusedSwitch(port, done["id"], wanted["id"], worktree)
+        yield RefusedContinue(port, done["id"], wanted["id"], worktree)
 
 
 def shown_task(port: int, task_id: int) -> dict:
@@ -462,43 +462,43 @@ def shown_task(port: int, task_id: int) -> dict:
 
 
 @pytest.mark.parametrize("action", ["start", "resume"])
-def test_a_refused_switch_that_removed_a_done_tasks_worktree_is_announced(
+def test_a_refused_continue_that_removed_a_done_tasks_worktree_is_announced(
     session_host: FakeSessionHost, tmp_path: Path, action: str
 ) -> None:
     with (
-        refused_switch(tmp_path, session_host, action=action) as switch,
-        event_stream(switch.port) as events,
+        refused_continue(tmp_path, session_host, action=action) as refused,
+        event_stream(refused.port) as events,
     ):
-        switch.refuse(session_host, action)
+        refused.refuse(session_host, action)
 
         events.expect_message()
-        assert not switch.worktree.exists()
-        assert shown_task(switch.port, switch.done_id)["worktree_path"] is None
+        assert not refused.worktree.exists()
+        assert shown_task(refused.port, refused.done_id)["worktree_path"] is None
 
 
 @pytest.mark.parametrize("action", ["start", "resume"])
-def test_a_refused_switch_that_marked_a_done_tasks_worktree_is_announced(
+def test_a_refused_continue_that_marked_a_done_tasks_worktree_is_announced(
     session_host: FakeSessionHost, tmp_path: Path, action: str
 ) -> None:
-    with refused_switch(tmp_path, session_host, action=action) as switch:
-        (switch.worktree / "notes.txt").write_text("not yet committed")
-        with event_stream(switch.port) as events:
-            switch.refuse(session_host, action)
+    with refused_continue(tmp_path, session_host, action=action) as refused:
+        (refused.worktree / "notes.txt").write_text("not yet committed")
+        with event_stream(refused.port) as events:
+            refused.refuse(session_host, action)
 
             events.expect_message()
-            assert switch.worktree.is_dir()
-            assert shown_task(switch.port, switch.done_id)["worktree_unfinished"] is True
+            assert refused.worktree.is_dir()
+            assert shown_task(refused.port, refused.done_id)["worktree_unfinished"] is True
 
 
 @pytest.mark.parametrize("action", ["start", "resume"])
-def test_a_refused_switch_that_changes_no_worktree_is_not_announced(
+def test_a_refused_continue_that_changes_no_worktree_is_not_announced(
     session_host: FakeSessionHost, tmp_path: Path, action: str
 ) -> None:
     with (
-        refused_switch(tmp_path, session_host, action=action, with_worktree=False) as switch,
-        event_stream(switch.port) as events,
+        refused_continue(tmp_path, session_host, action=action, with_worktree=False) as refused,
+        event_stream(refused.port) as events,
     ):
-        switch.refuse(session_host, action)
+        refused.refuse(session_host, action)
 
         events.expect_quiet()
 
