@@ -6,7 +6,7 @@ import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
 import { flattenMarkdown, rehypePlugins, remarkPlugins, remarkRehypeOptions } from './markdown.ts'
 
-function html(text: string, idPrefix = 'a', baseUrl?: string): string {
+function html(text: string, idPrefix = 'a', baseUrl?: string, repo?: string): string {
   return String(
     unified()
       .use(remarkParse)
@@ -15,7 +15,7 @@ function html(text: string, idPrefix = 'a', baseUrl?: string): string {
         allowDangerousHtml: true,
         ...remarkRehypeOptions,
       })
-      .use(rehypePlugins(idPrefix, baseUrl))
+      .use(rehypePlugins(idPrefix, baseUrl, repo))
       .use(rehypeStringify)
       .processSync(text),
   )
@@ -324,4 +324,37 @@ test("a heading does not take a footnote's id, nor one a link could not reach", 
     'fnref-1-1',
   ])
   assert.deepEqual(slugs('## User content policy'), ['policy'])
+})
+
+const GH = 'https://github.com'
+const refs = (text: string, repo: string | undefined = 'o/r') => html(text, 'a', undefined, repo)
+const A = (href: string, label: string) =>
+  `<a href="${href}" target="_blank" rel="noreferrer noopener">${label}</a>`
+
+test('#123 links to the Project repo issue, in a new tab', () => {
+  assert.equal(refs('see #123 now'), `<p>see ${A(`${GH}/o/r/issues/123`, '#123')} now</p>`)
+})
+
+test('owner/repo#123 links to that repo', () => {
+  assert.equal(refs('x/y#4'), `<p>${A(`${GH}/x/y/issues/4`, 'x/y#4')}</p>`)
+})
+
+test('@user links to the profile', () => {
+  assert.equal(refs('hi @octo-cat!'), `<p>hi ${A(`${GH}/octo-cat`, '@octo-cat')}!</p>`)
+})
+
+test('references are not linked without a repo', () => {
+  for (const repo of [undefined, '', 'not a repo', 'a/b"c']) {
+    assert.equal(html('#1 x/y#2 @u', 'a', undefined, repo), '<p>#1 x/y#2 @u</p>')
+  }
+})
+
+test('references are not linked in code, links or emails', () => {
+  assert.equal(refs('`#1 @u`'), '<p><code>#1 @u</code></p>')
+  assert.equal(refs('```\n#1 @u\n```'), '<pre><code>#1 @u\n</code></pre>')
+  assert.ok(!refs('[#1 @u](https://e.com)').includes('github.com'))
+  assert.ok(!refs('<a href="https://e.com">#1 @u</a>').includes('github.com'))
+  assert.ok(!refs('<code>#1 @u</code>').includes('github.com'))
+  assert.ok(!refs('mail a@b.com or <a@b.com>').includes('github.com'))
+  assert.ok(!refs('https://e.com/#1 and abc#1 and a/b/c#1').includes('github.com'))
 })

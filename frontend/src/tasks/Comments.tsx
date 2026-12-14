@@ -10,11 +10,14 @@ export function CommentsSection({
   taskId,
   issueNumber,
   issueUrl,
+  repo,
 }: {
   taskId: number
   issueNumber: number
   /** The Issue's GitHub URL: relative links in the Comments resolve against it. */
   issueUrl: string | null
+  /** The Project's GitHub repo, which `#123` in the Comments refers to. */
+  repo?: string
 }) {
   const { data, error, isFetching, refetch } = useComments(taskId, issueNumber)
   const hidden = data?.hidden_count ?? 0
@@ -56,6 +59,7 @@ export function CommentsSection({
               <Markdown
                 text={comment.text}
                 baseUrl={issueUrl ?? undefined}
+                repo={repo}
               />
             </li>
           ))}

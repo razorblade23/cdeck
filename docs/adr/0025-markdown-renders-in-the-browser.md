@@ -26,3 +26,11 @@ A fenced `mermaid` block is drawn by Mermaid, loaded on first use from a chunk o
 The SVG that Mermaid returns is put into the page as it is. It doesn't go through the markdown sanitizer, which would strip the SVG and its styles. It is trusted because it comes from cdeck's own Mermaid call under `strict`, not from the author's HTML. The block's source does go through the sanitizer first, as every code block does.
 
 Mermaid's `sandbox` level is not used. It puts each diagram in an iframe, and iframes are always removed. A diagram Mermaid can't parse or draw stays as its code block, rather than as Mermaid's error diagram.
+
+## Addendum: `#123` and `@user` references
+
+`#123`, `owner/repo#123` and `@user` become links to GitHub, as on GitHub: `#123` to `https://github.com/<owner>/<repo>/issues/123` (GitHub redirects it to the Pull request when the number is one), `@user` to `https://github.com/user`. A bare `#123` resolves against the Project's GitHub repo, not only a Linked Task's Issue, so that Handoff notes and Local Task bodies get links too. In a Project with no GitHub repo, none of them is linked, as relative links are not without a base.
+
+`#123` does not open its Task in cdeck. The renderer would need the board's data and a route to a Task panel, which cdeck doesn't have, and an Issue that is closed or Dismissed has no Task on the board, so the same text would link to two kinds of place. That can be added on its own later.
+
+Nothing inside code, an existing link or an email address is linked.
