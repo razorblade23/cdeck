@@ -1,18 +1,19 @@
 import { useState, type ReactNode, type RefObject } from 'react'
 import { LAYERS } from '../layers'
 import { useTouchInput } from '../touch'
-import { ImageNotice } from './ImageNotice'
 import { KeyBar } from './KeyBar'
+import { handleDragOver, handleDrop } from './pastes'
 import { SelectText } from './SelectText'
 import { BACKGROUND, TerminalScreen, type ScreenHandle, type Status } from './TerminalScreen'
 import { EMPTY_SCREEN_TEXT, type ScreenText } from './unwrap'
-import { useImagePaste } from './useImagePaste'
+import { UploadNotice } from './UploadNotice'
+import { useFileUploads } from './useFileUploads'
 import { useStickyCtrl } from './useStickyCtrl'
 
 /**
  * A Task's Terminal screen, filling the space left, and over it, while it is not showing the
- * Session live, why not, with `children` for what can be done about it. Images pasted or picked go
- * to the Session, and how that goes shows over it too. With touch input, the key bar is under it,
+ * Session live, why not, with `children` for what can be done about it. Files pasted, dropped or
+ * picked go to the Session, and how that goes shows over it too. With touch input, the key bar is under it,
  * its keys disabled while the screen is read-only or not live, and its **Select text** shows what
  * is on the screen as ordinary text. A new `screenKey` gets a screen of its own. `ref` is given
  * the screen's handle. The other props are the screen's.
@@ -36,12 +37,24 @@ export function TerminalPane({
   const touch = useTouchInput()
   const keysDisabled = screen.readOnly || status !== null
   const ctrl = useStickyCtrl(!touch || keysDisabled)
-  const images = useImagePaste(ref, screen.taskId, screen.readOnly)
+  const uploads = useFileUploads(ref, screen.taskId, screen.readOnly)
   // What was on the screen as Select text was tapped, while that is shown.
   const [selectable, setSelectable] = useState<ScreenText | null>(null)
 
+  function send(files: File[]) {
+    ctrl.disarm()
+    uploads.send(files)
+  }
+
   return (
-    <>
+    // Around everything, so that a drop on what lies over the screen, Select text included, is
+    // taken too. It has no box of its own.
+    <div
+      style={{ display: 'contents' }}
+      onDragEnter={handleDragOver}
+      onDragOver={handleDragOver}
+      onDrop={(event) => handleDrop(event, send)}
+    >
       {/* The terminal area, whose colours are the Terminal's own rather than the theme's. */}
       <div
         style={{
@@ -56,17 +69,14 @@ export function TerminalPane({
           key={screenKey}
           ref={ref}
           rewriteInput={ctrl.applyTo}
-          onPasteFiles={(files) => {
-            ctrl.disarm()
-            images.paste(files)
-          }}
+          onPasteFiles={send}
           {...screen}
         />
         {status && <Notice status={status}>{children}</Notice>}
-        <ImageNotice
-          uploading={images.uploading}
-          failures={images.failures}
-          onDismiss={images.dismiss}
+        <UploadNotice
+          uploading={uploads.uploading}
+          failures={uploads.failures}
+          onDismiss={uploads.dismiss}
         />
       </div>
       {touch && (
@@ -82,10 +92,7 @@ export function TerminalPane({
             ctrl.disarm()
             ref.current?.paste(text)
           }}
-          onImages={(files) => {
-            ctrl.disarm()
-            images.paste(files)
-          }}
+          onFiles={send}
           onSelectText={() => {
             ctrl.disarm()
             setSelectable(ref.current?.readText() ?? EMPTY_SCREEN_TEXT)
@@ -93,7 +100,7 @@ export function TerminalPane({
         />
       )}
       {selectable !== null && <SelectText {...selectable} onClose={() => setSelectable(null)} />}
-    </>
+    </div>
   )
 }
 

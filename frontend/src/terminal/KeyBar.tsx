@@ -26,12 +26,9 @@ const BUTTON: CSSProperties = { flexShrink: 0, minWidth: '2.75rem', minHeight: '
 // events are left alone, so that the row still scrolls.
 const keepFocus = (event: SyntheticEvent) => event.preventDefault()
 
-// The accepted types, by name, so that a device that can may hand over another as one of them.
-const IMAGE_TYPES = 'image/png,image/jpeg,image/webp'
-
 /**
  * The keys a phone's keyboard lacks, in one row under a Terminal, after **Select text**, and
- * **Image**, which opens the device's picker. Tapping one doesn't move the focus. While
+ * **File**, which opens the device's picker. Tapping one doesn't move the focus. While
  * `disabled`, no key can be tapped, but **Select text** can.
  */
 export function KeyBar({
@@ -40,7 +37,7 @@ export function KeyBar({
   onCtrl,
   onKey,
   onPaste,
-  onImages,
+  onFiles,
   onSelectText,
 }: {
   disabled: boolean
@@ -49,8 +46,8 @@ export function KeyBar({
   onKey: (key: Key) => void
   /** Given the clipboard's text. */
   onPaste: (text: string) => void
-  /** Given the images of a clipboard without text, or the files chosen with **Image**. */
-  onImages: (files: File[]) => void
+  /** Given the images of a clipboard without text, or the files chosen with **File**. */
+  onFiles: (files: File[]) => void
   onSelectText: () => void
 }) {
   const [problem, setProblem] = useState<string | null>(null) // why the last Paste did nothing
@@ -69,7 +66,7 @@ export function KeyBar({
       return
     }
     if ('text' in pasted) onPaste(pasted.text)
-    else onImages(pasted.images)
+    else onFiles(pasted.images)
   }
 
   /** Any key tapped puts an earlier message away. */
@@ -161,18 +158,17 @@ export function KeyBar({
           style={BUTTON}
           onClick={() => tap(() => picker.current?.click())}
         >
-          Image
+          File
         </button>
         <input
           ref={picker}
           type="file"
-          accept={IMAGE_TYPES}
           multiple
           hidden
           onChange={(event) => {
             const files = Array.from(event.target.files ?? [])
             event.target.value = '' // or choosing the same files again would change nothing
-            if (files.length > 0) onImages(files)
+            if (files.length > 0) onFiles(files)
           }}
         />
       </div>

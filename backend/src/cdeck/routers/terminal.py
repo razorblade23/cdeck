@@ -1,5 +1,5 @@
 """The Terminal connection: one WebSocket per Terminal, joined to a Task's live Session, and the
-upload of images pasted there.
+upload of files sent there.
 
 Terminal bytes travel as binary messages both ways, and control messages as JSON text messages:
 `resize` from the browser; `ended` and `error` from the server.
@@ -8,8 +8,8 @@ A Terminal is interactive unless its connection asks to be read-only, which it s
 as it lasts. Of what a read-only one sends to be typed, only turns of the mouse wheel reach the
 Session. tmux's own read-only attach would drop those too.
 
-An image is uploaded by a request of its own, which names the connection of the Terminal it was
-pasted into: the browser chooses that name, of its own for each connection. The upload is refused
+A file is uploaded by a request of its own, which names the connection of the Terminal it was
+sent to: the browser chooses that name, of its own for each connection. The upload is refused
 unless a connection of that name is joined to the Task's Session and is not read-only.
 """
 
@@ -25,8 +25,9 @@ from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from cdeck.board import images, sessions
+from cdeck.board import sessions, uploaded_files
 from cdeck.board.errors import DomainError, RuleViolation
+from cdeck.board.task_lookup import get_task
 from cdeck.changes import publishes_itself
 from cdeck.session_host import Attachment
 
@@ -81,8 +82,8 @@ class Terminals:
             if self._joined.get(name) is connection:
                 del self._joined[name]
 
-    def ensure_takes_images(self, name: str, task_id: int) -> None:
-        """Refuse an image unless the connection of this name shows the Task's Session and is
+    def ensure_takes_files(self, name: str, task_id: int) -> None:
+        """Refuse a file unless the connection of this name shows the Task's Session and is
         not read-only.
         """
         found = self._joined.get(name)
@@ -92,7 +93,7 @@ class Terminals:
             )
         if found.read_only:
             raise RuleViolation(
-                "read_only", "This Terminal is read-only, so no image can be pasted into it."
+                "read_only", "This Terminal is read-only, so nothing can be pasted into it."
             )
 
 
@@ -145,50 +146,57 @@ async def terminal(
 
 
 @uploads.post(
-    "/tasks/{task_id}/terminal/images",
+    "/tasks/{task_id}/terminal/files",
     status_code=204,
     dependencies=[Depends(publishes_itself)],  # nothing of the board changes
     openapi_extra={
         "requestBody": {
             "required": True,
             "content": {
-                media_type: {"schema": {"type": "string", "format": "binary"}}
-                for media_type in ("image/png", "image/jpeg", "image/webp")
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
             },
         }
     },
 )
-async def paste_image(
+async def paste_file(
     request: Request,
     task_id: int,
     connection: ConnectionName,
     name: Annotated[str, Query()] = "",
 ) -> None:
-    """Paste the image that is the request's body into the Session that the Terminal of this
+    """Paste the file that is the request's body into the Session that the Terminal of this
     connection shows. `name` is the uploaded file's.
     """
     terminals: Terminals = request.app.state.terminals
     try:
-        content = await _read_image(request)
+        content = await _read_file(request)
     except ClientDisconnect:
         return  # the browser gave up on the upload, so nobody is left to answer
-    # Only now, as the Terminal may have gone while the image was on its way.
-    terminals.ensure_takes_images(connection, task_id)
-    await run_in_threadpool(
-        images.paste_image, request.app.state.session_host, task_id, name, content
-    )
+    # Only now, as the Terminal may have gone while the file was on its way.
+    terminals.ensure_takes_files(connection, task_id)
+    await run_in_threadpool(_paste_upload, request, task_id, name, content)
 
 
-async def _read_image(request: Request) -> bytes:
-    """The request's body, refusing one larger than an image may be."""
+def _paste_upload(request: Request, task_id: int, name: str, content: bytes) -> None:
+    state = request.app.state
+    # Closed before the upload is pasted, which takes tmux a while.
+    with Session(state.engine) as db:
+        owner = uploaded_files.owner_of(
+            get_task(db, task_id), uploaded_files.scope_of(state.engine)
+        )
+    uploaded_files.paste_upload(state.session_host, task_id, owner, name, content)
+
+
+async def _read_file(request: Request) -> bytes:
+    """The request's body, refusing one larger than a file may be."""
     content = bytearray()
     size = 0
     # Taken to its end even when too large, as a browser still sending may miss the answer.
     async for chunk in request.stream():
         size += len(chunk)
-        if size <= images.MAX_IMAGE_BYTES:
+        if size <= uploaded_files.MAX_FILE_BYTES:
             content += chunk
-    images.ensure_size(size)
+    uploaded_files.ensure_size(size)
     return bytes(content)
 
 

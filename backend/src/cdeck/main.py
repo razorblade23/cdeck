@@ -10,8 +10,8 @@ from fastapi.staticfiles import StaticFiles
 from cdeck.access import AccessMiddleware
 from cdeck.agents.registry import CLAUDE_CODE, CODEX, Agent, claude_code_agent, codex_agent
 from cdeck.board import (
+    file_cleanup,
     handoff_pickup,
-    image_cleanup,
     session_notifications,
     sync,
     watch,
@@ -195,16 +195,17 @@ def pickup_of_exchanges(app: FastAPI, settings: Settings) -> AbstractContextMana
     return background_thread("handoff-pickup", run)
 
 
-def cleanup_of_images(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
-    """Remove the images of ended Sessions while the app runs, looking as often as the watch looks
-    at the Session host, and with the watch turned off too.
+def cleanup_of_uploads(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
+    """Remove the uploaded files no longer wanted while the app runs, looking as often as the watch
+    looks at the Session host, and with the watch turned off too.
     """
     run = partial(
-        image_cleanup.run_cleanup,
+        file_cleanup.run_cleanup,
+        app.state.engine,
         app.state.session_host,
         settings.session_watch_interval_seconds,
     )
-    return background_thread("image-cleanup", run)
+    return background_thread("file-cleanup", run)
 
 
 def run_observer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
@@ -249,7 +250,7 @@ def create_app(
             sync_timer(app, settings),
             session_watch(app, settings),
             pickup_of_exchanges(app, settings),
-            cleanup_of_images(app, settings),
+            cleanup_of_uploads(app, settings),
             run_observer(app, settings),
         ):
             yield

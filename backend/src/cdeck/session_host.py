@@ -1,6 +1,6 @@
 """The tmux Session host: the code that runs Sessions of the Agent in tmux, along with its
 other parts: `cdeck.exchange_files`, which holds the exchanges that Sessions save, and
-`cdeck.image_files`, which holds the images pasted into them. How the Agent is run is up to its
+`cdeck.saved_files`, which holds the files uploaded into them. How the Agent is run is up to its
 adapter, a `cdeck.agents.launcher.Launcher`. What a Session reports, the host reads through
 `cdeck.agents.reporting`.
 
@@ -49,7 +49,7 @@ from cdeck.agents.reporting import (
     SessionState,
 )
 from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
-from cdeck.image_files import ImageFiles
+from cdeck.saved_files import SESSION_DIRECTORY, TASK_DIRECTORY, SavedFiles
 from cdeck.session_errors import SessionHostError
 from cdeck.working_dirs import check_working_dir
 
@@ -222,6 +222,29 @@ class SessionHost(Protocol):
         """
         ...
 
+    def paste_file(self, task_id: int, owner: str, name: str, content: bytes) -> None:
+        """Save the file for the Task, under `name`, a plain file name, or one made from it that
+        no other file of the Task has. Then paste its absolute path and a space into the Task's
+        live Session, as one paste, without Enter. `owner` names the one Task, unlike its id,
+        which a later Task can have: a scope of 16 hex digits, `-`, digits, `-` and digits. The
+        file is kept until `remove_task_files` is told no longer to.
+
+        Raises SessionHostError if there is no live Session, or the file can't be saved or its
+        path pasted.
+        """
+        ...
+
+    def remove_task_files(
+        self, scope: str, kept: Callable[[Collection[int]], Collection[str]]
+    ) -> None:
+        """Remove the files of every owner of this scope that `kept` does not return, given the
+        ids of the Tasks with a live Session. It is only called if the scope has files.
+
+        Raises SessionHostError if the Sessions can't be queried, removing nothing, or the files
+        can't be removed.
+        """
+        ...
+
     def remove_ended_images(self) -> None:
         """Remove the images of every ended Session, whether it ended a moment ago or long before
         this host was made.
@@ -382,7 +405,7 @@ class TmuxSessionHost:
     `socket_name` (tmux's `-L`) and `config_file` (`-f`) point it elsewhere.
     `exchange_dir` is the directory, cdeck's own, where Sessions save their exchanges; by default
     one in the user's data directory. The images pasted into Sessions are kept in `images`, next to
-    it.
+    it, and the files of Tasks in `files`.
     """
 
     def __init__(
@@ -402,7 +425,9 @@ class TmuxSessionHost:
         self._watch_seconds = watch_seconds
         self._exchanges = ExchangeFiles(exchange_dir)
         data_dir = os.path.dirname(self._exchanges.directory)
-        self._images = ImageFiles(os.path.join(data_dir, "images"))
+        images = os.path.join(data_dir, "images")
+        self._images = SavedFiles(images, SESSION_DIRECTORY, "image")
+        self._files = SavedFiles(os.path.join(data_dir, "files"), TASK_DIRECTORY, "file")
         # Where the settings the adapter has saved for Sessions are.
         self._settings_dir = os.path.join(data_dir, "settings")
 
@@ -537,16 +562,25 @@ class TmuxSessionHost:
         return _TmuxAttachment(ours, client, is_stale)
 
     def paste_image(self, task_id: int, name: str, content: bytes) -> None:
-        live = self._live_panes()
-        if not any(pane.task_id == task_id for pane in live):
-            raise SessionHostError("The Session is no longer live.")
-        pane, _ = self._viewed(task_id, live)
+        pane = self._pane_to_paste_into(task_id)
         # The key is on the pane before anything is saved under it, or that would be removed.
         key = pane.key or self._give_key(pane.id)
         self._paste(pane.id, self._images.save(key, name, content))
 
+    def paste_file(self, task_id: int, owner: str, name: str, content: bytes) -> None:
+        pane = self._pane_to_paste_into(task_id)
+        # A space, so that the paths of several files don't run together.
+        self._paste(pane.id, self._files.save(owner, name, content) + " ")
+
+    def remove_task_files(
+        self, scope: str, kept: Callable[[Collection[int]], Collection[str]]
+    ) -> None:
+        self._files.remove_unkept(
+            lambda: kept({pane.task_id for pane in self._live_panes()}), scope
+        )
+
     def remove_ended_images(self) -> None:
-        self._images.remove_ended(self._live_keys)
+        self._images.remove_unkept(self._live_keys)
 
     def attach_command(self, task_id: int) -> str | None:
         socket = "".join(f"{shlex.quote(word)} " for word in self._socket)
@@ -564,6 +598,17 @@ class TmuxSessionHost:
         except SessionHostError:
             return home_command  # no caller can do better with the failure
         return f"tmux {socket}attach -t {shlex.quote(pane.target)}"
+
+    def _pane_to_paste_into(self, task_id: int) -> _AgentPane:
+        """The Agent's pane of the Task's live Session.
+
+        Raises SessionHostError if there is none, or tmux can't be queried.
+        """
+        live = self._live_panes()
+        if not any(pane.task_id == task_id for pane in live):
+            raise SessionHostError("The Session is no longer live.")
+        pane, _ = self._viewed(task_id, live)
+        return pane
 
     def _agent_environment(self) -> dict[str, str]:
         """The environment a new Session's Agent inherits, as far as it can be told: that of the
