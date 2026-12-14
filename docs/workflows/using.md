@@ -39,7 +39,7 @@ A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens
 
 ### In the header
 
-The [Desk](../desk.md), where cdeck opens, lists the Runs that need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. An Asking Run reads **Has questions**, and each opens its page. The **Desk** button in the header carries their number, with the Sessions that are waiting on you. A Failed or Cancelled Run stays listed until its Task has a newer Run or is deleted, or its Project is archived. The **Workflows** button carries no count.
+The [Desk](../desk.md), where cdeck opens, lists the Runs that need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. An Asking Run reads **Has questions**, and each opens its page. The **Desk** button in the header carries their number, with the Sessions that are waiting on you. A Failed or Cancelled Run stays listed until its Task has a newer Run, reaches Done or is deleted, or its Project is archived. If the Task leaves Done while that Run is still its latest, it is listed again. The **Workflows** button carries no count.
 
 ### Notifications
 
