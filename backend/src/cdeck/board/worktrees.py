@@ -138,12 +138,13 @@ def remove_done_worktree(
     git is told to remove it, and if it holds unfinished work, which is then marked on the Task.
 
     For a request, which this never makes wait for the Project's turn: if that is taken, the
-    attempt is left to `remove_done_worktree_in_background`, which calls `changed` if it removes
-    or marks the Worktree. Call this only once the change that calls for it is committed, with no
-    write lock held. Never raises, as that change stands.
+    attempt is left to `remove_done_worktree_in_background`. Either way, `changed` is called once
+    a removal or mark is saved, as the request may yet be refused. Call this only once the change
+    that calls for it is committed, with no write lock held. Never raises, as that change stands.
     """
     try:
-        _remove_done_worktree(db, host, git, task_id, wait_for_turn=False)
+        if _remove_done_worktree(db, host, git, task_id, wait_for_turn=False):
+            changed()
     except TurnTaken:
         remove_done_worktree_in_background(db.get_bind(), host, git, changed, task_id)
 
