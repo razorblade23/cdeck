@@ -12,7 +12,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, or_, select
 
 from cdeck.board.models import Task
-from cdeck.board.uploaded_files import owner_of
+from cdeck.board.uploaded_files import owner_of, scope_of
 from cdeck.session_host import SessionHost, SessionHostError
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ def run_cleanup(engine: Engine, host: SessionHost, interval_seconds: float, stop
     """
     removals = (
         host.remove_ended_images,
-        partial(host.remove_task_files, partial(_kept_owners, engine)),
+        partial(host.remove_task_files, scope_of(engine), partial(_kept_owners, engine)),
     )
     while True:
         for remove in removals:
@@ -44,4 +44,5 @@ def _kept_owners(engine: Engine, live_task_ids: Collection[int]) -> set[str]:
     """
     wanted = or_(col(Task.column) != "done", col(Task.id).in_(live_task_ids))
     with Session(engine) as db:
-        return {owner_of(task) for task in db.exec(select(Task).where(wanted))}
+        scope = scope_of(engine)
+        return {owner_of(task, scope) for task in db.exec(select(Task).where(wanted))}

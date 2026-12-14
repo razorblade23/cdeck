@@ -311,3 +311,17 @@ def test_a_task_a_link_removes_loses_its_files(
     assert link(app_client, task["id"], 7).status_code == 200
 
     assert kept(session_host) == 0
+
+
+def test_a_cdeck_with_another_database_removes_none_of_the_files(
+    tmp_path: Path, session_host: FakeSessionHost, github: FakeGitHub
+) -> None:
+    app = create_app(settings(tmp_path), session_host=session_host, github=github)
+    with TestClient(app) as client:
+        keep_file(client, session_host, task_of(client, tmp_path))
+    other = settings(tmp_path).model_copy(
+        update={"database_url": f"sqlite:///{tmp_path / 'other.db'}"}
+    )
+
+    with TestClient(create_app(other, session_host=session_host, github=github)):
+        assert kept(session_host) == 1

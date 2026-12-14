@@ -181,7 +181,9 @@ def _paste_upload(request: Request, task_id: int, name: str, content: bytes) -> 
     state = request.app.state
     # Closed before the upload is pasted, which takes tmux a while.
     with Session(state.engine) as db:
-        owner = uploaded_files.owner_of(get_task(db, task_id))
+        owner = uploaded_files.owner_of(
+            get_task(db, task_id), uploaded_files.scope_of(state.engine)
+        )
     uploaded_files.paste_upload(state.session_host, task_id, owner, name, content)
 
 

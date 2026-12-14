@@ -341,10 +341,12 @@ class FakeSessionHost:
             self.files.append(KeptFile(task_id, owner, path, content))
             self.pastes.append((task_id, path))
 
-    def remove_task_files(self, kept: Callable[[Collection[int]], Collection[str]]) -> None:
+    def remove_task_files(
+        self, scope: str, kept: Callable[[Collection[int]], Collection[str]]
+    ) -> None:
         if self.listing_failure is not None:
             raise SessionHostError(self.listing_failure)
-        listed = list(self.files)
+        listed = [f for f in self.files if f.owner.startswith(scope)]
         if listed:
             keep = set(kept(set(self._live)))
             self.files = [f for f in self.files if f not in listed or f.owner in keep]

@@ -4,7 +4,7 @@ import type { ScreenHandle } from './TerminalScreen'
 import { uploadFile } from './uploads'
 
 /**
- * Send files into the Session that a Terminal's screen shows. `paste` uploads the files one after
+ * Send files into the Session that a Terminal's screen shows. `send` uploads the files one after
  * another, those of a later call after those of an earlier one, so that their paths arrive in
  * order. `uploading` says whether any is still to be dealt with, and `failures` why each that
  * didn't arrive didn't, until `dismiss` or the next paste once all are dealt with.
@@ -24,7 +24,7 @@ export function useFileUploads(
     isReadOnly.current = readOnly
   })
 
-  const send = useCallback(
+  const sendOne = useCallback(
     async (file: File) => {
       if (isReadOnly.current) throw new Error('This Terminal is read-only.')
       const connection = screen.current?.liveConnection()
@@ -37,12 +37,12 @@ export function useFileUploads(
     [screen, taskId],
   )
 
-  function paste(files: File[]) {
+  function send(files: File[]) {
     if (waiting.current === 0) setFailures([])
     for (const file of files) {
       setPending(++waiting.current)
       queue.current = queue.current
-        .then(() => send(file))
+        .then(() => sendOne(file))
         .catch((error: unknown) => {
           const why = error instanceof Error ? error.message : String(error)
           setFailures((earlier) => [...earlier, `Can’t paste ${file.name}: ${why}`])
@@ -51,5 +51,5 @@ export function useFileUploads(
     }
   }
 
-  return { paste, uploading: pending > 0, failures, dismiss: () => setFailures([]) }
+  return { send, uploading: pending > 0, failures, dismiss: () => setFailures([]) }
 }

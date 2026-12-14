@@ -15,7 +15,7 @@ from cdeck.session_errors import SessionHostError
 logger = logging.getLogger(__name__)
 
 SESSION_DIRECTORY = re.compile(r"[0-9a-f]{32}")  # named after a Session's key
-TASK_DIRECTORY = re.compile(r"[0-9]+-[0-9]+")  # named as `paste_file`'s `owner`
+TASK_DIRECTORY = re.compile(r"[0-9a-f]{16}-[0-9]+-[0-9]+")  # named as `paste_file`'s `owner`
 
 
 class SavedFiles:
@@ -55,10 +55,11 @@ class SavedFiles:
             raise SessionHostError(f"Could not save the {self._kind}: {error}") from error
         return path
 
-    def remove_unkept(self, kept: Callable[[], Collection[str]]) -> None:
-        """Remove the files of every owner not among the kept ones, which are asked for only if
-        any files are saved. One whose files can't be removed keeps none of the others from being
-        tried; it is logged when it first fails, and raised every time.
+    def remove_unkept(self, kept: Callable[[], Collection[str]], scope: str = "") -> None:
+        """Remove the files of every owner whose name begins with `scope` and is not among the
+        kept ones, which are asked for only if there are any such files. An owner whose files
+        can't be removed keeps none of the others from being tried; it is logged when it first
+        fails, and raised every time.
         """
         # Listed before the kept ones are asked for, so an owner found to have files and not to
         # be kept is done with: one that began meanwhile is not among them.
@@ -68,7 +69,7 @@ class SavedFiles:
             return
         except OSError as error:
             raise SessionHostError(f"Could not read the saved {self._kind}s: {error}") from error
-        saved = {name for name in names if self._owners.fullmatch(name)}
+        saved = {name for name in names if name.startswith(scope) and self._owners.fullmatch(name)}
         if not saved:
             return
         failure: OSError | None = None

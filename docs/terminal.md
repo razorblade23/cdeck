@@ -83,7 +83,7 @@ cdeck uploads each file to the server and pastes its path there into the Session
 - PNG, JPEG and WebP images, told apart by their content, are [images](#images): Claude Code shows each as `[Image #N]`. Everything else, GIF and HEIC included, is an [ordinary file](#other-files), whose path is pasted followed by a space.
 - Several files pasted, dropped or chosen at once go in one after another, in order. One that is refused or fails doesn't stop the others.
 - A [read-only](#keys-copy-and-paste-and-links) Terminal, or one not showing the Session live, uploads nothing and says why; **File** is disabled there, as **Paste** is. cdeck's server enforces the limit and read-only itself.
-- **An image pasted while a permission prompt or question is open is lost**: it neither answers the prompt nor reaches the prompt box once that is dismissed. Answer first, then send it. Do the same with other files.
+- **An image pasted while a permission prompt or question is open is lost**: it neither answers the prompt nor reaches the prompt box once that is dismissed. Answer first, then send it. Do the same with other files, though what becomes of their paths then has not been checked.
 
 In both cases a file is named after the uploaded one, with whitespace and any character but ASCII letters, digits, `.`, `-` and `_` replaced by `-`, no leading dot, and a number if the name is taken. It is kept on the server, readable only by you, never in the Project's directory or a Worktree.
 
@@ -93,14 +93,14 @@ Images are kept in `$XDG_DATA_HOME/cdeck/images`, or else `~/.local/share/cdeck/
 
 ### Other files
 
-Other files are kept in `$XDG_DATA_HOME/cdeck/files`, or else `~/.local/share/cdeck/files`, in a directory for each Task. The Agent reads them from disk when it needs them, so they belong to the Task and last across its Sessions and Resumes. They are removed:
+Other files are kept in `$XDG_DATA_HOME/cdeck/files`, or else `~/.local/share/cdeck/files`, in a directory for each Task of each database, so a cdeck run with another database leaves them alone. The Agent reads them from disk when it needs them, so they belong to the Task and last across its Sessions and Resumes. They are removed:
 
 - once the Task is in Done with no live Session, however it got there and however the Session ended, even while cdeck was not running;
 - when the Task is removed: by Delete, Dismiss, a Sync, or a Link to the Issue it holds.
 
 Both happen at the next [clean-up](setup.md#configuration), a moment later by default. A Task moved back out of Done can Resume a conversation that names files now gone; send them again.
 
-The files are outside the Agent's working directory, and cdeck grants no access to them, so the Agent may ask your permission before it reads one. Answer the prompt in the Terminal.
+Moving or renaming the database file leaves the files saved until then in place, and cdeck no longer removes them. The files are outside the Agent's working directory, and cdeck grants no access to them, so the Agent may ask your permission before it reads one. Answer the prompt in the Terminal.
 
 ## Key bar
 

@@ -5,7 +5,7 @@ import { LAYERS } from '../layers'
 const keepFocus = (event: SyntheticEvent) => event.preventDefault()
 
 /**
- * How pasting files goes, along the bottom of the Terminal it lies over: that one is being
+ * How sending files goes, along the bottom of the Terminal it lies over: that one is being
  * uploaded, and why any didn't arrive. Nothing if there is neither.
  */
 export function UploadNotice({

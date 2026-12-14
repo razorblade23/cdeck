@@ -43,17 +43,20 @@ export function TerminalPane({
 
   function send(files: File[]) {
     ctrl.disarm()
-    uploads.paste(files)
+    uploads.send(files)
   }
 
   return (
-    <>
+    // Around everything, so that a drop on what lies over the screen, Select text included, is
+    // taken too. It has no box of its own.
+    <div
+      style={{ display: 'contents' }}
+      onDragEnter={handleDragOver}
+      onDragOver={handleDragOver}
+      onDrop={(event) => handleDrop(event, send)}
+    >
       {/* The terminal area, whose colours are the Terminal's own rather than the theme's. */}
       <div
-        // On the whole area, so that a drop on what lies over the screen is taken too.
-        onDragEnter={handleDragOver}
-        onDragOver={handleDragOver}
-        onDrop={(event) => handleDrop(event, send)}
         style={{
           position: 'relative',
           flex: 1,
@@ -97,7 +100,7 @@ export function TerminalPane({
         />
       )}
       {selectable !== null && <SelectText {...selectable} onClose={() => setSelectable(null)} />}
-    </>
+    </div>
   )
 }
 

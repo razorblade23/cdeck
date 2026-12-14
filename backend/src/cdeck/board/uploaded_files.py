@@ -3,11 +3,15 @@ and whether it is pasted as an image, which lasts as long as the Session, or as 
 Task's.
 """
 
+import hashlib
 import os
 import re
 
+from sqlalchemy import Engine
+
 from cdeck.board.errors import InvalidInput, UpstreamFailure
 from cdeck.board.models import Task
+from cdeck.db import database_file
 from cdeck.session_host import SessionHost, SessionHostError
 
 MAX_FILE_BYTES = 30 * 1024 * 1024
@@ -21,9 +25,17 @@ _WEBP = (".webp",)
 _EXTENSIONS = (*_PNG, *_JPEG, *_WEBP)
 
 
-def owner_of(task: Task) -> str:
+def scope_of(engine: Engine) -> str:
+    """What the names of all this database's owners begin with. The files of every database are in
+    one directory, where a cdeck with another one must leave them alone.
+    """
+    database = database_file(engine) or ""
+    return hashlib.sha256(os.fsencode(database)).hexdigest()[:16]
+
+
+def owner_of(task: Task, scope: str) -> str:
     """What names the Task's files. Unlike its id, no later Task has it."""
-    return f"{task.id}-{task.created_at:%Y%m%d%H%M%S%f}"
+    return f"{scope}-{task.id}-{task.created_at:%Y%m%d%H%M%S%f}"
 
 
 def paste_upload(

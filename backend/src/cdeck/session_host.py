@@ -226,17 +226,19 @@ class SessionHost(Protocol):
         """Save the file for the Task, under `name`, a plain file name, or one made from it that
         no other file of the Task has. Then paste its absolute path and a space into the Task's
         live Session, as one paste, without Enter. `owner` names the one Task, unlike its id,
-        which a later Task can have: digits, `-` and digits. The file is kept until
-        `remove_task_files` is told no longer to.
+        which a later Task can have: a scope of 16 hex digits, `-`, digits, `-` and digits. The
+        file is kept until `remove_task_files` is told no longer to.
 
         Raises SessionHostError if there is no live Session, or the file can't be saved or its
         path pasted.
         """
         ...
 
-    def remove_task_files(self, kept: Callable[[Collection[int]], Collection[str]]) -> None:
-        """Remove the files of every owner that `kept` does not return, given the ids of the Tasks
-        with a live Session. It is only called if there are files.
+    def remove_task_files(
+        self, scope: str, kept: Callable[[Collection[int]], Collection[str]]
+    ) -> None:
+        """Remove the files of every owner of this scope that `kept` does not return, given the
+        ids of the Tasks with a live Session. It is only called if the scope has files.
 
         Raises SessionHostError if the Sessions can't be queried, removing nothing, or the files
         can't be removed.
@@ -570,9 +572,11 @@ class TmuxSessionHost:
         # A space, so that the paths of several files don't run together.
         self._paste(pane.id, self._files.save(owner, name, content) + " ")
 
-    def remove_task_files(self, kept: Callable[[Collection[int]], Collection[str]]) -> None:
+    def remove_task_files(
+        self, scope: str, kept: Callable[[Collection[int]], Collection[str]]
+    ) -> None:
         self._files.remove_unkept(
-            lambda: kept({pane.task_id for pane in self._live_panes()}),
+            lambda: kept({pane.task_id for pane in self._live_panes()}), scope
         )
 
     def remove_ended_images(self) -> None:
