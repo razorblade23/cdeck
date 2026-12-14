@@ -152,6 +152,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
               <Markdown
                 text={task.body}
                 baseUrl={task.issue_url ?? undefined}
+                repo={project?.github_repo ?? undefined}
               />
             ) : (
               <p style={{ margin: 0 }}>
@@ -229,6 +230,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
             taskId={task.id}
             issueNumber={task.issue_number}
             issueUrl={task.issue_url}
+            repo={project?.github_repo ?? undefined}
           />
         </div>
       )}

@@ -42,15 +42,16 @@ const components: Components = {
  * GitHub-flavoured markdown, rendered in the browser and sanitized. The one component for every
  * surface that renders markdown; see docs/markdown.md. Images are never loaded: each is a link.
  * Relative links resolve against `baseUrl`, a Linked Task's Issue URL; without one they are text.
+ * `#123`, `owner/repo#123` and `@user` link to GitHub when `repo` (the Project's) is given.
  * A `mermaid` block is drawn as a diagram, with Mermaid loaded on first use.
  */
-export function Markdown({ text, baseUrl }: { text: string; baseUrl?: string }) {
+export function Markdown({ text, baseUrl, repo }: { text: string; baseUrl?: string; repo?: string }) {
   const idPrefix = useId()
   return (
     <div className="markdown" onClick={scrollToFragment}>
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins(idPrefix, baseUrl)}
+        rehypePlugins={rehypePlugins(idPrefix, baseUrl, repo)}
         remarkRehypeOptions={remarkRehypeOptions}
         components={components}
       >

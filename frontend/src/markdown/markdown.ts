@@ -1,5 +1,5 @@
 import GithubSlugger from 'github-slugger'
-import type { Element, Root as HastRoot } from 'hast'
+import type { Element, ElementContent, Root as HastRoot } from 'hast'
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast'
 import { parseEntities } from 'parse-entities'
 import rehypeHighlight from 'rehype-highlight'
@@ -223,6 +223,59 @@ export function rehypeResolveRelativeLinks(baseUrl?: string) {
   }
 }
 
+/** A Project's GitHub repo as `owner/name`, which is all that makes a safe part of a URL. */
+const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+
+// `owner/repo#123`, `#123` or `@user`, not glued to a word (as in `a@b.com`) or a path.
+const REFERENCE =
+  /(?<![\w@#/&.-])(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)(?!\w)|#(\d+)(?!\w)|@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})(?![\w/@]))/g
+
+/**
+ * Rehype plugin, run after the sanitizer: links `#123`, `owner/repo#123` and `@user` in text to
+ * GitHub, as GitHub does. `#123` is in `repo`, the Project's GitHub repo (`owner/name`); without
+ * one, or with one that is not of that form, nothing is linked. Text inside code, `<pre>` or a
+ * link is left alone. The links are built here from vetted parts, and so need no sanitizing; the
+ * step after this one opens them in a new tab.
+ */
+export function rehypeLinkReferences(repo?: string) {
+  return (tree: HastRoot) => {
+    if (!repo || !REPO.test(repo)) return
+    const link = (href: string, label: string): Element => ({
+      type: 'element',
+      tagName: 'a',
+      properties: { href },
+      children: [{ type: 'text', value: label }],
+    })
+    const split = (value: string): ElementContent[] | null => {
+      const out: ElementContent[] = []
+      let last = 0
+      for (const match of value.matchAll(REFERENCE)) {
+        const [text, otherRepo, otherNumber, number, user] = match
+        const href = user
+          ? `https://github.com/${user}`
+          : `https://github.com/${otherRepo ?? repo}/issues/${otherNumber ?? number}`
+        if (match.index > last) out.push({ type: 'text', value: value.slice(last, match.index) })
+        out.push(link(href, text))
+        last = match.index + text.length
+      }
+      if (out.length === 0) return null
+      if (last < value.length) out.push({ type: 'text', value: value.slice(last) })
+      return out
+    }
+    const visit = (node: HastRoot | Element) => {
+      if (node.type === 'element' && ['a', 'code', 'pre'].includes(node.tagName)) return
+      node.children = node.children.flatMap((child) => {
+        if (child.type === 'element') {
+          visit(child)
+          return [child]
+        }
+        return ((child.type === 'text' && split(child.value)) || [child]) as ElementContent[]
+      }) as typeof node.children
+    }
+    visit(tree)
+  }
+}
+
 /**
  * Options for remark-rehype. It adds no prefix to footnote ids: the sanitizer prefixes them, with
  * every other id.
@@ -281,9 +334,11 @@ export function rehypeHighlightCode() {
  * the sanitizer, so that its token spans are kept and everything the author wrote was vetted.
  * `idPrefix` makes ids and names unique to one rendered text, so that several texts on a page do
  * not share them; it must be a valid id fragment (React's useId is). Relative links resolve against
- * `baseUrl` (a Linked Task's Issue URL), or show as plain text without one.
+ * `baseUrl` (a Linked Task's Issue URL), or show as plain text without one. `repo` (the Project's
+ * GitHub repo) is what `#123` refers to; without it, references are not linked. They are linked
+ * after the sanitizer and before links open in a new tab, so that theirs do too.
  */
-export function rehypePlugins(idPrefix: string, baseUrl?: string) {
+export function rehypePlugins(idPrefix: string, baseUrl?: string, repo?: string) {
   return [
     rehypeRaw,
     rehypeAnchorIds,
@@ -291,6 +346,7 @@ export function rehypePlugins(idPrefix: string, baseUrl?: string) {
     [rehypeSanitize, { ...sanitizeSchema, clobberPrefix: instancePrefix(idPrefix) }],
     [rehypePrefixFragmentLinks, idPrefix],
     [rehypeResolveRelativeLinks, baseUrl],
+    [rehypeLinkReferences, repo],
     rehypeOpenLinksInNewTab,
     rehypeHighlightCode,
   ] as never

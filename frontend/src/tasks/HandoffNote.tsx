@@ -2,6 +2,7 @@ import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useAgentName } from '../agents/api'
 import { Markdown } from '../markdown/Markdown'
 import { flattenMarkdown } from '../markdown/markdown'
+import { useProjectRepo } from '../projects/api'
 import { useSetHandoffNote, type HandoffNote, type Task } from './api'
 import { Elapsed } from './Elapsed'
 import type { NoteDrafts } from './noteDrafts'
@@ -29,9 +30,10 @@ export function HandoffNoteSection({
   task,
   drafts,
 }: {
-  task: Pick<Task, 'id' | 'handoff_note' | 'agent'>
+  task: Pick<Task, 'id' | 'project_id' | 'handoff_note' | 'agent'>
   drafts: NoteDrafts
 }) {
+  const repo = useProjectRepo(task.project_id)
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(task.id))
   const save = useSetHandoffNote(task.id, saved)
   // Only an editor the user opens just now takes the keys, not one that comes back with a draft.
@@ -84,7 +86,7 @@ export function HandoffNoteSection({
       </h3>
       {draft === undefined ? (
         <>
-          {note && <NoteText text={note.text} />}
+          {note && <NoteText text={note.text} repo={repo} />}
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button type="button" onClick={edit}>
               {note ? 'Edit note' : 'Write a note'}
@@ -103,7 +105,7 @@ export function HandoffNoteSection({
               {note ? (
                 <>
                   The note has changed while you were editing. Saving your changes replaces this:
-                  <NoteText text={note.text} />
+                  <NoteText text={note.text} repo={repo} />
                 </>
               ) : (
                 'The note has been cleared while you were editing.'
@@ -138,8 +140,8 @@ export function HandoffNoteSection({
   )
 }
 
-function NoteText({ text }: { text: string }) {
-  return <Markdown text={text} />
+function NoteText({ text, repo }: { text: string; repo?: string }) {
+  return <Markdown text={text} repo={repo} />
 }
 
 /** A Handoff note as a Card shows it, cut to two lines. */

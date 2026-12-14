@@ -1,6 +1,7 @@
 import { useCallback, useState, type RefObject } from 'react'
 import { Markdown } from '../markdown/Markdown'
 import { useNarrowScreen } from '../layout'
+import { useProjectRepo } from '../projects/api'
 import { useRefetchBoards, type NowTask } from '../tasks/api'
 import { CommentsSection } from '../tasks/Comments'
 import type { ScreenHandle } from '../terminal/TerminalScreen'
@@ -171,6 +172,7 @@ function useLiveSession(hasSession: boolean | null, readAt: number) {
 }
 
 function Details({ task }: { task: NowTask }) {
+  const repo = useProjectRepo(task.project_id)
   return (
     <section aria-label="Task details" style={{ display: 'grid', gap: '0.5rem' }}>
       {task.issue_url && (
@@ -187,6 +189,7 @@ function Details({ task }: { task: NowTask }) {
         <Markdown
           text={task.body}
           baseUrl={task.issue_url ?? undefined}
+          repo={repo}
         />
       ) : (
         <p style={{ margin: 0 }}>
@@ -198,6 +201,7 @@ function Details({ task }: { task: NowTask }) {
           taskId={task.id}
           issueNumber={task.issue_number}
           issueUrl={task.issue_url}
+          repo={repo}
         />
       )}
     </section>

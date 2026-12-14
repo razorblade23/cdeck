@@ -12,6 +12,11 @@ export function useProjects() {
   return useQuery({ queryKey: PROJECTS_KEY, queryFn: () => apiGet<Project[]>('/projects') })
 }
 
+/** The GitHub repo (`owner/name`) of a Project, for markdown references; undefined without one. */
+export function useProjectRepo(projectId: number): string | undefined {
+  return useProjects().data?.find((p) => p.id === projectId)?.github_repo ?? undefined
+}
+
 export function useArchivedProjects() {
   return useQuery({
     queryKey: [...PROJECTS_KEY, 'archived'],
