@@ -115,16 +115,27 @@ export const COLUMNS: { name: ColumnName; label: string }[] = [
 
 // Prefix of every cached board of a Project (the "all Done" and "last 14 days" views).
 const boardKey = (projectId: number | null) => ['board', projectId]
-const boardViewKey = (projectId: number | null, allDone: boolean) => [...boardKey(projectId), { allDone }]
+const boardViewKey = (projectId: number | null, allDone: boolean, withChildren = false) => [
+  ...boardKey(projectId),
+  withChildren ? { allDone, withChildren } : { allDone },
+]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
-const boardQuery = (projectId: number, allDone: boolean) => ({
-  queryKey: boardViewKey(projectId, allDone),
-  queryFn: () => apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
+const boardQuery = (projectId: number, allDone: boolean, withChildren = false) => ({
+  queryKey: boardViewKey(projectId, allDone, withChildren),
+  queryFn: () => {
+    const asked = [allDone && 'all_done=true', withChildren && 'with_children=true'].filter(Boolean)
+    return apiGet<Board>(`/projects/${projectId}/board${asked.length ? `?${asked.join('&')}` : ''}`)
+  },
 })
 
-export function useBoard(projectId: number, allDone = false) {
-  return useQuery(boardQuery(projectId, allDone))
+/** With `withChildren`, also the Child Tasks that have no Card, as the Label filter looks in them. */
+export function useBoard(projectId: number, allDone = false, withChildren = false) {
+  return useQuery({
+    ...boardQuery(projectId, allDone, withChildren),
+    // Choosing a Label must not blank the board while the Child Tasks are read.
+    placeholderData: withChildren ? keepPreviousData : undefined,
+  })
 }
 
 /**
@@ -428,10 +439,10 @@ export const BOTTOM = Number.MAX_SAFE_INTEGER
  * Move a Task. The board of `projectId`, if there is one, shows the move at once, and goes back
  * should the move fail. A refusal's message says why.
  */
-export function useMoveTask(projectId: number | null, allDone = false) {
+export function useMoveTask(projectId: number | null, allDone = false, withChildren = false) {
   const queryClient = useQueryClient()
   const refetchBoards = useRefetchBoardsWhenSettled()
-  const key = boardViewKey(projectId, allDone)
+  const key = boardViewKey(projectId, allDone, withChildren)
   return useMutation({
     // Tried while the browser reports itself offline too, so that it fails, rather than waits
     // with the board showing a move not made.
