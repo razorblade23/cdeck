@@ -756,7 +756,7 @@ def move_task(
     if position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
     source = task.column
-    if task.parent_id is not None and column in ("next", "later") and source != "now":
+    if task.parent_id is not None and column in ("next", "later") and source not in ("now", "done"):
         raise _child_not_in_next()  # out of Now it goes back into its parent, and nowhere else
     finishing = Finishing(host, finish_children)
     swap = None

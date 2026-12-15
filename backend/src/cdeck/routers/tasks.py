@@ -466,8 +466,8 @@ def create_task(
     changed: ChangedDep,
     author: RequestAuthor,
 ):
-    if body.column == "now":
-        refuse_agent(author, "create a Task in Now")
+    if body.column in ("now", "done"):
+        refuse_agent(author, f"create a Task in {body.column.capitalize()}")
     task = tasks.create_task(
         session,
         host,
@@ -674,6 +674,14 @@ def move_task(
 ):
     if body.column == "now":
         refuse_agent(author, "move a Task into Now")
+    if author is Author.AGENT:
+        in_column = tasks.read_task(session, task_id).column
+        if in_column in ("now", "done"):
+            refuse_agent(
+                author,
+                f"move a Task that is in {in_column.capitalize()}; "
+                "it moves between Later and Next only",
+            )
     if body.column == "done":
         refuse_agent(author, "move a Task to Done by moving it; finish it with `cdeck task finish`")
     task = tasks.move_task(

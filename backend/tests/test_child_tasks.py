@@ -230,3 +230,22 @@ def test_an_open_child_task_of_a_parent_in_done_has_a_card_in_later(
     assert shown["later"][0]["parent_id"] == parent["id"]
     assert shown["later"][0]["parent_title"] == "parent"
     assert [t["id"] for t in shown["done"]] == [parent["id"]]
+
+
+def test_you_may_move_a_child_task_out_of_done_and_it_is_stored_as_open(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid, "parent")
+    for column in ("later", "next"):
+        child = make_task(client, pid, "child", parent_id=parent["id"])
+        client.post(f"/api/tasks/{child['id']}/move", json={"column": "done", "position": 0})
+
+        reopened = client.post(
+            f"/api/tasks/{child['id']}/move", json={"column": column, "position": 0}
+        )
+
+        assert reopened.status_code == 200, reopened.text
+        assert reopened.json()["column"] == "later"
+        assert reopened.json()["finished_at"] is None
+    assert [t["id"] for t in board(client, pid)["later"]] == [parent["id"]]

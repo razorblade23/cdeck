@@ -141,6 +141,12 @@ def claim_task(
         )
     if task.column == "done":
         raise RuleViolation("claim_done", f"T-{task_id} is in Done, so there is nothing to Claim.")
+    if task_id in live and task_id != caller_session:
+        raise RuleViolation(
+            "task_has_session",
+            f"T-{task_id} has a Session of its own, which is live, so the Session on "
+            f"T-{caller_session} cannot Claim it.",
+        )
     keys = {s.task_id: s.key for s in live.values() if s.key is not None}
     _drop_lapsed(session, keys)
     held = session.exec(select(TaskClaim).where(col(TaskClaim.task_id) == task_id)).first()

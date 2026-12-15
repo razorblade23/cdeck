@@ -1,11 +1,15 @@
 """What an Agent may not do is refused by the API itself (ADR-0036)."""
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from helpers import moved
+from run_helpers import dispatch
 from test_tasks import make_task
+from workflow_helpers import write_workflow
 
 from cdeck.main import api
 from cdeck.routers.agent_rules import RULE_ATTRIBUTE
@@ -80,6 +84,53 @@ def test_an_agent_may_move_between_later_and_next(client: TestClient, project: d
 
     assert moved.status_code == 200
     assert moved.json()["column"] == "next"
+
+
+@pytest.mark.parametrize("source", ["now", "done"])
+def test_an_agent_may_not_move_a_task_that_is_in_now_or_done(
+    client: TestClient, project: dict, source: str
+) -> None:
+    task_id = _id(client, project)
+    moved(client, task_id, source)
+
+    for column in ("later", "next"):
+        response = client.post(
+            f"/api/tasks/{task_id}/move", json={"column": column, "position": 0}, headers=AGENT
+        )
+        _refused(response)
+    assert client.get(f"/api/tasks/{task_id}").json()["column"] == source
+    assert moved(client, task_id, "later")["column"] == "later"  # you may
+
+
+def test_an_agent_may_not_create_a_task_in_done(client: TestClient, project: dict) -> None:
+    _refused(
+        client.post(
+            f"/api/projects/{project['id']}/tasks",
+            json={"title": "T", "column": "done"},
+            headers=AGENT,
+        )
+    )
+
+
+def test_an_agent_may_not_finish_a_task_with_an_unfinished_run(
+    client: TestClient, project: dict, workflows: Path
+) -> None:
+    write_workflow(
+        workflows,
+        "go",
+        f"version: 1\nprojects: [{project['name']}]\nsteps:\n  - id: ask\n    type: gate\n"
+        "    message: Go?\n    answers: [go, no]\n",
+    )
+    task_id = _id(client, project)
+    assert dispatch(client, task_id, "go").status_code == 201
+
+    refused = client.post(f"/api/tasks/{task_id}/finish", json={}, headers=AGENT)
+
+    _refused(refused)
+    assert "Run" in refused.json()["message"]
+    assert client.get(f"/api/tasks/{task_id}").json()["column"] != "done"
+    # You may, which cancels the Run.
+    assert client.post(f"/api/tasks/{task_id}/finish", json={}).status_code == 200
 
 
 def test_an_agent_may_not_move_a_task_to_done_by_moving(client: TestClient, project: dict) -> None:

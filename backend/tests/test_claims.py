@@ -115,6 +115,20 @@ def test_another_session_is_refused_naming_the_task_whose_session_holds_it(
     assert read(client, target)["claim"]["holder_task_id"] == one
 
 
+def test_a_task_with_another_live_session_cannot_be_claimed_but_ones_own_can(
+    client: TestClient, trio
+) -> None:
+    one, two, _ = trio
+
+    refused = claim(client, two, one)
+
+    assert refused.status_code == 409
+    assert refused.json()["reason"] == "task_has_session"
+    assert f"T-{two}" in refused.json()["message"]
+    assert read(client, two)["claim"] is None
+    assert claim(client, one, one).status_code == 200
+
+
 def test_two_claims_on_a_task_cannot_both_be_stored(client: TestClient, trio) -> None:
     one, two, target = trio
     with Session(client.app.state.engine) as db:
