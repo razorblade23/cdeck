@@ -40,7 +40,9 @@ def _by_directory(projects: list[dict], cwd: str) -> dict[str, Any] | None:
 
 def _by_worktree(ctx: Context, projects: list[dict], cwd: str) -> dict[str, Any] | None:
     for project in projects:
-        board = ctx.api.get(f"/projects/{project['id']}/board", all_done="true")
+        board = ctx.api.get(
+            f"/projects/{project['id']}/board", all_done="true", with_children="true"
+        )
         for column in ("now", "next", "later", "done"):
             for task in board[column]:
                 worktree = task.get("worktree_path")

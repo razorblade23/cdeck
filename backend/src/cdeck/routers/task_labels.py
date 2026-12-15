@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from cdeck.board import labels, sessions, task_lookup
 from cdeck.board.authors import RequestAuthor
+from cdeck.routers.agent_rules import agent_may
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.routers.tasks import TaskRead, read_tasks
 
@@ -15,7 +16,11 @@ class LabelAdd(BaseModel):
     name: str
 
 
-@router.post("/tasks/{task_id}/labels", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/labels",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may set Labels")],
+)
 def add_label(
     task_id: int, body: LabelAdd, author: RequestAuthor, session: SessionDep, host: SessionHostDep
 ):
@@ -23,7 +28,11 @@ def add_label(
     return _read(session, host, task_id)
 
 
-@router.delete("/tasks/{task_id}/labels", response_model=TaskRead)
+@router.delete(
+    "/tasks/{task_id}/labels",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may remove Labels")],
+)
 def remove_label(task_id: int, name: str, session: SessionDep, host: SessionHostDep):
     labels.remove_label(session, task_id, name)
     return _read(session, host, task_id)

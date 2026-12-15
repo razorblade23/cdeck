@@ -3,12 +3,15 @@
 Every request says it is an Agent's, whoever typed it (ADR-0036).
 """
 
+import errno
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from cdeck.cli.errors import CliError
 
 AUTHOR_HEADER = {"X-Cdeck-Author": "agent"}
+SESSION_HEADER = "X-Cdeck-Session"
+SANDBOX_RULE = 'prefix_rule(pattern = ["cdeck", "task"], decision = "allow")'
 TIMEOUT_SECONDS = 30
 
 
@@ -19,7 +22,26 @@ class Reply:
 
 
 class Unreachable(Exception):
-    """cdeck could not be spoken to at all."""
+    """cdeck could not be spoken to at all. `blocked` is set when the system refused the
+    connection (a sandbox, say), as opposed to nobody listening.
+    """
+
+    def __init__(self, message: str = "", *, blocked: bool = False) -> None:
+        super().__init__(message)
+        self.blocked = blocked
+
+
+def _is_refusal(error: BaseException | None) -> bool:
+    """Whether the system refused a connection, anywhere in the chain of what caused `error`."""
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, PermissionError) or (
+            isinstance(error, OSError) and error.errno in (errno.EPERM, errno.EACCES)
+        ):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
 
 
 class Transport(Protocol):
@@ -55,7 +77,7 @@ class RequestsTransport:
                 method, url, json=json, params=params, headers=headers, timeout=TIMEOUT_SECONDS
             )
         except requests.RequestException as error:
-            raise Unreachable(str(error)) from error
+            raise Unreachable(str(error), blocked=_is_refusal(error)) from error
         try:
             body = response.json()
         except ValueError:
@@ -64,15 +86,31 @@ class RequestsTransport:
 
 
 class Api:
-    def __init__(self, base_url: str, transport: Transport) -> None:
+    def __init__(
+        self, base_url: str, transport: Transport, session_task: str | None = None
+    ) -> None:
         self._base_url = base_url
         self._transport = transport
+        # The Task whose Session runs the command, if one does.
+        self._headers = {
+            **AUTHOR_HEADER,
+            **({SESSION_HEADER: session_task} if session_task else {}),
+        }
 
     def get(self, path: str, **params: Any) -> Any:
         return self._call("GET", path, params=params)
 
     def post(self, path: str, json: Any = None) -> Any:
         return self._call("POST", path, json=json)
+
+    def put(self, path: str, json: Any = None) -> Any:
+        return self._call("PUT", path, json=json)
+
+    def patch(self, path: str, json: Any = None) -> Any:
+        return self._call("PATCH", path, json=json)
+
+    def delete(self, path: str, **params: Any) -> Any:
+        return self._call("DELETE", path, params=params)
 
     def _call(
         self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None
@@ -83,9 +121,15 @@ class Api:
                 f"{self._base_url}/api{path}",
                 json=json,
                 params=params or None,
-                headers=AUTHOR_HEADER,
+                headers=self._headers,
             )
         except Unreachable as error:
+            if error.blocked:
+                raise CliError(
+                    f"The sandbox blocks this command from reaching cdeck at {self._base_url}; "
+                    "cdeck is probably running. Allow it outside the sandbox. For Codex, put "
+                    f"this rule in `.codex/rules/cdeck.rules` of the project: {SANDBOX_RULE}"
+                ) from error
             raise CliError(
                 f"cdeck is not answering at {self._base_url}. Start it with `cdeck`, "
                 "or set CDECK_URL to where it runs."

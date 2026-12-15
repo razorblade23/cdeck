@@ -8,6 +8,7 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from httpx2 import Response
+from task_ids import forget_the_task_sequence
 from test_projects import make_project
 from test_sync import REPO, sync
 from test_tasks import board, make_task
@@ -167,7 +168,10 @@ def test_a_note_is_deleted_with_its_task(client: TestClient, tmp_path: Path) -> 
     assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
 
     assert client.get(f"/api/tasks/{task['id']}").status_code == 404
-    assert make_task(client, pid)["handoff_note"] is None  # even if it is given the same id
+    forget_the_task_sequence(client)
+    again = make_task(client, pid)
+    assert again["id"] == task["id"]  # given the same id, it still has no note
+    assert again["handoff_note"] is None
 
 
 @pytest.mark.parametrize("column", ["now", "next", "later", "done"])

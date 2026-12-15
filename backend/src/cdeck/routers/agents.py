@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from cdeck.board import default_agent
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import SessionDep
 
 router = APIRouter(tags=["agents"])
@@ -42,6 +43,6 @@ def list_agents(request: Request, session: SessionDep) -> AgentsRead:
     )
 
 
-@router.put("/default-agent", status_code=204)
+@router.put("/default-agent", status_code=204, dependencies=[user_only("choose the default Agent")])
 def set_default_agent(body: DefaultAgentSet, request: Request, session: SessionDep) -> None:
     default_agent.set_default_agent(session, request.app.state.agents, body.agent)

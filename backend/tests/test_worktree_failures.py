@@ -16,6 +16,7 @@ from httpx2 import Response
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
+from task_ids import forget_the_task_sequence
 from test_projects import make_project
 from test_resume import resume, resumed
 from test_start import start, started
@@ -241,6 +242,7 @@ def test_a_failed_opening_leaves_the_session_of_a_new_task_that_has_the_tasks_id
 
     def pass_the_id_on() -> None:
         client.delete(f"/api/tasks/{task['id']}", params={"stop_session": True}).raise_for_status()
+        forget_the_task_sequence(client)
         assert make_task(client, elsewhere, "new")["id"] == task["id"]
         started(client, task["id"])
 
@@ -316,6 +318,7 @@ def test_a_failed_opening_that_cannot_lock_the_database_stops_only_its_own_sessi
             client.delete(
                 f"/api/tasks/{task['id']}", params={"stop_session": True}
             ).raise_for_status()
+            forget_the_task_sequence(client)
             assert make_task(client, elsewhere, "new")["id"] == task["id"]
             started(client, task["id"])
         stop_taking_the_write_lock(monkeypatch)
@@ -556,6 +559,7 @@ def test_a_launch_broken_off_leaves_the_session_of_a_new_task_that_has_the_tasks
 
     def pass_the_id_on() -> None:
         client.delete(f"/api/tasks/{task['id']}", params={"stop_session": True})
+        forget_the_task_sequence(client)
         assert make_task(client, elsewhere, "new")["id"] == task["id"]
         started(client, task["id"])
 

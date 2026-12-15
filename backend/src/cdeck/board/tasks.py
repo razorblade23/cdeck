@@ -79,11 +79,14 @@ def _now_strip(session: Session) -> list[dict[str, Any]]:
     return [_strip_entry(t, names) for t in _now_tasks(session)]
 
 
-def read_board(session: Session, project_id: int, all_done: bool = False) -> dict[str, Any]:
+def read_board(
+    session: Session, project_id: int, all_done: bool = False, with_children: bool = False
+) -> dict[str, Any]:
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
     Next and Later are in position order. Done is newest finish first, limited to the last 14
-    days unless `all_done` is set.
+    days unless `all_done` is set. Child Tasks have no Card outside Now, so they are left out
+    unless `with_children` asks for them, in the Column they are stored in.
     """
     ensure_not_archived(get_project(session, project_id))
     query = (
@@ -91,7 +94,7 @@ def read_board(session: Session, project_id: int, all_done: bool = False) -> dic
         .where(
             Task.project_id == project_id,
             col(Task.column).in_(("next", "later")),
-            col(Task.parent_id).is_(None),  # a Child Task has no Card outside Now
+            True if with_children else col(Task.parent_id).is_(None),
         )
         .order_by(col(Task.position), col(Task.id))
     )
@@ -106,9 +109,9 @@ def read_board(session: Session, project_id: int, all_done: bool = False) -> dic
         "cap": WIP_CAP,
         "over_target": len(strip) > WIP_TARGET,
     }
-    done = select(Task).where(
-        Task.project_id == project_id, Task.column == "done", col(Task.parent_id).is_(None)
-    )
+    done = select(Task).where(Task.project_id == project_id, Task.column == "done")
+    if not with_children:
+        done = done.where(col(Task.parent_id).is_(None))
     if not all_done:
         done = done.where(col(Task.finished_at) >= utcnow() - DONE_WINDOW)
     board["done"] = list(

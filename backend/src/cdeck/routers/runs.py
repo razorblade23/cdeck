@@ -17,6 +17,7 @@ from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, GitError, GitTooOld, deleted_by_hand
 from cdeck.github import GitHubError
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     AgentsDep,
     ChangedDep,
@@ -490,7 +491,12 @@ def _check_model(agents: Mapping[str, Agent], model: str | None, key: str | None
     return key
 
 
-@router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=201)
+@router.post(
+    "/tasks/{task_id}/runs",
+    response_model=RunRead,
+    status_code=201,
+    dependencies=[user_only("Dispatch a Task")],
+)
 def dispatch_run(
     task_id: int,
     body: RunDispatch,
@@ -510,7 +516,12 @@ def dispatch_run(
     return read_run(session, _get_run(session, run_id), runs)
 
 
-@router.post("/tasks/{task_id}/track-run", response_model=RunRead, status_code=201)
+@router.post(
+    "/tasks/{task_id}/track-run",
+    response_model=RunRead,
+    status_code=201,
+    dependencies=[user_only("Dispatch a Task")],
+)
 def run_on_track(
     task_id: int,
     body: TrackRunDispatch,
@@ -677,7 +688,9 @@ def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDe
     )
 
 
-@router.post("/runs/{run_id}/cancel", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/cancel", response_model=RunRead, dependencies=[user_only("cancel a Run")]
+)
 def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
     """Cancel an unfinished Run, which stops its Agent step. It is the user's doing."""
     runs.cancel(session, run_id)
@@ -689,7 +702,9 @@ class SteeringMessage(BaseModel):
     text: str
 
 
-@router.post("/runs/{run_id}/steer", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/steer", response_model=RunRead, dependencies=[user_only("steer a Run")]
+)
 def steer_run(run_id: int, body: SteeringMessage, session: SessionDep, runs: RunsDep):
     """Send the Run's running Agent step a Steering message, which it reads once its current tool
     call finishes. Nothing is stored but a file in the Attempt's directory.
@@ -708,7 +723,11 @@ def get_attempt_log(run_id: int, attempt_id: int, session: SessionDep):
     return EventsRead(events=records.read_events(Path(attempt.directory)))
 
 
-@router.post("/runs/{run_id}/attempts/{attempt_id}/resume", response_model=TaskRead)
+@router.post(
+    "/runs/{run_id}/attempts/{attempt_id}/resume",
+    response_model=TaskRead,
+    dependencies=[user_only("resume a Run")],
+)
 def resume_attempt(
     run_id: int,
     attempt_id: int,
@@ -725,7 +744,9 @@ def resume_attempt(
     return _read_task(task, host)
 
 
-@router.post("/runs/{run_id}/retry", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/retry", response_model=RunRead, dependencies=[user_only("retry a Run")]
+)
 def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDep, runs: RunsDep):
     """Retry the failed Run from its failed Step: a new Attempt, which is an Approval."""
     runs.retry(
@@ -743,7 +764,9 @@ class RunAccept(BaseModel):
     approved: ApprovedIssue | None = None
 
 
-@router.post("/runs/{run_id}/accept", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/accept", response_model=RunRead, dependencies=[user_only("accept a Run")]
+)
 def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHubDep, runs: RunsDep):
     """Accept the branch and tag changes a failed Step made and carry the Run on, which is an
     Approval. Only for a Step that failed solely because branches or tags changed.
@@ -752,14 +775,20 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
     return read_run(session, _get_run(session, run_id), runs)
 
 
-@router.post("/runs/{run_id}/answer", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/answer", response_model=RunRead, dependencies=[user_only("answer a Gate")]
+)
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
     runs.answer(session, run_id, body.answer, body.note)
     return read_run(session, _get_run(session, run_id), runs)
 
 
-@router.post("/runs/{run_id}/asking", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/asking",
+    response_model=RunRead,
+    dependencies=[user_only("answer an Agent that is asking")],
+)
 def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: RunsDep):
     """Answer the questions the Run is Asking, which runs the Step again, or carry on without
     answering, which lets the Step succeed as it stands. Either is final.

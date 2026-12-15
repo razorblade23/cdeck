@@ -23,7 +23,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(ctx: Context, args: argparse.Namespace) -> None:
     project = resolve_project(ctx, args.project)
     columns = args.column or [c for c in COLUMNS if c != "done"]
-    board = ctx.api.get(f"/projects/{project['id']}/board", all_done="true")
+    board = ctx.api.get(f"/projects/{project['id']}/board", all_done="true", with_children="true")
     found = [
         task
         for column in COLUMNS
@@ -46,4 +46,6 @@ def _label_names(task: dict[str, Any]) -> set[str]:
 def _line(task: dict[str, Any]) -> str:
     issue = f"#{task['issue_number']}" if task["issue_number"] is not None else "-"
     labels = f"  [{', '.join(sorted(_label_names(task)))}]" if _label_names(task) else ""
-    return f"{task_name(task)}  {task['column']}  {issue}  {task['title']}{labels}"
+    # A Child Task outside Now and Done is stored in Later and has no Column of its own.
+    place = "open" if task.get("parent_id") and task["column"] == "later" else task["column"]
+    return f"{task_name(task)}  {place}  {issue}  {task['title']}{labels}"

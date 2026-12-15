@@ -21,7 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="cdeck", description="Work with cdeck's Tasks from a Session."
     )
     groups = parser.add_subparsers(dest="group", metavar="task", required=True)
-    task = groups.add_parser("task", help="create, show and list Tasks")
+    task = groups.add_parser("task", help="create, show, list and change Tasks")
     commands = task.add_subparsers(dest="command", metavar="COMMAND", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -55,7 +55,7 @@ def main(
     stderr = stderr or sys.stderr
     args = build_parser().parse_args(argv)
     try:
-        api = Api(cdeck_url(env), transport or RequestsTransport())
+        api = Api(cdeck_url(env), transport or RequestsTransport(), env.get("CDECK_SESSION_TASK"))
         ctx = Context(api, cwd or os.getcwd(), env, stdin or sys.stdin, stdout or sys.stdout)
         args.run(ctx, args)
     except CliError as error:
