@@ -76,9 +76,9 @@ Deleting or Dismissing a Parent Task keeps its Child Tasks and takes them out of
 
 **Labels**, by the Project's name above the board, opens the Labels in use on the Project's open and Done Tasks, Child Tasks included, with any difference of case counted as one. Choose one or more, and take one off by choosing it again; **Clear** ends the filter in one step. It is the same in the phone layout.
 
-A Task is shown when it has every Label chosen. A Card stays in its Column. A matching Child Task that has no Card is shown too, in the Column of its topmost Parent Task and under its name `Under` its direct parent, and can be opened and Started, but not dragged to Next or Later. A matching Child Task in Done is shown in Done, and is left out like any Done Card once it is older than 14 days, unless **Show all** is on. A Parent Task that does not match is not shown because a Child Task does.
+A Task is shown when it has every Label chosen. A Card stays in its Column. A matching Child Task that has no Card is shown too, in the Column of its topmost Parent Task, naming its direct parent, and can be opened and Started, but not dragged to Next or Later. If that Parent Task is itself in Done, the open Child Task comes last in Later, so that open work is never hidden. A matching Child Task in Done is shown in Done, and is left out like any Done Card once it is older than 14 days, unless **Show all** is on. A Parent Task that does not match is not shown because a Child Task does.
 
-While it is on, a line above the Columns names the Labels and has **Clear filter**, and each Column's count says what it shows, such as `2 of 9`, out of the Cards it holds. **Now**'s WIP status still counts every Task. The filter is kept per Project until it is cleared or the page is reloaded, and is not stored. Cards are dragged to a place among all of a Column's Cards, not only those shown.
+While it is on, a line above the Columns names the Labels and has **Clear filter**, and each Column's count says what it shows, such as `2 of 9`, out of everything it would show without regard to Labels, Child Tasks included. **Now**'s WIP status still counts every Task. The filter is kept per Project until it is cleared or the page is reloaded, and is not stored. Cards are dragged to a place among all of a Column's Cards, not only those shown.
 
 ## Blockers
 

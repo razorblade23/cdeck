@@ -67,8 +67,8 @@ test('a matching Open Child Task is shown in the Column of its topmost Parent Ta
   assert.deepEqual(ids(result.columns.next), [102])
   assert.deepEqual(ids(result.columns.later), [])
   assert.equal(result.cardless.has(102), true)
-  // Child Tasks are no Cards, so they are not in the totals.
-  assert.deepEqual(result.totals, { now: 0, next: 1, later: 0, done: 0 })
+  // The totals take in the Child Tasks, so that no count says "3 of 1".
+  assert.deepEqual(result.totals, { now: 0, next: 3, later: 0, done: 0 })
 })
 
 test('a Parent Task that does not match is not shown for a child that does', () => {
@@ -97,13 +97,18 @@ test('a Child Task in Done shows in Done, and one in Now is a Card', () => {
   assert.deepEqual(ids(result.columns.now), [3])
   assert.equal(result.cardless.has(3), false)
   assert.equal(result.totals.now, 1)
-  assert.equal(result.totals.done, 0)
+  assert.equal(result.totals.done, 1)
 })
 
-test('a Child Task whose topmost Parent Task was not read is left out', () => {
-  const kid = task('later', ['x'], { id: 5, parent_id: 99, ancestor_ids: [99] })
-  const result = filterBoard(board({ later: [kid] }), ['x'])
-  assert.deepEqual(ids(result.columns.later), [])
+test('an open Child Task comes last in Later when its Parent Task is in Done or was not read', () => {
+  const parent = task('done', [], { id: 900 })
+  const card = task('later', ['x'])
+  const underDone = task('later', ['x'], { parent_id: 900, ancestor_ids: [900] })
+  const underUnread = task('later', ['x'], { parent_id: 901, ancestor_ids: [901] })
+  const result = filterBoard(board({ later: [underDone, underUnread, card], done: [parent] }), ['x'])
+  assert.deepEqual(ids(result.columns.later), [card.id, underDone.id, underUnread.id])
+  assert.deepEqual(result.columns.done, [])
+  assert.deepEqual(result.totals, { now: 0, next: 0, later: 3, done: 1 })
 })
 
 test('a count reads shown of all', () => {

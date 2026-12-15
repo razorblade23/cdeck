@@ -335,7 +335,7 @@ function Column(props: {
   tasks: CardTask[]
   /** While filtered, the Tasks shown without a Card of their own, which can't be moved. */
   cardless?: Set<number>
-  /** While filtered, how many Cards the Column holds, shown or not. */
+  /** While filtered, how many Tasks the Column would show if all matched. */
   total?: number
   onOpen: (task: CardTask) => void
   onWipRefused: (swap: PendingSwap) => void

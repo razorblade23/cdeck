@@ -47,16 +47,20 @@ export type FilteredBoard<T extends Filterable> = {
   columns: Record<ColumnName, T[]>
   /** The Tasks shown without a Card of their own: a Child Task that is not in Now. */
   cardless: Set<number>
-  /** The Cards each Column holds, shown or not: what "2 of 9" counts out of. */
+  /**
+   * The Tasks each Column would show if all of them matched, Child Tasks included: what "2 of 9"
+   * counts out of.
+   */
   totals: Record<ColumnName, number>
 }
 
 /**
  * The board narrowed to the Tasks with every chosen Label, from the board read with its Child
  * Tasks. A Card stays where it is. A matching Child Task without a Card is shown in the Column of
- * its topmost Parent Task, right after it; one in Done stays in Done. Done holds only what the
- * board read, so a Child Task whose topmost Parent Task was not read is left out. A Parent Task
- * that does not match is not shown because a child does.
+ * its topmost Parent Task, right after it; one in Done stays in Done. An open Child Task is never
+ * shown in Done or left out: when its topmost Parent Task is in Done, or was not read because it
+ * has been there long, it comes last in Later. A Parent Task that does not match is not shown
+ * because a child does.
  */
 export function filterBoard<T extends Filterable>(
   board: Record<ColumnName, T[]>,
@@ -74,23 +78,20 @@ export function filterBoard<T extends Filterable>(
   }
   for (const name of COLUMN_NAMES) {
     board[name].forEach((task, index) => {
-      if (hasCard(task)) {
-        totals[name] += 1
-        if (matchesLabels(task, chosen)) placed[name].push({ task, key: index })
-        return
+      let column = name
+      let key = index
+      if (!hasCard(task) && name !== 'done') {
+        const top = byId.get(task.ancestor_ids[0])
+        const open = top && top.column !== 'done' ? top : undefined
+        column = open?.column ?? 'later'
+        // Just after its topmost Parent Task, and after its siblings already placed there.
+        const at = open ? board[open.column].indexOf(open) : board.later.length
+        key = at + 0.5 + index / 1e6
       }
+      totals[column] += 1
       if (!matchesLabels(task, chosen)) return
-      if (name === 'done') {
-        cardless.add(task.id)
-        placed.done.push({ task, key: index })
-        return
-      }
-      const top = byId.get(task.ancestor_ids[0])
-      if (!top) return
-      const at = board[top.column].indexOf(top)
-      cardless.add(task.id)
-      // Just after its topmost Parent Task, and after its siblings already placed there.
-      placed[top.column].push({ task, key: at + 0.5 + index / 1e6 })
+      if (!hasCard(task)) cardless.add(task.id)
+      placed[column].push({ task, key })
     })
   }
   const columns = { now: [], next: [], later: [], done: [] } as Record<ColumnName, T[]>
