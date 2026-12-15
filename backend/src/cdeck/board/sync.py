@@ -29,6 +29,7 @@ from cdeck.board.projects import (
     require_repo,
     same_repo,
 )
+from cdeck.board.publish_marker import numbers_of_unlinked_publications
 from cdeck.board.sessions import SessionStates, read_states
 from cdeck.board.task_lookup import identity_of
 from cdeck.board.tasks import (
@@ -83,6 +84,9 @@ def _turn_to_sync(project_id: int, repo: str) -> Lock:
     will be discarded.
     """
     return _turns.setdefault((project_id, repo.casefold()), Lock())
+
+
+hold_sync_turn = _turn_to_sync  # for what must not overlap a Sync, such as Publishing
 
 
 def sync_project(
@@ -376,6 +380,7 @@ def _apply(
         # Both are read now, after the fetch, so deletions made during it count.
         skip = linked_issue_numbers(session, project_id)
         skip |= dismissed_issue_numbers(session, project_id)
+        skip |= numbers_of_unlinked_publications(session, project_id, snapshot.open_issues)
         new = [issue for issue in snapshot.open_issues if issue.number not in skip]
         add_linked_tasks(session, project_id, sorted(new, key=lambda issue: issue.number))
         session.flush()  # the new Tasks have ids now

@@ -355,9 +355,10 @@ def update_linked_task(session: Session, task: Task, issue: Issue) -> None:
         session.add(task)
 
 
-def link_issue(session: Session, task: Task, issue: Issue) -> None:
+def link_issue(session: Session, task: Task, issue: Issue, *, copy_labels: bool = True) -> None:
     """Make a Local Task the Linked Task of an open Issue, keeping its Column, its place among
-    the other Tasks there and its source Idea.
+    the other Tasks there and its source Idea. The Issue's labels become Labels unless
+    `copy_labels` is false, as for an Issue made from the Task, where its own stay.
 
     A Task already holding the Issue is removed, so the Issue has exactly one, and a dismissal
     of the Issue is cancelled. The caller owns the transaction.
@@ -372,7 +373,11 @@ def link_issue(session: Session, task: Task, issue: Issue) -> None:
     task.sqlmodel_update({**_issue_content(issue), "updated_at": utcnow()})
     session.add(task)
     session.flush()
-    copy_issue_labels(session, task, issue.labels)
+    if copy_labels:
+        copy_issue_labels(session, task, issue.labels)
+    else:
+        task.labels_copied = True  # the copy is not to run later either
+        session.add(task)
 
 
 def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:

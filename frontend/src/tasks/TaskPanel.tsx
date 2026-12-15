@@ -22,6 +22,7 @@ import { ClaimSection } from './ClaimSection'
 import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
+import { PublishAsIssue } from './PublishAsIssue'
 import { PullRequestSection } from './PullRequestSection'
 import { StateMarkers } from './StateMarkers'
 import { TaskPath } from './TaskPath'
@@ -295,6 +296,7 @@ export function TaskPanel({
           repo={project?.github_repo ?? undefined}
         />
       </div>
+      {canLink && <PublishAsIssue taskId={task.id} />}
       {canLink && <LinkToIssue taskId={task.id} />}
     </aside>
   )

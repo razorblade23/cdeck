@@ -22,7 +22,7 @@ export function offeredReferences(text: string, path: Path): string[] {
   const made = readableValues(text, path)
     .map(({ step, field }) => `${step}.${field}`)
     .filter((reference) => STEP_REFERENCE.test(reference))
-  return ['issue', 'task.title', ...CONTEXT_REFERENCES, ...made]
+  return ['task', 'issue', 'task.title', ...CONTEXT_REFERENCES, ...made]
 }
 
 /**

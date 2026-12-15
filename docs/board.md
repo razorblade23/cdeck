@@ -88,6 +88,16 @@ Deleting a Parent Task, or Dismissing a Linked one, asks what becomes of its Chi
 
 A Sync that closes the Issue of a Parent Task with open Child Tasks, whatever the reason, moves none of them to Done and removes none: the Task stays where it is, and its Card says its Issue is closed but Child Tasks are still open. You finish it yourself, as above. A Sync that closes the Issues of a Parent Task and of all the Child Tasks it has open, whatever their numbers and at any depth, moves them all to Done together.
 
+## Publishing a Local Task as an Issue
+
+A Local Task in a Project with a GitHub repo has **Publish as Issue** at the bottom of its panel, above **Link to issue**. It opens a preview of what will be sent: the repository, the exact title and the exact body. Nothing else about the Task is sent, and nothing is sent until you confirm.
+
+The body ends with a hidden marker, `<!-- cdeck publish ... -->`, which the preview shows. The preview also points out, and changes nothing about, `T-42` references, which mean nothing on GitHub, and `@name` or `@org/team` mentions, which would notify people or groups. If you want neither, edit the Task and read the preview again.
+
+Publishing creates the Issue and Links the Task to it, as **Link to issue** does, with two differences: the Issue's labels are not copied over the Task's Labels, so cdeck's own stay, and its links are not read. The Task keeps its number, Column, Labels, Notes, Child Tasks, blockers, Session and Worktree. From then on GitHub owns the title and body, as for any Linked Task. Publishing is refused, with the reason `preview_outdated`, if the Task's title or body (or the repo, or an earlier Issue) changed since the preview was shown; the dialog then reads the preview again. It is also refused for a Linked Task (`task_already_linked`), for a Project with no GitHub repo (`project_without_repo`) and for an Agent.
+
+A Publish takes a Sync's turn, so a Sync never sees the new Issue before the Task is Linked to it and never makes a second Task of it. If cdeck stops after creating the Issue and before Linking it, Sync leaves that Issue alone, because its marker names a Local Task of the Project. Publishing again shows the preview with the Issue's number, finds the Issue by its marker and Links it, sending nothing and creating no other.
+
 ## Filtering by Label
 
 **Labels**, by the Project's name above the board, opens the Labels in use on the Project's open and Done Tasks, Child Tasks included, with any difference of case counted as one. Choose one or more, and take one off by choosing it again; **Clear** ends the filter in one step. It is the same in the phone layout.

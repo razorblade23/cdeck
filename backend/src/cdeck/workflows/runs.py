@@ -56,6 +56,7 @@ from cdeck.workflows import (
     plan_hold,
     records,
     rendering,
+    task_text,
     triggers,
 )
 from cdeck.workflows import (
@@ -275,15 +276,18 @@ def _moves_up(before: Track | None, after: Track) -> bool:
 def values_of(
     run: Run, steps: list[Step], context: Callable[[str], str] | None = None
 ) -> rendering.Values:
-    """What `{{ ... }}` may name: the Issue, the Task's title, what earlier Steps gave, which
-    for a Gate is its `answer` and `note`, and, where there is a `context`, the local context
-    names it works out when a text first names one.
+    """What `{{ ... }}` may name: the Task's text (as `task` and `issue`), the Task's title,
+    what earlier Steps gave, which for a Gate is its `answer` and `note`, and, where there is a
+    `context`, the local context names it works out when a text first names one.
     """
     values: dict[str, Any] = {"task.title": run.task_title}
     if run.issue_number is not None:
-        values["issue"] = rendering.issue_text(
-            run.issue_number, run.issue_title, run.issue_body, run.issue_comments
-        )
+        heading, title, body = f"Issue #{run.issue_number}", run.issue_title, run.issue_body
+    else:
+        heading, title, body = f"Task T-{run.task_id}", run.task_title, run.task_body
+    values["task"] = values["issue"] = rendering.task_text(
+        heading, title, body, run.task_notes, run.issue_comments
+    )
     for step in steps:
         for name, value in (step.output or {}).items():
             values[f"{step.key}.{name}"] = value
@@ -518,32 +522,28 @@ class Runs:
         """
         task = get_task(db, task_id)
         workflow = self._read_workflow(db, task, workflow_id)
-        issue = None
+        text = None
         if task.issue_number is not None:
-            repo = require_repo(get_project(db, task.project_id))
-            number = task.issue_number
-            db.commit()  # no transaction stays open while GitHub is read
-            issue = approval.read_issue(github, repo, number)
-            approval.check_approved(issue, approved)
+            text = task_text.read(db, github, task)
+            approval.check_approved(text, approved)
 
         lock_out_other_changes(db)
         task = get_task(db, task_id)
-        if task.issue_number != (issue.number if issue else None):
+        if task.issue_number != (text.number if text else None):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
         blockers.check_free(db, task_id)
+        if text is None:  # a Local Task's text is cdeck's own, read now that changes are locked out
+            text = task_text.read(db, github, task)
+            if approved is not None:  # cdeck's pages always send it; an API caller may leave it out
+                approval.check_approved(text, approved)
         assert workflow.document is not None
         run = Run(
             task_id=task_id,
             workflow_id=workflow.id,
             workflow_name=workflow.name,
             workflow=workflow.document,
-            task_title=issue.title if issue else task.title,
-            issue_number=issue.number if issue else None,
-            issue_url=issue.url if issue else None,
-            issue_title=issue.title if issue else None,
-            issue_body=issue.body if issue else None,
-            issue_comments=issue.as_comments() if issue else None,
+            **task_text.held_text(text),
             model=model,
             model_agent=(model_agent or files.CLAUDE_CODE) if model is not None else None,
             **track_workflow.run_fields(task),
@@ -676,6 +676,7 @@ class Runs:
                 issue_title=firing.title,
                 issue_body=firing.body,
                 issue_comments=[{"author": c.author, "text": c.body} for c in comments.visible],
+                task_notes=[{"author": a, "text": t} for a, t in task_text.notes_of(db, task.id)],
                 trigger_label=firing.label,
                 trigger_detected_at=firing.detected_at,
                 **track_workflow.run_fields(task),
@@ -791,19 +792,19 @@ class Runs:
         if run is None:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         task = get_task(db, run.task_id)
-        issue = None
+        text = None
         if run.issue_number is not None:
             if task.issue_number != run.issue_number:
                 raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
-            repo = require_repo(get_project(db, task.project_id))
-            number = run.issue_number
-            db.commit()  # no transaction stays open while GitHub is read
-            issue = approval.read_issue(github, repo, number)
-            approval.check_approved(issue, approved)
+            text = task_text.read(db, github, task)
+            approval.check_approved(text, approved)
 
         lock_out_other_changes(db)
         db.refresh(run)
         task = get_task(db, run.task_id)
+        if text is None and approved is not None:  # a Local Task's, read with changes locked out
+            text = task_text.read(db, github, task)
+            approval.check_approved(text, approved)
         if run.state != "failed":
             raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
         if task.issue_number != run.issue_number:
@@ -821,10 +822,7 @@ class Runs:
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
         base = last.limits if last is not None and last.answer is None else {}
-        if issue is not None:
-            run.task_title = issue.title
-            run.issue_title, run.issue_body = issue.title, issue.body
-            run.issue_comments = issue.as_comments()
+        task_text.hold_text(run, text)
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.output = step.ref_changes = None
         step.fallback_note = None  # a Retry starts on the Step's own Backend
@@ -1859,6 +1857,8 @@ class Runs:
             issue_title=run.issue_title,
             issue_body=run.issue_body,
             issue_comments=run.issue_comments,
+            task_body=run.task_body,
+            task_notes=run.task_notes,
             track=track,
             track_source=source,
             track_reason=reason,
@@ -2316,27 +2316,24 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         self._acceptable_step(db, run)
         task = get_task(db, run.task_id)
-        issue = None
+        text = None
         if run.issue_number is not None:
             if task.issue_number != run.issue_number:
                 raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
-            repo = require_repo(get_project(db, task.project_id))
-            number = run.issue_number
-            db.commit()  # no transaction stays open while GitHub is read
-            issue = approval.read_issue(github, repo, number)
-            approval.check_approved(issue, approved)
+            text = task_text.read(db, github, task)
+            approval.check_approved(text, approved)
 
         lock_out_other_changes(db)
         db.refresh(run)
         task = get_task(db, run.task_id)
+        if text is None and approved is not None:  # a Local Task's, read with changes locked out
+            text = task_text.read(db, github, task)
+            approval.check_approved(text, approved)
         step = self._acceptable_step(db, run)
         if task.issue_number != run.issue_number:
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
-        if issue is not None:
-            run.task_title = issue.title
-            run.issue_title, run.issue_body = issue.title, issue.body
-            run.issue_comments = issue.as_comments()
+        task_text.hold_text(run, text)
         last = last_attempt(db, step.id)
         if last is not None:
             last.state, last.reason = "succeeded", None
@@ -2844,6 +2841,7 @@ class Runs:
                 issue_title=child.title,
                 issue_body=child.body,
                 issue_comments=[],
+                task_notes=[{"author": a, "text": t} for a, t in task_text.notes_of(db, task.id)],
                 parent_run_id=run.id,
                 parent_step_key=step.key,
                 model=run.model,  # a Child Run runs with the model its parent was given
