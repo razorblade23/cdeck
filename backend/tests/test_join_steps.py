@@ -10,7 +10,7 @@ import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved
-from run_helpers import approved_text, dispatch, get_run
+from run_helpers import approved_text, dispatch, get_run, retry_run
 from test_creating_issue_steps import answer
 from test_creating_issue_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_steps import (
@@ -158,7 +158,7 @@ def test_a_failed_child_holds_the_join_until_it_is_retried(
     keeps_waiting(client, run["id"])
     [number, *_] = github.sub_issues_of(REPO, 1)
     body = {"approved": approved_text(github.title_of(REPO, number), github.body_of(REPO, number))}
-    r = client.post(f"/api/runs/{first['id']}/retry", json=body)
+    r = retry_run(client, first["id"], body)
     assert r.status_code == 200, r.text
     settle(client, first["id"], "completed")
 

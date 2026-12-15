@@ -16,6 +16,7 @@ from run_helpers import (
     dispatched,
     finished,
     get_run,
+    run_approval,
 )
 from test_agent_step_runs import linked_task, succeeds
 from test_file_changing_steps import BUILD, BUILD_THEN_BUILD, script, wait_until_called
@@ -34,6 +35,8 @@ FAILS_ON_LINKED = TRIAGE.replace("    changes_files: false\n", FAILS_ON_LINE)
 
 
 def retry(client: TestClient, run_id: int, **body) -> Response:
+    if "approved" not in body and (approved := run_approval(client, run_id)) is not None:
+        body["approved"] = approved
     return client.post(f"/api/runs/{run_id}/retry", json=body)
 
 

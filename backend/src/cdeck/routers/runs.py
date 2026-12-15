@@ -78,7 +78,7 @@ class ApprovedIssue(BaseModel):
 
 class RunDispatch(BaseModel):
     workflow_id: str
-    # Needed for a Linked Task. A Local Task's is checked where it is sent, as cdeck's pages do.
+    # Needed for every Task: the text the user was shown, as the Dispatch sheet gives it.
     approved: ApprovedIssue | None = None
     # The model for the Agent `model_agent`'s steps, one of its Launcher's `models`; None leaves
     # each step to its own `model:`, or the Default model. `model_agent` is the key of an Agent,
@@ -88,7 +88,7 @@ class RunDispatch(BaseModel):
 
 
 class TrackRunDispatch(BaseModel):
-    # Needed for a Linked Task; a Local Task's is checked where it is sent.
+    # Needed for every Task, as for a Dispatch by hand.
     approved: ApprovedIssue | None = None
     # As for a Dispatch by hand; the follow-on Run after a Track change inherits it.
     model: str | None = None
@@ -108,7 +108,7 @@ class RaisedLimits(BaseModel):
 
 class RunRetry(BaseModel):
     limits: RaisedLimits = RaisedLimits()
-    # Needed for a Linked Task, as at Dispatch, since Retrying is an Approval too.
+    # Needed for every Task, as at Dispatch, since Retrying is an Approval too.
     approved: ApprovedIssue | None = None
 
 
@@ -769,7 +769,7 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
 
 
 class RunAccept(BaseModel):
-    # Needed for a Linked Task, as at Dispatch, since Accepting is an Approval too.
+    # Needed for every Task, as at Dispatch, since Accepting is an Approval too.
     approved: ApprovedIssue | None = None
 
 

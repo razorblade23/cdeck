@@ -22,6 +22,11 @@ GATE_THEN_AGENT = TASK_TEXT.replace(
     "steps:\n  - id: wait\n    type: gate\n    message: Go?\n    answers: [go, no]\n",
 )
 
+FAILS_ON_TEXT = TASK_TEXT.replace(
+    "    changes_files: false\n",
+    "    changes_files: false\n    fails_on: {{outcome: [needs_info]}}\n",
+)
+
 ISSUE_STEP = """\
 version: 1
 projects: [mine]
@@ -197,3 +202,35 @@ def test_a_workflow_that_names_the_issue_text_is_usable_on_a_local_task(
     [entry] = [w for w in listed(client, task["id"]) if w["id"] == "triage"]
 
     assert entry["usable"] is True
+
+
+def test_dispatch_on_a_local_task_needs_the_text_it_approves_as_a_linked_one_does(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    task = local_task(client, tmp_path)
+    write_workflow(workflows, "triage", TASK_TEXT, projects="mine")
+
+    response = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": "triage"})
+
+    assert (response.status_code, response.json()["reason"]) == (422, "approval_required")
+    assert client.get(f"/api/tasks/{task['id']}/runs").json() == []
+
+
+def test_retry_on_a_local_task_needs_the_text_they_approve(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    task = local_task(client, tmp_path)
+    write_workflow(workflows, "triage", FAILS_ON_TEXT, projects="mine")
+    succeeds(claude)
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert run["state"] == "failed"
+
+    retried = client.post(f"/api/runs/{run['id']}/retry", json={})
+    note(client, task["id"], "added after the failure")
+    stale = client.post(
+        f"/api/runs/{run['id']}/retry",
+        json={"approved": client.get(f"/api/runs/{run['id']}/issue").json() | {"notes": []}},
+    )
+
+    assert (retried.status_code, retried.json()["reason"]) == (422, "approval_required")
+    assert (stale.status_code, stale.json()["reason"]) == (409, "issue_changed")
