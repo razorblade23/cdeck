@@ -17,7 +17,7 @@ from threading import Event, Lock
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board import parent_rules
+from cdeck.board import merged_pull_requests, parent_rules
 from cdeck.board.errors import DomainError
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.link_copy import copy_links, wanted_numbers
@@ -163,6 +163,7 @@ def _read_and_apply(
     """
     # Which Task holds each Issue now, before the fetch.
     tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
+    asked = merged_pull_requests.branches_to_ask(session, project_id)
     session.commit()  # no transaction stays open while GitHub is read
     read_at = utcnow()
     try:
@@ -170,7 +171,10 @@ def _read_and_apply(
     except GitHubError as error:
         return _record_failure(session, project_id, repo, str(error)), [], []
     links = _read_links(session, github, project_id, repo, snapshot)
-    return _apply(session, host, read_paths, project_id, repo, snapshot, tracked, read_at, links)
+    merges = merged_pull_requests.read_merges(github, repo, asked)
+    return _apply(
+        session, host, read_paths, project_id, repo, snapshot, tracked, read_at, links, merges
+    )
 
 
 def _read_links(
@@ -308,6 +312,7 @@ def _apply(
     tracked: dict[int, int],
     read_at: datetime,
     links: Mapping[int, IssueLinks],
+    merges: merged_pull_requests.MergeRead,
 ) -> tuple[SyncStatus, list[int], list[tuple[int, int]]]:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
@@ -319,7 +324,8 @@ def _apply(
     An outdated snapshot is discarded. The board is read afresh here, so changes made while the
     snapshot was fetched are respected. `tracked` maps each Issue number asked about to the id
     of the Task that held it then, and `read_at` is when that fetch began. `links` are the parent
-    and blockers read of some of its Issues, to be copied (see `copy_links`).
+    and blockers read of some of its Issues, to be copied (see `copy_links`). `merges` are the
+    merged Pull requests read, whose Tasks are moved to Done (see `merged_pull_requests`).
     """
     project, outdated = _lock_to_save(session, project_id, repo)
     if outdated:
@@ -377,6 +383,7 @@ def _apply(
                     )
             elif task.issue_number in snapshot.gone:
                 make_local(session, task)
+        finished += merged_pull_requests.finish_merged(session, project_id, repo, merges)
         # Both are read now, after the fetch, so deletions made during it count.
         skip = linked_issue_numbers(session, project_id)
         skip |= dismissed_issue_numbers(session, project_id)

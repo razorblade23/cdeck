@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0058"]
+    assert _version(engine) == ["0059"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -784,6 +784,19 @@ def test_the_run_written_notes_migration_adds_and_drops_the_columns(tmp_path: Pa
     _migrate(engine, "0057", down=True)
     assert not {"run_id", "step_key"} & set(_columns(engine, "note"))
     assert "run_id" not in _columns(engine, "tasklabel")
+    engine.dispose()
+
+
+def test_the_merged_pull_request_migration_adds_and_drops_the_column(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0058")
+    assert "merged_pull_request_url" not in _columns(engine, "task")
+
+    _migrate(engine, "0059")
+    assert "merged_pull_request_url" in _columns(engine, "task")
+
+    _migrate(engine, "0058", down=True)
+    assert "merged_pull_request_url" not in _columns(engine, "task")
     engine.dispose()
 
 

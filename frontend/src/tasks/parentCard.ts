@@ -71,26 +71,35 @@ export function underParent(
 }
 
 /** A line a Parent Task's Card, and its panel, say about where it stands. */
-export type ParentNote = { kind: 'all_done' | 'issue_closed'; text: string }
+export type ParentNote = { kind: 'all_done' | 'issue_closed' | 'pull_request_merged'; text: string }
 
 /**
  * What a Parent Task that is not in Done says about itself, and nothing moves it by itself: that
- * all of its Child Tasks are done, so it waits for you to finish it, and that its Issue closed
- * while Child Tasks were still open, so Sync left it and them alone. Empty for any other Task.
+ * all of its Child Tasks are done, so it waits for you to finish it, and that its Issue closed or
+ * its Pull request was merged while Child Tasks were still open, so Sync left it and them alone.
+ * Empty for any other Task.
  */
 export function parentNotes(
-  task: Pick<Task, 'column' | 'child_progress' | 'issue_state'>,
+  task: Pick<Task, 'column' | 'child_progress' | 'issue_state' | 'merged_pull_request_url'>,
 ): ParentNote[] {
   const progress = task.child_progress
   if (!progress || task.column === 'done') return []
   const notes: ParentNote[] = []
   if (progress.done === progress.total) {
     notes.push({ kind: 'all_done', text: 'All Child Tasks are done. Finish it when you are ready.' })
-  } else if (task.issue_state === 'closed') {
-    notes.push({
-      kind: 'issue_closed',
-      text: 'Its Issue is closed, but Child Tasks are still open, so it was not moved to Done.',
-    })
+  } else {
+    if (task.issue_state === 'closed') {
+      notes.push({
+        kind: 'issue_closed',
+        text: 'Its Issue is closed, but Child Tasks are still open, so it was not moved to Done.',
+      })
+    }
+    if (task.merged_pull_request_url) {
+      notes.push({
+        kind: 'pull_request_merged',
+        text: 'Its Pull request was merged, but Child Tasks are still open, so it was not moved to Done.',
+      })
+    }
   }
   return notes
 }

@@ -57,6 +57,16 @@ class IssueLinks:
 
 
 @dataclass(frozen=True)
+class MergedPullRequest:
+    """A Pull request that was merged, as far as matching it to a Task needs."""
+
+    url: str
+    created_at: datetime  # UTC
+    merged_at: datetime  # UTC
+    head_repo: str | None  # `owner/name` the branch was in; None once that fork was deleted
+
+
+@dataclass(frozen=True)
 class Snapshot:
     """A repo's Issues at one moment: every open one, never pull requests, never truncated.
 
@@ -171,6 +181,15 @@ class GitHub(Protocol):
         """
         ...
 
+    def merged_pull_requests(
+        self, repo: str, branches: Collection[str]
+    ) -> dict[str, tuple[MergedPullRequest, ...]]:
+        """The Pull requests merged into the `owner/name` repo from each of these branch names,
+        newest first and at most a few for each; a branch with none is left out. Reads only.
+        Raises GitHubError unless every branch was read.
+        """
+        ...
+
     def create_draft_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
         """Open a draft Pull request from the branch, which must be pushed, against the repo's
         default branch, as the user `gh` is logged in as; returns its URL. Raises GitHubError if
@@ -219,6 +238,27 @@ def _links_query(aliases: dict[str, int]) -> str:
         f"{alias}: issue(number: {number:d}) {{ parent {{ number }} "
         f"blockedBy(first: 100) {{ totalCount nodes {{ number }} }} }}"
         for alias, number in aliases.items()
+    )
+    return f"""
+query($owner: String!, $name: String!) {{
+  repository(owner: $owner, name: $name) {{
+    hasIssuesEnabled
+    {lookups}
+  }}
+}}
+"""
+
+
+MERGED_PER_BRANCH = 5
+BRANCHES_PER_CALL = 50
+
+
+def _merged_query(aliases: dict[str, str]) -> str:
+    lookups = "\n".join(
+        f"{alias}: pullRequests(headRefName: {json.dumps(branch)}, states: MERGED, "
+        f"first: {MERGED_PER_BRANCH}, orderBy: {{field: CREATED_AT, direction: DESC}}) "
+        "{ nodes { url createdAt mergedAt headRepository { nameWithOwner } } }"
+        for alias, branch in aliases.items()
     )
     return f"""
 query($owner: String!, $name: String!) {{
@@ -428,6 +468,26 @@ class GhCli:
         except (ValueError, TypeError, KeyError, IndexError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
 
+    def merged_pull_requests(
+        self, repo: str, branches: Collection[str]
+    ) -> dict[str, tuple[MergedPullRequest, ...]]:
+        found: dict[str, tuple[MergedPullRequest, ...]] = {}
+        ordered = sorted(set(branches))
+        try:
+            for start in range(0, len(ordered), BRANCHES_PER_CALL):
+                batch = {
+                    f"b{start + i}": branch
+                    for i, branch in enumerate(ordered[start : start + BRANCHES_PER_CALL])
+                }
+                repository = self._query_repository(repo, _merged_query(batch))
+                for alias, branch in batch.items():
+                    merged = tuple(_parse_merged(node) for node in repository[alias]["nodes"])
+                    if merged:
+                        found[branch] = merged
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+        return found
+
     def create_draft_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
         default = self._gh(
             ["repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]
@@ -629,6 +689,20 @@ def _parse_closed_issue(node: dict[str, Any]) -> ClosedIssue:
         **asdict(_parse_issue(node)),
         reason=reason.lower() if reason else None,
         closed_at=closed_at,
+    )
+
+
+def _parse_time(text: str) -> datetime:
+    return datetime.fromisoformat(text).astimezone(UTC)
+
+
+def _parse_merged(node: dict[str, Any]) -> MergedPullRequest:
+    head = node["headRepository"]
+    return MergedPullRequest(
+        node["url"],
+        _parse_time(node["createdAt"]),
+        _parse_time(node["mergedAt"]),
+        None if head is None else head["nameWithOwner"],
     )
 
 

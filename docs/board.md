@@ -88,6 +88,14 @@ Deleting a Parent Task, or Dismissing a Linked one, asks what becomes of its Chi
 
 A Sync that closes the Issue of a Parent Task with open Child Tasks, whatever the reason, moves none of them to Done and removes none: the Task stays where it is, and its Card says its Issue is closed but Child Tasks are still open. You finish it yourself, as above. A Sync that closes the Issues of a Parent Task and of all the Child Tasks it has open, whatever their numbers and at any depth, moves them all to Done together.
 
+## Done when the Pull request was merged
+
+A Sync moves a Task to Done when a Pull request from its branch was merged, Linked or Local, and finishes it as any other finish does: its Claim ends, the Tasks it blocked are freed, its unfinished Runs are cancelled and its Worktree is removed as for any Done Task (see [Worktrees](worktrees.md#removal-on-done)). A Session still live does not hold the move back, as for an Issue closed as completed. A Pull request closed without merging changes nothing.
+
+Only Tasks that are not in Done and have a Worktree branch are asked about, all of them in as few `gh` calls as possible (fifty branches to a call). A Pull request counts only if it is from the Project's own repo, not a fork, and was opened after the Task was made, so a merged Pull request on a branch name that an earlier Task used does not finish the wrong Task. Sync keeps the Pull request it acted on, so a merge finishes its Task once: a Task you move out of Done stays where you put it, until a newer Pull request from its branch is merged.
+
+A Parent Task with a Child Task still open is not moved, whatever merged: its Card says that its Pull request was merged but Child Tasks are still open, and you finish it yourself, as above. Where a Parent Task and its open Child Tasks were all merged in the same Sync, all go to Done together. If GitHub can't be asked about the Pull requests, the rest of the Sync goes on, no error is shown for it, and the next Sync asks again.
+
 ## Publishing a Local Task as an Issue
 
 A Local Task in a Project with a GitHub repo has **Publish as Issue** at the bottom of its panel, above **Link to issue**. It opens a preview of what will be sent: the repository, the exact title and the exact body. Nothing else about the Task is sent, and nothing is sent until you confirm.

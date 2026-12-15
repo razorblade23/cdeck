@@ -11,6 +11,7 @@ from cdeck.github import (
     GitHubFeatureUnavailable,
     Issue,
     IssueLinks,
+    MergedPullRequest,
     Snapshot,
     SubIssue,
 )
@@ -76,8 +77,18 @@ class FakeGitHub:
         self.link_reads: list[tuple[str, tuple[int, ...]]] = []
         # Set to make reading links, and nothing else, fail with this message.
         self.links_failure: str | None = None
+        # The merged Pull requests by (repo, branch), in the order they were merged.
+        self._merged: dict[tuple[str, str], list[MergedPullRequest]] = {}
+        # Each read of merged Pull requests, as (repo, branches), one for each call.
+        self.merged_reads: list[tuple[str, tuple[str, ...]]] = []
+        # Set to make reading merged Pull requests, and nothing else, fail with this message.
+        self.merged_failure: str | None = None
         # Set to make creating a Pull request fail with this message.
         self.pull_request_failure: str | None = None
+
+    def add_repo(self, repo: str) -> None:
+        """Have the repo exist, with no Issues yet."""
+        self._open.setdefault(repo, {})
 
     def open_issue(
         self,
@@ -322,6 +333,41 @@ class FakeGitHub:
         url = f"https://github.com/{repo}/pull/{number}"
         self._pull_requests[repo, branch] = url
         return url
+
+    def merge_pull_request(
+        self,
+        repo: str,
+        branch: str,
+        number: int,
+        created_at: datetime | None = None,
+        merged_at: datetime | None = None,
+        head_repo: str | None = ...,  # type: ignore[assignment]
+    ) -> str:
+        """Have a Pull request from the branch be merged: opened `created_at`, merged `merged_at`
+        (an hour later), from `head_repo` (the repo itself unless given, None for a deleted fork).
+        """
+        opened = created_at or datetime.now(UTC)
+        pull = MergedPullRequest(
+            f"https://github.com/{repo}/pull/{number}",
+            opened,
+            merged_at or opened + timedelta(hours=1),
+            repo if head_repo is ... else head_repo,
+        )
+        self._merged.setdefault((repo, branch), []).append(pull)
+        return pull.url
+
+    def merged_pull_requests(
+        self, repo: str, branches: Collection[str]
+    ) -> dict[str, tuple[MergedPullRequest, ...]]:
+        self.merged_reads.append((repo, tuple(sorted(branches))))
+        self._fail_if_asked(repo)
+        if self.merged_failure is not None:
+            raise GitHubError(self.merged_failure)
+        found = {}
+        for branch in branches:
+            if pulls := self._merged.get((repo, branch)):
+                found[branch] = tuple(reversed(pulls))
+        return found
 
     def close_pull_request(self, repo: str, branch: str) -> None:
         del self._pull_requests[repo, branch]
