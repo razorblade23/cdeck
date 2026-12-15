@@ -12,7 +12,7 @@ import {
   useUpdateTask,
   type Task,
 } from './api'
-import { CommentsSection } from './Comments'
+import { Timeline } from './Timeline'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
 import { LabelsSection } from './LabelsSection'
@@ -66,8 +66,8 @@ const FULL_SCREEN: CSSProperties = {
 /**
  * Detail panel: edit a Local Task's title and body (the body shows rendered, with Edit), or delete
  * a Task after confirming. A Linked Task's title and body come from its Issue, so they are
- * read-only, and the body is shown in full, rendered as markdown, with the Issue's Comments
- * further down. The panel also shows the Task's Session, or offers Start or Resume, its Worktree
+ * read-only, and the body is shown in full, rendered as markdown, with the timeline of the Task's
+ * Notes and its Issue's Comments further down. The panel also shows the Task's Session, or offers Start or Resume, its Worktree
  * if it has one, and its Handoff note, which can be edited. In the phone layout it fills the
  * window and scrolls, and has **Move**. From 601 to 900 px it lies over the board's right edge.
  */
@@ -248,16 +248,14 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
           </button>
         </div>
       </form>
-      {task.issue_number !== null && (
-        <div style={{ marginTop: '1.5rem' }}>
-          <CommentsSection
-            taskId={task.id}
-            issueNumber={task.issue_number}
-            issueUrl={task.issue_url}
-            repo={project?.github_repo ?? undefined}
-          />
-        </div>
-      )}
+      <div style={{ marginTop: '1.5rem' }}>
+        <Timeline
+          taskId={task.id}
+          issueNumber={task.issue_number}
+          issueUrl={task.issue_url}
+          repo={project?.github_repo ?? undefined}
+        />
+      </div>
       {canLink && <LinkToIssue taskId={task.id} />}
     </aside>
   )

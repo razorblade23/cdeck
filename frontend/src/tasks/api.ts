@@ -31,6 +31,7 @@ export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
 export type HandoffNote = components['schemas']['HandoffNote']
+export type Note = components['schemas']['NoteRead']
 export type Comments = components['schemas']['CommentsRead']
 export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
@@ -142,10 +143,12 @@ export function useTask(taskId: number) {
 export const COMMENTS_KEY = 'comments'
 
 /** The Comments of a Linked Task's Issue, read each time this comes into use, and on `refetch`. */
-export function useComments(taskId: number, issueNumber: number) {
+export function useComments(taskId: number, issueNumber: number | null) {
   return useQuery({
     queryKey: [COMMENTS_KEY, taskId, issueNumber],
-    queryFn: () => apiGet<Comments>(`/tasks/${taskId}/comments`),
+    // A Local Task has no Issue, so there is nothing to read.
+    queryFn:
+      issueNumber === null ? skipToken : () => apiGet<Comments>(`/tasks/${taskId}/comments`),
     gcTime: 0, // forgotten once out of use, so that the next opening starts afresh
     // Tried while the browser reports itself offline too: cdeck may well be reachable.
     networkMode: 'always',
@@ -153,6 +156,39 @@ export function useComments(taskId: number, issueNumber: number) {
     refetchInterval: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  })
+}
+
+/** The Notes of a Task, oldest first. Under the boards' key, so live updates read them again. */
+export function useNotes(taskId: number) {
+  return useQuery({
+    queryKey: [...allBoards, 'notes', taskId],
+    queryFn: () => apiGet<Note[]>(`/tasks/${taskId}/notes`),
+  })
+}
+
+export function useAddNote(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (text: string) => apiPost<Note>(`/tasks/${taskId}/notes`, { text }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+export function useEditNote() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, text }: { id: number; text: string }) =>
+      apiPatch<Note>(`/notes/${id}`, { text }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+export function useDeleteNote() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => apiDelete(`/notes/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
 

@@ -27,6 +27,7 @@ TABLES = {
     "step",
     "attempt",
     "appsetting",
+    "note",
 }
 
 
@@ -130,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0049"]
+    assert _version(engine) == ["0050"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -700,4 +701,19 @@ def test_the_task_label_migration_adds_and_drops_the_table(tmp_path: Path) -> No
 
     _migrate(engine, "0048", down=True)
     assert "tasklabel" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_notes_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0049")
+    assert "note" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0050")
+    assert {"id", "task_id", "author", "text", "created_at", "edited_at"} == set(
+        _columns(engine, "note")
+    )
+
+    _migrate(engine, "0049", down=True)
+    assert "note" not in inspect(engine).get_table_names()
     engine.dispose()

@@ -129,6 +129,19 @@ class HandoffNote(BaseModel):
     at: datetime
 
 
+class Note(SQLModel, table=True):
+    """A message on a Task, kept in cdeck and never sent to GitHub. It belongs to the Task, so it
+    outlives an Unlink and goes with the Task's deletion.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(foreign_key="task.id", index=True)
+    author: str  # "user" or "agent" (`board.authors.Author`)
+    text: str
+    created_at: datetime = Field(default_factory=utcnow)
+    edited_at: datetime | None = None  # None until it is edited
+
+
 class Task(SQLModel, table=True):
     __table_args__ = (
         Index("ix_task_project_issue", "project_id", "issue_number", unique=True),

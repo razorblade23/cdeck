@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import labels, now_holds
+from cdeck.board import labels, notes, now_holds
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -335,6 +335,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     now_holds.note_leaving(session, task.id)
     cancelling.delete_runs(session, task.id)
     labels.delete_for(session, task.id)
+    notes.delete_notes_of(session, task.id)
     session.delete(task)
     _renumber(session, others)
 
@@ -540,6 +541,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     now_holds.note_leaving(session, task.id)
     cancelling.delete_runs(session, task_id)
     labels.delete_for(session, task_id)
+    notes.delete_notes_of(session, task_id)
     session.delete(task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped
