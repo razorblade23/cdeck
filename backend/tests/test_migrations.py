@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0059"]
+    assert _version(engine) == ["0060"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -239,9 +239,10 @@ def test_tasks_already_recorded_as_closed_move_only_on_a_later_reclose(tmp_path:
         client.post("/api/projects/1/sync")
 
         after = places()
-        assert after.keys() == {2}
-        assert after[2][:2] == ("done", 0)
-        assert after[2][2].startswith("2026-04-05T00:00:00")
+        assert after.keys() == {1, 2}  # closed as not planned, a Task goes to Done too
+        for column, _, finished_at in after.values():
+            assert column == "done"
+            assert finished_at.startswith("2026-04-05T00:00:00")
 
 
 def _database_with_a_label_cdeck_wrote(url: str, working_dir: Path) -> None:
@@ -888,4 +889,17 @@ def test_the_copied_links_migration_leaves_existing_tasks_unread_and_downgrades(
     _migrate(engine, "0054", down=True)
     assert "pendinglink" not in inspect(engine).get_table_names()
     assert "links_read" not in _columns(engine, "task")
+    engine.dispose()
+
+
+def test_the_created_tasks_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0059")
+    assert "createdtask" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0060")
+    assert "createdtask" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0059", down=True)
+    assert "createdtask" not in inspect(engine).get_table_names()
     engine.dispose()

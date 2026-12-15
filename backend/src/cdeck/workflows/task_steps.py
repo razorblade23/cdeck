@@ -17,7 +17,7 @@ from cdeck.board.task_lookup import get_task
 
 # What a Task step may carry, of which at least one is needed. `create` is added with the creation
 # of Child Tasks.
-FIELDS = ("add", "remove", "note")
+FIELDS = ("add", "remove", "note", "create")
 
 
 def write(

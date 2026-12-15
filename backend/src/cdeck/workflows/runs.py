@@ -56,6 +56,7 @@ from cdeck.workflows import (
     plan_hold,
     records,
     rendering,
+    task_creating,
     task_steps,
     task_text,
     triggers,
@@ -137,6 +138,9 @@ FAILURE_TEXT = {
         "A Sync did not show every Issue the step created as an open Linked Task."
     ),
     "children_not_listed": "The step it hands over has no list of Tasks that were created.",
+    "blockers_unsupported": (
+        "A Child Run can start from one blocker only, and an item of the list has more."
+    ),
     "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "combine_conflict": "The Child Runs' branches do not merge: nothing was changed.",
@@ -2485,11 +2489,16 @@ class Runs:
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         failure: tuple[str, str | None] | None = None
         note = None
+        items: list[task_creating.Item] = []
         try:
             if "note" in definition:
                 note = rendering.render(definition["note"], self._values(db, run, steps))
+            if "create" in definition:
+                items = task_creating.plan(definition["create"], values_of(run, steps))
         except rendering.RenderError as error:
             failure = ("prompt_not_rendered", str(error))
+        except task_creating.BadItems as error:
+            failure = (error.reason, str(error))
         lock_out_other_changes(db)
         self._forget_notifications()
         db.refresh(run)
@@ -2501,7 +2510,21 @@ class Runs:
             failure = ("task_gone", None)
         if failure is None:
             try:
-                task_steps.write(db, run.id, run.task_id, step.key, definition, note)
+                if "create" in definition:
+                    step.output = {
+                        "items": task_creating.write(
+                            db,
+                            run.id,
+                            get_task(db, run.task_id),
+                            step.key,
+                            definition["create"],
+                            items,
+                        )
+                    }
+                else:
+                    task_steps.write(db, run.id, run.task_id, step.key, definition, note)
+            except task_creating.BadItems as error:
+                failure = (error.reason, str(error))
             except InvalidInput as error:
                 failure = (error.reason, error.message)
         if failure is not None:
@@ -2535,10 +2558,12 @@ class Runs:
             failure = (error.reason, str(error))
         if failure is None:
             assert plan is not None
-            if repo is None or self._github is None:
+            numbers = [c.issue_number for c in plan.children if c.issue_number is not None]
+            if not numbers:  # Local Tasks: nothing is read from GitHub
+                pass
+            elif repo is None or self._github is None:
                 failure = ("issue_not_writable", None)
             else:
-                numbers = [child.issue_number for child in plan.children]
                 db.commit()  # no transaction stays open while GitHub is read
                 try:
                     issues = {i.number: i for i in self._github.snapshot(repo, numbers).open_issues}
@@ -2558,7 +2583,11 @@ class Runs:
         child_ids: list[int] = []
         if failure is None:
             assert plan is not None
-            gone = [c.issue_number for c in plan.children if c.issue_number not in issues]
+            gone = [
+                c.issue_number
+                for c in plan.children
+                if c.issue_number is not None and c.issue_number not in issues
+            ]
             if gone:
                 failure = ("child_task_unavailable", f"Issue #{gone[0]} is not open.")
         if failure is not None:
@@ -2711,10 +2740,15 @@ class Runs:
                     "base_unavailable", f"The branch {branch} could not be read: {error}"
                 ) from error
             if not held or branch is None or tip is None:
+                of = (
+                    f"T-{child.task_id}"
+                    if child.issue_number is None
+                    else f"Issue #{child.issue_number}"
+                )
                 raise _BadCombine(
                     "base_unavailable",
-                    f"The branch {branch or '(none)'} of Issue #{child.issue_number} no longer "
-                    "holds the commit its Run Completed with.",
+                    f"The branch {branch or '(none)'} of {of} no longer holds the commit its Run "
+                    "Completed with.",
                 )
             found.append(_ChildTip(index, child, branch, tip))
         try:
@@ -2794,9 +2828,16 @@ class Runs:
         listed = (creating.output or {}).get("items") if creating else None
         if creating is None or gate is None or not isinstance(listed, list):
             raise _BadDelegation("children_not_listed", "No Task was created by that step.")
+        creating_definition = _definition(run, creating.key)
+        local = creating_definition["type"] == "task"
         try:
-            items = _planned_items(_definition(run, creating.key)["create"], values_of(run, steps))
-        except _BadList as error:
+            if local:
+                items = task_creating.single_blockers(
+                    task_creating.plan(creating_definition["create"], values_of(run, steps))
+                )
+            else:
+                items = _planned_items(creating_definition["create"], values_of(run, steps))
+        except (_BadList, task_creating.BadItems) as error:
             raise _BadDelegation(error.reason, str(error)) from error
         task = get_task(db, run.task_id)
         project = get_project(db, task.project_id)
@@ -2828,27 +2869,40 @@ class Runs:
         marker = _comment_marker(run, creating.key)
         children = []
         for made in listed:
-            index, number = made["index"], made["issue_number"]
+            index, number = made["index"], made.get("issue_number")
             child_task = db.get(Task, made["task_id"])
+            name = f"T-{made['task_id']}" if local else f"Issue #{number}"
             if (
                 child_task is None
                 or child_task.project_id != project.id
-                or child_task.issue_number != number
-                or child_task.issue_state != "open"
+                or (local and (child_task.issue_number is not None))
+                or (local and child_task.parent_id != run.task_id)
+                or (not local and child_task.issue_number != number)
+                or (not local and child_task.issue_state != "open")
             ):
                 raise _BadDelegation(
-                    "child_task_unavailable", f"Issue #{number} is not an open Linked Task."
+                    "child_task_unavailable",
+                    f"{name} is not a Child Task of this Run's Task."
+                    if local
+                    else f"Issue #{number} is not an open Linked Task.",
                 )
             if child_task.column == "done" or child_task.id in busy:
                 raise _BadDelegation(
                     "child_task_unavailable",
-                    f"Issue #{number} is in Done or already has an unfinished Run.",
+                    f"{name} is in Done or already has an unfinished Run.",
                 )
             if (reason := unusable_reason(workflow, child_task, project)) is not None:
-                raise _BadDelegation("child_workflow_unusable", f"For #{number}: {reason}")
+                raise _BadDelegation("child_workflow_unusable", f"For {name}: {reason}")
             title, text, _ = items[index]
-            body = _sub_issue_body(
-                text, run.id, run.issue_number or 0, marker.replace(" -->", f" item={index} -->")
+            body = (
+                text
+                if local
+                else _sub_issue_body(
+                    text,
+                    run.id,
+                    run.issue_number or 0,
+                    marker.replace(" -->", f" item={index} -->"),
+                )
             )
             children.append(_ChildPlan(index, child_task.id, number, title, body, items[index][2]))
         placed = {child.index for child in children}
@@ -2856,7 +2910,9 @@ class Runs:
             if child.blocker is not None and child.blocker not in placed:
                 raise _BadDelegation(
                     "child_task_unavailable",
-                    f"Issue #{child.issue_number} builds on an item that was not made.",
+                    f"T-{child.task_id} builds on an item that was not made."
+                    if child.issue_number is None
+                    else f"Issue #{child.issue_number} builds on an item that was not made.",
                 )
         return _Delegation(workflow, gate, children)
 
@@ -2873,18 +2929,15 @@ class Runs:
         begun: dict[int, int] = {}  # each Child Run's id, by its place in the list
         for child in plan.children:
             task = get_task(db, child.task_id)
-            issue = issues[child.issue_number]
+            issue = issues.get(child.issue_number) if child.issue_number is not None else None
             started = Run(
                 task_id=task.id,
                 workflow_id=plan.workflow.id,
                 workflow_name=plan.workflow.name,
                 workflow=plan.workflow.document,
-                task_title=child.title,
-                issue_number=child.issue_number,
-                issue_url=issue.url,
-                issue_title=child.title,
-                issue_body=child.body,
-                issue_comments=[],
+                **task_text.approved_fields(
+                    child.title, child.body, child.issue_number, issue.url if issue else None
+                ),
                 task_notes=[{"author": a, "text": t} for a, t in task_text.notes_of(db, task.id)],
                 parent_run_id=run.id,
                 parent_step_key=step.key,
@@ -2901,9 +2954,10 @@ class Runs:
             assert started.id is not None
             ids.append(started.id)
             begun[child.index] = started.id
-            started.issue_edit_note = _edit_note(
-                started.issue_title, started.issue_body, issue.title, issue.body
-            )
+            if issue is not None:
+                started.issue_edit_note = _edit_note(
+                    started.issue_title, started.issue_body, issue.title, issue.body
+                )
             self._begin_next(db, started, task)
         return ids
 
@@ -3141,7 +3195,7 @@ class _BadCombine(Exception):
 class _ChildPlan:
     index: int  # in the list
     task_id: int
-    issue_number: int
+    issue_number: int | None  # None for a Local Task
     title: str  # as cdeck wrote it
     body: str
     blocker: int | None  # the place in the list of the one it builds on
@@ -3186,6 +3240,8 @@ class Delegation:
     items: list[tuple[str, str]]  # title and body of each Issue, as they will be written
     problem: str | None
     stacked: int = 0  # how many items build on an earlier one
+    local: bool = False  # the list is made as Child Tasks, not as Sub-issues
+    refusal: str | None = None  # why the Delegate step will create them and begin no Child Run
 
 
 def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
@@ -3199,12 +3255,22 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
         creating = _definition(run, definition["tasks"])
         items: list[tuple[str, str]] = []
         stacked = 0
-        problem = None
+        problem = refusal = None
+        local = creating["type"] == "task"
         try:
-            planned = _planned_items(creating["create"], values_of(run, steps))
-            items = [(title, safe_text(body)) for title, body, _ in planned]
-            stacked = sum(1 for _, _, blocker in planned if blocker is not None)
-        except _BadList as error:
+            if local:
+                made = task_creating.plan(creating["create"], values_of(run, steps))
+                items = [(item.title, item.body) for item in made]
+                stacked = sum(1 for item in made if item.blocked_by)
+                try:
+                    task_creating.single_blockers(made)
+                except task_creating.BadItems as error:
+                    refusal = str(error)
+            else:
+                planned = _planned_items(creating["create"], values_of(run, steps))
+                items = [(title, safe_text(body)) for title, body, _ in planned]
+                stacked = sum(1 for _, _, blocker in planned if blocker is not None)
+        except (_BadList, task_creating.BadItems) as error:
             problem = str(error)
         found.append(
             Delegation(
@@ -3213,6 +3279,8 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
                 items=items,
                 problem=problem,
                 stacked=stacked,
+                local=local,
+                refusal=refusal,
             )
         )
     return found
@@ -3227,10 +3295,16 @@ def _delegation_effect(delegation: Delegation, at_a_time: int) -> str:
         return f"Creates nothing and begins no Child Run: {delegation.problem}"
     count = len(delegation.items)
     pace = "one at a time" if at_a_time == 1 else f"up to {at_a_time} at a time"
+    made = _plural(count, "Child Task", "Child Tasks") if delegation.local else None
     effect = (
-        f"Creates {_plural(count, 'Sub-issue', 'Sub-issues')} and begins a Child Run of "
+        f"Creates {made or _plural(count, 'Sub-issue', 'Sub-issues')} and begins a Child Run of "
         f"{delegation.workflow_name} on each, {pace}."
     )
+    if delegation.refusal is not None:
+        return (
+            f"Creates {_plural(count, 'Child Task', 'Child Tasks')}, then fails the Delegate step "
+            f"and begins no Child Run: {delegation.refusal}"
+        )
     if delegation.stacked == 0:
         return f"{effect} None build on an earlier one."
     return f"{effect} {delegation.stacked} build on an earlier one, as a stack."

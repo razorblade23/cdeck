@@ -101,7 +101,7 @@ def test_a_step_carried_out_again_adds_no_second_note_and_keeps_a_labels_author(
 @pytest.mark.parametrize(
     ("fields", "complaint"),
     [
-        ("", "One of 'add', 'remove', 'note' is required"),
+        ("", "One of 'add', 'remove', 'note', 'create' is required"),
         ("add: []", "add"),
         ("note: ''", "note"),
         ("add: ['{{ task.title }}']", "literal"),

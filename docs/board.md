@@ -128,7 +128,7 @@ Once is per link:
 - A link the rules refuse, such as one that would make a loop, is skipped for good and written to the server log. The Sync still succeeds.
 - Links are read in one request for every hundred Issues whose links were not read yet, so a Sync with nothing new reads none. If reading them fails, or the repo has no sub-issues or issue dependencies, the Sync is not failed: those Issues are asked again at the next Sync, or have no links.
 
-The Sub-issues a running [Breakdown](workflows/breakdown.md) creates get their parent and blockers the same way, so after the Breakdown creates them they are Child Tasks of the Issue's Task, with the blockers it listed. The Breakdown works as before.
+A running [Breakdown](workflows/breakdown.md) creates Child Tasks in cdeck directly, with a Task step: Local Tasks under the Run's Task, with the blockers it listed, and nothing on GitHub.
 
 ## Blockers
 

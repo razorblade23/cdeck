@@ -39,7 +39,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
-from cdeck.workflows import cancelling
+from cdeck.workflows import cancelling, created_tasks
 from cdeck.workflows.runs import unfinished_task_ids
 
 DONE_WINDOW = timedelta(days=14)
@@ -255,8 +255,10 @@ def add_task(
     source_idea_id: int | None = None,
     *,
     agent_name: str,
+    parent_id: int | None = None,
 ) -> Task:
-    """Add a Task to a Column (bottom unless `position` is given) without committing.
+    """Add a Task to a Column (bottom unless `position` is given), under `parent_id` if given and
+    already checked by the caller, without committing.
 
     Now is counted across all Projects, and a full one refuses the Task. Callers own the
     transaction, so several Tasks can be added all-or-nothing.
@@ -270,6 +272,7 @@ def add_task(
         position=position,
         source_idea_id=source_idea_id,
         agent_name=agent_name,
+        parent_id=parent_id,
     )
     return task
 
@@ -437,6 +440,7 @@ def _delete_rows(session: Session, task: Task) -> None:
     _release_children(session, task)
     blockers.delete_for(session, task.id)
     claims.delete_for(session, task.id)
+    created_tasks.forget(session, task.id)
     session.delete(task)
 
 
