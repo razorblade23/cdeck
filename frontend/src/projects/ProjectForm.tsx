@@ -5,6 +5,8 @@ import { Callout, Panel } from '../page'
 import { useAllWorkflows } from '../workflows/api'
 import { pickerChoices } from '../workflows/trackRun'
 import { useParallelSessionsAvailability, type Project } from './api'
+import { ColourField } from './ColourField'
+import { projectColour } from './colour'
 
 export type ProjectFormValues = {
   name: string
@@ -12,6 +14,8 @@ export type ProjectFormValues = {
   github_repo: string | null
   /** Only when editing: a new Project has Parallel Sessions off. */
   parallel_sessions?: boolean
+  /** Only when editing, and only if it was changed: the colour chosen, as `#rrggbb`. */
+  colour?: string
   /** Only when editing: the Workflow picked for Triage and each Track, null for none. */
   track_workflows?: Picks
 }
@@ -50,6 +54,9 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [picks, setPicks] = useState<Picks>(
     project?.track_workflows ?? { triage: null, trivial: null, small: null, large: null },
   )
+  // The colour the form opened with; one never chosen stays automatic unless it is changed here.
+  const openedColour = project ? projectColour(project) : ''
+  const [colour, setColour] = useState(openedColour)
   const narrow = useNarrowScreen()
 
   // The repo being given up on save, if any. Capitalisation alone is not a change.
@@ -63,6 +70,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       name,
       working_dir: workingDir,
       github_repo: githubRepo.trim() === '' ? null : githubRepo.trim(),
+      colour: project && colour !== openedColour ? colour : undefined,
       parallel_sessions: project ? parallelSessions : undefined,
       track_workflows: project ? changedPicks(project.track_workflows, picks) : undefined,
     })
@@ -80,6 +88,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
             <span className="field-label">Name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
           </label>
+          {project && <ColourField value={colour} name={name} onChange={setColour} />}
           <label className="field">
             <span className="field-label">Working directory</span>
             <input

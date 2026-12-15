@@ -25,8 +25,8 @@ import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from '.
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen } from '../layout'
 import { openTerminal, useBackToClose } from '../navigation'
-import { projectColourStyle } from '../projects/colour'
 import { useTouchInput } from '../touch'
+import { useProjectColourStyle } from '../projects/api'
 import { HandoffNotePreview } from './HandoffNote'
 import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
@@ -404,13 +404,14 @@ function SortableCard({
     disabled: hidden,
   })
   const touch = useTouchInput()
+  const projectStyle = useProjectColourStyle(task.project_id)
   return (
     <li
       ref={setNodeRef}
       className="card"
       data-dragging={isDragging || undefined}
       style={{
-        ...projectColourStyle(task.project_id),
+        ...projectStyle,
         transform: (unscaled ? CSS.Translate : CSS.Transform).toString(transform),
         transition,
         // Long unbroken titles and label names wrap rather than widen the column's Cards.

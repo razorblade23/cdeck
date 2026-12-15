@@ -39,6 +39,7 @@ class ProjectRead(BaseModel):
     github_repo: str | None
     archived: bool
     parallel_sessions: bool
+    colour: str | None
     track_workflows: TrackWorkflows
     # Why a pick was emptied (a Workflow file renamed or deleted); until the picks are next saved.
     track_pick_warning: str | None
@@ -57,6 +58,7 @@ class ProjectUpdate(BaseModel):
     working_dir: str | None = None
     github_repo: str | None = None
     parallel_sessions: bool | None = None
+    colour: str | None = None
     # Only the picks present are changed; null clears one.
     track_workflows: TrackWorkflows | None = None
 

@@ -23,6 +23,7 @@ from cdeck.workflows.occupancy import project_has_stopping_step
 from cdeck.workflows.read_paths import ReadPathPolicy
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
 def _clean_name(name: str) -> str:
@@ -46,6 +47,12 @@ def _check_github_repo(github_repo: str | None) -> str | None:
     if github_repo is not None and not GITHUB_REPO.fullmatch(github_repo):
         raise InvalidInput("github_repo_invalid", "The GitHub repo must look like owner/name.")
     return github_repo
+
+
+def _check_colour(colour: str) -> str:
+    if not COLOUR.fullmatch(colour):
+        raise InvalidInput("colour_invalid", "The colour must look like #rrggbb.")
+    return colour.lower()
 
 
 def _ensure_name_free(session: Session, name: str, own_id: int | None = None) -> None:
@@ -145,7 +152,7 @@ def update_project(
     on_new_repo: Callable[[int], object] | None = None,
 ) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo,
-    parallel_sessions).
+    parallel_sessions, colour).
 
     Parallel Sessions can be on only with a working directory in a git repository, which is looked
     into as the switch is turned on, or the directory changed while it is on. Sessions are left
@@ -169,6 +176,7 @@ def update_project(
         project = get_project(session, project_id)
         old_repo = project.github_repo
         forgotten: list[str] = []  # the paths of Worktrees deleted by hand
+        colour = _check_colour(changes["colour"]) if "colour" in changes else None
         if _changes_working_dir(project, changes):
             _ensure_no_unfinished_run(session, project_id, "change the working directory of")
             if not holding:  # another edit changed it between the two readings
@@ -186,6 +194,8 @@ def update_project(
         old_working_dir, was_parallel = project.working_dir, project.parallel_sessions
         if "working_dir" in changes:
             project.working_dir = _check_working_dir(changes["working_dir"])
+        if colour is not None:
+            project.colour = colour
         if "parallel_sessions" in changes:
             project.parallel_sessions = changes["parallel_sessions"]
         for key in PICK_KEYS:

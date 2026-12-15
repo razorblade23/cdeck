@@ -4,7 +4,7 @@ The Board is at `/board`; cdeck opens on the [Desk](desk.md) at `/`.
 
 ## Project colours
 
-Each Project has a colour, one of six, assigned automatically: there is nothing to choose, and it stays the same across reloads, browsers and renames. Projects created one after another get different colours, and beyond six the colours repeat. It shows, in both layouts:
+Each Project has a colour. It is assigned automatically, one of six by the order the Projects were created, repeating beyond six, until you choose another on the Edit project page: one of the six, or any custom colour. The page warns about a colour that is hard to read on a Card or close to the colour of a state, but lets you save it. It shows, in both layouts:
 
 - as a stripe down the left of each of the Project's Cards, in every Column;
 - as the tint of the Project's name on a Card that shows it, as those in **Now** do;

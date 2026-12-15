@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPatch, apiPost } from '../api/client'
 import type { components } from '../api/schema'
+import { projectColourStyle } from './colour'
 
 export type Project = components['schemas']['ProjectRead']
 export type ProjectCreate = components['schemas']['ProjectCreate']
@@ -15,6 +16,18 @@ export function useProjects() {
 /** The GitHub repo (`owner/name`) of a Project, for markdown references; undefined without one. */
 export function useProjectRepo(projectId: number): string | undefined {
   return useProjects().data?.find((p) => p.id === projectId)?.github_repo ?? undefined
+}
+
+/**
+ * The style that marks an element as a Project's, for a caller that has only its id. While the
+ * Projects load it is transparent, so that a wrong colour never flashes; with no such Project, or
+ * none loaded, it is the automatic colour.
+ */
+export function useProjectColourStyle(projectId: number) {
+  const projects = useProjects()
+  if (projects.isPending) return { '--project-colour': 'transparent' }
+  const project = projects.data?.find((p) => p.id === projectId)
+  return projectColourStyle(project ?? { id: projectId, colour: null })
 }
 
 export function useArchivedProjects() {

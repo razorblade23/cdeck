@@ -3,8 +3,7 @@ import { Icon, type IconName } from '../icons'
 import { useDeskKeys } from '../shortcuts'
 import { moveSelection } from './deskKeys'
 import { openRun, openTerminal, useRunPageId } from '../navigation'
-import type { Project } from '../projects/api'
-import { projectColourStyle } from '../projects/colour'
+import { useProjectColourStyle, type Project } from '../projects/api'
 import { useDesk } from './api'
 import {
   deskRows,
@@ -126,9 +125,7 @@ function DeskSection({
                 <span className="desk-row-title">{row.taskTitle}</span>
                 <RowMeta
                   lead={
-                    <span className="desk-project" style={projectColourStyle(row.projectId) as CSSProperties}>
-                      {row.projectName}
-                    </span>
+                    <DeskProject projectId={row.projectId} name={row.projectName} />
                   }
                   row={row}
                 />
@@ -194,6 +191,16 @@ function RowButton({
 }
 
 /** The line under a row's title: what leads it, then the state in its tone, then the details. */
+/** A Project's name after a dot in its colour, which is read once the Projects are loaded. */
+function DeskProject({ projectId, name }: { projectId: number; name: string }) {
+  const style = useProjectColourStyle(projectId)
+  return (
+    <span className="desk-project" style={style as CSSProperties}>
+      {name}
+    </span>
+  )
+}
+
 function RowMeta({ lead, row }: { lead: ReactNode; row: DeskRow | ChildRow }) {
   const parts = [lead, <span key="state" className="desk-state">{row.stateLabel}</span>, ...row.details]
   return (

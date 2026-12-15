@@ -146,3 +146,45 @@ def test_edit_keeping_own_name_is_fine(client: TestClient, tmp_path: Path) -> No
 
 def test_edit_unknown_project_is_404(client: TestClient) -> None:
     assert client.patch("/api/projects/999", json={"name": "x"}).status_code == 404
+
+
+def test_new_project_has_no_colour(client: TestClient, tmp_path: Path) -> None:
+    assert make_project(client, tmp_path)["colour"] is None
+
+
+def test_colour_is_set_and_read_back_through_the_list(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path)
+
+    response = client.patch(f"/api/projects/{project['id']}", json={"colour": "#12abef"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["colour"] == "#12abef"
+    assert [p["colour"] for p in client.get("/api/projects").json()] == ["#12abef"]
+
+
+def test_colour_is_stored_in_lowercase(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path)
+
+    response = client.patch(f"/api/projects/{project['id']}", json={"colour": "#ABCDEF"})
+
+    assert response.json()["colour"] == "#abcdef"
+
+
+@pytest.mark.parametrize("colour", ["red", "#fff", "#12345g", "", "#1234567", "#123456\n"])
+def test_a_bad_colour_is_rejected(client: TestClient, tmp_path: Path, colour: str) -> None:
+    project = make_project(client, tmp_path)
+    client.patch(f"/api/projects/{project['id']}", json={"colour": "#112233"})
+
+    response = client.patch(f"/api/projects/{project['id']}", json={"colour": colour})
+
+    assert response.status_code == 422
+    assert client.get("/api/projects").json()[0]["colour"] == "#112233"
+
+
+def test_other_edits_leave_the_colour_alone(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path)
+    client.patch(f"/api/projects/{project['id']}", json={"colour": "#112233"})
+
+    for body in ({"name": "beta"}, {"colour": None}):
+        response = client.patch(f"/api/projects/{project['id']}", json=body)
+        assert response.json()["colour"] == "#112233"

@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { IconButton } from './IconButton'
 import { Icon, type IconName } from './icons'
-import { projectColourStyle } from './projects/colour'
+import { useProjectColourStyle } from './projects/api'
 
 /**
  * The parts the app's form pages are built from (New project, Edit project, Settings), styled in
@@ -138,8 +138,9 @@ export function BarTitle({
 
 /** A Project's name after a dot in its colour, as on the Desk, ending in an ellipsis if cut short. */
 export function ProjectTag({ projectId, name }: { projectId: number; name: string }) {
+  const style = useProjectColourStyle(projectId)
   return (
-    <span className="desk-project bar-project" style={projectColourStyle(projectId) as CSSProperties}>
+    <span className="desk-project bar-project" style={style as CSSProperties}>
       <span className="bar-project-name">{name}</span>
     </span>
   )

@@ -110,7 +110,7 @@ export default function App() {
       // However long the name, it is cut short: in the phone layout to the room the other controls
       // leave, in the wide one to the width of the header.
       style={{
-        ...projectColourStyle(current.id),
+        ...projectColourStyle(current),
         textOverflow: 'ellipsis',
         ...(narrow ? { flex: '1 1 0', minWidth: 0 } : { maxWidth: '100%' }),
       }}
@@ -355,7 +355,7 @@ function EditProject({ project, onDone }: { project: Project; onDone: () => void
         title={
           <>
             Edit{' '}
-            <span className="page-project" style={projectColourStyle(project.id) as CSSProperties}>
+            <span className="page-project" style={projectColourStyle(project) as CSSProperties}>
               {project.name}
             </span>
           </>

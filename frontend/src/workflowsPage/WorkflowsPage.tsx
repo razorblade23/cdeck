@@ -61,7 +61,7 @@ export function WorkflowsPage() {
             aria-label="Project"
             value={current.id}
             onChange={(e) => setLastId(Number(e.target.value))}
-            style={projectColourStyle(current.id) as CSSProperties}
+            style={projectColourStyle(current) as CSSProperties}
           >
             {list.map((p) => (
               <option key={p.id} value={p.id}>
