@@ -44,6 +44,14 @@ The five Triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-
 
 These are cdeck's own Labels, apart from the labels of a Linked Task's Issue, which are shown after its issue number as they were copied. Adding or removing a Label in cdeck writes nothing to GitHub and begins no Run yet: Triggers still read the Issue's labels.
 
+## Parent Tasks and Child Tasks
+
+A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, **Parent Task** puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason.
+
+The panel lists the Child Tasks with the Column each is in, and how many of them are in Done, such as `3/8`; only the Task's own Child Tasks are counted, not theirs. Above them a path shows every level above the Task, such as `T-40 › T-41`, and each part opens that Task in the same panel. It is the same in the phone layout.
+
+Every Task still has a Card of its own on the board. Deleting or Dismissing a Parent Task keeps its Child Tasks and takes them out of it, so none names a Task that is gone. A Task never changes Project, so a Task and its parent stay in one.
+
 ## Live updates
 
 An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](sessions.md#session-state), and a Session that appears or ends, however it ends, show within about a second.

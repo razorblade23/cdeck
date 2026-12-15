@@ -157,6 +157,9 @@ class Task(SQLModel, table=True):
     position: int = 0
     finished_at: datetime | None = None
     source_idea_id: int | None = Field(default=None, foreign_key="idea.id")
+    # The Parent Task of this Child Task, in the same Project; None for a Task with no parent.
+    # The rules over the tree are in `board.task_tree`.
+    parent_id: int | None = Field(default=None, foreign_key="task.id", index=True)
     # The Issue of a Linked Task; all empty for a Local Task.
     issue_number: int | None = None
     issue_state: IssueState | None = Field(default=None, sa_type=AutoString)  # as last seen by Sync

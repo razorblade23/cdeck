@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0050"]
+    assert _version(engine) == ["0051"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -716,4 +716,17 @@ def test_the_notes_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
 
     _migrate(engine, "0049", down=True)
     assert "note" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_child_tasks_migration_adds_and_drops_the_parent_column(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0050")
+    assert "parent_id" not in _columns(engine, "task")
+
+    _migrate(engine, "0051")
+    assert "parent_id" in _columns(engine, "task")
+
+    _migrate(engine, "0050", down=True)
+    assert "parent_id" not in _columns(engine, "task")
     engine.dispose()

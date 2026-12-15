@@ -474,3 +474,22 @@ export function useTaskLabels(taskId: number) {
   })
   return { add, remove }
 }
+
+/** Put a Task under a Parent Task, move it to another, or take it out (null), as your own act. */
+export function useSetParent(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (parentId: number | null) =>
+      apiPut<Task>(`/tasks/${taskId}/parent`, { parent_id: parentId }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+/** A Task by its id, only when asked for: for one the board does not list, such as an old Done. */
+export function useTaskWhen(taskId: number | null) {
+  return useQuery({
+    queryKey: [...allBoards, 'task', taskId],
+    queryFn: taskId === null ? skipToken : () => apiGet<Task>(`/tasks/${taskId}`),
+    retry: false,
+  })
+}

@@ -7,7 +7,18 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import object_session
 from sqlmodel import Session
 
-from cdeck.board import comments, ideas, labels, linking, notes, sessions, sync, tasks, worktrees
+from cdeck.board import (
+    comments,
+    ideas,
+    labels,
+    linking,
+    notes,
+    sessions,
+    sync,
+    task_tree,
+    tasks,
+    worktrees,
+)
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
 from cdeck.board.sessions import SessionStates
@@ -35,6 +46,19 @@ class LabelRead(BaseModel):
     created_at: datetime
 
 
+class ChildRead(BaseModel):
+    """A Child Task as its Parent Task lists it."""
+
+    id: int
+    title: str
+    column: ColumnName
+
+
+class ChildProgress(BaseModel):
+    done: int  # of the Parent Task's own Child Tasks, those in Done
+    total: int
+
+
 class TaskRead(BaseModel):
     id: int
     project_id: int
@@ -48,6 +72,10 @@ class TaskRead(BaseModel):
     issue_url: str | None
     issue_labels: list[str] | None  # names only: the Issue's labels as copied, which Triggers read
     labels: list[LabelRead] = []  # cdeck's own Labels, oldest first; not those of the Issue
+    parent_id: int | None = None  # its Parent Task, in the same Project
+    ancestor_ids: list[int] = []  # every Task above it, the top one first
+    children: list[ChildRead] = []  # its Child Tasks, oldest first
+    child_progress: ChildProgress | None = None  # None for a Task with no Child Tasks
     created_at: datetime
     updated_at: datetime
     has_conversation: bool  # whether there is an earlier conversation to Resume
@@ -135,6 +163,11 @@ class TaskCreate(BaseModel):
     column: ColumnName = "later"
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
+    parent_id: int | None = None  # the Parent Task to create it under, of the same Project
+
+
+class ParentSet(BaseModel):
+    parent_id: int | None  # None takes the Task out of its parent
 
 
 class TaskMove(BaseModel):
@@ -214,11 +247,13 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
     """
     with_runs = _with_unfinished_runs(found)
     own_labels = _own_labels([task.id for task in found], found)
+    in_tree = _tree_fields([(task.id, task.project_id) for task in found], found)
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
             labels=own_labels[task.id],
+            **in_tree[task.id],
             handoff_note=task.handoff_note,
             **_derived_fields(task.id, task.conversation_id, states, task.id in with_runs),
         )
@@ -234,6 +269,27 @@ def _own_labels(task_ids: Sequence[int], found: Sequence[Task]) -> dict[int, lis
         task_id: [LabelRead(name=x.name, origin=x.origin, created_at=x.created_at) for x in rows]
         for task_id, rows in labels.read_labels(db, task_ids).items()
     }
+
+
+def _tree_fields(
+    ids: Sequence[tuple[int, int]], found: Sequence[Task]
+) -> dict[int, dict[str, Any]]:
+    """Where each of the Tasks (id, project id) stands in its tree: one read for the whole lot."""
+    db = object_session(found[0]) if found else None
+    if not isinstance(db, Session):
+        return {task_id: {} for task_id, _ in ids}
+    tree = task_tree.TaskTree.load(db, {project_id for _, project_id in ids})
+    fields: dict[int, dict[str, Any]] = {}
+    for task_id, _ in ids:
+        progress = tree.progress(task_id)
+        fields[task_id] = {
+            "ancestor_ids": tree.ancestors(task_id),
+            "children": [
+                ChildRead(id=c.id, title=c.title, column=c.column) for c in tree.children(task_id)
+            ],
+            "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
+        }
+    return fields
 
 
 def _with_unfinished_runs(found: Sequence[Task]) -> set[int]:
@@ -257,10 +313,15 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     now_labels = _own_labels(
         [t["id"] for t in columns["now"]], [session.get(Task, t["id"]) for t in columns["now"]]
     )
+    now_tree = _tree_fields(
+        [(t["id"], t["project_id"]) for t in columns["now"]],
+        [session.get(Task, t["id"]) for t in columns["now"]],
+    )
     columns["now"] = [
         {
             **t,
             "labels": now_labels[t["id"]],
+            **now_tree[t["id"]],
             **_derived_fields(t["id"], t["conversation_id"], states, t["id"] in with_runs),
         }
         for t in columns["now"]
@@ -295,6 +356,7 @@ def create_task(
         body.swap_out_task_id,
         body.swap_destination,
         agent_name=launcher.display_name,
+        parent_id=body.parent_id,
     )
     return _read_task(task, host)
 
@@ -343,6 +405,11 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
     # title is required; an explicit null only means something for body.
     changes = {k: v for k, v in changes.items() if v is not None or k == "body"}
     return _read_task(tasks.update_task(session, task_id, changes), host)
+
+
+@router.put("/tasks/{task_id}/parent", response_model=TaskRead)
+def set_parent(task_id: int, body: ParentSet, session: SessionDep, host: SessionHostDep):
+    return _read_task(tasks.set_parent(session, task_id, body.parent_id), host)
 
 
 @router.put("/tasks/{task_id}/handoff-note", response_model=TaskRead)

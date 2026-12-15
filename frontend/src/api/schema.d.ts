@@ -253,6 +253,23 @@ export interface paths {
         patch: operations["edit_note_api_notes__note_id__patch"];
         trace?: never;
     };
+    "/api/tasks/{task_id}/parent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Parent */
+        put: operations["set_parent_api_tasks__task_id__parent_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/handoff-note": {
         parameters: {
             query?: never;
@@ -1728,6 +1745,28 @@ export interface components {
             /** Sessions Error */
             sessions_error: string | null;
         };
+        /** ChildProgress */
+        ChildProgress: {
+            /** Done */
+            done: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * ChildRead
+         * @description A Child Task as its Parent Task lists it.
+         */
+        ChildRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+        };
         /**
          * ChildRunItem
          * @description A Child Run, nested under its Parent Run's item.
@@ -2234,6 +2273,19 @@ export interface components {
              * @default []
              */
             labels: components["schemas"]["LabelRead"][];
+            /** Parent Id */
+            parent_id?: number | null;
+            /**
+             * Ancestor Ids
+             * @default []
+             */
+            ancestor_ids: number[];
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["ChildRead"][];
+            child_progress?: components["schemas"]["ChildProgress"] | null;
             /**
              * Created At
              * Format: date-time
@@ -2315,6 +2367,11 @@ export interface components {
             available: boolean;
             /** Unavailable Reason */
             unavailable_reason: string | null;
+        };
+        /** ParentSet */
+        ParentSet: {
+            /** Parent Id */
+            parent_id: number | null;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -2767,6 +2824,8 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /** Parent Id */
+            parent_id?: number | null;
         };
         /** TaskLink */
         TaskLink: {
@@ -2839,6 +2898,19 @@ export interface components {
              * @default []
              */
             labels: components["schemas"]["LabelRead"][];
+            /** Parent Id */
+            parent_id?: number | null;
+            /**
+             * Ancestor Ids
+             * @default []
+             */
+            ancestor_ids: number[];
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["ChildRead"][];
+            child_progress?: components["schemas"]["ChildProgress"] | null;
             /**
              * Created At
              * Format: date-time
@@ -3775,6 +3847,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_parent_api_tasks__task_id__parent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParentSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
                 };
             };
             /** @description Validation Error */

@@ -1,0 +1,172 @@
+"""Parent Tasks and Child Tasks: setting a parent, the rules, the tree, and deletion (ADR-0036)."""
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from test_projects import make_project
+from test_tasks import board, make_task
+
+AGENT = {"X-Cdeck-Author": "agent"}
+
+
+def set_parent(client: TestClient, task_id: int, parent_id: int | None, **kwargs):
+    return client.put(f"/api/tasks/{task_id}/parent", json={"parent_id": parent_id}, **kwargs)
+
+
+def read(client: TestClient, task_id: int) -> dict:
+    return client.get(f"/api/tasks/{task_id}").json()
+
+
+def project(client: TestClient, tmp_path: Path, name: str = "p") -> int:
+    return make_project(client, tmp_path, name=name)["id"]
+
+
+def test_a_task_has_no_parent_or_children_at_first(client: TestClient, tmp_path: Path) -> None:
+    task = make_task(client, project(client, tmp_path))
+
+    assert task["parent_id"] is None
+    assert task["ancestor_ids"] == [] and task["children"] == []
+    assert task["child_progress"] is None
+
+
+def test_a_task_is_put_under_a_parent_and_listed_with_its_column(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid, "spec")
+    child = make_task(client, pid, "ticket", column="next")
+
+    assert set_parent(client, child["id"], parent["id"]).json()["parent_id"] == parent["id"]
+
+    shown = read(client, parent["id"])
+    assert shown["children"] == [{"id": child["id"], "title": "ticket", "column": "next"}]
+    assert shown["child_progress"] == {"done": 0, "total": 1}
+    assert read(client, child["id"])["ancestor_ids"] == [parent["id"]]
+
+
+def test_progress_counts_the_child_tasks_in_done(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid)
+    kids = [make_task(client, pid, f"k{i}", parent_id=parent["id"]) for i in range(3)]
+    client.post(
+        f"/api/tasks/{kids[0]['id']}/move",
+        json={"column": "done", "position": 0},
+    )
+
+    assert read(client, parent["id"])["child_progress"] == {"done": 1, "total": 3}
+
+
+def test_a_new_task_is_created_under_a_parent(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid)
+
+    child = make_task(client, pid, parent_id=parent["id"])
+
+    assert child["parent_id"] == parent["id"]
+    assert [c["id"] for c in read(client, parent["id"])["children"]] == [child["id"]]
+
+
+def test_a_task_is_moved_to_another_parent_and_taken_out(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    one, two = make_task(client, pid, "one"), make_task(client, pid, "two")
+    child = make_task(client, pid, parent_id=one["id"])
+
+    set_parent(client, child["id"], two["id"])
+    assert read(client, one["id"])["children"] == []
+    assert [c["id"] for c in read(client, two["id"])["children"]] == [child["id"]]
+
+    assert set_parent(client, child["id"], None).json()["parent_id"] is None
+    assert read(client, two["id"])["children"] == []
+
+
+def test_the_path_shows_every_level_above_with_the_top_one_first(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    top = make_task(client, pid)
+    middle = make_task(client, pid, parent_id=top["id"])
+    bottom = make_task(client, pid, parent_id=middle["id"])
+
+    assert read(client, bottom["id"])["ancestor_ids"] == [top["id"], middle["id"]]
+    assert read(client, middle["id"])["child_progress"] == {"done": 0, "total": 1}
+    # The board gives the same, for a Card and for the Now strip alike.
+    tasks = {t["id"]: t for t in board(client, pid)["later"]}
+    assert tasks[bottom["id"]]["ancestor_ids"] == [top["id"], middle["id"]]
+    assert [c["id"] for c in tasks[top["id"]]["children"]] == [middle["id"]]
+
+
+def test_the_now_strip_carries_the_tree_too(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid)
+    child = make_task(client, pid, column="now", parent_id=parent["id"])
+
+    (card,) = board(client, pid)["now"]
+
+    assert card["id"] == child["id"]
+    assert card["parent_id"] == parent["id"] and card["ancestor_ids"] == [parent["id"]]
+
+
+def test_a_parent_from_another_project_is_refused_with_the_reason(
+    client: TestClient, tmp_path: Path
+) -> None:
+    here, there = project(client, tmp_path, "here"), project(client, tmp_path, "there")
+    task, other = make_task(client, here), make_task(client, there)
+
+    refused = set_parent(client, task["id"], other["id"])
+
+    assert refused.status_code == 422
+    assert refused.json()["reason"] == "parent_other_project"
+    assert "own Project" in refused.json()["message"]
+    created = client.post(
+        f"/api/projects/{here}/tasks", json={"title": "t", "parent_id": other["id"]}
+    )
+    assert created.status_code == 422
+    assert board(client, here)["later"][0]["id"] == task["id"]
+    assert len(board(client, here)["later"]) == 1
+
+
+def test_loops_are_refused(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    top = make_task(client, pid)
+    middle = make_task(client, pid, parent_id=top["id"])
+    bottom = make_task(client, pid, parent_id=middle["id"])
+
+    for task, parent in (
+        (top["id"], top["id"]),
+        (top["id"], bottom["id"]),
+        (top["id"], middle["id"]),
+    ):
+        refused = set_parent(client, task, parent)
+        assert refused.status_code == 422
+        assert refused.json()["reason"] == "parent_loop"
+    assert read(client, top["id"])["parent_id"] is None
+
+
+def test_a_missing_parent_is_refused(client: TestClient, tmp_path: Path) -> None:
+    task = make_task(client, project(client, tmp_path))
+
+    assert set_parent(client, task["id"], 9999).status_code == 404
+    assert set_parent(client, 9999, None).status_code == 404
+
+
+def test_an_agent_may_set_parents(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    parent, child = make_task(client, pid), make_task(client, pid)
+
+    assert set_parent(client, child["id"], parent["id"], headers=AGENT).status_code == 200
+
+
+def test_deleting_a_parent_keeps_its_children_and_takes_them_out(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid)
+    middle = make_task(client, pid, parent_id=parent["id"])
+    leaf = make_task(client, pid, parent_id=middle["id"])
+
+    assert client.delete(f"/api/tasks/{middle['id']}").status_code == 204
+
+    assert read(client, leaf["id"])["parent_id"] is None
+    assert read(client, parent["id"])["children"] == []

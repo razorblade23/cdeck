@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import labels, notes, now_holds
+from cdeck.board import labels, notes, now_holds, task_tree
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -336,6 +336,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     cancelling.delete_runs(session, task.id)
     labels.delete_for(session, task.id)
     notes.delete_notes_of(session, task.id)
+    task_tree.release_children(session, task.id)
     session.delete(task)
     _renumber(session, others)
 
@@ -353,13 +354,17 @@ def create_task(
     swap_destination: str | None = None,
     *,
     agent_name: str,
+    parent_id: int | None = None,
 ) -> Task:
-    """Create a Task at the bottom of its Column (Now is counted across all Projects).
+    """Create a Task at the bottom of its Column (Now is counted across all Projects), under the
+    Task `parent_id` if one is given, which must be of the same Project.
 
     Once it is saved, the Worktree of a Task a Swap sent to Done is removed if it can be (see
     `remove_done_worktree`, which `changed` is for).
     """
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
+    if parent_id is not None:
+        task_tree.check_parent(session, project_id, None, parent_id)
     task, swap = _add_task(
         session,
         project_id,
@@ -372,8 +377,19 @@ def create_task(
         None,
         agent_name,
     )
+    task.parent_id = parent_id
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
+    session.refresh(task)
+    return task
+
+
+def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
+    """Put the Task under another Task of its Project, or take it out of its parent with None."""
+    lock_out_other_changes(session)  # the Task must not be deleted before the change is saved
+    task = get_task(session, task_id)
+    task_tree.set_parent(session, task, parent_id)
+    session.commit()
     session.refresh(task)
     return task
 
@@ -542,6 +558,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     cancelling.delete_runs(session, task_id)
     labels.delete_for(session, task_id)
     notes.delete_notes_of(session, task_id)
+    task_tree.release_children(session, task_id)
     session.delete(task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped
