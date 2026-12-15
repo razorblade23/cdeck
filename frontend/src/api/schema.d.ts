@@ -2012,6 +2012,8 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
+            /** Parent Title */
+            parent_title?: string | null;
             /** Run Id */
             run_id: number;
             /** State */
@@ -2030,6 +2032,18 @@ export interface components {
             activity_line?: string | null;
             /** Activity At */
             activity_at?: string | null;
+        };
+        /**
+         * InsideRead
+         * @description What a Parent Task's Card reveals of every Task below it, at any depth.
+         */
+        InsideRead: {
+            /** Needs You */
+            needs_you: number;
+            /** Live Sessions */
+            live_sessions: number;
+            /** Runs In Progress */
+            runs_in_progress: number;
         };
         /**
          * IssueChangeRead
@@ -2148,6 +2162,8 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
+            /** Parent Title */
+            parent_title?: string | null;
             /** Run Id */
             run_id: number;
             /** State */
@@ -2194,6 +2210,8 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
+            /** Parent Title */
+            parent_title?: string | null;
             /**
              * Session State
              * @enum {string}
@@ -2275,6 +2293,8 @@ export interface components {
             labels: components["schemas"]["LabelRead"][];
             /** Parent Id */
             parent_id?: number | null;
+            /** Parent Title */
+            parent_title?: string | null;
             /**
              * Ancestor Ids
              * @default []
@@ -2286,6 +2306,7 @@ export interface components {
              */
             children: components["schemas"]["ChildRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
+            inside?: components["schemas"]["InsideRead"] | null;
             /**
              * Created At
              * Format: date-time
@@ -2900,6 +2921,8 @@ export interface components {
             labels: components["schemas"]["LabelRead"][];
             /** Parent Id */
             parent_id?: number | null;
+            /** Parent Title */
+            parent_title?: string | null;
             /**
              * Ancestor Ids
              * @default []
@@ -2911,6 +2934,7 @@ export interface components {
              */
             children: components["schemas"]["ChildRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
+            inside?: components["schemas"]["InsideRead"] | null;
             /**
              * Created At
              * Format: date-time
@@ -3001,6 +3025,8 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
+            /** Parent Title */
+            parent_title?: string | null;
             /** Run Id */
             run_id: number;
             /** State */

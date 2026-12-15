@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0052"]
+    assert _version(engine) == ["0053"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -742,4 +742,46 @@ def test_the_child_tasks_migration_adds_and_drops_the_parent_column(tmp_path: Pa
 
     _migrate(engine, "0051", down=True)
     assert "parent_id" not in _columns(engine, "task")
+    engine.dispose()
+
+
+def test_the_open_child_tasks_migration_moves_child_tasks_out_of_next(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0052")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into project (id, name, working_dir, github_repo, archived, "
+                "parallel_sessions, last_synced_at, created_at, updated_at) "
+                "values (1, 'mine', :dir, null, 0, 0, null, '2026-01-01', '2026-01-01')"
+            ),
+            {"dir": str(tmp_path)},
+        )
+        for title, column, parent in (
+            ("spec", "next", None),
+            ("ticket in next", "next", 1),
+            ("ticket in now", "now", 1),
+            ("ticket in later", "later", 1),
+            ("lone task in next", "next", None),
+        ):
+            conn.execute(
+                text(
+                    'insert into task (project_id, title, "column", position, parent_id, '
+                    "created_at, updated_at) values (1, :title, :column, 0, :parent, "
+                    "'2026-01-01', '2026-01-01')"
+                ),
+                {"title": title, "column": column, "parent": parent},
+            )
+
+    _migrate(engine, "0053")
+
+    with engine.connect() as conn:
+        columns = dict(conn.execute(text('select title, "column" from task')).all())
+    assert columns == {
+        "spec": "next",
+        "ticket in next": "later",
+        "ticket in now": "now",
+        "ticket in later": "later",
+        "lone task in next": "next",
+    }
     engine.dispose()

@@ -36,6 +36,7 @@ import { Icon } from '../icons'
 import { MoveButton, type Moving } from './MoveButton'
 import { useNoteDrafts } from './noteDrafts'
 import { NewSession } from './NewSession'
+import { ParentCardPart } from './ParentCardPart'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskNumber } from './TaskNumber'
@@ -463,6 +464,7 @@ function SortableCard({
           task.handoff_note && <HandoffNotePreview note={task.handoff_note} agent={task.agent} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
+      <ParentCardPart task={task} />
       <div {...noDrag} className="card-part card-runs">
         <CardRunLine taskId={task.id} projectId={task.project_id} />
         <CardTriggerNotes taskId={task.id} projectId={task.project_id} />

@@ -39,7 +39,7 @@ def test_a_task_is_put_under_a_parent_and_listed_with_its_column(
     assert set_parent(client, child["id"], parent["id"]).json()["parent_id"] == parent["id"]
 
     shown = read(client, parent["id"])
-    assert shown["children"] == [{"id": child["id"], "title": "ticket", "column": "next"}]
+    assert shown["children"] == [{"id": child["id"], "title": "ticket", "column": "later"}]
     assert shown["child_progress"] == {"done": 0, "total": 1}
     assert read(client, child["id"])["ancestor_ids"] == [parent["id"]]
 
@@ -93,8 +93,8 @@ def test_the_path_shows_every_level_above_with_the_top_one_first(
     assert read(client, middle["id"])["child_progress"] == {"done": 0, "total": 1}
     # The board gives the same, for a Card and for the Now strip alike.
     tasks = {t["id"]: t for t in board(client, pid)["later"]}
-    assert tasks[bottom["id"]]["ancestor_ids"] == [top["id"], middle["id"]]
     assert [c["id"] for c in tasks[top["id"]]["children"]] == [middle["id"]]
+    assert set(tasks) == {top["id"]}  # the others are inside it
 
 
 def test_the_now_strip_carries_the_tree_too(client: TestClient, tmp_path: Path) -> None:

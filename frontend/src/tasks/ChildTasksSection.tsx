@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { COLUMNS, useCreateTask, useSetParent, type Task } from './api'
+import { useCreateTask, useSetParent, type Task } from './api'
 import { parentChoices, progressText } from './childTasks'
+import { placeName } from './parentCard'
 import { taskNumber } from './taskNumber'
 
 type Props = {
@@ -10,8 +11,6 @@ type Props = {
   /** Open another Task in this panel. */
   onOpen: (taskId: number) => void
 }
-
-const columnName = (name: Task['column']) => COLUMNS.find((c) => c.name === name)?.label ?? name
 
 /**
  * The Task panel's place in the tree: the path of Tasks above it, each of which opens, a choice of
@@ -101,7 +100,7 @@ export function ChildTasksSection({ task, boardTasks, onOpen }: Props) {
                 {taskNumber(child.id)}
               </button>
               <span style={{ flex: 1 }}>{child.title}</span>
-              <small>{columnName(child.column)}</small>
+              <small>{placeName({ column: child.column, parent_id: task.id })}</small>
             </li>
           ))}
         </ul>

@@ -90,11 +90,22 @@ export function CurrentTask({
         data-layout={slim ? 'slim' : oneLine ? 'one-line' : 'full'}
         data-narrow={narrow || undefined}
       >
-        <h1 title={oneLine ? task.title : undefined}>
+        <h1
+          title={
+            oneLine
+              ? task.parent_title
+                ? `${task.title} (under ${task.parent_title})`
+                : task.title
+              : undefined
+          }
+        >
           <ProjectTag projectId={task.project_id} name={task.project_name} />
           <span className="sr-only"> · </span>
           <TaskNumber taskId={task.id} />
           <span className="task-title-text">{task.title}</span>
+          {task.parent_title && !oneLine && (
+            <small className="task-under"> · Under {task.parent_title}</small>
+          )}
         </h1>
         {/* Not in the row of icons, which has it in the bar above. */}
         {live && task.has_session && !iconRow && (

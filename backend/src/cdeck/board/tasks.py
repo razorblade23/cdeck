@@ -88,7 +88,11 @@ def read_board(session: Session, project_id: int, all_done: bool = False) -> dic
     ensure_not_archived(get_project(session, project_id))
     query = (
         select(Task)
-        .where(Task.project_id == project_id, col(Task.column).in_(("next", "later")))
+        .where(
+            Task.project_id == project_id,
+            col(Task.column).in_(("next", "later")),
+            col(Task.parent_id).is_(None),  # a Child Task has no Card outside Now
+        )
         .order_by(col(Task.position), col(Task.id))
     )
     board: dict[str, Any] = {column: [] for column in COLUMNS}
@@ -102,7 +106,9 @@ def read_board(session: Session, project_id: int, all_done: bool = False) -> dic
         "cap": WIP_CAP,
         "over_target": len(strip) > WIP_TARGET,
     }
-    done = select(Task).where(Task.project_id == project_id, Task.column == "done")
+    done = select(Task).where(
+        Task.project_id == project_id, Task.column == "done", col(Task.parent_id).is_(None)
+    )
     if not all_done:
         done = done.where(col(Task.finished_at) >= utcnow() - DONE_WINDOW)
     board["done"] = list(
@@ -112,10 +118,13 @@ def read_board(session: Session, project_id: int, all_done: bool = False) -> dic
 
 
 def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
-    """A Column's Tasks in position order; Now spans all Projects, the others are per Project."""
+    """A Column's Cards in position order; Now spans all Projects, the others are per Project.
+
+    A Child Task has a Card only in Now, so the others leave it out: it has no place among them.
+    """
     query = select(Task).where(Task.column == column)
     if column != "now":
-        query = query.where(Task.project_id == project_id)
+        query = query.where(Task.project_id == project_id, col(Task.parent_id).is_(None))
     return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
 
 
@@ -233,6 +242,7 @@ def _add_task(
     position: int | None,
     source_idea_id: int | None,
     agent_name: str,
+    parent_id: int | None = None,
 ) -> tuple[Task, Swap | None]:
     """`add_task`, with a Swap if Now is full and one is given. Returns the Task and the Swap
     made, if one was.
@@ -253,11 +263,13 @@ def _add_task(
         column=column,
         finished_at=utcnow() if column == "done" else None,
         source_idea_id=source_idea_id,
+        parent_id=parent_id,
     )
     target = _column_tasks(session, project_id, column)
-    target.insert(len(target) if position is None else min(position, len(target)), task)
     session.add(task)
-    _renumber(session, target)
+    if parent_id is None or column == "now":  # a Child Task has no Card outside Now
+        target.insert(len(target) if position is None else min(position, len(target)), task)
+        _renumber(session, target)
     session.flush()  # later Tasks in the same transaction must see this one (e.g. in the Now count)
     return task, swap
 
@@ -331,6 +343,21 @@ def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue])
     _renumber(session, later)
 
 
+def _release_children(session: Session, task: Task) -> None:
+    """Take the Child Tasks out of a Task that is being deleted. An Open one comes onto the board
+    at the bottom of the Column its parent was in, or of Later if that was not Next.
+    """
+    open_children = [
+        child
+        for child in task_tree.TaskTree.load(session, [task.project_id]).children(task.id)
+        if child.column == "later"
+    ]
+    task_tree.release_children(session, task.id)
+    session.flush()
+    for node in open_children:
+        place_task(session, get_task(session, node.id), task_tree.home_column(task.column))
+
+
 def delete_without_dismissing(session: Session, task: Task) -> None:
     """Delete a Task, leaving its Issue free to come back, and renumber the Column it leaves.
 
@@ -341,7 +368,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     cancelling.delete_runs(session, task.id)
     labels.delete_for(session, task.id)
     notes.delete_notes_of(session, task.id)
-    task_tree.release_children(session, task.id)
+    _release_children(session, task)
     session.delete(task)
     _renumber(session, others)
 
@@ -370,6 +397,8 @@ def create_task(
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
     if parent_id is not None:
         task_tree.check_parent(session, project_id, None, parent_id)
+        if column == "next":
+            raise _child_not_in_next()
     task, swap = _add_task(
         session,
         project_id,
@@ -381,19 +410,38 @@ def create_task(
         None,
         None,
         agent_name,
+        parent_id,
     )
-    task.parent_id = parent_id
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
     session.refresh(task)
     return task
 
 
+def _child_not_in_next() -> RuleViolation:
+    return RuleViolation(
+        "child_place_is_parents",
+        "A Child Task has no place of its own outside Now: its Parent Task's place decides. "
+        "Start it to bring it into Now.",
+    )
+
+
 def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
-    """Put the Task under another Task of its Project, or take it out of its parent with None."""
+    """Put the Task under another Task of its Project, or take it out of its parent with None.
+
+    Put under one, a Task in Next or Later leaves the board: it is Open, stored in Later. Taken
+    out, an Open Task goes to the bottom of its former parent's Column, or of Later if that is
+    not Next. One in Now or Done stays where it is.
+    """
     lock_out_other_changes(session)  # the Task must not be deleted before the change is saved
     task = get_task(session, task_id)
+    former = task.parent_id
     task_tree.set_parent(session, task, parent_id)
+    if task.parent_id is not None and task.column in ("next", "later"):
+        place_task(session, task, "later")
+    elif former is not None and task.parent_id is None and task.column == "later":
+        home = task_tree.TaskTree.load(session, [task.project_id]).node(former)
+        place_task(session, task, task_tree.home_column(home.column if home else "later"))
     session.commit()
     session.refresh(task)
     return task
@@ -563,7 +611,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     cancelling.delete_runs(session, task_id)
     labels.delete_for(session, task_id)
     notes.delete_notes_of(session, task_id)
-    task_tree.release_children(session, task_id)
+    _release_children(session, task)
     session.delete(task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped
@@ -606,6 +654,8 @@ def move_task(
     if position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
     source = task.column
+    if task.parent_id is not None and column in ("next", "later") and source != "now":
+        raise _child_not_in_next()  # out of Now it goes back into its parent, and nowhere else
     swap = None
     if column == "now" and source != "now":
         swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination, agent_name)
@@ -666,14 +716,17 @@ def place_task(
     is to call `remove_done_worktree`.
     """
     source = task.column
+    # A Child Task has a Card only in Now; out of it, it is Open, which is stored as Later.
+    hidden = task.parent_id is not None and column != "now"
+    if hidden and column in ("next", "later"):
+        column = "later"
     if source != column:
         task.worktree_unfinished = False  # what was found before says nothing any more
         now_holds.note_leaving(session, task.id)
+    if source != column or hidden:
         _renumber(
             session, [t for t in _column_tasks(session, task.project_id, source) if t.id != task.id]
         )
-    target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
-    target.insert(len(target) if position is None else min(position, len(target)), task)
     if column == "done" and source != "done":
         task.finished_at = finished_at or utcnow()
         cancelling.cancel_unfinished_runs(session, task.id, cancelling.TASK_DONE)
@@ -682,4 +735,7 @@ def place_task(
     task.column = column
     task.updated_at = utcnow()
     session.add(task)
-    _renumber(session, target)
+    if not hidden:
+        target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
+        target.insert(len(target) if position is None else min(position, len(target)), task)
+        _renumber(session, target)
