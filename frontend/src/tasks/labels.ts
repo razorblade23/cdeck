@@ -9,7 +9,9 @@ export function labelOriginText(label: Pick<Label, 'origin' | 'created_at'>, loc
       ? 'You'
       : label.origin === 'agent'
         ? 'An Agent'
-        : 'Copied from its Issue'
+        : label.origin === 'cdeck'
+          ? 'cdeck'
+          : 'Copied from its Issue'
   const when = new Date(label.created_at).toLocaleString(locale)
   return label.origin === 'copied' ? `${who}, ${when}` : `${who} set it, ${when}`
 }
@@ -36,5 +38,6 @@ export function labelOriginShort(
     day: 'numeric',
     ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
   })
-  return `${label.origin === 'user' ? 'You' : 'Agent'}, ${date}`
+  const who = label.origin === 'user' ? 'You' : label.origin === 'cdeck' ? 'cdeck' : 'Agent'
+  return `${who}, ${date}`
 }

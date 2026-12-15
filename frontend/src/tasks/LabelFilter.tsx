@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useBoard, type CardTask, type ColumnName } from './api'
+import { useBoard, type CardTask } from './api'
+import { COLUMN_NAMES } from './columns'
 import { hasLabel } from './labels'
 import { labelsInUse, toggleLabel } from './labelFilter'
 
@@ -41,7 +42,7 @@ function LabelChoices({
 }) {
   const board = useBoard(projectId, false, true)
   const tasks: CardTask[] = board.data
-    ? (['now', 'next', 'later', 'done'] as ColumnName[]).flatMap((name) => board.data[name])
+    ? COLUMN_NAMES.flatMap((name) => board.data[name])
     : []
   // A Label chosen stays on offer even when no Task in view has it any more.
   const inUse = labelsInUse(tasks, projectId)

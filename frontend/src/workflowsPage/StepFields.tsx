@@ -40,6 +40,37 @@ export function GateFields({ source, step }: Props<'gate'>) {
   )
 }
 
+export function TaskFields({ source, step }: Props<'task'>) {
+  return (
+    <>
+      <ListField
+        source={source}
+        path={[...step.path, 'add']}
+        label="Labels to add"
+        item="Label to add"
+        values={step.add}
+        optional
+      />
+      <ListField
+        source={source}
+        path={[...step.path, 'remove']}
+        label="Labels to remove"
+        item="Label to remove"
+        values={step.remove}
+        optional
+      />
+      <TextField
+        source={source}
+        path={[...step.path, 'note']}
+        label="Note"
+        value={step.note}
+        optional
+        multiline
+      />
+    </>
+  )
+}
+
 export function IssueFields({ source, step }: Props<'issue'>) {
   return (
     <>

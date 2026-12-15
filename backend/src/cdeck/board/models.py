@@ -136,10 +136,13 @@ class Note(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     task_id: int = Field(foreign_key="task.id", index=True)
-    author: str  # "user" or "agent" (`board.authors.Author`)
+    author: str  # "user" or "agent" (`board.authors.Author`), or "cdeck" for a Run's
     text: str
     created_at: datetime = Field(default_factory=utcnow)
     edited_at: datetime | None = None  # None until it is edited
+    # The Run and its Task step that wrote it, for cdeck's own; a repeat of that step is told by it.
+    run_id: int | None = None
+    step_key: str | None = None
 
 
 class Task(SQLModel, table=True):

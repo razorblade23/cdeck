@@ -57,14 +57,9 @@ def quoted(text: str) -> str:
 
 def _labels(task: dict[str, Any]) -> list[str]:
     lines = []
-    names = set()
     for label in task["labels"]:
-        names.add(label["name"])
         lines.append(f"  - name: {quoted(label['name'])}")
         lines.append(f"    set_by: {quoted(label['origin'])}")
-    for name in task["issue_labels"] or []:
-        if name not in names:
-            lines += [f"  - name: {quoted(name)}", '    set_by: "issue"']
     return lines or ["  []"]
 
 
@@ -102,7 +97,7 @@ def render(task: dict[str, Any], notes: list[dict[str, Any]]) -> str:
     if notes:
         parts.append("## Notes")
         for note in notes:
-            who = "an Agent" if note["author"] == "agent" else "you"
+            who = {"agent": "an Agent", "cdeck": "cdeck"}.get(note["author"], "you")
             when = f"{_time(note['created_at'])}"
             if note["edited_at"]:
                 when += f", edited {_time(note['edited_at'])}"

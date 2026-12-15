@@ -58,11 +58,8 @@ def test_the_sheet_gives_the_step_outline_with_a_conditions_branches(
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert (body["workflow_id"], body["name"], body["approved"]) == (
-        "nested",
-        "Nested",
-        {"title": "t", "body": "", "comments": [], "notes": []},
-    )
+    assert (body["workflow_id"], body["name"]) == ("nested", "Nested")
+    assert body["approved"] == {"title": task["title"], "body": "", "comments": [], "notes": []}
     leaf = {"branches": []}
     assert body["steps"] == [
         {"key": "triage", "type": "agent", "detail": "mattpocock-skills:triage", **leaf},

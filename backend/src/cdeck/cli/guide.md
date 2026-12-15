@@ -8,13 +8,15 @@ Work lives in cdeck as Tasks, on this machine. Run every command from the Projec
 
 The API refuses an Agent some actions, with "An Agent may not ..." and the reason `agent_forbidden`. A refusal is the answer: ask the user to do it on the board. Refused:
 
-- putting a Task in Now, or in Done by a plain move (`finish` it instead)
+- putting a Task in Now, or in Done by a plain move or by creating it there (`finish` it instead)
+- moving a Task that is in Now or in Done: `move` is for a Task in Later or Next
 - starting, resuming or stopping a Session
 - deleting a Task
 - Dispatching or steering a Run
 - editing a Linked Task's title or text (they come from its Issue)
 - finishing a Task that still has open Child Tasks (`children_open`): the user says whether they are finished as `wontfix`
 - finishing a Task another Session has Claimed (`task_claimed`)
+- finishing a Task that has an unfinished Run: finishing would cancel it, and that is the user's to decide
 - Project settings, Ideas, syncing, Workflow files
 
 ## Closing work
@@ -23,7 +25,7 @@ Work is closed with `cdeck task finish`, never through a pull request. `finish` 
 
 ## Claims
 
-A Claim holds a Task for one Session, so that another Session working the same list doesn't take it. Claims keep Sessions apart, not the subagents of one Session: a subagent counts as the Session it works in, so a second claim from it succeeds. Divide work between your subagents yourself.
+A Claim holds a Task for one Session, so that another Session working the same list doesn't take it. A Task with a live Session of its own can be Claimed by that Session only. Claims keep Sessions apart, not the subagents of one Session: a subagent counts as the Session it works in, so a second claim from it succeeds. Divide work between your subagents yourself.
 
 ## Conventions
 
@@ -55,7 +57,7 @@ cdeck task list --column done
 cdeck task list --json
 ```
 
-- **Make an issue a sub-issue of a parent**: put the Task under a Parent Task when you create it, or move an existing one.
+- **Make an issue a sub-issue of a parent**: put the Task under a Parent Task when you create it, or move an existing one. An open Task is not put under a Parent Task that is in Done.
 
 ```sh
 cdeck task create "Cover the empty state" --parent T-40
@@ -63,7 +65,7 @@ cdeck task parent T-42 T-40
 cdeck task parent T-42 --remove
 ```
 
-- **Blocking**: cdeck's own blockers, within one Project. A Task is Blocked until every blocker is in Done. A loop, or a blocker above or below the Task in the tree, is refused.
+- **Blocking**: cdeck's own blockers, within one Project. A Task is Blocked until every blocker is in Done. A loop, or a blocker above or below the Task in the tree, is refused; a Parent Task counts as waiting for its Child Tasks, so a loop through the tree is a loop too.
 
 ```sh
 cdeck task create "Cover the empty state" --blocked-by T-41 --blocked-by T-43

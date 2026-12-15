@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { hasLabel, labelOriginShort, labelOriginText } from './labels'
+import { openRun } from '../navigation'
 import { useTaskLabels, type Task } from './api'
 
 /** A Card's own Labels, as small chips under it. Its Issue's labels are shown apart. */
@@ -49,9 +50,14 @@ export function LabelsSection({ task }: { task: Task }) {
               <small className="label-origin muted" title={labelOriginText(label)}>
                 {labelOriginShort(label)}
               </small>
+              {label.run_id != null && (
+                <button type="button" onClick={() => openRun(label.run_id!)}>
+                  Run {label.run_id}
+                </button>
+              )}
               <button
                 type="button"
-                aria-label={`Remove label ${label.name}`}
+                aria-label={`Remove Label ${label.name}`}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(label.name)}
               >
@@ -63,8 +69,8 @@ export function LabelsSection({ task }: { task: Task }) {
       )}
       <form onSubmit={submit} style={{ display: 'flex', gap: '0.3rem' }}>
         <input
-          aria-label="New label"
-          placeholder="Add a label"
+          aria-label="New Label"
+          placeholder="Add a Label"
           value={name}
           onChange={(event) => setName(event.target.value)}
           style={{ flex: 1 }}

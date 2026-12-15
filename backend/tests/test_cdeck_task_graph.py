@@ -112,10 +112,10 @@ def test_block_adds_repeatedly_and_removes(
     a, b, c = (create(cdeck_cli, project, name) for name in "abc")
 
     added = cdeck_cli("block", f"T-{c}", "--by", f"T-{a}", "--by", f"T-{b}", cwd=cwd)
-    assert (added.code, added.out) == (0, f"T-{c}: waits on T-{a}, T-{b}\n")
+    assert (added.code, added.out) == (0, f"T-{c}: Blocked by T-{a}, T-{b}\n")
 
     removed = cdeck_cli("block", f"T-{c}", "--by", f"T-{a}", "--remove", cwd=cwd)
-    assert (removed.code, removed.out) == (0, f"T-{c}: waits on T-{b}\n")
+    assert (removed.code, removed.out) == (0, f"T-{c}: Blocked by T-{b}\n")
 
     assert cdeck_cli("block", f"T-{c}", cwd=cwd).code == 1
     self_block = cdeck_cli("block", f"T-{c}", "--by", f"T-{c}", cwd=cwd)
@@ -231,3 +231,18 @@ def test_ready_leaves_out_a_blocked_task_until_its_blocker_is_done(
     assert ready(cdeck_cli, project) == [a]
     cdeck_cli("finish", f"T-{a}", cwd=project["working_dir"])
     assert ready(cdeck_cli, project) == [b]
+
+
+def test_an_open_child_task_is_open_not_later_in_show_and_move(
+    cdeck_cli: CdeckCli, project: dict
+) -> None:
+    parent = create(cdeck_cli, project, "Spec")
+    child = create(cdeck_cli, project, "Ticket", "--parent", f"T-{parent}")
+    other = create(cdeck_cli, project, "Other", "--blocked-by", f"T-{child}")
+
+    shown = cdeck_cli("show", f"T-{child}")
+    blocks = cdeck_cli("show", f"T-{other}")
+
+    assert "Column: open\n" in shown.out
+    assert f"T-{child}  open  Ticket" in blocks.out
+    assert "column: later" not in shown.out.lower()

@@ -36,7 +36,7 @@ export function BlockedStartDialog({ title, blockers, claim, onConfirm, onCancel
         </h2>
         {blockers.length > 0 && (
           <p style={{ margin: 0, overflowWrap: 'anywhere' }}>
-            "{title}" is waiting for {blockerNames(blockers)}, which{' '}
+            "{title}" is Blocked by {blockerNames(blockers)}, which{' '}
             {blockers.length === 1 ? 'is' : 'are'} not in Done yet.
           </p>
         )}

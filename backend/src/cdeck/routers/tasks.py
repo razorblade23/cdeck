@@ -25,6 +25,7 @@ from cdeck.board import (
     worktrees,
 )
 from cdeck.board.authors import Author, RequestAuthor
+from cdeck.board.blocker_choices import blocker_choices
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.models import ColumnName, HandoffNote, IssueState, Task, Track, TrackSource
 from cdeck.board.parent_choices import parent_choices
@@ -56,12 +57,13 @@ class LabelRead(BaseModel):
     """One of cdeck's own Labels on a Task, as opposed to a label of its Issue."""
 
     name: str
-    origin: labels.LabelOrigin  # who set it: you, an Agent, or (later) the Issue it came from
+    origin: labels.LabelOrigin  # who set it: you, an Agent, its Issue, or cdeck for a Run
     created_at: datetime
+    run_id: int | None = None  # the Run that set it, for origin `cdeck`
 
 
 class ChildRead(BaseModel):
-    """A Child Task as its Parent Task lists it."""
+    """A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from."""
 
     id: int
     title: str
@@ -87,6 +89,7 @@ class BlockerRead(BaseModel):
     id: int
     title: str
     column: ColumnName
+    parent_id: int | None = None  # a Child Task in Later is Open, whichever Column it is stored in
     wontfix: bool  # it has the `wontfix` Label: in Done it was dropped, not carried out
 
 
@@ -196,10 +199,11 @@ class CommentsRead(BaseModel):
 class NoteRead(BaseModel):
     id: int
     task_id: int
-    author: Author
+    author: notes.NoteAuthor
     text: str
     created_at: datetime
     edited_at: datetime | None  # None until it is edited
+    run_id: int | None = None  # the Run whose Task step wrote it, for cdeck's own
 
 
 class NoteWrite(BaseModel):
@@ -338,7 +342,10 @@ def _own_labels(task_ids: Sequence[int], found: Sequence[Task]) -> dict[int, lis
     if not isinstance(db, Session):
         return {task_id: [] for task_id in task_ids}
     return {
-        task_id: [LabelRead(name=x.name, origin=x.origin, created_at=x.created_at) for x in rows]
+        task_id: [
+            LabelRead(name=x.name, origin=x.origin, created_at=x.created_at, run_id=x.run_id)
+            for x in rows
+        ]
         for task_id, rows in labels.read_labels(db, task_ids).items()
     }
 
@@ -409,6 +416,7 @@ def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
         id=blocker.id,
         title=blocker.title,
         column=blocker.column,  # type: ignore[arg-type]
+        parent_id=blocker.parent_id,
         wontfix=blocker.wontfix,
     )
 
@@ -420,6 +428,11 @@ def _with_unfinished_runs(found: Sequence[Task]) -> set[int]:
 
 def _read_task(task: Task, host: SessionHost) -> TaskRead:
     return read_tasks([task], sessions.read_states(host))[0]
+
+
+def read_task_by_id(session: Session, host: SessionHost, task_id: int) -> TaskRead:
+    """The Task as a response shows it, for a route that changed it and answers with it."""
+    return _read_task(tasks.get_task(session, task_id), host)
 
 
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
@@ -436,23 +449,10 @@ def read_board(
     states = sessions.read_states(host)
     for column in ("next", "later", "done"):
         columns[column] = read_tasks(columns[column], states)
-    with_runs = unfinished_task_ids(session)
-    now_labels = _own_labels(
-        [t["id"] for t in columns["now"]], [session.get(Task, t["id"]) for t in columns["now"]]
-    )
-    now_tree = _tree_fields(
-        [(t["id"], t["project_id"]) for t in columns["now"]],
-        [session.get(Task, t["id"]) for t in columns["now"]],
-        states,
-    )
+    in_now = read_tasks([session.get(Task, t["id"]) for t in columns["now"]], states)
     columns["now"] = [
-        {
-            **t,
-            "labels": now_labels[t["id"]],
-            **now_tree[t["id"]],
-            **_derived_fields(t["id"], t["conversation_id"], states, t["id"] in with_runs),
-        }
-        for t in columns["now"]
+        {**task.model_dump(), "project_name": entry["project_name"]}
+        for task, entry in zip(in_now, columns["now"], strict=True)
     ]
     return {
         **columns,
@@ -478,8 +478,8 @@ def create_task(
     changed: ChangedDep,
     author: RequestAuthor,
 ):
-    if body.column == "now":
-        refuse_agent(author, "create a Task in Now")
+    if body.column in ("now", "done"):
+        refuse_agent(author, f"create a Task in {body.column.capitalize()}")
     task = tasks.create_task(
         session,
         host,
@@ -554,17 +554,15 @@ def add_note(task_id: int, body: NoteWrite, session: SessionDep, author: Request
 @router.patch(
     "/notes/{note_id}",
     response_model=NoteRead,
-    dependencies=[agent_may("the rule for Notes refuses it")],
+    dependencies=[user_only("edit a Note")],
 )
-def edit_note(note_id: int, body: NoteWrite, session: SessionDep, author: RequestAuthor):
-    return notes.edit_note(session, note_id, body.text, author)
+def edit_note(note_id: int, body: NoteWrite, session: SessionDep):
+    return notes.edit_note(session, note_id, body.text)
 
 
-@router.delete(
-    "/notes/{note_id}", status_code=204, dependencies=[agent_may("the rule for Notes refuses it")]
-)
-def delete_note(note_id: int, session: SessionDep, author: RequestAuthor):
-    notes.delete_note(session, note_id, author)
+@router.delete("/notes/{note_id}", status_code=204, dependencies=[user_only("delete a Note")])
+def delete_note(note_id: int, session: SessionDep):
+    notes.delete_note(session, note_id)
     return Response(status_code=204)
 
 
@@ -580,20 +578,25 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
     return _read_task(tasks.update_task(session, task_id, changes), host)
 
 
-class ParentChoiceRead(BaseModel):
-    id: int
-    title: str
-    column: ColumnName
-
-
-@router.get("/tasks/{task_id}/parent-choices", response_model=list[ParentChoiceRead])
+@router.get("/tasks/{task_id}/parent-choices", response_model=list[ChildRead])
 def get_parent_choices(task_id: int, session: SessionDep):
     """Every open Task of the Task's Project that may be its parent: not one under it, nor one
     that the rule for blockers refuses.
     """
     return [
-        ParentChoiceRead(id=c.id, title=c.title, column=c.column)
+        ChildRead(id=c.id, title=c.title, column=c.column)
         for c in parent_choices(session, tasks.read_task(session, task_id))
+    ]
+
+
+@router.get("/tasks/{task_id}/blocker-choices", response_model=list[ChildRead])
+def get_blocker_choices(task_id: int, session: SessionDep):
+    """Every Task of the Task's Project that may be its blocker: not itself, one above or below
+    it, one it is Blocked by already, nor one that would make them Blocked by each other.
+    """
+    return [
+        ChildRead(id=c.id, title=c.title, column=c.column)
+        for c in blocker_choices(session, tasks.read_task(session, task_id))
     ]
 
 
@@ -681,6 +684,14 @@ def move_task(
 ):
     if body.column == "now":
         refuse_agent(author, "move a Task into Now")
+    if author is Author.AGENT:
+        in_column = tasks.read_task(session, task_id).column
+        if in_column in ("now", "done"):
+            refuse_agent(
+                author,
+                f"move a Task that is in {in_column.capitalize()}; "
+                "it moves between Later and Next only",
+            )
     if body.column == "done":
         refuse_agent(author, "move a Task to Done by moving it; finish it with `cdeck task finish`")
     task = tasks.move_task(

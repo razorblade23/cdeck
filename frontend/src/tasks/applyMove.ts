@@ -1,6 +1,5 @@
 import type { Board, CardTask, ColumnName } from './api'
-
-const COLUMN_NAMES: ColumnName[] = ['now', 'next', 'later', 'done']
+import { COLUMN_NAMES } from './columns.ts'
 
 /** The board as it will look after a move; mirrors the server's rule (past the end means the bottom). */
 export function applyMove(

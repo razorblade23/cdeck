@@ -10,7 +10,7 @@ from helpers import moved
 from run_helpers import dispatch
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
-from test_tasks import make_task
+from test_tasks import board, make_task
 from workflow_helpers import write_workflow
 
 from cdeck.board.claims import TaskClaim
@@ -61,6 +61,19 @@ def test_claiming_shows_whose_claim_it_is(client: TestClient, trio) -> None:
     assert read(client, target)["claim"]["holder_task_id"] == one
 
 
+def test_a_claim_shows_on_the_card_in_now_as_in_the_panel(
+    client: TestClient, project: dict, trio
+) -> None:
+    one, _, target = trio
+    moved(client, target, "now")
+    claim(client, target, one)
+
+    [card] = [t for t in board(client, project["id"])["now"] if t["id"] == target]
+
+    assert card["claim"] == read(client, target)["claim"]
+    assert card["claim"]["holder_task_id"] == one
+
+
 def test_claiming_outside_a_session_is_refused_with_the_reason(client: TestClient, trio) -> None:
     response = claim(client, trio[2])
 
@@ -100,6 +113,20 @@ def test_another_session_is_refused_naming_the_task_whose_session_holds_it(
     assert response.json()["reason"] == "task_claimed"
     assert f"T-{one} one" in response.json()["message"]
     assert read(client, target)["claim"]["holder_task_id"] == one
+
+
+def test_a_task_with_another_live_session_cannot_be_claimed_but_ones_own_can(
+    client: TestClient, trio
+) -> None:
+    one, two, _ = trio
+
+    refused = claim(client, two, one)
+
+    assert refused.status_code == 409
+    assert refused.json()["reason"] == "task_has_session"
+    assert f"T-{two}" in refused.json()["message"]
+    assert read(client, two)["claim"] is None
+    assert claim(client, one, one).status_code == 200
 
 
 def test_two_claims_on_a_task_cannot_both_be_stored(client: TestClient, trio) -> None:

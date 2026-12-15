@@ -340,7 +340,7 @@ def _apply(
         still_open = {issue.number: issue for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
         detector.forget_removed((*snapshot.open_issues, *snapshot.closed))
-        for task in linked_tasks(session, project_id):
+        for task in _children_first(linked_tasks(session, project_id), closed):
             # A Task linked after the fetch began is newer than the snapshot: leave it be.
             if tracked.get(task.issue_number) != task.id:
                 continue
@@ -399,6 +399,32 @@ def _apply(
         session.rollback()
         raise
     return status, finished, with_worktree
+
+
+def _children_first(tasks: Sequence[Task], closed: Mapping[int, object]) -> list[Task]:
+    """The Tasks in the order given, except that a Task whose Issue closed comes after the Child
+    Tasks below it whose Issues closed too, at any depth: its own close then finds them in Done,
+    whatever the Issue numbers.
+    """
+    below: dict[int, list[Task]] = {}
+    for task in tasks:
+        if task.parent_id is not None and task.issue_number in closed:
+            below.setdefault(task.parent_id, []).append(task)
+    ordered: list[Task] = []
+    seen: set[int] = set()
+
+    def visit(task: Task) -> None:
+        if task.id in seen:
+            return
+        seen.add(task.id)
+        if task.issue_number in closed:
+            for child in below.get(task.id, []):
+                visit(child)
+        ordered.append(task)
+
+    for task in tasks:
+        visit(task)
+    return ordered
 
 
 def _copy_once(session: Session, task: Task, labels: Sequence[str]) -> None:

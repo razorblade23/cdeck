@@ -1,5 +1,6 @@
 import type { Task } from './api'
 import type { IconName } from '../icons'
+import { COLUMN_LABELS } from './columns.ts'
 import { taskNumber } from './taskNumber.ts'
 
 /** One marker on a Parent Card: what it counts below the Task, at any depth, and what it means. */
@@ -58,7 +59,7 @@ export function insideMarkers(task: Pick<Task, 'inside'>): InsideMarker[] {
  */
 export function placeName(task: Pick<Task, 'column' | 'parent_id'>): string {
   if (task.parent_id != null && task.column === 'later') return 'Open'
-  return { now: 'Now', next: 'Next', later: 'Later', done: 'Done' }[task.column]
+  return COLUMN_LABELS[task.column]
 }
 
 /** The Parent Task a Card in Now says it is under, with its number to open it by; null for a Task with none. */

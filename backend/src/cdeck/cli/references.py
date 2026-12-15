@@ -9,10 +9,10 @@ from typing import Any
 
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.project_tasks import project_tasks
 
 _TASK = re.compile(r"[Tt]-([0-9]+)")
 _ISSUE = re.compile(r"#([0-9]+)")
-COLUMNS = ("now", "next", "later", "done")
 
 
 @dataclass(frozen=True)
@@ -44,11 +44,9 @@ def find_task_id(ctx: Context, ref: TaskRef, project: Callable[[], dict[str, Any
     if not ref.is_issue:
         return ref.number
     found = project()
-    board = ctx.api.get(f"/projects/{found['id']}/board", all_done="true", with_children="true")
-    for column in COLUMNS:
-        for task in board[column]:
-            if task["issue_number"] == ref.number:
-                return task["id"]
+    for task in project_tasks(ctx, found):
+        if task["issue_number"] == ref.number:
+            return task["id"]
     raise CliError(
         f"The Project {found['name']!r} has no Task for Issue #{ref.number}. "
         "Sync may not have brought it in yet; list the Tasks with `cdeck task list`."

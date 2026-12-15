@@ -1,29 +1,17 @@
 import { useState } from 'react'
-import { COLUMNS, useTaskBlockers, type Task } from './api'
-import { blockerChoices } from './blockers'
+import { useBlockerChoices, useTaskBlockers, type Task } from './api'
+import { placeName } from './parentCard'
 import { taskNumber } from './taskNumber'
-
-const columnName = (name: Task['column']) => COLUMNS.find((c) => c.name === name)?.label ?? name
 
 /**
  * The Task panel's blockers: what blocks the Task and what it blocks, each opening in the panel
  * (the state markers above it say that the Task is Blocked),
  * with a choice to add a blocker and a button to remove one. The same in the phone layout.
  */
-export function BlockersSection({
-  task,
-  boardTasks,
-  onOpen,
-}: {
-  task: Task
-  /** The Tasks of the Task's Project that the board lists, to choose a blocker among. */
-  boardTasks: readonly Task[]
-  onOpen: (taskId: number) => void
-}) {
+export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId: number) => void }) {
   const { add, remove } = useTaskBlockers(task.id)
   const [choice, setChoice] = useState('')
-  const choices = blockerChoices(task, boardTasks)
-  const titles = new Map(boardTasks.map((t) => [t.id, t.title]))
+  const choices = useBlockerChoices(task.id).data ?? []
   const error = add.error ?? remove.error
 
   const open = (id: number, title: string) => (
@@ -47,7 +35,7 @@ export function BlockersSection({
               {open(b.id, b.title)}
               <span style={{ flex: 1 }}>{b.title}</span>
               <small>
-                {columnName(b.column)}
+                {placeName(b)}
                 {b.column === 'done' && b.wontfix && ' · wontfix'}
               </small>
               <button
@@ -77,9 +65,9 @@ export function BlockersSection({
           style={{ flex: 1, minWidth: 0 }}
         >
           <option value="">Add a blocker</option>
-          {choices.map((id) => (
-            <option key={id} value={id}>
-              {taskNumber(id)} {titles.get(id)}
+          {choices.map((c) => (
+            <option key={c.id} value={c.id}>
+              {taskNumber(c.id)} {c.title}
             </option>
           ))}
         </select>
@@ -95,7 +83,7 @@ export function BlockersSection({
               <li key={b.id} style={{ display: 'flex', gap: '0.5rem', alignItems: 'baseline' }}>
                 {open(b.id, b.title)}
                 <span style={{ flex: 1 }}>{b.title}</span>
-                <small>{columnName(b.column)}</small>
+                <small>{placeName(b)}</small>
               </li>
             ))}
           </ul>

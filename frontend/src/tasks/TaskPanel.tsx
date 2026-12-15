@@ -34,8 +34,6 @@ type Props = {
   opening: Opening
   moving: Moving
   noteDrafts: NoteDrafts
-  /** The Tasks of its Project that the board lists. */
-  boardTasks: readonly Task[]
   /** Open another Task, such as a parent or a Child Task, in the panel. */
   onOpenTask: (taskId: number) => void
   /** Messages of the board that the panel would hide when it fills the window. */
@@ -90,7 +88,6 @@ export function TaskPanel({
   opening,
   moving,
   noteDrafts,
-  boardTasks,
   onOpenTask,
   alerts,
 }: Props) {
@@ -286,7 +283,7 @@ export function TaskPanel({
       )}
       <div className="panel-sections">
         <ChildTasksSection task={task} onOpen={onOpenTask} />
-        <BlockersSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
+        <BlockersSection task={task} onOpen={onOpenTask} />
         <LabelsSection task={task} />
         {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
         <HandoffNoteSection task={task} drafts={noteDrafts} />
