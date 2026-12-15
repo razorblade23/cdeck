@@ -75,7 +75,7 @@ export function HandoffNoteSection({
 
   return (
     <section aria-label="Handoff note" style={{ display: 'grid', gap: '0.5rem' }}>
-      <h3 style={{ fontSize: '0.85rem', margin: 0 }}>
+      <h3 className="panel-heading">
         Handoff note
         {note && (
           <small className="muted" style={{ marginLeft: 8, fontWeight: 'normal' }}>

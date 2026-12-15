@@ -24,7 +24,12 @@ export function DeleteParentDialog({ question, childCount, hasParent, onConfirm,
   const them = childCount === 1 ? 'Child Task' : 'Child Tasks'
 
   return (
-    <dialog open aria-label="Delete a Parent Task" {...dialogProps}>
+    <dialog
+      open
+      aria-label="Delete a Parent Task"
+      {...dialogProps}
+      className={`${dialogProps.className ?? ''} parent-dialog`.trim()}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -34,32 +39,36 @@ export function DeleteParentDialog({ question, childCount, hasParent, onConfirm,
       >
         <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Delete it?</h2>
         <p style={{ margin: 0, overflowWrap: 'anywhere' }}>{question}</p>
-        <label>
+        <label className="choice">
           <input
             type="radio"
             name="children"
             checked={children === 'keep'}
             onChange={() => setChildren('keep')}
-          />{' '}
-          Keep its {childCount} {them}
-          <small style={{ display: 'block' }}>
-            {hasParent
-              ? 'They go under its own parent.'
-              : 'Open ones come onto the board in its Column, or in Later if it is in Now.'}
-          </small>
+          />
+          <span>
+            Keep its {childCount} {them}
+            <small>
+              {hasParent
+                ? 'They go under its own parent.'
+                : 'Open ones come onto the board in its Column, or in Later if it is in Now.'}
+            </small>
+          </span>
         </label>
-        <label>
+        <label className="choice">
           <input
             type="radio"
             name="children"
             checked={children === 'delete'}
             onChange={() => setChildren('delete')}
-          />{' '}
-          Delete them too, at every level
-          <small style={{ display: 'block' }}>
-            Refused, naming which, while any has a live Session, an unfinished Run or unfinished
-            work in its Worktree.
-          </small>
+          />
+          <span>
+            Delete them too, at every level
+            <small>
+              Refused, naming which, while any has a live Session, an unfinished Run or unfinished
+              work in its Worktree.
+            </small>
+          </span>
         </label>
         <div style={{ display: 'flex', gap: 6 }}>
           <button type="submit" data-variant="danger">

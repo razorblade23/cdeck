@@ -42,7 +42,7 @@ export function Timeline({
   return (
     <section aria-label="Timeline" style={{ display: "grid", gap: "0.5rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-        <h3 style={{ fontSize: "0.85rem", margin: 0 }}>
+        <h3 className="panel-heading">
           {linked ? "Notes and comments" : "Notes"}
         </h3>
         {linked && (

@@ -19,3 +19,22 @@ export function hasLabel(labels: readonly Pick<Label, 'name'>[], name: string) {
   const wanted = name.trim().toLowerCase()
   return labels.some((label) => label.name.toLowerCase() === wanted)
 }
+
+/**
+ * Who set a Label, as short as it can be said beside it: `You, Dec 15`, or `Agent, Dec 15`, and
+ * `From Issue` for a copied one. The year is added for another year than this one.
+ */
+export function labelOriginShort(
+  label: Pick<Label, 'origin' | 'created_at'>,
+  locale?: string,
+  now: Date = new Date(),
+) {
+  if (label.origin === 'copied') return 'From Issue'
+  const at = new Date(label.created_at)
+  const date = at.toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric',
+    ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  })
+  return `${label.origin === 'user' ? 'You' : 'Agent'}, ${date}`
+}

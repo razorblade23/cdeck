@@ -22,7 +22,8 @@ import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
 import { PullRequestSection } from './PullRequestSection'
-import { TaskNumber } from './TaskNumber'
+import { StateMarkers } from './StateMarkers'
+import { TaskPath } from './TaskPath'
 import { SessionControls, type Opening } from './SessionControls'
 
 type Props = {
@@ -43,6 +44,7 @@ const BESIDE_BOARD: CSSProperties = {
   width: '22rem',
   flexShrink: 0,
   padding: '1rem',
+  overflowWrap: 'anywhere',
 }
 
 const OVER_BOARD: CSSProperties = {
@@ -74,8 +76,10 @@ const FULL_SCREEN: CSSProperties = {
  * Detail panel: edit a Local Task's title and body (the body shows rendered, with Edit), or delete
  * a Task after confirming. A Linked Task's title and body come from its Issue, so they are
  * read-only, and the body is shown in full, rendered as markdown, with the timeline of the Task's
- * Notes and its Issue's Comments further down. The panel also shows the Task's Session, or offers Start or Resume, its Worktree
- * if it has one, and its Handoff note, which can be edited. In the phone layout it fills the
+ * Notes and its Issue's Comments further down. Top to bottom: Start or Resume (and Move, in the
+ * phone layout), the path to the Task and its state markers, its title and body, its Child Tasks,
+ * blockers and Labels, its Worktree if it has one, and its Handoff note, which can be edited, then
+ * the timeline. In the phone layout it fills the
  * window and scrolls, and has **Move**. From 601 to 900 px it lies over the board's right edge.
  */
 export function TaskPanel({
@@ -153,32 +157,18 @@ export function TaskPanel({
       className={narrow ? 'task-panel fits-phone' : 'task-panel'}
       style={placement === 'full' ? FULL_SCREEN : placement === 'over' ? OVER_BOARD : BESIDE_BOARD}
     >
-      <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
+      <div style={{ display: 'grid' }}>
         <SessionControls task={task} opening={opening} />
       </div>
       {narrow && (
-        <div style={{ marginBottom: '0.75rem' }}>
+        <div>
           <MoveButton task={task} moving={moving} />
         </div>
       )}
       {alerts}
-      {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
-      <div style={{ marginBottom: '0.75rem' }}>
-        <ChildTasksSection task={task} onOpen={onOpenTask} />
-      </div>
-      <div style={{ marginBottom: '0.75rem' }}>
-        <BlockersSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
-      </div>
-      <div style={{ marginBottom: '0.75rem' }}>
-        <LabelsSection task={task} />
-      </div>
-      <div style={{ marginBottom: '0.75rem' }}>
-        <HandoffNoteSection task={task} drafts={noteDrafts} />
-      </div>
+      <TaskPath task={task} onOpen={onOpenTask} />
+      <StateMarkers task={task} />
       <form onSubmit={save} style={{ display: 'grid', gap: '0.75rem' }}>
-        <p style={{ margin: 0 }}>
-          <TaskNumber taskId={task.id} />
-        </p>
         {linked && (
           <p style={{ margin: 0, fontSize: '0.85rem' }}>
             Title and body come from{' '}
@@ -200,8 +190,8 @@ export function TaskPanel({
         </label>
         {linked || !editingBody ? (
           // Rendered, not a box, so that all of it shows and only the panel or page scrolls.
-          <div>
-            Body
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.2rem' }}>
+            <span>Body</span>
             {task.body ? (
               <Markdown
                 text={task.body}
@@ -216,6 +206,7 @@ export function TaskPanel({
             {!linked && (
               <button
                 type="button"
+                style={{ justifySelf: 'start' }}
                 onClick={() => {
                   setBody(task.body ?? '')
                   setEditingBody(true)
@@ -290,6 +281,13 @@ export function TaskPanel({
           }}
         />
       )}
+      <div className="panel-sections">
+        <ChildTasksSection task={task} onOpen={onOpenTask} />
+        <BlockersSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
+        <LabelsSection task={task} />
+        {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
+        <HandoffNoteSection task={task} drafts={noteDrafts} />
+      </div>
       <div style={{ marginTop: '1.5rem' }}>
         <Timeline
           taskId={task.id}
@@ -325,7 +323,7 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
   const removeError = otherError(remove.error)
 
   return (
-    <section aria-label="Worktree" style={{ display: 'grid', gap: 4, marginBottom: '0.75rem' }}>
+    <section aria-label="Worktree" style={{ display: 'grid', gap: 4 }}>
       {task.worktree_unfinished && (
         <p role="status" className="warning" style={{ margin: 0, fontWeight: 'bold' }}>
           This Worktree holds unfinished work, so it was kept.

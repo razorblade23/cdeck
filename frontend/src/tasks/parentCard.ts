@@ -1,5 +1,6 @@
 import type { Task } from './api'
 import type { IconName } from '../icons'
+import { taskNumber } from './taskNumber.ts'
 
 /** One marker on a Parent Card: what it counts below the Task, at any depth, and what it means. */
 export type InsideMarker = {
@@ -60,9 +61,12 @@ export function placeName(task: Pick<Task, 'column' | 'parent_id'>): string {
   return { now: 'Now', next: 'Next', later: 'Later', done: 'Done' }[task.column]
 }
 
-/** The line on a Card in Now that names its Parent Task; null for a Task with none. */
-export function underParent(task: Pick<Task, 'parent_title'>): string | null {
-  return task.parent_title ? `Under ${task.parent_title}` : null
+/** The Parent Task a Card in Now says it is under, with its number to open it by; null for a Task with none. */
+export function underParent(
+  task: Pick<Task, 'parent_id' | 'parent_title'>,
+): { id: number; number: string; title: string } | null {
+  if (task.parent_id == null || !task.parent_title) return null
+  return { id: task.parent_id, number: taskNumber(task.parent_id), title: task.parent_title }
 }
 
 /** A line a Parent Task's Card, and its panel, say about where it stands. */

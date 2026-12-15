@@ -1,4 +1,3 @@
-import { CardBlocked } from './BlockersSection'
 import { CardLabels } from './LabelsSection'
 import { FilterNotice } from './LabelFilter'
 import { filterBoard, filteredCount, hasCard } from './labelFilter'
@@ -199,6 +198,12 @@ export function Board(props: {
     else props.onOpenInProject(task.project_id, task.id)
   }
 
+  function openParent(task: CardTask) {
+    if (task.parent_id == null) return
+    if (task.project_id === projectId) showPanel(task.parent_id)
+    else props.onOpenInProject(task.project_id, task.parent_id)
+  }
+
   if (board.isPending) return <p className="board-status">Loading…</p>
   // A failed refetch keeps the board last loaded, so an open panel and its drafts survive.
   if (!board.data) {
@@ -260,6 +265,7 @@ export function Board(props: {
         tasks={shown.now}
         cardless={cardless}
         onOpen={openTask}
+        onOpenParent={openParent}
         onWipRefused={askForSwap}
         onChildrenOpen={askAboutChildren}
         opening={opening}
@@ -291,6 +297,7 @@ export function Board(props: {
               cardless={cardless}
               total={filtered?.totals[column.name]}
               onOpen={openTask}
+              onOpenParent={openParent}
               onWipRefused={askForSwap}
               onChildrenOpen={askAboutChildren}
               opening={opening}
@@ -350,6 +357,8 @@ function Column(props: {
   /** While filtered, how many Tasks the Column would show if all matched. */
   total?: number
   onOpen: (task: CardTask) => void
+  /** Open the Parent Task a Card in Now is under. */
+  onOpenParent: (task: CardTask) => void
   onWipRefused: (swap: PendingSwap) => void
   onChildrenOpen: (children: PendingChildren) => void
   opening: Opening
@@ -425,6 +434,7 @@ function Column(props: {
               task={task}
               open={task.id === props.openedTaskId}
               onOpen={props.onOpen}
+              onOpenParent={props.onOpenParent}
               opening={props.opening}
               moving={props.phone && !props.cardless?.has(task.id) ? props.moving : undefined}
               hidden={props.hidden}
@@ -451,6 +461,7 @@ function SortableCard({
   task,
   open,
   onOpen,
+  onOpenParent,
   opening,
   moving,
   hidden,
@@ -461,6 +472,7 @@ function SortableCard({
   /** Its panel is open. */
   open: boolean
   onOpen: (task: CardTask) => void
+  onOpenParent: (task: CardTask) => void
   opening: Opening
   /** Given in the phone layout, for the Card's **Move**. */
   moving?: Moving
@@ -514,7 +526,7 @@ function SortableCard({
           task.handoff_note && <HandoffNotePreview note={task.handoff_note} agent={task.agent} />}
       </button>
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
-      <ParentCardPart task={task} />
+      <ParentCardPart task={task} onOpenParent={() => onOpenParent(task)} />
       <div {...noDrag} className="card-part card-runs">
         <CardRunLine taskId={task.id} projectId={task.project_id} />
         <CardTriggerNotes taskId={task.id} projectId={task.project_id} />
@@ -534,7 +546,6 @@ function SortableCard({
         )}
         {moving && <MoveButton task={task} moving={moving} icon />}
       </div>
-      <CardBlocked task={task} />
       <CardLabels task={task} />
       {task.issue_url && (
         <div className="card-part card-issue">
