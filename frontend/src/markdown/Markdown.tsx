@@ -1,5 +1,5 @@
 import { useId, type MouseEvent } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import { rehypePlugins, remarkPlugins, remarkRehypeOptions, taskNumberOfHref } from './markdown'
 import { mermaidSource } from './mermaid'
 import { MermaidDiagram } from './Mermaid'
@@ -66,6 +66,8 @@ export function Markdown({ text, baseUrl, repo }: { text: string; baseUrl?: stri
         rehypePlugins={rehypePlugins(idPrefix, baseUrl, repo)}
         remarkRehypeOptions={remarkRehypeOptions}
         components={components}
+        // Keeps the link a `T-42` was made into, which the default drops as of no known scheme.
+        urlTransform={(url) => (taskNumberOfHref(url) !== null ? url : defaultUrlTransform(url))}
       >
         {text}
       </ReactMarkdown>
