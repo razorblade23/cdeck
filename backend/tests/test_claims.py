@@ -10,7 +10,7 @@ from helpers import moved
 from run_helpers import dispatch
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
-from test_tasks import make_task
+from test_tasks import board, make_task
 from workflow_helpers import write_workflow
 
 from cdeck.board.claims import TaskClaim
@@ -59,6 +59,19 @@ def test_claiming_shows_whose_claim_it_is(client: TestClient, trio) -> None:
     assert response.status_code == 200, response.text
     assert response.json()["claim"] == {"holder_task_id": one, "holder_title": "one"}
     assert read(client, target)["claim"]["holder_task_id"] == one
+
+
+def test_a_claim_shows_on_the_card_in_now_as_in_the_panel(
+    client: TestClient, project: dict, trio
+) -> None:
+    one, _, target = trio
+    moved(client, target, "now")
+    claim(client, target, one)
+
+    [card] = [t for t in board(client, project["id"])["now"] if t["id"] == target]
+
+    assert card["claim"] == read(client, target)["claim"]
+    assert card["claim"]["holder_task_id"] == one
 
 
 def test_claiming_outside_a_session_is_refused_with_the_reason(client: TestClient, trio) -> None:

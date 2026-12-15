@@ -436,23 +436,10 @@ def read_board(
     states = sessions.read_states(host)
     for column in ("next", "later", "done"):
         columns[column] = read_tasks(columns[column], states)
-    with_runs = unfinished_task_ids(session)
-    now_labels = _own_labels(
-        [t["id"] for t in columns["now"]], [session.get(Task, t["id"]) for t in columns["now"]]
-    )
-    now_tree = _tree_fields(
-        [(t["id"], t["project_id"]) for t in columns["now"]],
-        [session.get(Task, t["id"]) for t in columns["now"]],
-        states,
-    )
+    in_now = read_tasks([session.get(Task, t["id"]) for t in columns["now"]], states)
     columns["now"] = [
-        {
-            **t,
-            "labels": now_labels[t["id"]],
-            **now_tree[t["id"]],
-            **_derived_fields(t["id"], t["conversation_id"], states, t["id"] in with_runs),
-        }
-        for t in columns["now"]
+        {**task.model_dump(), "project_name": entry["project_name"]}
+        for task, entry in zip(in_now, columns["now"], strict=True)
     ]
     return {
         **columns,
