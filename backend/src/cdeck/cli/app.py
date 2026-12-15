@@ -32,7 +32,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     common.add_argument("--json", action="store_true", help="print JSON rather than text")
     for module in COMMANDS:
-        sub = commands.add_parser(module.NAME, help=module.HELP, parents=[common])
+        takes_options = getattr(module, "TAKES_OPTIONS", True)
+        sub = commands.add_parser(
+            module.NAME, help=module.HELP, parents=[common] if takes_options else []
+        )
         module.add_arguments(sub)
         sub.set_defaults(run=module.run)
     return parser

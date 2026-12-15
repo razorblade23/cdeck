@@ -9,6 +9,7 @@ from cdeck.cli.commands import (
     edit,
     export,
     finish,
+    guide,
     label,
     list_tasks,
     move,
@@ -17,4 +18,18 @@ from cdeck.cli.commands import (
     show,
 )
 
-COMMANDS = (create, show, list_tasks, edit, label, note, move, finish, parent, block, export, claim)
+COMMANDS = (
+    create,
+    show,
+    list_tasks,
+    edit,
+    label,
+    note,
+    move,
+    finish,
+    parent,
+    block,
+    export,
+    claim,
+    guide,
+)
