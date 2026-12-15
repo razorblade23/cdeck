@@ -1,3 +1,4 @@
+import { applyMove } from './applyMove'
 import {
   keepPreviousData,
   skipToken,
@@ -393,32 +394,6 @@ export function useSyncProject(projectId: number) {
 
 /** The position that moves a Task to the bottom of a Column: past the end of any. */
 export const BOTTOM = Number.MAX_SAFE_INTEGER
-
-/** The board as it will look after a move; mirrors the server's rule (past the end means the bottom). */
-export function applyMove(
-  board: Board,
-  projectId: number,
-  taskId: number,
-  column: ColumnName,
-  position: number,
-): Board {
-  const cards: Record<ColumnName, CardTask[]> = board
-  const task = COLUMNS.flatMap((c) => cards[c.name]).find((t) => t.id === taskId)
-  if (!task) return board
-  // Another Project's Now card leaving Now would be drawn in this board's column: leave the
-  // board alone and let the refetch show where it went.
-  if (task.project_id !== projectId && column !== 'now') return board
-  const next = { ...cards }
-  for (const c of COLUMNS) next[c.name] = cards[c.name].filter((t) => t.id !== taskId)
-  const target = [...next[column]]
-  // Done is ordered by finish time, not by position: a newly finished Task goes on top, and a
-  // reorder within Done changes nothing.
-  const insertAt = column === 'done' ? 0 : Math.min(position, target.length)
-  if (column === 'done' && task.column === 'done') return board
-  target.splice(insertAt, 0, { ...task, column })
-  next[column] = target
-  return { ...board, ...next } as Board
-}
 
 /**
  * Move a Task. The board of `projectId`, if there is one, shows the move at once, and goes back

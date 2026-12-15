@@ -31,6 +31,22 @@ class Progress:
     total: int
 
 
+@dataclass(frozen=True)
+class Inside:
+    """What a Parent Task's Card reveals about every Task below it, at any depth."""
+
+    needs_you: int  # Tasks whose Session or latest Run waits on you
+    live_sessions: int  # Tasks with a live Session
+    runs_in_progress: int  # Tasks whose latest Run is Queued, Running or At a Join
+
+
+def home_column(parent_column: str) -> str:
+    """Where a Task taken out of its parent, or left by it, comes onto the board: the Column its
+    parent was in if that is Next, otherwise Later.
+    """
+    return "next" if parent_column == "next" else "later"
+
+
 class TaskTree:
     def __init__(self, nodes: Iterable[Node]) -> None:
         self._nodes = {node.id: node for node in nodes}
@@ -52,6 +68,10 @@ class TaskTree:
 
     def node(self, task_id: int) -> Node | None:
         return self._nodes.get(task_id)
+
+    def parent(self, task_id: int) -> Node | None:
+        node = self._nodes.get(task_id)
+        return self._nodes.get(node.parent_id) if node and node.parent_id is not None else None
 
     def children(self, task_id: int) -> list[Node]:
         """The Child Tasks of a Task, oldest first."""
@@ -76,6 +96,25 @@ class TaskTree:
                     found.append(child.id)
                     waiting.append(child.id)
         return found
+
+    def inside(
+        self,
+        task_id: int,
+        needs_you: Iterable[int],
+        live_sessions: Iterable[int],
+        runs_in_progress: Iterable[int],
+    ) -> Inside | None:
+        """How many Tasks below a Task, at any depth, are in each of the three sets of Task ids
+        given; None for a Task with none below it.
+        """
+        below = set(self.descendants(task_id))
+        if not below:
+            return None
+        return Inside(
+            needs_you=len(below.intersection(needs_you)),
+            live_sessions=len(below.intersection(live_sessions)),
+            runs_in_progress=len(below.intersection(runs_in_progress)),
+        )
 
     def would_loop(self, task_id: int, parent_id: int) -> bool:
         """Whether making `parent_id` the parent of `task_id` would put a Task under itself."""

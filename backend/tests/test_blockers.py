@@ -225,9 +225,9 @@ def test_the_board_shows_what_is_blocked_and_blocked_child_tasks(
 
     cards = {t["id"]: t for t in board(client, pid)["later"]}
 
-    assert cards[waiting["id"]]["blocked"] is True
-    assert cards[free["id"]]["blocked"] is False
     assert cards[parent["id"]]["blocked_child_ids"] == [waiting["id"]]
+    assert read(client, waiting["id"])["blocked"] is True  # the Child Tasks have no Card here
+    assert read(client, free["id"])["blocked"] is False
 
 
 def test_a_blocker_in_done_as_wontfix_frees_the_task_and_says_so(

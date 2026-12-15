@@ -1,11 +1,12 @@
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Self
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import object_session
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from cdeck.board import (
     blockers,
@@ -25,6 +26,7 @@ from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
 from cdeck.board.sessions import SessionStates
+from cdeck.routers import desk
 from cdeck.routers.agent_rules import agent_may, refuse_agent, user_only
 from cdeck.routers.deps import (
     AgentsDep,
@@ -37,9 +39,13 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
+from cdeck.workflows.models import Run
 from cdeck.workflows.runs import unfinished_task_ids
 
 router = APIRouter(tags=["tasks"])
+
+WAITING = desk.WAITING_SESSION_STATES
+IN_PROGRESS = ("queued", "running", "at_join")
 
 
 class LabelRead(BaseModel):
@@ -61,6 +67,14 @@ class ChildRead(BaseModel):
 class ChildProgress(BaseModel):
     done: int  # of the Parent Task's own Child Tasks, those in Done
     total: int
+
+
+class InsideRead(BaseModel):
+    """What a Parent Task's Card reveals of every Task below it, at any depth."""
+
+    needs_you: int  # Tasks whose Session or latest Run waits on you
+    live_sessions: int  # Tasks with a live Session
+    runs_in_progress: int  # Tasks whose latest Run is Queued, Running or At a Join
 
 
 class BlockerRead(BaseModel):
@@ -86,9 +100,11 @@ class TaskRead(BaseModel):
     issue_labels: list[str] | None  # names only: the Issue's labels as copied, which Triggers read
     labels: list[LabelRead] = []  # cdeck's own Labels, oldest first; not those of the Issue
     parent_id: int | None = None  # its Parent Task, in the same Project
+    parent_title: str | None = None  # the title of its Parent Task
     ancestor_ids: list[int] = []  # every Task above it, the top one first
     children: list[ChildRead] = []  # its Child Tasks, oldest first
     child_progress: ChildProgress | None = None  # None for a Task with no Child Tasks
+    inside: InsideRead | None = None  # None for a Task with no Child Tasks
     blocked_child_ids: list[int] = []  # of its Child Tasks, those that are Blocked
     blocked_by: list[BlockerRead] = []  # every blocker, in Done or not, in the order they were made
     blocks: list[BlockerRead] = []  # the Tasks it is a blocker of
@@ -265,7 +281,7 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
     """
     with_runs = _with_unfinished_runs(found)
     own_labels = _own_labels([task.id for task in found], found)
-    in_tree = _tree_fields([(task.id, task.project_id) for task in found], found)
+    in_tree = _tree_fields([(task.id, task.project_id) for task in found], found, states)
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
@@ -290,7 +306,7 @@ def _own_labels(task_ids: Sequence[int], found: Sequence[Task]) -> dict[int, lis
 
 
 def _tree_fields(
-    ids: Sequence[tuple[int, int]], found: Sequence[Task]
+    ids: Sequence[tuple[int, int]], found: Sequence[Task], states: SessionStates
 ) -> dict[int, dict[str, Any]]:
     """Where each of the Tasks (id, project id) stands in its tree: one read for the whole lot."""
     db = object_session(found[0]) if found else None
@@ -299,15 +315,24 @@ def _tree_fields(
     projects = {project_id for _, project_id in ids}
     tree = task_tree.TaskTree.load(db, projects)
     waits = blockers.Blockers.load(db, projects, tree)
+    below = {d for task_id, _ in ids for d in tree.descendants(task_id)}
+    needs_you, in_progress = _runs_below(db, below)
+    needs_you |= {
+        task_id for task_id, reported in states.reported.items() if reported.state in WAITING
+    }
     fields: dict[int, dict[str, Any]] = {}
     for task_id, _ in ids:
         progress = tree.progress(task_id)
+        inside = tree.inside(task_id, needs_you, states.live_task_ids, in_progress)
+        parent = tree.parent(task_id)
         fields[task_id] = {
+            "parent_title": parent and parent.title,
             "ancestor_ids": tree.ancestors(task_id),
             "children": [
                 ChildRead(id=c.id, title=c.title, column=c.column) for c in tree.children(task_id)
             ],
             "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
+            "inside": inside and InsideRead(**asdict(inside)),
             "blocked_child_ids": [c.id for c in tree.children(task_id) if waits.is_blocked(c.id)],
             "blocked_by": [_blocker_read(b) for b in waits.blockers_of(task_id)],
             "blocks": [_blocker_read(b) for b in waits.blocks(task_id)],
@@ -315,6 +340,25 @@ def _tree_fields(
             "freed_by_wontfix": [b.id for b in waits.freed_by_wontfix(task_id)],
         }
     return fields
+
+
+def _runs_below(db: Session, task_ids: set[int]) -> tuple[set[int], set[int]]:
+    """Of these Tasks, those whose latest Run needs you and those whose latest Run is in progress,
+    in one read.
+    """
+    if not task_ids:
+        return set(), set()
+    rows = db.exec(
+        select(Run, Task)
+        .join(Task, col(Task.id) == col(Run.task_id))
+        .where(col(Run.task_id).in_(task_ids))
+        .order_by(col(Run.id))
+    )
+    latest = {run.task_id: (run, task) for run, task in rows}
+    return (
+        {task_id for task_id, (run, task) in latest.items() if desk.needs_you(run, task)},
+        {task_id for task_id, (run, _) in latest.items() if run.state in IN_PROGRESS},
+    )
 
 
 def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
@@ -336,8 +380,14 @@ def _read_task(task: Task, host: SessionHost) -> TaskRead:
 
 
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
-def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_done: bool = False):
-    columns = tasks.read_board(session, project_id, all_done)
+def read_board(
+    project_id: int,
+    session: SessionDep,
+    host: SessionHostDep,
+    all_done: bool = False,
+    with_children: bool = False,  # also the Child Tasks that have no Card, as `cdeck task` needs
+):
+    columns = tasks.read_board(session, project_id, all_done, with_children)
     open_idea_count = ideas.count_open(session, project_id)
     sync_status = sync.read_status(session, project_id)
     states = sessions.read_states(host)
@@ -350,6 +400,7 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     now_tree = _tree_fields(
         [(t["id"], t["project_id"]) for t in columns["now"]],
         [session.get(Task, t["id"]) for t in columns["now"]],
+        states,
     )
     columns["now"] = [
         {

@@ -44,7 +44,7 @@ def find_task_id(ctx: Context, ref: TaskRef, project: Callable[[], dict[str, Any
     if not ref.is_issue:
         return ref.number
     found = project()
-    board = ctx.api.get(f"/projects/{found['id']}/board", all_done="true")
+    board = ctx.api.get(f"/projects/{found['id']}/board", all_done="true", with_children="true")
     for column in COLUMNS:
         for task in board[column]:
             if task["issue_number"] == ref.number:

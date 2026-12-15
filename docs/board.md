@@ -50,9 +50,27 @@ These are cdeck's own Labels, apart from the labels of a Linked Task's Issue, wh
 
 A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, **Parent Task** puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason.
 
-The panel lists the Child Tasks with the Column each is in, and how many of them are in Done, such as `3/8`; only the Task's own Child Tasks are counted, not theirs. Above them a path shows every level above the Task, such as `T-40 › T-41`, and each part opens that Task in the same panel. It is the same in the phone layout.
+The panel lists the Child Tasks with where each is, and how many of them are in Done, such as `3/8`; only the Task's own Child Tasks are counted, not theirs. A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. Above the list a path shows every level above the Task, such as `T-40 › T-41`, and each part opens that Task in the same panel. It is the same in the phone layout.
 
-Every Task still has a Card of its own on the board. Deleting or Dismissing a Parent Task keeps its Child Tasks and takes them out of it, so none names a Task that is gone. A Task never changes Project, so a Task and its parent stay in one.
+### One Card per Parent Task
+
+A Parent Task is one Card, and its Child Tasks have none of their own, except while they are in Now. Open and Done Child Tasks are not on the board and are not in a Column's count; the Parent Task's Card shows how many are in Done, such as `3/8`. The Parent Task's place on the board decides where its Open Child Tasks are. Open one from its Parent Task's panel.
+
+The Card of a Parent Task also shows what is going on anywhere below it, at any level: how many Tasks have a Session or a Run that needs you, how many have a live Session, and how many have a Run that is Queued, Running or At a Join. Each marker says what it means in its tooltip, and only those with something to count show.
+
+A Child Task in Now is a Card like any other: it names its Parent Task, counts towards the WIP limit, and, if it has Child Tasks of its own, is a Parent Card as well. **Start** brings an Open Child Task into Now under the usual WIP limit and Swap rules. Moving it out of Now to Next or Later, or Swapping it out, puts it back inside its Parent Task as Open; moving it to Done leaves it there.
+
+A Child Task cannot be put in Next or Later by itself, whether by dragging, **Move**, a new Task made there or an Agent: the API refuses with the reason. Its Parent Task's place decides. Where a Task's parent changes, it moves off or onto the board at a defined place:
+
+- A Task in Next or Later that is put under a parent leaves the board and is Open. One in Now or Done stays where it is.
+- An Open Task taken out of its parent comes onto the board at the bottom of its former parent's Column, or of Later if that was not Next. One in Now or Done stays where it is.
+- An Open Child Task of a Parent Task that is deleted or Dismissed comes onto the board the same way.
+
+Child Tasks made before they had no place of their own, and sitting in Next, are moved to Open by a migration.
+
+The Desk and the Focus view still show a Child Task directly, as a Session or a Run that needs you or is in progress, and name its Parent Task: a Desk row says `Under` the Parent Task's title, and the Focus view shows it after the title.
+
+Deleting or Dismissing a Parent Task keeps its Child Tasks and takes them out of it, so none names a Task that is gone. A Task never changes Project, so a Task and its parent stay in one.
 
 ## Blockers
 

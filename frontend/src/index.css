@@ -4565,6 +4565,54 @@ input.switch:disabled {
   vertical-align: 0.2em;
 }
 
+/* A Card's place in the tree: the Parent Task it is under, or on a Parent Task its progress and
+   what is going on below it. */
+.parent-card-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.card-under {
+  flex-basis: 100%;
+}
+
+.card-progress {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.card-inside {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-inside .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.card-inside[data-kind='needs_you'] {
+  color: var(--state-needs-input-text);
+  background: var(--state-needs-input);
+  padding: 0 0.4em;
+  border-radius: var(--control-radius);
+}
+
+.card-inside[data-kind='live_sessions'] {
+  color: var(--state-working);
+}
+
+.task-under {
+  font-weight: 400;
+  color: var(--muted);
+}
+
 /* A Card's note that its Task is Blocked. */
 .issue-label[data-blocked] {
   border-color: var(--danger, currentColor);

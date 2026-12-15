@@ -1,0 +1,66 @@
+import type { Task } from './api'
+import type { IconName } from '../icons'
+
+/** One marker on a Parent Card: what it counts below the Task, at any depth, and what it means. */
+export type InsideMarker = {
+  kind: 'needs_you' | 'live_sessions' | 'runs_in_progress'
+  count: number
+  icon: IconName
+  /** The tooltip, which is also what assistive technology reads. */
+  meaning: string
+}
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
+
+/**
+ * The markers a Parent Card shows, in the order that matters most: what needs you, then live
+ * Sessions, then Runs in progress. Only those with something below the Task; empty for a Task
+ * with nothing below it, or nothing going on there.
+ */
+export function insideMarkers(task: Pick<Task, 'inside'>): InsideMarker[] {
+  const inside = task.inside
+  if (!inside) return []
+  const markers: InsideMarker[] = []
+  if (inside.needs_you > 0) {
+    const n = inside.needs_you
+    markers.push({
+      kind: 'needs_you',
+      count: n,
+      icon: 'needsInput',
+      meaning: `${n} ${plural(n, 'Task', 'Tasks')} inside ${plural(n, 'needs', 'need')} you: a Session waiting on you, or a Run that needs you`,
+    })
+  }
+  if (inside.live_sessions > 0) {
+    const n = inside.live_sessions
+    markers.push({
+      kind: 'live_sessions',
+      count: n,
+      icon: 'terminal',
+      meaning: `${n} live ${plural(n, 'Session', 'Sessions')} inside`,
+    })
+  }
+  if (inside.runs_in_progress > 0) {
+    const n = inside.runs_in_progress
+    markers.push({
+      kind: 'runs_in_progress',
+      count: n,
+      icon: 'workflow',
+      meaning: `${n} ${plural(n, 'Run', 'Runs')} in progress inside`,
+    })
+  }
+  return markers
+}
+
+/**
+ * The Column of a Task as the pages name it. A Child Task outside Now and Done is stored in Later,
+ * which means nothing to you: it is Open, inside its parent.
+ */
+export function placeName(task: Pick<Task, 'column' | 'parent_id'>): string {
+  if (task.parent_id != null && task.column === 'later') return 'Open'
+  return { now: 'Now', next: 'Next', later: 'Later', done: 'Done' }[task.column]
+}
+
+/** The line on a Card in Now that names its Parent Task; null for a Task with none. */
+export function underParent(task: Pick<Task, 'parent_title'>): string | null {
+  return task.parent_title ? `Under ${task.parent_title}` : null
+}

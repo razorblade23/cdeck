@@ -295,3 +295,37 @@ def test_a_refused_connection_to_a_closed_port_is_not_a_sandbox() -> None:
 
     assert not raised.value.blocked
     assert main  # the command is importable as before
+
+
+# Child Tasks have no Card outside Now, but an Agent still sees them
+
+
+def test_list_shows_open_child_tasks_as_open_and_finish_takes_one_to_done(
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
+) -> None:
+    parent = make_task(client, project["id"], "spec", column="next")
+    child = make_task(client, project["id"], "ticket", parent_id=parent["id"])
+    cwd = project["working_dir"]
+
+    listed = cdeck_cli("list", cwd=cwd)
+
+    assert [line.split("  ")[:2] for line in listed.out.splitlines()] == [
+        [f"T-{parent['id']}", "next"],
+        [f"T-{child['id']}", "open"],
+    ]
+    assert cdeck_cli("finish", f"T-{child['id']}").code == 0
+    assert fetch(client, child["id"])["column"] == "done"
+    assert fetch(client, parent["id"])["child_progress"] == {"done": 1, "total": 1}
+
+
+def test_an_agent_cannot_move_a_child_task_between_later_and_next(
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
+) -> None:
+    parent = make_task(client, project["id"], "spec", column="next")
+    child = make_task(client, project["id"], "ticket", parent_id=parent["id"])
+
+    for column in ("next", "later"):
+        result = cdeck_cli("move", f"T-{child['id']}", column)
+        assert result.code != 0
+        assert "Parent Task's place decides" in result.err
+    assert fetch(client, child["id"])["column"] == "later"
