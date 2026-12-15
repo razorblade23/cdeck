@@ -336,6 +336,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/new-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** New Session */
+        post: operations["new_session_api_projects__project_id__new_session_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/resume": {
         parameters: {
             query?: never;
@@ -2007,6 +2024,25 @@ export interface components {
              */
             session_state: "working" | "ready" | "needs_input";
         };
+        /**
+         * NewSession
+         * @description What a New session accepts: the Agent and model a Start takes, but no Starter skill.
+         */
+        NewSession: {
+            /** Swap Out Task Id */
+            swap_out_task_id?: number | null;
+            /** Swap Destination */
+            swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /**
+             * Stop Session Task Ids
+             * @default []
+             */
+            stop_session_task_ids: number[];
+            /** Model */
+            model?: string | null;
+            /** Agent */
+            agent?: string | null;
+        };
         /** NowTaskRead */
         NowTaskRead: {
             /** Id */
@@ -3664,6 +3700,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_session_api_projects__project_id__new_session_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSession"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

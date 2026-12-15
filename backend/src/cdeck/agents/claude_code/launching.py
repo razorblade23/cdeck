@@ -85,7 +85,8 @@ def _conversation_args(conversation: Conversation) -> list[str]:
     if isinstance(conversation, ResumedConversation):
         return ["--resume", conversation.id]
     # The prompt comes before the extra arguments, as some of their options take every word after.
-    return ["--session-id", conversation.id, conversation.prompt]
+    prompt = [] if conversation.prompt is None else [conversation.prompt]
+    return ["--session-id", conversation.id, *prompt]
 
 
 def _take_option(claude_args: list[str], option: str) -> tuple[str | None, list[str]]:

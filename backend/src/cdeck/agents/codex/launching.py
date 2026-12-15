@@ -116,7 +116,9 @@ class CodexLauncher:
         if isinstance(conversation, ResumedConversation):
             argv = [codex, "resume", conversation.id, *options]
         else:
-            argv = [codex, *options, conversation.prompt]
+            argv = [codex, *options]
+            if conversation.prompt is not None:
+                argv.append(conversation.prompt)
         _check_arguments(argv)
         return AgentCommand(argv, {})
 

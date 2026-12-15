@@ -16,6 +16,10 @@ A wider window shows **Now** across the top and **Next**, **Later** and **Done**
 
 Each Column's heading carries the number of its Tasks, none at zero; **Now**'s carries its WIP status instead, in amber when over the target. In the phone layout the tabs carry the counts. An empty Column shows a dashed outline where a Card can be dropped.
 
+## New session
+
+**Now**'s heading carries **New session**, with a chevron for the Agent and model pickers: it makes a Local Task in **Now** and opens a [Session on it with no prompt](sessions.md#new-session). The Task counts towards the WIP limit like any other, so a full Now asks for a Swap.
+
 ## Card controls
 
 A Card keeps to its title and one row of controls under it, each shown as an icon that names itself in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:

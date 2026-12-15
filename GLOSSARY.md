@@ -145,6 +145,10 @@ _Avoid_: Console, shell
 **Start**:
 To open a Session with a new conversation for a Task, moving the Task into Now.
 
+**New session**:
+To open a Session with no prompt on a Local Task created for it, in Now, as if you had typed `claude` or `codex` in a terminal. Distinct from **Start**, which opens a Session for an existing Task and sends it a starting prompt.
+_Avoid_: Blank session, empty session
+
 **Starter skill**:
 A skill of the Agent that you have switched on to be offered at Start, which then opens the new conversation.
 _Avoid_: Template, preset

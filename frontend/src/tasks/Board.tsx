@@ -32,6 +32,7 @@ import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import { MoveButton, type Moving } from './MoveButton'
 import { useNoteDrafts } from './noteDrafts'
+import { NewSession } from './NewSession'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskPanel } from './TaskPanel'
@@ -334,6 +335,7 @@ function Column(props: {
             props.tasks.length > 0 && <span className="column-count">{props.tasks.length}</span>
           )}
         </h2>
+        {props.name === 'now' && <NewSession projectId={props.projectId} opening={props.opening} />}
         <button
           className="column-add"
           aria-label={`Add task to ${props.label}`}
