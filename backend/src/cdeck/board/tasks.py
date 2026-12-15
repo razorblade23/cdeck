@@ -7,6 +7,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import labels, notes, now_holds
 from cdeck.board.errors import InvalidInput, RuleViolation
+from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -311,6 +312,8 @@ def link_issue(session: Session, task: Task, issue: Issue) -> None:
             session.flush()  # the number must be free before `task` takes it
     task.sqlmodel_update({**_issue_content(issue), "updated_at": utcnow()})
     session.add(task)
+    session.flush()
+    copy_issue_labels(session, task, issue.labels)
 
 
 def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
@@ -323,6 +326,8 @@ def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue])
         task = Task(project_id=project_id, column="later", **_issue_content(issue))
         later.append(task)
         session.add(task)
+        session.flush()  # the copy needs its id
+        copy_issue_labels(session, task, issue.labels)
     _renumber(session, later)
 
 

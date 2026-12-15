@@ -8,7 +8,7 @@ it moved to Done is removed too, if it can be (see `remove_done_worktree`).
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache, partial
@@ -18,6 +18,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from cdeck.board.errors import DomainError
+from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import (
     ensure_not_archived,
@@ -314,6 +315,7 @@ def _apply(
                 issue = still_open[task.issue_number]
                 stored = None if task.issue_labels is None else list(task.issue_labels)
                 update_linked_task(session, task, issue)
+                _copy_once(session, task, issue.labels)
                 detector.see(
                     task.id, issue.number, issue.title, issue.body or "", issue.labels, stored
                 )
@@ -322,6 +324,7 @@ def _apply(
                 issue = closed[task.issue_number]
                 stored = None if task.issue_labels is None else list(task.issue_labels)
                 update_linked_task(session, task, issue)
+                _copy_once(session, task, issue.labels)
                 column = task.column
                 if _close(session, task, issue, sessions):
                     with_worktree.append((task.id, task.issue_number))
@@ -361,6 +364,14 @@ def _apply(
         session.rollback()
         raise
     return status, finished, with_worktree
+
+
+def _copy_once(session: Session, task: Task, labels: Sequence[str]) -> None:
+    """Copy the Issue's labels onto a Linked Task that never had them copied: one linked before
+    the copy existed. Every later Sync leaves its Labels alone.
+    """
+    if not task.labels_copied:
+        copy_issue_labels(session, task, labels)
 
 
 def _see_open(session: Session, task: Task) -> None:

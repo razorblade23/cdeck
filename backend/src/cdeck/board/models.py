@@ -165,6 +165,8 @@ class Task(SQLModel, table=True):
     issue_closed_at: datetime | None = None
     issue_labels: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     issue_url: str | None = None
+    # Whether the Issue's labels were copied onto the Task as Labels; cleared when it is unlinked.
+    labels_copied: bool = False
     # The Agent's conversation in the last Session that launched, which Resume continues.
     conversation_id: str | None = None
     # The key of the Agent that conversation ran on, which Resume runs again.
