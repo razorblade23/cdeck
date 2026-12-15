@@ -344,13 +344,13 @@ class FakeGitHub:
         head_repo: str | None = ...,  # type: ignore[assignment]
     ) -> str:
         """Have a Pull request from the branch be merged: opened `created_at`, merged `merged_at`
-        (an hour later), from `head_repo` (the repo itself unless given, None for a deleted fork).
+        (when opened), from `head_repo` (the repo itself unless given, None for a fork gone).
         """
         opened = created_at or datetime.now(UTC)
         pull = MergedPullRequest(
             f"https://github.com/{repo}/pull/{number}",
             opened,
-            merged_at or opened + timedelta(hours=1),
+            merged_at or opened,
             repo if head_repo is ... else head_repo,
         )
         self._merged.setdefault((repo, branch), []).append(pull)

@@ -216,3 +216,45 @@ def test_nothing_is_asked_when_no_task_has_a_branch(
     sync(client, project["id"])
 
     assert github.merged_reads == []
+
+
+def test_a_task_finished_by_hand_and_reopened_is_not_finished_by_the_earlier_merge(
+    client: TestClient, github: FakeGitHub, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = with_branch(client, session_host, project)
+    github.merge_pull_request(REPO, task["worktree_branch"], 43)
+    moved(client, task["id"], "done")  # by hand, before any Sync saw the merge
+    moved(client, task["id"], "later")
+
+    sync(client, project["id"])
+
+    assert column_of(client, task) == "later"
+
+
+def test_a_task_reopened_after_a_merge_is_not_finished_by_it_again(
+    client: TestClient, github: FakeGitHub, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = with_branch(client, session_host, project)
+    github.merge_pull_request(REPO, task["worktree_branch"], 44)
+    sync(client, project["id"])
+    moved(client, task["id"], "later")
+
+    sync(client, project["id"])
+
+    assert column_of(client, task) == "later"
+
+
+def test_a_merge_after_the_task_was_reopened_finishes_it(
+    client: TestClient, github: FakeGitHub, session_host: FakeSessionHost, project: dict
+) -> None:
+    task = with_branch(client, session_host, project)
+    github.merge_pull_request(REPO, task["worktree_branch"], 45)
+    moved(client, task["id"], "done")
+    moved(client, task["id"], "later")
+    sync(client, project["id"])
+    assert column_of(client, task) == "later"
+    github.merge_pull_request(REPO, task["worktree_branch"], 46)
+
+    sync(client, project["id"])
+
+    assert column_of(client, task) == "done"

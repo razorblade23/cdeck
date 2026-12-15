@@ -6,8 +6,9 @@ branches need. Failing to read them fails nothing else: the next Sync asks again
 
 A Pull request is the Task's own only if it came from the Project's repo, from the Task's branch,
 and was opened after the Task was made, so that a branch name used by an earlier Task does not
-finish this one. The merge acted on is kept on the Task, so a Task you move out of Done stays
-where you put it.
+finish this one. It must also be merged after the Task last left Done, by any path, so a Task you
+reopen stays where you put it. The merge acted on is kept too, for the Card's note and so that a
+Parent Task held back is not looked at again.
 """
 
 import logging
@@ -112,8 +113,13 @@ def _newest_of_its_own(
     task: Task, repo: str, candidates: tuple[MergedPullRequest, ...]
 ) -> MergedPullRequest | None:
     made = _utc(task.created_at)
+    left = None if task.left_done_at is None else _utc(task.left_done_at)
     own = [
-        pull for pull in candidates if same_repo(pull.head_repo, repo) and pull.created_at >= made
+        pull
+        for pull in candidates
+        if same_repo(pull.head_repo, repo)
+        and pull.created_at >= made
+        and (left is None or pull.merged_at > left)
     ]
     return max(own, key=lambda pull: pull.merged_at, default=None)
 

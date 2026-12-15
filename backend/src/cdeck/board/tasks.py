@@ -865,6 +865,8 @@ def place_task(
         claims.end_for(session, [task.id])
     elif column != "done":
         task.finished_at = None
+        if source == "done":
+            task.left_done_at = utcnow()  # a merge before this says nothing of the new work
     task.column = column
     task.updated_at = utcnow()
     session.add(task)

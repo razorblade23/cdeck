@@ -793,10 +793,10 @@ def test_the_merged_pull_request_migration_adds_and_drops_the_column(tmp_path: P
     assert "merged_pull_request_url" not in _columns(engine, "task")
 
     _migrate(engine, "0059")
-    assert "merged_pull_request_url" in _columns(engine, "task")
+    assert {"merged_pull_request_url", "left_done_at"} <= set(_columns(engine, "task"))
 
     _migrate(engine, "0058", down=True)
-    assert "merged_pull_request_url" not in _columns(engine, "task")
+    assert not {"merged_pull_request_url", "left_done_at"} & set(_columns(engine, "task"))
     engine.dispose()
 
 
