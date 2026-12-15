@@ -1,0 +1,149 @@
+"""`cdeck task guide`: the tracker document an Agent reads, and every command in it, run."""
+
+import io
+import re
+import shlex
+from dataclasses import dataclass
+from importlib import resources
+
+import pytest
+from cdeck_cli_runner import DEFAULT_ENV, CdeckCli
+from fake_session_host import FakeSessionHost
+from fastapi.testclient import TestClient
+from test_tasks import make_task
+
+from cdeck.cli import main
+from cdeck.cli.api import Reply
+
+GUIDE = resources.files("cdeck.cli").joinpath("guide.md").read_text(encoding="utf-8")
+
+
+@dataclass
+class Example:
+    argv: list[str]
+    stdin: str
+
+    @property
+    def verb(self) -> str:
+        return self.argv[0]
+
+    def __str__(self) -> str:
+        return " ".join(shlex.quote(a) for a in self.argv)
+
+
+def examples() -> list[Example]:
+    """The `cdeck task ...` commands in the guide's ```sh blocks, a here-document as its stdin."""
+    found: list[Example] = []
+    for block in re.findall(r"```sh\n(.*?)```", GUIDE, re.DOTALL):
+        lines = iter(block.splitlines())
+        for line in lines:
+            stdin = ""
+            heredoc = re.search(r"<<'(\w+)'$", line)
+            if heredoc:
+                line = line[: heredoc.start()]
+                body = []
+                for text in lines:
+                    if text == heredoc.group(1):
+                        break
+                    body.append(text)
+                stdin = "\n".join(body) + "\n"
+            words = shlex.split(line)
+            assert words[:2] == ["cdeck", "task"], line
+            found.append(Example(words[2:], stdin))
+    return found
+
+
+EXAMPLES = examples()
+
+
+class NoNetwork:
+    def send(self, *args, **kwargs) -> Reply:
+        raise AssertionError("the guide needed cdeck")
+
+
+def test_the_guide_is_printed_without_a_running_cdeck_or_a_project() -> None:
+    out = io.StringIO()
+
+    code = main(
+        ["task", "guide"],
+        env={},
+        cwd="/",
+        stdout=out,
+        stderr=io.StringIO(),
+        transport=NoNetwork(),
+    )
+
+    assert code == 0
+    assert out.getvalue().rstrip("\n") == GUIDE.rstrip("\n")
+
+
+def test_the_guide_has_the_headings_a_skill_looks_for() -> None:
+    headings = re.findall(r"^#+ (.*)$", GUIDE, re.MULTILINE)
+
+    assert "Conventions" in headings
+    assert 'When a skill says "publish to the issue tracker"' in headings
+    assert 'When a skill says "fetch the relevant ticket"' in headings
+    assert "Wayfinding operations" in headings
+    for name in ("Create an issue", "Blocking", "Frontier query", "Claim", "Resolve", "Map"):
+        assert f"**{name}**" in GUIDE
+
+
+def test_the_guide_covers_what_a_ticket_goes_through() -> None:
+    verbs = {example.verb for example in EXAMPLES}
+
+    assert verbs >= {
+        "create",
+        "show",
+        "list",
+        "edit",
+        "label",
+        "note",
+        "move",
+        "finish",
+        "parent",
+        "block",
+        "claim",
+    }
+
+
+def test_the_guide_says_what_an_agent_needs_to_be_told() -> None:
+    assert "An Agent may not" in GUIDE
+    assert "agent_forbidden" in GUIDE
+    assert "`cdeck task finish`, never through a pull request" in GUIDE
+    assert "not the subagents of one Session" in GUIDE
+    assert "`T-42` is a Task. `#42` is the GitHub Issue" in GUIDE
+
+
+def fresh_tasks(client: TestClient, project: dict, words: list[str]) -> list[str]:
+    """The words with each `T-n` of the guide replaced by a new Task of its own."""
+    made: dict[str, str] = {}
+
+    def swap(match: re.Match[str]) -> str:
+        name = match.group(0)
+        if name not in made:
+            made[name] = f"T-{make_task(client, project['id'], f'for {name}')['id']}"
+        return made[name]
+
+    return [re.sub(r"T-\d+", swap, word) for word in words]
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=str)
+def test_every_command_in_the_guide_runs(
+    example: Example,
+    cdeck_cli: CdeckCli,
+    client: TestClient,
+    project: dict,
+    session_host: FakeSessionHost,
+) -> None:
+    argv = fresh_tasks(client, project, example.argv)
+    env = DEFAULT_ENV
+    if example.verb == "claim":
+        holder = make_task(client, project["id"], "the Session")["id"]
+        session_host.open(holder)
+        env = {**DEFAULT_ENV, "CDECK_SESSION_TASK": str(holder)}
+        if "--release" in argv:
+            assert cdeck_cli(*argv[:2], env=env, cwd=project["working_dir"]).code == 0
+
+    result = cdeck_cli(*argv, stdin=example.stdin, env=env, cwd=project["working_dir"])
+
+    assert (result.code, result.err) == (0, "")

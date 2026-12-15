@@ -15,9 +15,10 @@ cdeck task parent T-42 T-40     # or: cdeck task parent T-42 --remove
 cdeck task block T-42 --by T-41 [--by T-43]... [--remove]
 cdeck task export T-42 [--with-children] --to DIR   # or: cdeck task export --all --to DIR
 cdeck task claim T-42 [--release]
+cdeck task guide
 ```
 
-Every subcommand takes `--project NAME` and `--json`.
+Every subcommand but `guide` takes `--project NAME` and `--json`.
 
 - **create** makes a Local Task in Later and prints its number, such as `T-42`. `--body -` reads the text from standard input. `--label` may be repeated. If a Label can't be set, the Task still exists and the message says so.
 - **show** prints the title and number, the Issue (or that it is a Local Task), the Column, the Labels, the Parent Task, the Child Tasks with how many are done, the blockers with their state (open, done, or done as `wontfix`) and the Tasks it blocks, then the text and, for a Linked Task, the Issue's Comments (without those hidden on GitHub, which it counts). If GitHub can't be reached it says so in place of the Comments.
@@ -33,6 +34,29 @@ Every subcommand takes `--project NAME` and `--json`.
 - **parent** puts a Task under a Parent Task, moving it if it has one, and `--remove` takes it out of its parent. **block** makes a Task wait on the Tasks given with `--by` (repeatable), and with `--remove` stops it. They are refused for what the rules for Child Tasks and blockers forbid (a loop, another Project, a blocker above or below it in the tree).
 - **claim** holds a Task for the Session the command runs in, so that another Session working through the same list doesn't take it; `--release` lets go. See [Claims](#claims). **show** says who holds it.
 - **list** with `--parent T-40` lists only its direct Child Tasks, and with `--ready` only what can be picked up: not in Done, not Blocked, and not a Parent Task with open Child Tasks, whose work is in those. Together they give the frontier of a ticket list. Either way the Tasks come in the order they were made, which keeps the order of a ticket list, and the API works out "ready" (`GET /api/projects/{id}/tasks?parent_id=&ready=`). A Task is ready the moment its last open blocker is in Done, with no other step. Without `--column` Done is left out, as in any list.
+
+## As the issue tracker
+
+**guide** prints one Markdown document, shipped with the installed cdeck, on how an Agent uses cdeck as the issue tracker: every operation of a tracker document with its exact command (create, read, list, sub-issue, blocking, comment, Labels, close, and the map, ticket, frontier, claim and resolve of wayfinding), what an Agent may not do and to ask you instead, that work is closed with `finish` and never through a pull request, that Claims keep Sessions apart and not the subagents of one Session, and that `T-42` is the Task and `#42` the Issue. It needs no running cdeck and no Project. Every command in it is run by a test, taken from the document, so it can't go out of date.
+
+A repository that switches to cdeck as its tracker makes `docs/agents/issue-tracker.md` read:
+
+```markdown
+# Issue tracker: cdeck
+
+Issues and specs live in cdeck as Tasks. Run `cdeck task guide` for how to do each operation: it has
+the sections "When a skill says 'publish to the issue tracker'", "fetch the relevant ticket" and
+"Wayfinding operations", and the commands under Conventions.
+```
+
+Skills read the file the repository points them at, so they find those headings through the one command. Nothing else is needed from cdeck: it does not change a repository's files.
+
+## Letting an Agent run it
+
+The command has to run without asking each time, and, in a sandbox, to reach cdeck on this machine. cdeck sets up neither by itself: it changes no settings of either Agent and passes no permission flags. Add the rule yourself.
+
+- **Claude Code**: the allow rule `Bash(cdeck task *)`, in `.claude/settings.json` of the repository or in your own settings.
+- **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`. Without it the sandbox blocks the command. It matches `cdeck task` only, not the server.
 
 ## Export
 
