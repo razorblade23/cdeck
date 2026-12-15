@@ -73,8 +73,10 @@ def models_given(claude: Path) -> list[str | None]:
     return [argv[argv.index("--model") + 1] if "--model" in argv else None for argv in argvs]
 
 
-def approved_text(title: str, body: str = "", comments: list[dict] | None = None) -> dict:
-    return {"title": title, "body": body, "comments": comments or []}
+def approved_text(
+    title: str, body: str = "", comments: list[dict] | None = None, notes: list[dict] | None = None
+) -> dict:
+    return {"title": title, "body": body, "comments": comments or [], "notes": notes or []}
 
 
 def get_run(client: TestClient, run_id: int) -> dict:

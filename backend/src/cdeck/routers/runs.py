@@ -13,7 +13,7 @@ from cdeck.agents.registry import CLAUDE_CODE, Agent
 from cdeck.board import backends, default_agent, default_model, sessions, track_workflow
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
-from cdeck.board.projects import get_project, require_repo
+from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, GitError, GitTooOld, deleted_by_hand
 from cdeck.github import GitHubError
@@ -30,7 +30,7 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
-from cdeck.workflows import activity, approval, files, records
+from cdeck.workflows import activity, approval, files, records, task_text
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
     Runs,
@@ -50,12 +50,20 @@ class ApprovedComment(BaseModel):
     text: str
 
 
+class ApprovedNote(BaseModel):
+    author: str  # "user" or "agent"
+    text: str
+
+
 class ApprovedIssue(BaseModel):
-    """The Issue as the user was shown it, which they approve by Dispatching."""
+    """The Task's text as the user was shown it, which they approve by Dispatching: the Issue's
+    title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes.
+    """
 
     title: str
     body: str | None = None
     comments: list[ApprovedComment] = []
+    notes: list[ApprovedNote] = []
 
     @classmethod
     def from_read(cls, read: approval.IssueText) -> "ApprovedIssue":
@@ -64,12 +72,13 @@ class ApprovedIssue(BaseModel):
             title=read.title,
             body=read.body,
             comments=[ApprovedComment(author=a, text=t) for a, t in read.comments],
+            notes=[ApprovedNote(author=a, text=t) for a, t in read.notes],
         )
 
 
 class RunDispatch(BaseModel):
     workflow_id: str
-    # Needed for a Linked Task, and ignored for a Local one.
+    # Needed for a Linked Task. A Local Task's is checked where it is sent, as cdeck's pages do.
     approved: ApprovedIssue | None = None
     # The model for the Agent `model_agent`'s steps, one of its Launcher's `models`; None leaves
     # each step to its own `model:`, or the Default model. `model_agent` is the key of an Agent,
@@ -79,7 +88,7 @@ class RunDispatch(BaseModel):
 
 
 class TrackRunDispatch(BaseModel):
-    # Needed for a Linked Task, and ignored for a Local one.
+    # Needed for a Linked Task; a Local Task's is checked where it is sent.
     approved: ApprovedIssue | None = None
     # As for a Dispatch by hand; the follow-on Run after a Track change inherits it.
     model: str | None = None
@@ -290,7 +299,7 @@ class AskingReply(BaseModel):
 
 class IssueChangeRead(BaseModel):
     """Whether the Issue now differs from the copy the Run holds; None where that can't be said,
-    for a Local Task or an Issue that can't be read now.
+    for an Issue that can't be read now.
     """
 
     changed: bool | None
@@ -802,38 +811,34 @@ def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: R
 
 @router.get("/runs/{run_id}/issue-change", response_model=IssueChangeRead)
 def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
-    """Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
-    or an Asking Run shows as a warning that does not block its Answer.
+    """Whether the Task's title, body, Notes or the Issue's Comments differ from the Run's copy,
+    which a Gate or an Asking Run shows as a warning that does not block its Answer.
     """
     run = _get_run(session, run_id)
     task = session.get(Task, run.task_id)
-    if run.issue_number is None or task is None or task.issue_number != run.issue_number:
+    if task is None or task.issue_number != run.issue_number:
         return IssueChangeRead(changed=None)
-    repo, number = require_repo(get_project(session, task.project_id)), run.issue_number
-    session.commit()  # no transaction stays open while GitHub is read
     try:
-        read = approval.read_issue(github, repo, number)
+        read = task_text.read(session, github, task)
     except (RuleViolation, UpstreamFailure):
         return IssueChangeRead(changed=None)
+    linked = run.issue_number is not None
     held = (
-        run.issue_title or "",
-        run.issue_body or "",
+        (run.issue_title if linked else run.task_title) or "",
+        (run.issue_body if linked else run.task_body) or "",
         tuple((c.get("author"), c.get("text")) for c in run.issue_comments or []),
+        tuple((n.get("author"), n.get("text")) for n in run.task_notes or []),
     )
-    return IssueChangeRead(changed=(read.title, read.body, read.comments) != held)
+    return IssueChangeRead(changed=(read.title, read.body, read.comments, read.notes) != held)
 
 
 @router.get("/runs/{run_id}/issue", response_model=ApprovedIssue)
 def get_run_issue(run_id: int, session: SessionDep, github: GitHubDep):
-    """The Issue text as it is now, which Retrying or Accepting the Run would approve. It asks
+    """The Task's text as it is now, which Retrying or Accepting the Run would approve. It asks
     nothing of the Workflow file: both carry on with the Run's own copy.
     """
     run = _get_run(session, run_id)
-    if run.issue_number is None:
-        raise RuleViolation("run_without_issue", "A Local Task's Run has no Issue text to approve.")
     task = get_task(session, run.task_id)
     if task.issue_number != run.issue_number:
         raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
-    repo, number = require_repo(get_project(session, task.project_id)), run.issue_number
-    session.commit()  # no transaction stays open while GitHub is read
-    return ApprovedIssue.from_read(approval.read_issue(github, repo, number))
+    return ApprovedIssue.from_read(task_text.read(session, github, task))

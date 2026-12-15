@@ -145,12 +145,12 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
   );
 }
 
-/** The text of the Issue as the Run will be given it, which is what Dispatching approves. */
+/** The text of the Task as the Run will be given it, which is what Dispatching approves. */
 export function ApprovedText({ approved }: { approved: ApprovedIssue | null }) {
   if (!approved) {
     return (
       <p className="muted">
-        A Local Task: the Steps are given its title and body as they are.
+        This Workflow can't be Dispatched on this Task, so there is no text to approve.
       </p>
     );
   }
@@ -158,9 +158,10 @@ export function ApprovedText({ approved }: { approved: ApprovedIssue | null }) {
     <section aria-label="Text you approve" className="run-stack">
       <h3 className="run-heading">Text you approve</h3>
       <p className="muted">
-        This is text from the Issue, which anyone may have written. Dispatching
-        approves it exactly as it is here. If the Issue changes first, nothing
-        starts.
+        This is the Task's text, including its Notes and any Issue Comments,
+        which anyone or any Agent may have written. Dispatching approves it
+        exactly as it is here. If it changes first, nothing starts, and Notes
+        added later are not in the Run.
       </p>
       <pre className="run-plain" aria-label="Title">
         {approved.title}
@@ -168,6 +169,14 @@ export function ApprovedText({ approved }: { approved: ApprovedIssue | null }) {
       <pre className="run-plain" aria-label="Body">
         {approved.body || "(no body)"}
       </pre>
+      {approved.notes?.map((note, index) => (
+        <figure key={`note-${index}`} className="run-comment" aria-label="Note">
+          <figcaption>
+            Note by {note.author === "agent" ? "an Agent" : "you"}
+          </figcaption>
+          <pre className="run-plain">{note.text}</pre>
+        </figure>
+      ))}
       {approved.comments?.map((comment, index) => (
         <figure key={index} className="run-comment" aria-label="Comment">
           <figcaption>{comment.author ?? "unknown author"}</figcaption>

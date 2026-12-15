@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0056"]
+    assert _version(engine) == ["0057"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -755,6 +755,19 @@ def test_the_claims_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
 
     _migrate(engine, "0055", down=True)
     assert "taskclaim" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_run_task_text_migration_adds_and_drops_the_columns(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0056")
+    assert not {"task_body", "task_notes"} & set(_columns(engine, "run"))
+
+    _migrate(engine, "0057")
+    assert {"task_body", "task_notes"} <= set(_columns(engine, "run"))
+
+    _migrate(engine, "0056", down=True)
+    assert not {"task_body", "task_notes"} & set(_columns(engine, "run"))
     engine.dispose()
 
 

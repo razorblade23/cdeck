@@ -234,12 +234,15 @@ def test_an_unreadable_issue_is_unknown(
     assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": None}
 
 
-def test_a_local_task_has_no_issue_to_have_changed(
+def test_a_local_task_has_changed_when_its_text_or_notes_differ_from_the_runs_copy(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
-    _, _, run = at_a_gate(client, tmp_path, workflows)
+    _, task, run = at_a_gate(client, tmp_path, workflows)
+    assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": False}
 
-    assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": None}
+    client.post(f"/api/tasks/{task['id']}/notes", json={"text": "later"})
+
+    assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": True}
 
 
 def test_a_gate_step_with_its_own_definition_is_shown_and_answered_without_a_file_step(

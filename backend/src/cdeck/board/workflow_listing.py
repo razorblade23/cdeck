@@ -15,8 +15,8 @@ def unusable_reason(workflow: WorkflowFile, task: Task, project: Project) -> str
     if workflow.error is not None:
         return workflow.error
     reasons = []
-    if workflow.uses_issue and task.issue_number is None:
-        reasons.append("It uses the Issue, and this is a Local Task.")
+    if workflow.has_issue_step and task.issue_number is None:
+        reasons.append("It has an Issue step, which needs an Issue, and this is a Local Task.")
     if workflow.changes_files and not project.parallel_sessions:
         reasons.append("It has a step that changes files, and Parallel Sessions are off.")
     return " ".join(reasons) or None

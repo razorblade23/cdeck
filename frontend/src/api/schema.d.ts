@@ -1151,8 +1151,8 @@ export interface paths {
         };
         /**
          * Get Issue Change
-         * @description Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
-         *     or an Asking Run shows as a warning that does not block its Answer.
+         * @description Whether the Task's title, body, Notes or the Issue's Comments differ from the Run's copy,
+         *     which a Gate or an Asking Run shows as a warning that does not block its Answer.
          */
         get: operations["get_issue_change_api_runs__run_id__issue_change_get"];
         put?: never;
@@ -1172,7 +1172,7 @@ export interface paths {
         };
         /**
          * Get Run Issue
-         * @description The Issue text as it is now, which Retrying or Accepting the Run would approve. It asks
+         * @description The Task's text as it is now, which Retrying or Accepting the Run would approve. It asks
          *     nothing of the Workflow file: both carry on with the Run's own copy.
          */
         get: operations["get_run_issue_api_runs__run_id__issue_get"];
@@ -1697,7 +1697,8 @@ export interface components {
         };
         /**
          * ApprovedIssue
-         * @description The Issue as the user was shown it, which they approve by Dispatching.
+         * @description The Task's text as the user was shown it, which they approve by Dispatching: the Issue's
+         *     title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes.
          */
         ApprovedIssue: {
             /** Title */
@@ -1709,6 +1710,18 @@ export interface components {
              * @default []
              */
             comments: components["schemas"]["ApprovedComment"][];
+            /**
+             * Notes
+             * @default []
+             */
+            notes: components["schemas"]["ApprovedNote"][];
+        };
+        /** ApprovedNote */
+        ApprovedNote: {
+            /** Author */
+            author: string;
+            /** Text */
+            text: string;
         };
         /**
          * AskingRead
@@ -2209,7 +2222,7 @@ export interface components {
         /**
          * IssueChangeRead
          * @description Whether the Issue now differs from the copy the Run holds; None where that can't be said,
-         *     for a Local Task or an Issue that can't be read now.
+         *     for an Issue that can't be read now.
          */
         IssueChangeRead: {
             /** Changed */

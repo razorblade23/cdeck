@@ -33,6 +33,8 @@ REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 # The references that stand for local context cdeck fills in (workflows/context.py), not for a
 # Step's field. They have no dot, so none can be a `<step>.<field>`.
 CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary")
+# `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
+TASK_REFERENCES = ("task", "issue")
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
 # What a Join step's `outcome` is: every Child Run Completed, or any of them Cancelled.
 JOIN_OUTCOMES = ("completed", "some_cancelled")
@@ -88,7 +90,7 @@ class WorkflowFile:
     projects: tuple[str, ...] | None
     error: str | None
     # What the Workflow needs of the Task it runs on, which only a valid file can say.
-    uses_issue: bool = False
+    has_issue_step: bool = False
     changes_files: bool = False
     # The Backends its Model steps name, in order of first use; none where all run on Claude.
     backends: tuple[str, ...] = ()
@@ -181,7 +183,7 @@ def check(file_id: str, text: str, context: ValidationContext) -> WorkflowFile:
         description=document.get("description"),
         projects=tuple(document["projects"]),
         error=None,
-        uses_issue=_uses_issue(document["steps"]),
+        has_issue_step=_has_issue_step(document["steps"]),
         changes_files=_changes_files(document["steps"]),
         backends=_backends(document["steps"]),
         trigger_label=document.get("trigger", {}).get("label"),
@@ -872,15 +874,15 @@ def _texts(step: dict) -> Iterator[tuple[str, str]]:
 
 
 def _check_reference(reference: str, step_id: str, known: dict[str, dict[str, Any]]) -> str | None:
-    if reference in ("issue", "task.title", *CONTEXT_REFERENCES):
+    if reference in (*TASK_REFERENCES, "task.title", *CONTEXT_REFERENCES):
         return None
     parts = _STEP_REFERENCE.match(reference)
     if parts and parts.group(1) in known and parts.group(2) in known[parts.group(1)]:
         return None
     return (
-        f"Step {step_id!r} names {{{{ {reference} }}}}, which is not `issue`, `task.title`, "
-        f"{', '.join(f'`{name}`' for name in CONTEXT_REFERENCES)} or a field of a Step certain to "
-        "have run before it."
+        f"Step {step_id!r} names {{{{ {reference} }}}}, which is not `task`, `issue`, "
+        f"`task.title`, {', '.join(f'`{name}`' for name in CONTEXT_REFERENCES)} or a field of a "
+        "Step certain to have run before it."
     )
 
 
@@ -918,14 +920,8 @@ def _enum_text(value: Any) -> str:
     return ("true" if value else "false") if isinstance(value, bool) else str(value)
 
 
-def _uses_issue(steps: list[dict]) -> bool:
-    for step in walk(steps):
-        if step["type"] == "issue":
-            return True
-        texts = (text for _, text in _texts(step))
-        if any(m.group(1).strip() == "issue" for t in texts for m in REFERENCE.finditer(t)):
-            return True
-    return False
+def _has_issue_step(steps: list[dict]) -> bool:
+    return any(step["type"] == "issue" for step in walk(steps))
 
 
 def _backends(steps: list[dict]) -> tuple[str, ...]:
