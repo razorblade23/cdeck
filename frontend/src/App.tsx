@@ -25,10 +25,11 @@ import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
+import { useTouchInput } from './touch'
 import { usePanes, useNarrowScreen } from './layout'
 import { BottomTabs } from './BottomTabs'
 import { HeaderMenu } from './HeaderMenu'
-import { headerControls, type HeaderControl } from './headerControls'
+import { hasCaptureButton, headerControls, type HeaderControl } from './headerControls'
 import { Settings } from './settings/Settings'
 import { Page, PageHead } from './page'
 import { closeProjectTrackPicks, useProjectTrackPicksTarget } from './workflows/overlays'
@@ -49,6 +50,7 @@ export default function App() {
   useEffect(closeProjectTrackPicks, [])
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
   const narrow = useNarrowScreen()
+  const touch = useTouchInput()
   const panes = usePanes()
   const deskCount = deskNavCount(useDesk().data?.needs_you)
   const boardPage = useIsBoardPage()
@@ -154,6 +156,11 @@ export default function App() {
     archivedProjects: <button onClick={() => setMode('archived')}>Archived projects</button>,
     settings: <button onClick={() => setMode('settings')}>Settings</button>,
   }
+  const captureButton = (
+    <button onClick={() => setCapturing(true)} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+      Capture idea
+    </button>
+  )
   const render = (controls: HeaderControl[]) =>
     controls.map((control) => <Fragment key={control}>{controlElements[control]}</Fragment>)
   const { direct, rare } = headerControls(!firstRun, narrow)
@@ -173,12 +180,7 @@ export default function App() {
         {narrow ? (
           <>
             {projectSwitcher || <strong style={{ marginRight: 'auto' }}>cdeck</strong>}
-            <button
-              onClick={() => setCapturing(true)}
-              style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-            >
-              Capture idea
-            </button>
+            {captureButton}
             <SessionsMenu />
             <HeaderMenu key="menu" label="Menu">{render([...direct, ...rare])}</HeaderMenu>
           </>
@@ -186,6 +188,7 @@ export default function App() {
           <>
             <strong className="brand">cdeck</strong>
             {projectSwitcher}
+            {hasCaptureButton(narrow, touch) && captureButton}
             {render(direct)}
             <HeaderMenu key="more" label="More">{render(rare)}</HeaderMenu>
             <SessionsMenu />

@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNarrowScreen } from '../layout'
+import { hasCaptureButton } from '../headerControls'
+import { useTouchInput } from '../touch'
 import type { Project } from '../projects/api'
 import { PromoteDialog } from './PromoteDialog'
 import { useDropIdea, useInbox, useUpdateIdea, type Idea, type InboxFilter } from './api'
@@ -11,6 +13,7 @@ export function Inbox({ projects }: Props) {
   const [filter, setFilter] = useState<InboxFilter>('all')
   const inbox = useInbox(filter)
   const narrow = useNarrowScreen()
+  const captureButton = hasCaptureButton(narrow, useTouchInput())
 
   return (
     <>
@@ -39,7 +42,7 @@ export function Inbox({ projects }: Props) {
       {inbox.isError && <p role="alert">Could not load the Inbox.</p>}
       {inbox.data && inbox.data.length === 0 && (
         // The phone layout's header has a button for it, and a phone has no key to press.
-        <p>Nothing to triage. {narrow ? 'Tap Capture idea' : 'Press i'} to capture an Idea.</p>
+        <p>Nothing to triage. {captureButton ? 'Tap Capture idea' : 'Press i'} to capture an Idea.</p>
       )}
       <ul
         style={{

@@ -28,3 +28,12 @@ export function headerControls(hasProjects: boolean, phone = false): {
     rare: [...(phone ? [] : (['workflows'] as const)), ...projectControls, 'archivedProjects', 'settings'],
   }
 }
+
+/**
+ * Whether the header has the **Capture idea** button: in the phone layout (`narrow`), and with
+ * touch input at any width, where there may be no keyboard for the `i` key. The Inbox's empty
+ * text asks the same.
+ */
+export function hasCaptureButton(narrow: boolean, touch: boolean): boolean {
+  return narrow || touch
+}
