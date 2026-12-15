@@ -1,6 +1,13 @@
 import { mediaQuery } from './media'
 import { useSyncExternalStore } from 'react'
-import { ONE_PANE_MAX_WIDTH, panesForWidth, type Panes } from './panes'
+import {
+  ONE_PANE_MAX_WIDTH,
+  PANEL_OVER_BOARD_MAX_WIDTH,
+  panelPlacementForWidth,
+  panesForWidth,
+  type PanelPlacement,
+  type Panes,
+} from './panes'
 
 /** The widest window, in px, that gets the phone layout: above any phone held upright. */
 const NARROW_MAX_WIDTH = ONE_PANE_MAX_WIDTH
@@ -31,3 +38,15 @@ const resizes = {
  */
 export const usePanes = (): Panes =>
   useSyncExternalStore(resizes.subscribe, () => panesForWidth(window.innerWidth))
+
+const overBoardScreen = mediaQuery(`(max-width: ${PANEL_OVER_BOARD_MAX_WIDTH}px)`)
+
+/**
+ * Where the Task panel opens at this width: see `panelPlacementForWidth`. It reads the same media
+ * queries as `useNarrowScreen`, so the two agree.
+ */
+export function usePanelPlacement(): PanelPlacement {
+  const narrow = useNarrowScreen()
+  const over = overBoardScreen.useMatches()
+  return narrow ? 'full' : over ? 'over' : 'beside'
+}

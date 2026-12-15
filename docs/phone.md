@@ -63,7 +63,12 @@ In the [phone layout](#phone-layout), tapping a Card opens its Task panel full s
 
 The dialogs, which ask for a [Starter skill](sessions.md#starter-skills-at-start), for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
 
-A wider window shows the panel beside the board, as before. The Card of the Task it shows has a violet border.
+A wider window shows the panel by its width:
+
+- **601 to 900 px:** the panel lies over the board, fixed to the window's right edge at its usual width (22rem), as tall as the window, and scrolls by itself. The Columns keep the widths they have with the panel closed, and there is no backdrop: what the panel leaves uncovered still works, including opening another Card's panel. What it covers, part of the header included, is reached by closing the panel. A Card released over the panel stays where it was. Why a move or a Start was refused, and that Sessions are unavailable, show inside the panel, as in the phone layout. Dialogs, header menus, the Sessions list, quick capture and tooltips show above it.
+- **901 px and wider:** the panel sits beside the board's Columns.
+
+Resizing across 600 or 900 px keeps the panel open with its unsaved drafts. The Card of the Task it shows has a violet border.
 
 ## Back button
 

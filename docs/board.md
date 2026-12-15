@@ -12,7 +12,7 @@ Each Project has a colour. It is assigned automatically, one of six by the order
 
 ## Board layout
 
-A wider window shows **Now** across the top and **Next**, **Later** and **Done** side by side below it. **Now**'s Tasks sit side by side too, the top one on the left, in columns of equal width, and a single Task takes the full width. Where the window has no room for them side by side, they wrap onto further rows. In the phone layout they stay stacked.
+A wider window shows **Now** across the top and **Next**, **Later** and **Done** side by side below it. **Now**'s Tasks sit side by side too, the top one on the left, in columns of equal width, and a single Task takes the full width. Where the window has no room for them side by side, they wrap onto further rows. In the phone layout they stay stacked. The Task panel opens beside the Columns above 900 px, over the board from 601 to 900 px and full screen below that: see [Task panel and dialogs](phone.md#task-panel-and-dialogs).
 
 Each Column's heading carries the number of its Tasks, none at zero; **Now**'s carries its WIP status instead, in amber when over the target. In the phone layout the tabs carry the counts. An empty Column shows a dashed outline where a Card can be dropped.
 
