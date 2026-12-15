@@ -407,6 +407,15 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     For deletions the user didn't ask for. The caller owns the transaction.
     """
     others = [t for t in _column_tasks(session, task.project_id, task.column) if t.id != task.id]
+    _delete_rows(session, task)
+    _renumber(session, others)
+
+
+def _delete_rows(session: Session, task: Task) -> None:
+    """Delete the Task and every row that belongs to it, the one place that knows them all, so
+    that a new table of a Task's own is cleaned up here and nowhere else. The foreign keys are
+    not enforced by the database. The caller owns the transaction.
+    """
     now_holds.note_leaving(session, task.id)
     cancelling.delete_runs(session, task.id)
     labels.delete_for(session, task.id)
@@ -416,7 +425,6 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     blockers.delete_for(session, task.id)
     claims.delete_for(session, task.id)
     session.delete(task)
-    _renumber(session, others)
 
 
 def create_task(
@@ -701,15 +709,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     task_id = task.id
     if task.issue_number is not None:
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
-    now_holds.note_leaving(session, task.id)
-    cancelling.delete_runs(session, task_id)
-    labels.delete_for(session, task_id)
-    pending_links.delete_for(session, task_id)
-    notes.delete_notes_of(session, task_id)
-    _release_children(session, task)
-    blockers.delete_for(session, task_id)
-    claims.delete_for(session, task_id)
-    session.delete(task)
+    _delete_rows(session, task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped
         end_session(host, task_id)  # first: no Session may outlive its Task

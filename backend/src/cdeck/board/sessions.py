@@ -62,6 +62,7 @@ from cdeck.session_host import (
     SessionHostError,
     SessionState,
     Usage,
+    keys_of,
 )
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 from cdeck.workflows.occupancy import refuse_while_step_runs
@@ -120,7 +121,7 @@ def read_states(host: SessionHost) -> SessionStates:
         frozenset(s.task_id for s in live),
         reported=reported,
         shared=frozenset(s.task_id for s in live if s.shared),
-        keys={s.task_id: s.key for s in live if s.key is not None},
+        keys=keys_of(live),
     )
 
 

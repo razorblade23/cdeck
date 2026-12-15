@@ -267,6 +267,12 @@ def add_blocker(session: Session, task_id: int, blocker_id: int) -> None:
     task = check_blocker(session, task_id, blocker_id)
     task.blockers_touched = True
     session.add(task)
+    put_blocker(session, task_id, blocker_id)
+    session.commit()
+
+
+def put_blocker(session: Session, task_id: int, blocker_id: int) -> None:
+    """Make the Task wait on the other, unless it does, without checking or committing."""
     held = session.exec(
         select(TaskBlocker).where(
             col(TaskBlocker.task_id) == task_id, col(TaskBlocker.blocker_id) == blocker_id
@@ -274,7 +280,6 @@ def add_blocker(session: Session, task_id: int, blocker_id: int) -> None:
     ).first()
     if held is None:
         session.add(TaskBlocker(task_id=task_id, blocker_id=blocker_id))
-    session.commit()
 
 
 def remove_blocker(session: Session, task_id: int, blocker_id: int) -> None:

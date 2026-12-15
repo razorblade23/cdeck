@@ -112,11 +112,4 @@ def _copy_blocker(session: Session, task: Task, blocker: Task) -> None:
     except DomainError as refusal:
         logger.warning("Sync did not copy a blocker of T-%s: %s", task.id, refusal.message)
         return
-    held = session.exec(
-        select(blockers.TaskBlocker).where(
-            col(blockers.TaskBlocker.task_id) == task.id,
-            col(blockers.TaskBlocker.blocker_id) == blocker.id,
-        )
-    ).first()
-    if held is None:
-        session.add(blockers.TaskBlocker(task_id=task.id, blocker_id=blocker.id))
+    blockers.put_blocker(session, task.id, blocker.id)

@@ -25,7 +25,7 @@ import sys
 import tempfile
 import termios
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cached_property, partial
@@ -128,6 +128,11 @@ class LiveSession:
     # The key that tells this Session from a later one on the same Task (tmux `@cdeck_key`); None
     # for a Session launched by an earlier version of cdeck that has not been given one.
     key: str | None = None
+
+
+def keys_of(live: Iterable[LiveSession]) -> dict[int, str]:
+    """The key of each of these live Sessions, by Task id, leaving out those that have none."""
+    return {s.task_id: s.key for s in live if s.key is not None}
 
 
 class Attachment(Protocol):

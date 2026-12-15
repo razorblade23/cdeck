@@ -24,6 +24,7 @@ from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.session_host import SessionHost, SessionHostError
+from cdeck.session_host import keys_of as keys_of_sessions
 
 
 class TaskClaim(SQLModel, table=True):
@@ -53,7 +54,7 @@ def _counts(row: TaskClaim, keys: dict[int, str] | None) -> bool:
 def keys_of(host: SessionHost) -> dict[int, str] | None:
     """The key of each live Session, by Task; None if the host can't say."""
     try:
-        return {s.task_id: s.key for s in host.live_sessions() if s.key is not None}
+        return keys_of_sessions(host.live_sessions())
     except SessionHostError:
         return None
 
@@ -147,7 +148,7 @@ def claim_task(
             f"T-{task_id} has a Session of its own, which is live, so the Session on "
             f"T-{caller_session} cannot Claim it.",
         )
-    keys = {s.task_id: s.key for s in live.values() if s.key is not None}
+    keys = keys_of_sessions(live.values())
     _drop_lapsed(session, keys)
     held = session.exec(select(TaskClaim).where(col(TaskClaim.task_id) == task_id)).first()
     if held is not None:

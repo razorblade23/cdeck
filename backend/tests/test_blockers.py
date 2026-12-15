@@ -54,7 +54,13 @@ def test_a_blocker_blocks_until_it_is_in_done(client: TestClient, tmp_path: Path
     shown = read(client, task_id)
     assert shown["blocked"] is True
     assert shown["blocked_by"] == [
-        {"id": blocker_id, "title": "first", "column": "later", "wontfix": False}
+        {
+            "id": blocker_id,
+            "title": "first",
+            "column": "later",
+            "parent_id": None,
+            "wontfix": False,
+        }
     ]
     assert [b["id"] for b in read(client, blocker_id)["blocks"]] == [task_id]
 

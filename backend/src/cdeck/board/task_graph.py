@@ -16,7 +16,7 @@ from cdeck.board.models import Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.board.task_tree import TaskTree
-from cdeck.session_host import SessionHost, SessionHostError
+from cdeck.session_host import SessionHost, SessionHostError, keys_of
 from cdeck.workflows.runs import unfinished_task_ids
 
 
@@ -57,17 +57,16 @@ def list_tasks(
     if host is None:
         raise ValueError("What is ready depends on the Sessions, so it needs the host.")
     try:
-        live = {s.task_id: s.key for s in host.live_sessions()}
+        live = host.live_sessions()
     except SessionHostError as error:
         raise UpstreamFailure(
             "sessions_unreadable",
             f"Could not check for live Sessions, so what is ready is unknown: {error}",
         ) from error
-    keys = {task_id: key for task_id, key in live.items() if key is not None}
     taken = {
-        *live,
+        *(s.task_id for s in live),
         *unfinished_task_ids(session),
-        *claims.claimed_task_ids(session, keys),
+        *claims.claimed_task_ids(session, keys_of(live)),
     }
     tree = TaskTree.load(session, [project_id])
     waits = Blockers.load(session, [project_id], tree)
