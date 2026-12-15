@@ -8,7 +8,7 @@ it moved to Done is removed too, if it can be (see `remove_done_worktree`).
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache, partial
@@ -19,6 +19,7 @@ from sqlmodel import Session
 
 from cdeck.board.errors import DomainError
 from cdeck.board.label_copy import copy_issue_labels
+from cdeck.board.link_copy import copy_links, wanted_numbers
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import (
     ensure_not_archived,
@@ -43,7 +44,7 @@ from cdeck.board.workflow_listing import validation_context
 from cdeck.board.worktrees import remove_done_worktree, remove_worktree_in_turn
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
-from cdeck.github import ClosedIssue, GitHub, GitHubError, Snapshot
+from cdeck.github import ClosedIssue, GitHub, GitHubError, IssueLinks, Snapshot
 from cdeck.session_host import SessionHost
 from cdeck.workflows import triggers
 from cdeck.workflows.read_paths import ReadPathPolicy
@@ -163,7 +164,32 @@ def _read_and_apply(
         snapshot = github.snapshot(repo, tracked.keys())
     except GitHubError as error:
         return _record_failure(session, project_id, repo, str(error)), [], []
-    return _apply(session, host, read_paths, project_id, repo, snapshot, tracked, read_at)
+    links = _read_links(session, github, project_id, repo, snapshot)
+    return _apply(session, host, read_paths, project_id, repo, snapshot, tracked, read_at, links)
+
+
+def _read_links(
+    session: Session, github: GitHub, project_id: int, repo: str, snapshot: Snapshot
+) -> dict[int, IssueLinks]:
+    """Read the parent and blockers of the Issues whose links were not read yet, which are the
+    Issues of Linked Tasks that never had them read and those about to come onto the board: none
+    once every Task has been read. Failing to read them is no failure of the Sync: those Issues
+    are asked again by the next one.
+    """
+    present = {issue.number for issue in (*snapshot.open_issues, *snapshot.closed)}
+    skip = linked_issue_numbers(session, project_id) | dismissed_issue_numbers(session, project_id)
+    coming = {issue.number for issue in snapshot.open_issues if issue.number not in skip}
+    numbers = wanted_numbers(session, project_id, coming) & present
+    session.commit()  # no transaction stays open while GitHub is read
+    if not numbers:
+        return {}
+    try:
+        return github.issue_links(repo, numbers)
+    except GitHubError as error:
+        logger.warning(
+            "Sync of Project %s could not read the links of its Issues: %s", project_id, error
+        )
+        return {}
 
 
 @dataclass(frozen=True)
@@ -276,6 +302,7 @@ def _apply(
     snapshot: Snapshot,
     tracked: dict[int, int],
     read_at: datetime,
+    links: Mapping[int, IssueLinks],
 ) -> tuple[SyncStatus, list[int], list[tuple[int, int]]]:
     """Apply a snapshot of `repo` in one transaction: all of it or nothing.
 
@@ -286,7 +313,8 @@ def _apply(
 
     An outdated snapshot is discarded. The board is read afresh here, so changes made while the
     snapshot was fetched are respected. `tracked` maps each Issue number asked about to the id
-    of the Task that held it then, and `read_at` is when that fetch began.
+    of the Task that held it then, and `read_at` is when that fetch began. `links` are the parent
+    and blockers read of some of its Issues, to be copied (see `copy_links`).
     """
     project, outdated = _lock_to_save(session, project_id, repo)
     if outdated:
@@ -355,6 +383,7 @@ def _apply(
             detector.see(
                 added[issue.number], issue.number, issue.title, issue.body or "", issue.labels, []
             )
+        copy_links(session, project_id, links)
         project.last_synced_at = utcnow()
         project.last_sync_error = None
         session.add(project)

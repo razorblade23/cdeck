@@ -70,10 +70,10 @@ def unlabel(github: FakeGitHub, number: int, name: str) -> None:
 
 
 def runs_of(client: TestClient, project: dict) -> list[dict]:
-    """Every Run on the Project's Tasks, oldest first."""
-    state = board(client, project["id"])
-    tasks = [t for column in ("now", "next", "later", "done") for t in state[column]]
-    runs = [r for t in tasks for r in client.get(f"/api/tasks/{t['id']}/runs").json()]
+    """Every Run on the Project's Tasks, Child Tasks too, oldest first."""
+    with Session(client.app.state.engine) as session:
+        ids = session.exec(select(Task.id).where(Task.project_id == project["id"])).all()
+    runs = [r for task_id in ids for r in client.get(f"/api/tasks/{task_id}/runs").json()]
     return sorted(runs, key=lambda r: r["id"])
 
 
