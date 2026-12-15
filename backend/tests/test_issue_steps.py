@@ -6,8 +6,9 @@ from pathlib import Path
 import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from helpers import open_and_sync
+from helpers import link, open_and_sync
 from run_helpers import GOOD_OUTPUT, approved_text, dispatch, dispatched, finished
+from task_ids import forget_the_task_sequence
 from test_projects import make_project
 from test_sync import REPO, make_synced_project, sync
 from test_tasks import board, make_task
@@ -100,13 +101,14 @@ def test_repeating_the_step_in_the_run_writes_no_second_comment_and_no_second_la
 def test_a_run_reusing_the_id_of_a_deleted_one_posts_its_own_comment(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
-    project, _, run = issue_run(client, github, tmp_path, workflows)
+    project, task, run = issue_run(client, github, tmp_path, workflows)
     finished(client, run["id"])
-    # Sync removes the Task of an Issue closed as not planned, and its Runs with it.
-    github.close_issue(REPO, 1, reason="not_planned")
-    sync(client, project["id"])
-    github.reopen_issue(REPO, 1)
-    [task] = _sync_one(client, project)
+    # Deleting the Task removes its Runs with it. Linking a new Task to the Issue takes it back.
+    assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+    forget_the_task_sequence(client)
+    local = make_task(client, project["id"], "issue 1")
+    assert link(client, local["id"], 1).status_code == 200
+    task = client.get(f"/api/tasks/{local['id']}").json()
     comments = [{"author": c.author, "text": c.body} for c in github.comments(REPO, 1).visible]
     again = dispatched(client, task["id"], "ask", approved_text("issue 1", comments=comments))
     assert again["id"] == run["id"]

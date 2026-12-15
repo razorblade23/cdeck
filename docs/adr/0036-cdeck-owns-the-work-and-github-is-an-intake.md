@@ -1,6 +1,6 @@
 # cdeck owns the work, and GitHub is an intake
 
-Status: accepted, built for slices 1 to 3. Slices 4 to 6 are not built: Done on merge and Publish as Issue, Workflows and Triggers on every Task, and Run children. Until slice 4, an Issue closed as not planned still removes its Task, as `docs/worktrees.md` says, instead of moving it to Done with `wontfix`. Amends ADR-0003, ADR-0010, ADR-0013, ADR-0018, ADR-0020, ADR-0023 and ADR-0026.
+Status: accepted, built for slices 1 to 3. An Issue closed as not planned already moves its Task to Done with `wontfix`. The rest of slices 4 to 6 is not built: Done on merge and Publish as Issue, Workflows and Triggers on every Task, and Run children. Amends ADR-0003, ADR-0010, ADR-0013, ADR-0018, ADR-0020, ADR-0023 and ADR-0026.
 
 cdeck was a view on top of GitHub Issues, so a Task was only as capable as its Issue: a Local Task had no labels, no thread and no Workflow that read it, and an Agent preparing work had to write to GitHub. Now every Task carries its own Labels, Notes, Child Tasks, blockers and Claim in cdeck, and Agents reach them through a `cdeck task` command. Issues still arrive by Sync as before.
 

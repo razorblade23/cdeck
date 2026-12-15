@@ -79,7 +79,7 @@ Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the A
 - It keeps its place under the limit of its own kind, the [Agent step limit or Read-only step limit, and the ceiling](../setup.md#workflows), in its Task's Project.
 - A new Run on the Task, by Dispatch, Retry or Trigger, is Queued even if the limit has room, and starts by itself.
 - If the Task is in Done, its Worktree is removed once the step has stopped, on the terms of [removal on Done](../worktrees.md#removal-on-done).
-- A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the limit until it stops. One with a Worktree can't be until the step has stopped, and a Sync that would remove it leaves it for a later Sync.
+- A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the limit until it stops. One with a Worktree can't be until the step has stopped.
 - The Project can't be archived or have its working directory changed.
 
 The cancelled Run's Card and page show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.

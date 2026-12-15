@@ -35,17 +35,14 @@ def synced(client: TestClient, project: dict) -> dict:
 
 
 def came_back(client: TestClient, github: FakeGitHub, project: dict) -> bool:
-    """Whether the Task of Issue 7 comes back when the Issue is closed and opened again: only a
-    Dismissal keeps an Issue that Sync removed from doing so. Its Worktree must have no
-    unfinished work, or Sync keeps the Task.
+    """Whether Issue 7 has a Task after a Sync: it does unless the Task was deleted by a
+    Dismissal, which keeps Sync from bringing the Issue back.
     """
-    github.close_issue(REPO, 7, "not_planned")
     sync(client, project["id"])
     state = board(client, project["id"])
-    assert state["now"] == state["next"] == state["later"] == state["done"] == []
-    github.reopen_issue(REPO, 7)
-    sync(client, project["id"])
-    return numbers(board(client, project["id"])["later"]) == [7]
+    return 7 in numbers(
+        [t for column in state.values() if isinstance(column, list) for t in column]
+    )
 
 
 def test_deleting_a_task_removes_its_worktree_and_keeps_its_branch(

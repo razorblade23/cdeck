@@ -86,7 +86,9 @@ Finishing a Parent Task that has open Child Tasks, at any level, asks whether to
 
 Deleting a Parent Task, or Dismissing a Linked one, asks what becomes of its Child Tasks. **Keep** is the default: they pass to the deleted Task's own parent if it has one, and otherwise come onto the board as described above. **Delete them too** deletes every Task below it, at any level, Done ones included, and Dismisses the Issues of Linked ones. All of them are checked first. It is refused as a whole, naming which, with the reason `children_busy`, while any of them has a live Session, an unfinished Run or unfinished work in its Worktree, and then nothing is deleted. The Task itself is checked as when deleted alone.
 
-A Sync that closes the Issue of a Parent Task with open Child Tasks, whatever the reason, moves none of them to Done and removes none: the Task stays where it is, and its Card says its Issue is closed but Child Tasks are still open. You finish it yourself, as above. A Sync that closes the Issues of a Parent Task and of all the Child Tasks it has open, whatever their numbers and at any depth, moves them all to Done together.
+A Sync that closes the Issue of a Parent Task with open Child Tasks, whatever the reason, moves none of them to Done: the Task stays where it is, and its Card says its Issue is closed but Child Tasks are still open. You finish it yourself, as above. A Sync that closes the Issues of a Parent Task and of all the Child Tasks it has open, whatever their numbers and at any depth, moves them all to Done together.
+
+Sync never deletes a Task. An Issue closed as not planned or as a duplicate moves its Task to Done with the `wontfix` Label as cdeck's, keeping its Notes, Labels, blockers and Child Tasks, and a Task it blocked says that its blocker was dropped, not done. Reopening the Issue takes that `wontfix` off again (see [When Sync closes a Task](worktrees.md#when-sync-closes-a-task)). The other way round, a Linked Task you finished in cdeck while its Issue is open says so, on its Card and in its panel, with a link to the Issue: Sync writes nothing to GitHub.
 
 ## Publishing a Local Task as an Issue
 
