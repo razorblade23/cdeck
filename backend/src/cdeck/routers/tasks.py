@@ -425,6 +425,11 @@ def _read_task(task: Task, host: SessionHost) -> TaskRead:
     return read_tasks([task], sessions.read_states(host))[0]
 
 
+def read_task_by_id(session: Session, host: SessionHost, task_id: int) -> TaskRead:
+    """The Task as a response shows it, for a route that changed it and answers with it."""
+    return _read_task(tasks.get_task(session, task_id), host)
+
+
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
 def read_board(
     project_id: int,
