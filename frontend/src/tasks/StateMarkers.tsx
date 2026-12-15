@@ -1,6 +1,7 @@
 import { Icon } from '../icons'
 import type { Task } from './api'
 import { blockedLine } from './blockers'
+import { claimLine } from './claims'
 import { progressShare, progressText } from './childTasks'
 import { insideMarkers } from './parentCard'
 
@@ -16,15 +17,16 @@ export function BlockedMarker({ title }: { title?: string }) {
 
 /**
  * A Task's state as one wrapping row of markers, on its Card and at the top of its panel: that it
- * is Blocked (or was freed by a dropped blocker), how far its Child Tasks are, and what is going
+ * is Blocked (or was freed by a dropped blocker), that another Session has Claimed it, how far its Child Tasks are, and what is going
  * on anywhere below it. Each says what it means in its tooltip. Nothing, not even the row, for a
  * Task with none of these. The same in the phone layout.
  */
 export function StateMarkers({ task }: { task: Task }) {
   const blocked = blockedLine(task)
+  const claimed = claimLine(task)
   const progress = progressText(task)
   const inside = progress ? insideMarkers(task) : []
-  if (!blocked && !progress) return null
+  if (!blocked && !claimed && !progress) return null
   return (
     <div className="state-markers">
       {blocked && (
@@ -36,6 +38,12 @@ export function StateMarkers({ task }: { task: Task }) {
             Free: blocker dropped
           </span>
         )
+      )}
+      {claimed && (
+        <span className="state-marker" title={claimed}>
+          <Icon name="terminal" />
+          Claimed
+        </span>
       )}
       {progress && (
         <span className="state-marker state-progress" title={`${progress} Child Tasks are in Done`}>

@@ -523,6 +523,15 @@ export function useTaskWhen(taskId: number | null) {
   })
 }
 
+/** Release the Claim on a Task, as your own act: you may release any. */
+export function useReleaseClaim(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiDelete(`/tasks/${taskId}/claim`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
 /** Add and remove the blockers of a Task, as your own act. The server refuses a loop and the like. */
 export function useTaskBlockers(taskId: number) {
   const queryClient = useQueryClient()

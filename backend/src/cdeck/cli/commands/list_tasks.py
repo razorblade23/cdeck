@@ -23,8 +23,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--ready",
         action="store_true",
-        help="only what can be picked up: open, not Blocked, and not a Parent Task with open "
-        "Child Tasks",
+        help="only what can be picked up: open, not Blocked, not a Parent Task with open "
+        "Child Tasks, and not Claimed, with a live Session or with an unfinished Run",
     )
 
 

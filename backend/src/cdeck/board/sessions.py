@@ -88,6 +88,8 @@ class SessionStates:
     reported: Mapping[int, ReportedState] = field(default_factory=dict)
     # The Tasks whose Session shares its tmux session with another Task's Agent.
     shared: frozenset[int] = frozenset()
+    # The key of each live Session, by Task id; none for one that has not been given a key.
+    keys: Mapping[int, str] = field(default_factory=dict)
 
     def has_session(self, task_id: int) -> bool | None:
         """Whether the Task has a live Session; None if that could not be found out."""
@@ -118,6 +120,7 @@ def read_states(host: SessionHost) -> SessionStates:
         frozenset(s.task_id for s in live),
         reported=reported,
         shared=frozenset(s.task_id for s in live if s.shared),
+        keys={s.task_id: s.key for s in live if s.key is not None},
     )
 
 

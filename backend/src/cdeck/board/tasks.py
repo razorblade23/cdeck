@@ -7,6 +7,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import (
     blockers,
+    claims,
     labels,
     notes,
     now_holds,
@@ -404,6 +405,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     notes.delete_notes_of(session, task.id)
     _release_children(session, task)
     blockers.delete_for(session, task.id)
+    claims.delete_for(session, task.id)
     session.delete(task)
     _renumber(session, others)
 
@@ -697,6 +699,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     notes.delete_notes_of(session, task_id)
     _release_children(session, task)
     blockers.delete_for(session, task_id)
+    claims.delete_for(session, task_id)
     session.delete(task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped
@@ -832,6 +835,7 @@ def place_task(
     if column == "done" and source != "done":
         task.finished_at = finished_at or utcnow()
         cancelling.cancel_unfinished_runs(session, task.id, cancelling.TASK_DONE)
+        claims.end_for(session, [task.id])
     elif column != "done":
         task.finished_at = None
     task.column = column

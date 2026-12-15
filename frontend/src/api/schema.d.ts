@@ -175,7 +175,8 @@ export interface paths {
          * List Tasks
          * @description The Project's Tasks in the order they were made, Child Tasks included. `parent_id` keeps
          *     the direct Child Tasks of that Task. `ready` keeps those that can be picked up: not in Done,
-         *     not Blocked, and not a Parent Task with open Child Tasks.
+         *     not Blocked, not a Parent Task with open Child Tasks, and not Claimed, with a live Session
+         *     or with an unfinished Run.
          */
         get: operations["list_tasks_api_projects__project_id__tasks_get"];
         put?: never;
@@ -1327,6 +1328,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim Task
+         * @description Claim the Task for the Session the request comes from (`X-Cdeck-Session`). Refused from
+         *     outside a Session, or from one that is not live, and where another Session holds it.
+         */
+        post: operations["claim_task_api_tasks__task_id__claim_post"];
+        /**
+         * Release Claim
+         * @description Let go of the Claim. You may release any; an Agent only its own Session's.
+         */
+        delete: operations["release_claim_api_tasks__task_id__claim_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/labels": {
         parameters: {
             query?: never;
@@ -1887,6 +1913,16 @@ export interface components {
             /** Step Key */
             step_key: string | null;
         };
+        /**
+         * ClaimRead
+         * @description Whose Claim a Task is under: the Session on another (or its own) Task.
+         */
+        ClaimRead: {
+            /** Holder Task Id */
+            holder_task_id: number;
+            /** Holder Title */
+            holder_title: string | null;
+        };
         /** CommentRead */
         CommentRead: {
             /** Author */
@@ -2445,6 +2481,7 @@ export interface components {
              * @default []
              */
             freed_by_wontfix: number[];
+            claim?: components["schemas"]["ClaimRead"] | null;
             /**
              * Created At
              * Format: date-time
@@ -3135,6 +3172,7 @@ export interface components {
              * @default []
              */
             freed_by_wontfix: number[];
+            claim?: components["schemas"]["ClaimRead"] | null;
             /**
              * Created At
              * Format: date-time
@@ -6119,6 +6157,73 @@ export interface operations {
             path: {
                 task_id: number;
                 blocker_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_task_api_tasks__task_id__claim_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_claim_api_tasks__task_id__claim_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                task_id: number;
             };
             cookie?: never;
         };

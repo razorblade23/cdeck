@@ -12,6 +12,7 @@ import {
   type HoldingTask,
   type NowTask,
   type OpenSessionRequest,
+  type Task,
 } from './api'
 import { BlockedStartDialog } from './BlockedStartDialog'
 import { FinishChildrenDialog } from './FinishChildrenDialog'
@@ -46,6 +47,7 @@ type PendingStop = { holdingTasks: HoldingTask[]; confirm: () => void }
 type PendingBlocked = {
   title: string
   blockers: { id: number; title: string }[]
+  claim: Task['claim']
   confirm: () => void
 }
 /**
@@ -191,11 +193,12 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       const request = sessionRequest(task, resume, model, agent)
       const blockers = openBlockers({ blocked_by: task.blocked_by ?? [] })
       if (resume) openSession(request)
-      else if (blockers.length > 0) {
+      else if (blockers.length > 0 || task.claim) {
         // A warning only: going on is the Start as it was asked for.
         setPendingBlocked({
           title: task.title ?? `T-${task.id}`,
           blockers,
+          claim: task.claim ?? null,
           confirm: () => void start(request),
         })
       } else void start(request)
@@ -248,6 +251,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
         <BlockedStartDialog
           title={pendingBlocked.title}
           blockers={pendingBlocked.blockers}
+          claim={pendingBlocked.claim}
           onCancel={() => setPendingBlocked(null)}
           onConfirm={() => {
             pendingBlocked.confirm()

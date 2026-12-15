@@ -95,6 +95,9 @@ def _graph_lines(task: dict[str, Any]) -> list[str]:
         lines += [f"  T-{b['id']}  {_blocker_state(b)}  {b['title']}" for b in task["blocks"]]
     else:
         lines.append("Blocks: none")
+    claim = task.get("claim")
+    if claim:
+        lines.append(f"Claimed by: the Session on T-{claim['holder_task_id']}")
     return lines
 
 

@@ -1,19 +1,23 @@
 """Tasks as a graph (ADR-0036): the blockers a new Task is made with, and what can be picked up.
 
-A Task is ready when it is open (not in Done), not Blocked, and not a Parent Task with Child Tasks
-still open, since its work is in those. That is worked out here, in one place, on every read.
+A Task is ready when it is open (not in Done), not Blocked, not a Parent Task with Child Tasks
+still open, since its work is in those, and not taken: Claimed, with a live Session or with an
+Unfinished Run. That is worked out here, in one place, on every read.
 """
 
 from collections.abc import Iterable
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import claims
 from cdeck.board.blockers import Blockers, TaskBlocker
-from cdeck.board.errors import InvalidInput, NotFound
+from cdeck.board.errors import InvalidInput, NotFound, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.board.task_tree import TaskTree
+from cdeck.session_host import SessionHost, SessionHostError
+from cdeck.workflows.runs import unfinished_task_ids
 
 
 def check_new_blockers(
@@ -58,10 +62,11 @@ def list_tasks(
     parent_id: int | None = None,
     ready: bool = False,
     columns: Iterable[str] | None = None,
+    host: SessionHost | None = None,
 ) -> list[Task]:
     """The Tasks of a Project in the order they were made: only the direct Child Tasks of
     `parent_id` if one is given, only those in these Columns if given (`ready` leaves out Done in
-    any case), only those that are ready if asked.
+    any case), only those that are ready if asked, which needs the Session `host`.
     """
     ensure_not_archived(get_project(session, project_id))
     if parent_id is not None:
@@ -78,9 +83,24 @@ def list_tasks(
     found = list(session.exec(query.order_by(col(Task.id))))
     if not ready:
         return found
+    if host is None:
+        raise ValueError("What is ready depends on the Sessions, so it needs the host.")
+    try:
+        live = {s.task_id: s.key for s in host.live_sessions()}
+    except SessionHostError as error:
+        raise UpstreamFailure(
+            "sessions_unreadable",
+            f"Could not check for live Sessions, so what is ready is unknown: {error}",
+        ) from error
+    keys = {task_id: key for task_id, key in live.items() if key is not None}
+    taken = {
+        *live,
+        *unfinished_task_ids(session),
+        *claims.claimed_task_ids(session, keys),
+    }
     tree = TaskTree.load(session, [project_id])
     waits = Blockers.load(session, [project_id], tree)
-    return [t for t in found if _is_ready(tree, waits, t)]
+    return [t for t in found if t.id not in taken and _is_ready(tree, waits, t)]
 
 
 def _is_ready(tree: TaskTree, waits: Blockers, task: Task) -> bool:
