@@ -6,7 +6,7 @@ Every Task shows a **timeline** below its body, in the Task panel and under **Sh
 
 A **Note** is a message on a Task, by you or an Agent, kept in cdeck and never sent to GitHub. A Task may have many. **Add a note** writes one; **Edit** and **Delete** on a Note you can see change or remove it, in both the desktop and the phone layout. Editing keeps the Note's author and its place in the timeline, and shows **edited** beside its time. A Note belongs to its Task: it survives an Unlink, and goes when the Task is deleted.
 
-An Agent, through `X-Cdeck-Author: agent` as `cdeck task` sends, may add Notes. The API refuses it editing or deleting one, with the message that it may add Notes but not edit or delete them. This is a record and no security boundary. The API is `GET` and `POST /api/tasks/{id}/notes`, and `PATCH` and `DELETE /api/notes/{id}`.
+An Agent, through `X-Cdeck-Author: agent` as `cdeck task` sends, may add Notes. The API refuses it editing or deleting one, with status 403, the reason `agent_forbidden` and a message that it may not edit or delete a Note. This is a record and no security boundary. The API is `GET` and `POST /api/tasks/{id}/notes`, and `PATCH` and `DELETE /api/notes/{id}`.
 
 ## Comments
 

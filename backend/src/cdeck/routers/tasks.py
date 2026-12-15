@@ -544,17 +544,15 @@ def add_note(task_id: int, body: NoteWrite, session: SessionDep, author: Request
 @router.patch(
     "/notes/{note_id}",
     response_model=NoteRead,
-    dependencies=[agent_may("the rule for Notes refuses it")],
+    dependencies=[user_only("edit a Note")],
 )
-def edit_note(note_id: int, body: NoteWrite, session: SessionDep, author: RequestAuthor):
-    return notes.edit_note(session, note_id, body.text, author)
+def edit_note(note_id: int, body: NoteWrite, session: SessionDep):
+    return notes.edit_note(session, note_id, body.text)
 
 
-@router.delete(
-    "/notes/{note_id}", status_code=204, dependencies=[agent_may("the rule for Notes refuses it")]
-)
-def delete_note(note_id: int, session: SessionDep, author: RequestAuthor):
-    notes.delete_note(session, note_id, author)
+@router.delete("/notes/{note_id}", status_code=204, dependencies=[user_only("delete a Note")])
+def delete_note(note_id: int, session: SessionDep):
+    notes.delete_note(session, note_id)
     return Response(status_code=204)
 
 
