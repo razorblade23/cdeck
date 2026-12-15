@@ -6,7 +6,7 @@ import pytest
 import stand_in_claude
 from fake_git import FakeGit
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run
+from run_helpers import approved_text, dispatched, finished, get_run
 from sqlmodel import Session, select
 from test_creating_issue_validation import CREATE, GATE, HEAD, PLAN
 from test_gate_steps import answer
@@ -245,7 +245,9 @@ def test_a_failure_part_way_leaves_nothing_and_a_retry_creates_each_item_once(
         assert db.exec(select(CreatedTask)).all() == []
 
     monkeypatch.setattr(board_tasks, "add_task", real)
-    retried = client.post(f"/api/runs/{run['id']}/retry", json={})
+    retried = client.post(
+        f"/api/runs/{run['id']}/retry", json={"approved": approved_text("the big one")}
+    )
     assert retried.status_code == 200, retried.text
     done = finished(client, run["id"])
 
