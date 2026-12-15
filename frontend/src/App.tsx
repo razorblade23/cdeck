@@ -37,6 +37,7 @@ import { Desk } from './desk/Desk'
 import { EvidencePane, RunPane } from './workflows/RunPage'
 import { useDesk } from './desk/api'
 import { deskNavCount } from './desk/deskView'
+import { BackupBanner } from './backups/BackupBanner'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
@@ -207,6 +208,7 @@ export default function App() {
         style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
         className={narrow ? 'has-bottom-tabs' : undefined}
       >
+        <BackupBanner />
         {mode === 'inbox' ? (
           // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
           <Inbox projects={list} />
