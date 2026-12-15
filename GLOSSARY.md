@@ -11,11 +11,39 @@ A repo you work on, tied to a local working directory and optionally to a GitHub
 _Avoid_: Repo, workspace
 
 **Task**:
-One unit of work within a Project. A Task belongs to the same Project for its whole life.
+One unit of work within a Project. A Task belongs to the same Project for its whole life. It is written `T-42`, by a number no other Task in any Project has; `#42` always means an Issue.
 _Avoid_: Ticket, item, issue
 
 **Card**:
 How a Task appears on the board. "Moving a card" means moving its Task.
+
+**Label**:
+A short name cdeck keeps on a Task, with who set it: you or an Agent. The labels of an Issue are copied onto its Task once, when the Issue first comes onto the board, and the two sets are separate from then on.
+_Avoid_: Tag, status
+
+**Triage label**:
+One of five Labels saying how far a Task is specified: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human` or `wontfix`. A Task has at most one. It says neither how much process the Task gets, which is its Track, nor when you will do it, which is its Column.
+_Avoid_: Triage state, status
+
+**Note**:
+A message on a Task, kept in cdeck, by you or an Agent. It never goes to GitHub, and a Task may have many.
+_Avoid_: Comment (which is on an Issue), Handoff note (a Task has only one)
+
+**Parent Task**:
+A Task that holds Child Tasks and shows how many of them are in Done. It may itself be a Child Task.
+_Avoid_: Epic, group
+
+**Child Task**:
+A Task held by one Parent Task of the same Project, whoever put it there: you, an Agent or a Run. On the board it is found inside its Parent Task.
+_Avoid_: Sub-issue, subtask, child issue
+
+**Blocked**:
+Said of a Task with at least one blocker, another Task of its Project, that is not yet in Done. A Task may have several. Starting a Session on it only warns you; a Run does not begin on it, except a Child Run, which waits in the Queue until the Child Runs of its blockers are Completed.
+_Avoid_: Waiting, stuck
+
+**Claim**:
+A Session's hold on a Task, so that no other Session takes it up. It lapses when that Session ends.
+_Avoid_: Assign, lock
 
 ### GitHub
 
@@ -28,10 +56,10 @@ _Avoid_: PR (in prose about the model), merge request
 
 **Comment**:
 A message on an Issue, which its Linked Task shows read-only, apart from its body.
-_Avoid_: Reply, note
+_Avoid_: Reply, Note (which is cdeck's own)
 
 **Sync**:
-Bringing the board up to date with a Project's Issues. It only reads from GitHub, and acts on a Task's Column only when its Issue closes or reopens.
+Bringing the board up to date with a Project's Issues. It only reads from GitHub, and acts on a Task's Column only when its Issue closes or reopens or the Pull request of its branch is merged.
 _Avoid_: Import, pull, refresh
 
 **Sync status**:
@@ -46,6 +74,10 @@ A Task with no Issue.
 
 **Link**:
 To tie a Local Task to an open Issue in its Project by hand.
+
+**Publish as Issue**:
+To create an Issue from a Local Task's title and body, by hand, and Link the Task to it. Its Labels, Notes and Child Tasks stay in cdeck.
+_Avoid_: Export, push, promote (which is about an Idea)
 
 **Unlink**:
 To turn a Linked Task back into a Local Task, keeping its text and Column. It happens when the Issue is gone or the Project's repo is changed or removed, never by hand.
@@ -188,11 +220,11 @@ To move a Task to another Track from inside a Run, which ends that Run. Moving u
 _Avoid_: Promote (which turns an Idea into Tasks), reroute
 
 **Breakdown**:
-The long path for an Issue too big for one step: questions that settle the design, a spec, a list of Sub-issues, and a Child Run on each.
+The long path for an Issue too big for one step: questions that settle the design, a spec, a list of Child Tasks, and a Child Run on each.
 _Avoid_: Pipeline, decomposition
 
 **Step**:
-One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, an Issue step labels or comments on the Task's Issue or creates Sub-issues of it, a Delegate step begins Child Runs, a Join step waits for them, a Combine step gathers their work onto its own Task's branch, a Notify step sends a Notification, and a Gate waits for you.
+One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, a Task step sets Labels, adds a Note or creates Child Tasks on the Run's own Task, an Issue step comments on its Issue, a Delegate step begins Child Runs, a Join step waits for them, a Combine step gathers their work onto its own Task's branch, a Notify step sends a Notification, and a Gate waits for you.
 _Avoid_: Block, node, action, merge step (merging is what happens to a Pull request)
 
 **Grant**:
@@ -212,7 +244,7 @@ Your reply to a Gate or to an Asking Run. At a Gate it is one of the choices its
 _Avoid_: Approval (which lets a Run begin), decision, response
 
 **Run**:
-One carrying out of a Workflow, about exactly one Task for its whole life. A Workflow that reads or writes an Issue can only have a Run on a Linked Task, and no Run begins on a Task in Done. "Workflow Run" only where "Run" alone is unclear.
+One carrying out of a Workflow, about exactly one Task for its whole life. A Workflow that comments on an Issue can only have a Run on a Linked Task, and no Run begins on a Task in Done. "Workflow Run" only where "Run" alone is unclear.
 _Avoid_: Execution, job
 
 **Dispatch**:
@@ -220,7 +252,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own act, such as adding the label yourself, or, for a Child Run, your Answer at the Gate where you saw the list it came from. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. What cdeck or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. What cdeck, an Agent or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
@@ -255,22 +287,19 @@ _Avoid_: Waiting on you (which is about a Session), paused
 Said of a Parent Run that has reached a Join step and awaits its Child Runs.
 _Avoid_: Waiting, blocked
 
-**Sub-issue**:
-An Issue that a Run created under its own Task's Issue, from a list you saw at a Gate. Like any Issue, it is backed onto the board as a Linked Task.
-_Avoid_: Child issue, subtask
-
 **Child Run**:
-A Run that another Run, its Parent Run, began on a Sub-issue's Task. It works from the text cdeck wrote, not from later edits, and may not begin Child Runs of its own.
+A Run that another Run, its Parent Run, began on a Child Task. It works from the text cdeck wrote, not from later edits, and may not begin Child Runs of its own.
 _Avoid_: Sub-run, nested run
+
+**Run children**:
+To begin, by hand, a Parent Run on a Parent Task that carries out its `ready-for-agent` Child Tasks in the order their blockers set, and combines their work onto the Parent Task's branch. Your confirmation is the Approval of exactly the children, text and blockers it showed.
+_Avoid_: Dispatch (which begins a Run of a Workflow on one Task), run all
 
 **Parent Run**:
 A Run that began Child Runs. It stays about its own Task, and waits for them only at a Join step.
 
-**Parent Task**:
-The Task a Parent Run is about. A Combine step gives it a branch that holds its Child Runs' work.
-
 **Follow-on Run**:
-The Run cdeck begins of the Workflow a Project picks for a Task's new Track, when a Run ends by setting or changing that Track. It holds the Issue text of the Run before it, and runs with the model chosen at Dispatch, carried over from the Run before it, if one was chosen.
+The Run cdeck begins of the Workflow a Project picks for a Task's new Track, when a Run ends by setting or changing that Track. It holds the Task's text as the Run before it did, and runs with the model chosen at Dispatch, carried over from the Run before it, if one was chosen.
 _Avoid_: Next Run, continuation
 
 **Completed**:
@@ -318,7 +347,7 @@ To let a Run carry on past an Agent step that failed only because branches or ta
 _Avoid_: Approve (Approval lets a Run begin), ignore
 
 **Trigger**:
-A rule in a Workflow, that an Issue gaining a label you add begins a Run without you. A label that cdeck wrote never counts.
+A rule in a Workflow, that a Task gaining a Label you add in cdeck begins a Run without a Dispatch. A Label that an Agent or cdeck set, or that was copied from an Issue, never counts.
 _Avoid_: Webhook, event
 
 ### Desk
