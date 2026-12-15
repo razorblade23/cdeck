@@ -13,7 +13,7 @@ import { useSessionOpening } from '../tasks/useSessionOpening'
 import { UsageReadout } from '../usage/UsageReadout'
 import { useNotificationTap } from '../webPush/shownNotifications'
 import { BarButton, BarTitle } from '../page'
-import { hasNoSession } from './status'
+import { hasNoSession, shouldOpenNewSession } from './status'
 import { ReadOnlyToggle } from './ReadOnlyToggle'
 import { TerminalPane } from './TerminalPane'
 import type { ScreenHandle, Status } from './TerminalScreen'
@@ -37,6 +37,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
   const screen = useRef<ScreenHandle>(null)
   const {
     data: task,
+    dataUpdatedAt: taskUpdatedAt,
     error: taskError,
     isPending: taskPending,
     refetch: refetchTask,
@@ -58,8 +59,13 @@ export function TerminalView({ taskId }: { taskId: number }) {
   const sessionTask = task?.has_session && !hasNoSession(status) ? task : undefined
 
   const withoutSession = existingTaskHasNoSession(status)
+  // When the status became an ended one, for telling data read since from data that may be from
+  // before. Noted just before the refetch, which cancels any read still on its way, so that what
+  // is read after it is later. Each ending notes its own.
+  const endedAt = useRef<number | null>(null)
   // What was last heard of the Task may be from before its Session ended.
   useEffect(() => {
+    endedAt.current = withoutSession ? Date.now() : null
     if (withoutSession) void refetchTask()
   }, [withoutSession, refetchTask])
 
@@ -69,6 +75,23 @@ export function TerminalView({ taskId }: { taskId: number }) {
   useNotificationTap((tappedId) => {
     if (endedHere(tappedId)) showOpened()
   })
+
+  // A page left open on an ended Session picks up one its Task gets elsewhere. Not while this page
+  // is opening one, which brings its own screen; it looks again once that is over.
+  const hasSession = task?.has_session
+  const waiting = opening.pending !== null
+  useEffect(() => {
+    if (
+      shouldOpenNewSession({
+        status,
+        endedAt: endedAt.current,
+        hasSession,
+        updatedAt: taskUpdatedAt,
+        opening: waiting,
+      })
+    )
+      showOpened()
+  }, [status, hasSession, taskUpdatedAt, waiting, showOpened])
 
   // The server's rules for opening a Session, as a Card follows them. A deleted Task leaves the
   // data last read of it.
