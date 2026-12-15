@@ -346,3 +346,20 @@ def test_a_crlf_file_stays_crlf(client: TestClient, workflows: Path):
 
     assert path.read_bytes() == text_of("Mine").replace("\n", "\r\n").encode()
     assert found["version"] == version_of(path.read_bytes())
+
+
+def test_a_workflow_naming_a_project_that_is_added_later_becomes_valid_at_once(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    from test_projects import make_project
+    from workflow_helpers import minimal
+
+    minimal(workflows, "flow", "later")
+
+    [before] = client.get("/api/workflows").json()
+    make_project(client, tmp_path, "later")
+    [after] = client.get("/api/workflows").json()
+
+    assert before["usable"] is False
+    assert "not a Project" in before["unusable_reason"]
+    assert after["usable"] is True

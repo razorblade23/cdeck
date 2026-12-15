@@ -27,14 +27,13 @@ from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import backends, default_model, track_workflow
-from cdeck.board.backends import backend_names
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
 from cdeck.board.turns import TurnTaken, project_turn, turn_to_open
-from cdeck.board.workflow_listing import project_names, unusable_reason
+from cdeck.board.workflow_listing import unusable_reason, validation_context
 from cdeck.board.worktrees import (
     add_worktree,
     branch_name,
@@ -77,6 +76,7 @@ from cdeck.workflows.models import (
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.validation_context import ValidationContext
 
 logger = logging.getLogger(__name__)
 
@@ -613,9 +613,7 @@ class Runs:
         """Forget a gain that can't begin a Run, leaving a note on the Task's Card if it has one."""
         code, message = problem
         if task is not None:
-            workflow = files.read(
-                firing.workflow_id, project_names(db), backend_names(db), self._read_paths
-            )
+            workflow = files.read(firing.workflow_id, self._validation_context(db))
             db.add(
                 TriggerNote(
                     task_id=task.id,
@@ -699,9 +697,15 @@ class Runs:
                 self._try_to_start(db, run_id)
         self._changed()
 
+    def _validation_context(self, db: Session) -> ValidationContext:
+        """What a Workflow file is checked against, read now: built where it is used, never kept
+        across a commit, a GitHub read or the taking of the write lock.
+        """
+        return validation_context(db, self._read_paths)
+
     def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
         project = get_project(db, task.project_id)
-        workflow = files.read(workflow_id, project_names(db), backend_names(db), self._read_paths)
+        workflow = files.read(workflow_id, self._validation_context(db))
         if workflow is None or not workflow.names_project(project.name):
             raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
         reason = unusable_reason(workflow, task, project)
@@ -1750,9 +1754,7 @@ class Runs:
         """
         assert run.id is not None
         project = get_project(db, task.project_id)
-        found = track_workflow.resolve(
-            task, project, project_names(db), backend_names(db), self._read_paths, track=track
-        )
+        found = track_workflow.resolve(task, project, self._validation_context(db), track=track)
         workflow = found.workflow_name or f"none ({found.refusal_reason})"
         message = (
             f"Move the Task from {task.track or 'untriaged'} to {track}? "
@@ -1826,9 +1828,7 @@ class Runs:
             return
         db.flush()  # the ending Run is Completed before the next begins
         project = get_project(db, task.project_id)
-        found = track_workflow.resolve(
-            task, project, project_names(db), backend_names(db), self._read_paths
-        )
+        found = track_workflow.resolve(task, project, self._validation_context(db))
         if found.workflow_id is None:
             return  # the Card shows why
         workflow = self._read_workflow(db, task, found.workflow_id)
@@ -2749,7 +2749,7 @@ class Runs:
         task = get_task(db, run.task_id)
         project = get_project(db, task.project_id)
         name = definition["workflow"]
-        workflow = files.read(name, project_names(db), backend_names(db), self._read_paths)
+        workflow = files.read(name, self._validation_context(db))
         if workflow is None:
             raise _BadDelegation("child_workflow_unusable", f"There is no Workflow {name!r}.")
         if workflow.error is not None:

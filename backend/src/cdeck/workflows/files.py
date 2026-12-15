@@ -6,7 +6,7 @@ with its error: nothing is kept of an earlier version that was.
 
 import json
 import re
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -18,7 +18,7 @@ from jsonschema.exceptions import best_match
 
 from cdeck.board.models import TRACKS
 from cdeck.data_dir import config_directory
-from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.validation_context import ValidationContext
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
 
@@ -114,12 +114,10 @@ def schema() -> dict[str, Any]:
     return json.loads((Path(__file__).parent / "schema.json").read_text())
 
 
-def read_all(
-    project_names: Collection[str], backend_names: Collection[str], read_paths: ReadPathPolicy
-) -> list[WorkflowFile]:
+def read_all(context: ValidationContext) -> list[WorkflowFile]:
     """Every Workflow file, in order of file name, read now."""
     ordered = sorted(listed_paths().values(), key=lambda p: p.name)
-    return [read_path(p, project_names, backend_names, read_paths) for p in ordered]
+    return [read_path(p, context) for p in ordered]
 
 
 def listed_paths() -> dict[str, Path]:
@@ -137,34 +135,24 @@ def listed_paths() -> dict[str, Path]:
     return paths
 
 
-def read(
-    file_id: str,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
-) -> WorkflowFile | None:
+def read(file_id: str, context: ValidationContext) -> WorkflowFile | None:
     """The Workflow file with this id, read now, or None where there is none."""
     if not _ID.fullmatch(file_id):
         return None
     for extension in EXTENSIONS:
         path = workflows_directory() / f"{file_id}{extension}"
         if path.is_file():
-            return read_path(path, project_names, backend_names, read_paths)
+            return read_path(path, context)
     return None
 
 
-def read_path(
-    path: Path,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
-) -> WorkflowFile:
+def read_path(path: Path, context: ValidationContext) -> WorkflowFile:
     file_id = path.stem
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return _invalid(file_id, None, name_problem_of(file_id) or _unreadable(_first_line(error)))
-    return check(file_id, text, project_names, backend_names, read_paths)
+    return check(file_id, text, context)
 
 
 def compose(text: str) -> yaml.Node | None:
@@ -172,13 +160,7 @@ def compose(text: str) -> yaml.Node | None:
     return yaml.compose(text, Loader=_Loader)
 
 
-def check(
-    file_id: str,
-    text: str,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
-) -> WorkflowFile:
+def check(file_id: str, text: str, context: ValidationContext) -> WorkflowFile:
     """What the file with this id would be if it held this text, whose newlines are `\\n`."""
     # Told before anything wrong with the content, as a renaming is needed whatever it holds.
     name_problem = name_problem_of(file_id)
@@ -191,9 +173,7 @@ def check(
 
     if name_problem:
         return _invalid(file_id, document, name_problem)
-    if problem := _schema_problem(document) or _meaning_problem(
-        file_id, document, project_names, backend_names, read_paths
-    ):
+    if problem := _schema_problem(document) or _meaning_problem(file_id, document, context):
         return _invalid(file_id, document, problem.message, _locate(document, problem.path))
     return WorkflowFile(
         id=file_id,
@@ -330,17 +310,11 @@ def _where(path: Iterator | Any) -> str:
     return text
 
 
-def _meaning_problem(
-    file_id: str,
-    document: dict,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
-) -> _Problem | None:
+def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -> _Problem | None:
     """What is wrong with a file that the schema allows: names that don't resolve, and paths that
     no Step may be given.
     """
-    unknown = [p for p in document["projects"] if p not in project_names]
+    unknown = [p for p in document["projects"] if p not in context.project_names]
     if unknown:
         return _Problem(
             "`projects` names "
@@ -374,7 +348,7 @@ def _meaning_problem(
                     (*path, "grants", index),
                 )
     # Every Grant, whether a Step uses it or not.
-    if (refused := read_paths.refused_grant(grants, grants)) is not None:
+    if (refused := context.read_paths.refused_grant(grants, grants)) is not None:
         return _Problem(refused.message, ("grants", refused.grant, "read", refused.index))
     for path, step in steps:
         for key in ("add", "remove"):
@@ -407,7 +381,7 @@ def _meaning_problem(
         if step["type"] == "agent" and (problem := _agent_problem(document, step, path)):
             return problem
     for path, step in steps:
-        if "backend" in step and step["backend"] not in backend_names:
+        if "backend" in step and step["backend"] not in context.backend_names:
             return _Problem(
                 f"Step {step['id']!r}: `backend` names {step['backend']!r}, which is not a Backend"
                 " set in Settings. A Model step that names none runs on Claude.",
