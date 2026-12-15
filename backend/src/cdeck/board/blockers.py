@@ -192,7 +192,9 @@ def check_blocker(session: Session, task_id: int, blocker_id: int) -> Task:
 def add_blocker(session: Session, task_id: int, blocker_id: int) -> None:
     """Make the Task wait on the other, and commit. One it already waits on is left as it is."""
     lock_out_other_changes(session)  # a Task or edge must not change before this is saved
-    check_blocker(session, task_id, blocker_id)
+    task = check_blocker(session, task_id, blocker_id)
+    task.blockers_touched = True
+    session.add(task)
     held = session.exec(
         select(TaskBlocker).where(
             col(TaskBlocker.task_id) == task_id, col(TaskBlocker.blocker_id) == blocker_id
@@ -205,7 +207,9 @@ def add_blocker(session: Session, task_id: int, blocker_id: int) -> None:
 
 def remove_blocker(session: Session, task_id: int, blocker_id: int) -> None:
     """Make the Task stop waiting on the other, and commit; one it did not wait on is left alone."""
-    get_task(session, task_id)
+    task = get_task(session, task_id)
+    task.blockers_touched = True
+    session.add(task)
     session.exec(
         delete(TaskBlocker).where(
             col(TaskBlocker.task_id) == task_id, col(TaskBlocker.blocker_id) == blocker_id

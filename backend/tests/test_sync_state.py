@@ -216,6 +216,10 @@ def test_a_reopened_issue_leaves_a_task_outside_done_where_it_is(
 
     sync(client, project["id"])
 
+    # Only what the Task says of its Issue changes.
+    [card] = [card for card in before[column] if card["id"] == task["id"]]
+    assert card["issue_state"] == "closed"
+    card["issue_state"] = "open"
     assert full_board(client, project["id"]) == before
 
 

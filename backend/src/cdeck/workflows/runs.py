@@ -26,7 +26,7 @@ from cdeck.agents.launcher import Launcher
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import backends, blockers, default_model, track_workflow
+from cdeck.board import backends, blockers, default_model, link_copy, track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project, require_repo
@@ -2446,6 +2446,9 @@ class Runs:
             # What was created is looked at now, whether or not the step went on to the end: the
             # step succeeds only once each Issue is an open Linked Task.
             if self._sync is not None:
+                # A Sync may have read an Issue before its links were written: read them again.
+                with Session(self._engine) as own:
+                    link_copy.expect_links(own, project.id, created)
                 self._sync(project.id)
             results = self._linked_results(project.id, created)
             if failure is None and len(results) != len(items):

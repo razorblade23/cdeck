@@ -170,6 +170,12 @@ class Task(SQLModel, table=True):
     issue_url: str | None = None
     # Whether the Issue's labels were copied onto the Task as Labels; cleared when it is unlinked.
     labels_copied: bool = False
+    # Whether the Issue's parent and blockers were read, to be copied (`board.link_copy`); cleared
+    # when it is unlinked. Whether you set or removed the Task's parent, or any of its blockers,
+    # yourself, which GitHub's links then never replace.
+    links_read: bool = False
+    parent_touched: bool = False
+    blockers_touched: bool = False
     # The Agent's conversation in the last Session that launched, which Resume continues.
     conversation_id: str | None = None
     # The key of the Agent that conversation ran on, which Resume runs again.

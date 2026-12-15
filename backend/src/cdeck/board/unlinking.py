@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlmodel import Session, col, delete, select
 
+from cdeck.board import pending_links
 from cdeck.board.models import Dismissal, IssueState, Task, utcnow
 from cdeck.github import Issue
 
@@ -36,8 +37,16 @@ def make_local(session: Session, task: Task) -> None:
 
     The caller owns the transaction.
     """
-    # The copy is forgotten, so a later Link copies the labels of its Issue afresh.
-    task.sqlmodel_update({**issue_fields(None), "labels_copied": False, "updated_at": utcnow()})
+    # The copies are forgotten, so a later Link copies the labels and links of its Issue afresh.
+    task.sqlmodel_update(
+        {
+            **issue_fields(None),
+            "labels_copied": False,
+            "links_read": False,
+            "updated_at": utcnow(),
+        }
+    )
+    pending_links.delete_for(session, task.id)
     session.add(task)
 
 
