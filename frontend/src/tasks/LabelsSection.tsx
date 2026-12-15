@@ -51,7 +51,7 @@ export function LabelsSection({ task }: { task: Task }) {
               </small>
               <button
                 type="button"
-                aria-label={`Remove label ${label.name}`}
+                aria-label={`Remove Label ${label.name}`}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(label.name)}
               >
@@ -63,8 +63,8 @@ export function LabelsSection({ task }: { task: Task }) {
       )}
       <form onSubmit={submit} style={{ display: 'flex', gap: '0.3rem' }}>
         <input
-          aria-label="New label"
-          placeholder="Add a label"
+          aria-label="New Label"
+          placeholder="Add a Label"
           value={name}
           onChange={(event) => setName(event.target.value)}
           style={{ flex: 1 }}

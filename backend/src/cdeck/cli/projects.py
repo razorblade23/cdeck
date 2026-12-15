@@ -7,6 +7,7 @@ from typing import Any
 
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.project_tasks import project_tasks
 
 
 def resolve_project(ctx: Context, name: str | None) -> dict[str, Any]:
@@ -40,14 +41,10 @@ def _by_directory(projects: list[dict], cwd: str) -> dict[str, Any] | None:
 
 def _by_worktree(ctx: Context, projects: list[dict], cwd: str) -> dict[str, Any] | None:
     for project in projects:
-        board = ctx.api.get(
-            f"/projects/{project['id']}/board", all_done="true", with_children="true"
-        )
-        for column in ("now", "next", "later", "done"):
-            for task in board[column]:
-                worktree = task.get("worktree_path")
-                if worktree and _is_within(cwd, os.path.realpath(worktree)):
-                    return project
+        for task in project_tasks(ctx, project):
+            worktree = task.get("worktree_path")
+            if worktree and _is_within(cwd, os.path.realpath(worktree)):
+                return project
     return None
 
 

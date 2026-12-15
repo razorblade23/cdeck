@@ -132,9 +132,12 @@ class TaskTree:
         return Progress(done=sum(1 for c in children if c.column == "done"), total=len(children))
 
 
-def check_parent(session: Session, project_id: int, task_id: int | None, parent_id: int) -> None:
-    """Refuse a parent that is no Task, is in another Project than the Task's, or would form a
-    loop. A Task not yet made has no `task_id`, and can form none.
+def check_parent(
+    session: Session, project_id: int, task_id: int | None, parent_id: int, *, open_task: bool
+) -> None:
+    """Refuse a parent that is no Task, is in another Project than the Task's, would form a loop,
+    or is in Done while the Task is `open_task`, not in Done: it would have no Card. A Task not
+    yet made has no `task_id`, and can form no loop.
     """
     parent = session.get(Task, parent_id)
     if parent is None:
@@ -148,6 +151,12 @@ def check_parent(session: Session, project_id: int, task_id: int | None, parent_
             "parent_loop",
             f"T-{parent_id} is T-{task_id} or lies under it, so it cannot be its parent.",
         )
+    if open_task and parent.column == "done":
+        raise InvalidInput(
+            "parent_in_done",
+            f"T-{parent_id} is in Done, so an open Task cannot be put under it. Move "
+            f"T-{parent_id} out of Done first.",
+        )
 
 
 def set_parent(session: Session, task: Task, parent_id: int | None) -> None:
@@ -155,7 +164,7 @@ def set_parent(session: Session, task: Task, parent_id: int | None) -> None:
     committing. Moving it to another parent is the same call.
     """
     if parent_id is not None:
-        check_parent(session, task.project_id, task.id, parent_id)
+        check_parent(session, task.project_id, task.id, parent_id, open_task=task.column != "done")
     if task.parent_id != parent_id:
         task.parent_id = parent_id
         task.updated_at = utcnow()

@@ -1,15 +1,23 @@
 import type { CardTask, ColumnName } from './api'
+import { COLUMN_NAMES } from './columns.ts'
 import { hasLabel } from './labels.ts'
 
-const COLUMN_NAMES: ColumnName[] = ['now', 'next', 'later', 'done']
-
-type Filterable = Pick<CardTask, 'id' | 'column' | 'parent_id' | 'ancestor_ids' | 'labels'> & {
+type Filterable = Pick<CardTask, 'id' | 'column' | 'parent_id' | 'ancestor_ids' | 'ancestors' | 'labels'> & {
   project_id: number
 }
 
-/** Whether a Task has a Card of its own: a Child Task has one only in Now. */
-export function hasCard(task: Pick<CardTask, 'column' | 'parent_id'>): boolean {
-  return task.parent_id == null || task.column === 'now'
+/**
+ * Whether a Task has a Card of its own: a Child Task has one only in Now, or in Later when its
+ * Parent Task is in Done, as it is not inside it then and would be hidden for good.
+ */
+export function hasCard(task: Pick<CardTask, 'column' | 'parent_id' | 'ancestors'>): boolean {
+  if (task.parent_id == null || task.column === 'now') return true
+  return task.column === 'later' && task.ancestors?.at(-1)?.column === 'done'
+}
+
+/** Whether a Card is a Child Task's outside Now: it stays where it is, as its place is its parent's. */
+export function staysPut(task: Pick<CardTask, 'column' | 'parent_id'>): boolean {
+  return task.parent_id != null && task.column !== 'now'
 }
 
 /**

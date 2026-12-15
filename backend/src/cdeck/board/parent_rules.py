@@ -31,7 +31,7 @@ OnDeleting = Literal["keep", "delete"]
 
 
 @dataclass(frozen=True)
-class Finishing:
+class ParentFinish:
     """What a request that may send a Task to Done carries: the host that knows the live Sessions,
     and what you answered about the open Child Tasks, if you were asked.
     """
@@ -93,7 +93,7 @@ def busy_refusal(found: list[tuple[Node, list[str]]], action: str) -> RuleViolat
 def settle_children(
     session: Session,
     task: Task,
-    finishing: Finishing | None,
+    parent_finish: ParentFinish | None,
     place_done: Callable[[Session, Task], None],
     *,
     author: Author = Author.USER,
@@ -119,7 +119,7 @@ def settle_children(
             task_title=task.title,
             children=_listed(open_nodes),
         )
-    if finishing is None or finishing.children != "wontfix":
+    if parent_finish is None or parent_finish.children != "wontfix":
         raise RuleViolation(
             "children_open",
             f"{task.title!r} has open Child Tasks ({_numbers(open_nodes)}). Finish them as "
@@ -128,14 +128,14 @@ def settle_children(
             task_title=task.title,
             children=_listed(open_nodes),
         )
-    busy = _busy(session, finishing.host, open_nodes)
+    busy = _busy(session, parent_finish.host, open_nodes)
     if busy:
         raise busy_refusal(busy, f"Finishing {task.title!r} with its Child Tasks as wontfix")
     for node in open_nodes:
         child = session.get(Task, node.id)
         if child is not None:
             place_done(session, child)
-            labels.put_label(session, child.id, "wontfix", Author.USER.value)
+            labels.put_label(session, child.id, labels.WONTFIX, Author.USER.value)
     return [n.id for n in open_nodes]
 
 

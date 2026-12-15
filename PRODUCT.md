@@ -22,7 +22,7 @@ Success: the user always knows what needs them right now, answers it in seconds 
 
 ## Positioning
 
-cdeck runs on the user's own machine, next to their repos, tmux and the real Claude Code or Codex sessions. A task tracker or hosted agent service cannot honestly claim this: the browser terminal is the actual session, each Task gets its own git worktree, and Workflows run Agent steps that only the user can approve. It is a view and a workflow on top of GitHub Issues, not a replacement for them.
+cdeck runs on the user's own machine, next to their repos, tmux and the real Claude Code or Codex sessions. A task tracker or hosted agent service cannot honestly claim this: the browser terminal is the actual session, each Task gets its own git worktree, and Workflows run Agent steps that only the user can approve. It owns the work on the user's machine, with GitHub Issues as an intake: they come in by Sync, and a Task may be Published as one.
 
 ## Operating Context
 
@@ -39,7 +39,7 @@ cdeck runs on the user's own machine, next to their repos, tmux and the real Cla
 - Handoff notes, a Focus view, web push Notifications, an installable phone layout, and Desk keyboard shortcuts on desktop.
 - Stack: FastAPI, SQLModel and SQLite backend; Vite, React and TypeScript with TanStack Query frontend, served by FastAPI as one process.
 - No login. The terminal is effectively a shell on the machine, so cdeck binds to localhost or a Tailscale address only and is never public.
-- Not for teams, not a general project management tool (no sprints, estimates or reports), not a replacement for GitHub Issues.
+- Not for teams, not a general project management tool (no sprints, estimates or reports), not a hosted tracker: GitHub Issues are an intake, and cdeck owns the work.
 
 ## Brand Commitments
 

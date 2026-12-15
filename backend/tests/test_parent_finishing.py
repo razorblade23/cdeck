@@ -349,6 +349,39 @@ def test_a_sync_that_closes_it_as_not_planned_does_not_remove_a_parent_with_open
     assert read(client, child["id"])["parent_id"] == parent["id"]
 
 
+@pytest.mark.parametrize("numbers", [(1, 2, 3), (3, 2, 1), (2, 1, 3)])
+def test_a_sync_that_closes_a_parent_and_all_it_has_open_below_finishes_them_all(
+    client: TestClient, github: FakeGitHub, project: dict, numbers: tuple[int, int, int]
+) -> None:
+    top, middle, bottom = (t["id"] for t in open_and_sync(client, github, project, *numbers))
+    set_parent(client, middle, top)
+    set_parent(client, bottom, middle)
+    for number in numbers:
+        github.close_issue(REPO, number)
+
+    sync(client, project["id"])
+
+    assert [column_of(client, t) for t in (top, middle, bottom)] == ["done"] * 3
+
+
+def test_a_parent_with_a_child_still_open_after_the_sync_stays(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    parent, closing, staying = open_and_sync(client, github, project, 1, 2, 3)
+    set_parent(client, closing["id"], parent["id"])
+    set_parent(client, staying["id"], parent["id"])
+    github.close_issue(REPO, 1)
+    github.close_issue(REPO, 2)
+
+    sync(client, project["id"])
+
+    assert column_of(client, closing["id"]) == "done"
+    assert (column_of(client, parent["id"]), read(client, parent["id"])["issue_state"]) == (
+        "later",
+        "closed",
+    )
+
+
 def test_a_sync_still_moves_a_parent_whose_child_tasks_are_all_done(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:

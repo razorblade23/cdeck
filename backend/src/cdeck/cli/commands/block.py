@@ -1,4 +1,4 @@
-"""`cdeck task block`: make a Task wait on others, or stop it."""
+"""`cdeck task block`: make a Task Blocked by others, or stop it."""
 
 import argparse
 
@@ -8,7 +8,7 @@ from cdeck.cli.errors import CliError
 from cdeck.cli.references import task_name
 
 NAME = "block"
-HELP = "Make a Task wait on others with --by, and with --remove stop it."
+HELP = "Make a Task Blocked by others with --by, and with --remove stop it."
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -21,7 +21,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: Context, args: argparse.Namespace) -> None:
     if not args.by:
-        raise CliError("No blocker given. Name the Tasks it waits on with --by T-41.")
+        raise CliError("No blocker given. Name the Tasks it is to be Blocked by with --by T-41.")
     task_id = task_id_of(ctx, args)
     blocker_ids = [task_id_named(ctx, text, args.project) for text in args.by]
     task = None
@@ -34,4 +34,4 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         ctx.say_json(task)
     else:
         waits = ", ".join(f"T-{b['id']}" for b in task["blocked_by"]) or "none"
-        ctx.say(f"{task_name(task)}: waits on {waits}")
+        ctx.say(f"{task_name(task)}: Blocked by {waits}")

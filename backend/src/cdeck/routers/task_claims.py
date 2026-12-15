@@ -4,12 +4,12 @@ its own Session.
 
 from fastapi import APIRouter
 
-from cdeck.board import claims, sessions, task_lookup
+from cdeck.board import claims
 from cdeck.board.authors import RequestAuthor
 from cdeck.board.caller_session import CallerSession
 from cdeck.routers.agent_rules import agent_may
 from cdeck.routers.deps import SessionDep, SessionHostDep
-from cdeck.routers.tasks import TaskRead, read_tasks
+from cdeck.routers.tasks import TaskRead, read_task_by_id
 
 router = APIRouter(tags=["claims"])
 
@@ -26,7 +26,7 @@ def claim_task(
     outside a Session, or from one that is not live, and where another Session holds it.
     """
     claims.claim_task(session, host, task_id, caller_session)
-    return _read(session, host, task_id)
+    return read_task_by_id(session, host, task_id)
 
 
 @router.delete(
@@ -43,9 +43,4 @@ def release_claim(
 ):
     """Let go of the Claim. You may release any; an Agent only its own Session's."""
     claims.release_task(session, host, task_id, author=author, caller_session=caller_session)
-    return _read(session, host, task_id)
-
-
-def _read(session: SessionDep, host: SessionHostDep, task_id: int) -> TaskRead:
-    task = task_lookup.get_task(session, task_id)
-    return read_tasks([task], sessions.read_states(host))[0]
+    return read_task_by_id(session, host, task_id)

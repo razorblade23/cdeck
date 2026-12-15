@@ -92,6 +92,24 @@ def test_a_child_task_loses_its_card_unless_it_is_in_now(
     assert read(client, 2)["column"] == "later"
 
 
+def test_an_open_task_is_not_put_under_a_parent_that_is_in_done(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    open_issues(github, 1, 2)
+    sync(client, project["id"])
+    github.close_issue(REPO, 1)
+    sync(client, project["id"])
+    moved(client, task_id(client, 2), "next")
+    github.link_sub_issue(REPO, 1, 2)
+
+    forget_that_links_were_read(client)
+    sync(client, project["id"])
+
+    assert read(client, 1)["column"] == "done"
+    assert (read(client, 2)["parent_id"], read(client, 2)["column"]) == (None, "next")
+    assert [t["issue_number"] for t in board(client, project["id"])["next"]] == [2]
+
+
 def test_a_link_waits_for_the_other_issue_to_have_a_task_and_costs_no_read_meanwhile(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
@@ -256,6 +274,20 @@ def test_a_blocker_above_or_below_the_task_is_skipped(
 
     assert parent_number(client, 2) == 1
     assert blocker_numbers(client, 2) == []
+
+
+def test_a_link_that_would_loop_through_the_tree_is_skipped(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    open_issues(github, 1, 2, 3)
+    github.link_sub_issue(REPO, 1, 2)  # 1 waits for its child 2
+    github.link_blocker(REPO, 3, 1)  # 3 is blocked by 1
+    github.link_blocker(REPO, 2, 3)  # 2 blocked by 3: a loop through the tree
+
+    sync(client, project["id"])
+
+    copied = blocker_numbers(client, 3) + blocker_numbers(client, 2)
+    assert len(copied) == 1  # the second of the two would close the loop
 
 
 def test_a_repo_without_the_features_syncs_as_before(

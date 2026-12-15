@@ -110,7 +110,7 @@ def test_an_open_child_task_cannot_be_put_in_next_or_later_by_itself(
     assert read(client, child["id"])["column"] == "later"
 
 
-def test_a_done_child_task_cannot_be_reopened_into_next_but_can_be_started(
+def test_a_done_child_task_is_reopened_as_open_or_started(
     client: TestClient, tmp_path: Path
 ) -> None:
     pid = project(client, tmp_path)
@@ -118,7 +118,8 @@ def test_a_done_child_task_cannot_be_reopened_into_next_but_can_be_started(
     child = make_task(client, pid, parent_id=parent["id"])
     move(client, child["id"], "done")
 
-    assert move(client, child["id"], "next").status_code == 409
+    assert move(client, child["id"], "next").status_code == 200
+    assert read(client, child["id"])["column"] == "later"  # open: stored as Later
     assert move(client, child["id"], "now").status_code == 200
 
 

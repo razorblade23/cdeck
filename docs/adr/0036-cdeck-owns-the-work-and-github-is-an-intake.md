@@ -1,6 +1,6 @@
 # cdeck owns the work, and GitHub is an intake
 
-Status: accepted, built for slices 1 to 3. Amends ADR-0003, ADR-0010, ADR-0013, ADR-0018, ADR-0020, ADR-0023 and ADR-0026.
+Status: accepted, built for slices 1 to 3. Slices 4 to 6 are not built: Done on merge and Publish as Issue, Workflows and Triggers on every Task, and Run children. Until slice 4, an Issue closed as not planned still removes its Task, as `docs/worktrees.md` says, instead of moving it to Done with `wontfix`. Amends ADR-0003, ADR-0010, ADR-0013, ADR-0018, ADR-0020, ADR-0023 and ADR-0026.
 
 cdeck was a view on top of GitHub Issues, so a Task was only as capable as its Issue: a Local Task had no labels, no thread and no Workflow that read it, and an Agent preparing work had to write to GitHub. Now every Task carries its own Labels, Notes, Child Tasks, blockers and Claim in cdeck, and Agents reach them through a `cdeck task` command. Issues still arrive by Sync as before.
 
@@ -8,7 +8,7 @@ cdeck was a view on top of GitHub Issues, so a Task was only as capable as its I
 
 **cdeck writes to GitHub in three ways only.** A Workflow's Issue step may comment on the Issue, and does nothing else. You may Publish a Local Task as an Issue, after a preview: only its title and body go, and GitHub owns them from then on. You may open a draft Pull request (ADR-0020). A new Task step takes over labelling and creating, and writes to cdeck: Labels, Notes and Child Tasks. ADR-0023's Gate before anything is created still applies to it. A Workflow file that still labels or creates through an Issue step is invalid and says what to change, rather than meaning something new.
 
-**A spec is a Task, and its tickets are its Child Tasks.** A Parent Task is one Card that shows its progress and whether anything inside it needs you or is running. A Child Task has a Card of its own only in Now, where it counts towards the WIP limit; otherwise its Parent Task's place decides when it is done. A Task may have several blockers, never in a loop, and is Blocked until all are in Done. That is worked out, not stored, so nobody has to remove a blocker.
+**A spec is a Task, and its tickets are its Child Tasks.** A Parent Task is one Card that shows its progress and whether anything inside it needs you or is running. A Child Task has a Card of its own only in Now, where it counts towards the WIP limit, or in Later when its Parent Task is in Done, so that no open work is hidden; otherwise its Parent Task's place decides when it is done. A Task may have several blockers, never in a loop, and is Blocked until all are in Done. That is worked out, not stored, so nobody has to remove a blocker.
 
 **Done no longer depends on an Issue closing.** Sync also moves a Task to Done when the Pull request of its branch was merged. A Parent Task with a Child Task still open is not moved, and its Card says so. An Issue closed as not planned moves its Task to Done with `wontfix`, where it used to remove it, because the Notes and Labels exist nowhere else. Only your own Delete or Dismiss destroys a Task.
 

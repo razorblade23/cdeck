@@ -17,11 +17,12 @@ from cdeck.board.errors import InvalidInput
 from cdeck.board.models import utcnow
 from cdeck.board.task_lookup import get_task
 
-# Who set a Label: you, an Agent, or (a later slice) the Issue it was copied from.
+# Who set a Label: you, an Agent, or the Issue it was copied from.
 LabelOrigin = Literal["user", "agent", "copied"]
 
-TRIAGE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
+WONTFIX = "wontfix"
 READY_FOR_HUMAN = "ready-for-human"
+TRIAGE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", READY_FOR_HUMAN, WONTFIX)
 
 
 def fold(name: str) -> str:

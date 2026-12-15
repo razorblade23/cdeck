@@ -85,8 +85,9 @@ def test_an_agent_may_neither_edit_nor_delete_a_note_and_is_told_why(
     delete = client.delete(f"/api/notes/{note['id']}", headers=AGENT)
 
     for response in (edit, delete):
-        assert response.status_code == 409
-        assert "An Agent may add Notes but not" in response.text
+        assert response.status_code == 403
+        assert response.json()["reason"] == "agent_forbidden"
+        assert response.json()["message"].startswith("An Agent may not ")
     assert notes_of(client, task["id"])[0]["text"] == "hello"
 
 
