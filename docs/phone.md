@@ -13,7 +13,7 @@ In it the board's header fits on one line:
 | **Sessions** | Opens the [Sessions](sessions.md#sessions) list, of every live Session. It carries no count. |
 | **Menu** | Holds, in this order, the [**Desk**](desk.md#desk) (with the number of items that need you), **Board**, **Focus view**, **Inbox**, the [**Notifications**](notifications.md#notifications) controls, **New project**, **Edit project**, **Archived projects** and [**Settings**](sessions.md#settings). Before the first Project it has neither **New project** nor **Edit project**. [**Workflows**](workflows/using.md#the-workflows-page) is not in it: it is a [bottom tab](#bottom-tabs). |
 
-A wider window has no **Menu**. Its header holds **cdeck**, the Project switcher (from the first Project on), **Desk** (with that number), **Board**, **Focus view**, **Inbox**, **Notifications**, **More** and the [**Sessions**](sessions.md#sessions) list's button. **More** holds **Workflows**, **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only **Workflows** and the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
+A wider window has no **Menu**. Its header holds **cdeck**, the Project switcher (from the first Project on), **Capture idea** with touch input (see below), **Desk** (with that number), **Board**, **Focus view**, **Inbox**, **Notifications**, **More** and the [**Sessions**](sessions.md#sessions) list's button. **More** holds **Workflows**, **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only **Workflows** and the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
 
 ## Bottom tabs
 
@@ -73,7 +73,7 @@ In a wider window, a phone held sideways included, back moves between pages as b
 
 ## Quick capture
 
-With touch input (the same `pointer: coarse` condition as the [key bar](terminal.md#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, **Capture idea** in the header opens quick capture.
+With touch input (the same `pointer: coarse` condition as the [key bar](terminal.md#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, and in the wider layout with touch input (the same condition, so a phone held sideways has it), **Capture idea** in the header opens quick capture. In the wider layout it comes right after the Project switcher (or after **cdeck** before the first Project), not behind **More**, and the button follows a change of touch input without a reload. Without touch input the wider layout has no button, and `i` opens quick capture. The empty Inbox says "Tap Capture idea" wherever the header has the button, and "Press i" otherwise.
 
 ## Ideas, Projects and Sessions
 
