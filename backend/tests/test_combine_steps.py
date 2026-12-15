@@ -11,7 +11,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import approved_text, dispatched, get_run
+from run_helpers import approved_text, dispatched, get_run, retry_run
 from test_creating_issue_steps import answer, blocked_flow_items
 from test_creating_issue_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_steps import (
@@ -506,7 +506,7 @@ def test_a_retry_after_the_conflict_is_resolved_by_hand_completes_with_nothing_t
     merged_by_hand = list(git.merged)
     number = run["issue_number"]
     body = {"approved": approved_text(github.title_of(REPO, number), github.body_of(REPO, number))}
-    retried = client.post(f"/api/runs/{run['id']}/retry", json=body)
+    retried = retry_run(client, run["id"], body)
     assert retried.status_code == 200, retried.text
     done = ended(client, run["id"])
 

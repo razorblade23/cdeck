@@ -535,8 +535,7 @@ class Runs:
         blockers.check_free(db, task_id)
         if text is None:  # a Local Task's text is cdeck's own, read now that changes are locked out
             text = task_text.read(db, github, task)
-            if approved is not None:  # cdeck's pages always send it; an API caller may leave it out
-                approval.check_approved(text, approved)
+            approval.check_approved(text, approved)
         assert workflow.document is not None
         run = Run(
             task_id=task_id,
@@ -802,7 +801,7 @@ class Runs:
         lock_out_other_changes(db)
         db.refresh(run)
         task = get_task(db, run.task_id)
-        if text is None and approved is not None:  # a Local Task's, read with changes locked out
+        if text is None:  # a Local Task's, read with changes locked out
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
         if run.state != "failed":
@@ -2326,7 +2325,7 @@ class Runs:
         lock_out_other_changes(db)
         db.refresh(run)
         task = get_task(db, run.task_id)
-        if text is None and approved is not None:  # a Local Task's, read with changes locked out
+        if text is None:  # a Local Task's, read with changes locked out
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
         step = self._acceptable_step(db, run)

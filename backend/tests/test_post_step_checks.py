@@ -12,7 +12,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from run_helpers import GOOD_OUTPUT, approved_text, dispatched, finished, get_run
+from run_helpers import GOOD_OUTPUT, approved_text, dispatched, finished, get_run, run_approval
 from sqlmodel import Session, col, select
 from test_agent_step_runs import linked_task
 from test_file_changing_steps import BUILD, BUILD_THEN_BUILD, LOOK, wait_until_called
@@ -31,6 +31,8 @@ def parallel(client: TestClient, git: FakeGit, tmp_path: Path) -> dict:
 
 
 def accept(client: TestClient, run_id: int, **body) -> Response:
+    if "approved" not in body and (approved := run_approval(client, run_id)) is not None:
+        body["approved"] = approved
     return client.post(f"/api/runs/{run_id}/accept", json=body)
 
 

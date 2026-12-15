@@ -13,7 +13,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import GOOD_OUTPUT, dispatched, finished, get_run
+from run_helpers import GOOD_OUTPUT, dispatched, finished, get_run, retry_run
 from test_asking import ASKS, answered
 from test_file_changing_steps import BUILD, LOOK, script, wait_until_called
 from test_project_runs import project_runs
@@ -231,7 +231,7 @@ def test_a_retried_run_does_not_pass_an_older_queued_one(
     session_host.end(blocked["id"])
     script(claude, tmp_path, held=True)
 
-    response = client.post(f"/api/runs/{newer['id']}/retry", json={})
+    response = retry_run(client, newer["id"], {})
 
     assert response.status_code == 200, response.text
     assert_waits_behind(client, newer, older, then="ceiling")
