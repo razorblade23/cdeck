@@ -160,11 +160,18 @@ Subagents, background work and compaction count like this:
 Claude Code doesn't report everything, so a few cases mislead:
 
 - Answering **No** to a permission prompt, or dismissing a prompt or question with Escape, leaves **Needs input**, as Claude Code reports nothing then. If the turn stops there, your next prompt clears it. A subagent's stays until that subagent finishes its tool calls or ends, or a turn of the main agent's ends without it running.
+- Interrupting Claude with Escape in the middle of a reply, with no prompt open, leaves **Working** until your next prompt, as Claude Code reports nothing then.
 - After you approve a slow command, **Needs input** stays until the command has finished.
-- A sandboxed command's request to reach the network shows only after about six seconds without your typing, as Claude Code reports it no sooner.
+- A sandboxed command's request to reach the network shows only after about six seconds without your typing, as Claude Code reports it no sooner. The same holds for auto permission mode's own dialog, which also reads **Needs input** only after about six seconds without your typing (seen with Claude Code 2.1.332 against a stand-in API).
+- If a sandboxed command times out while its network request is still on screen, the turn can end and read **Ready** with the request still shown (seen once).
+- If a hook of your own answers an MCP server's request for input, **Needs input** stays until that batch of tool calls has finished (not tried).
+- A tool call that can't prompt and is denied automatically may briefly read **Needs input**, with nothing to answer (not tried).
+- When one agent makes several calls of the same tool at once, one that needed no approval can, on finishing, clear the prompt still waiting for another, so the Session doesn't read **Needs input** (not tried).
 - A background shell or persistent monitor a subagent started that never ends, such as a dev server, keeps the Session **Working**, even after that subagent has finished. The Session then gets no Notification and isn't counted as [waiting on you](#waiting-on-you).
 - If a subagent's background work ends and Claude Code reports nothing after it, or a resumed subagent finishes with no turn of the main agent's following, the Session stays **Working** until the main agent's next turn ends, and no Notification is sent.
 - If a subagent, or its background work, ends without Claude Code reporting it, as an interrupted subagent may, a `/compact` of yours still reads **Working** once it has finished, and stays so until a turn of the main agent's ends. Another subagent finishing doesn't change that, though what it reports may show the leftover to be over, so that a later `/compact` reads **Ready**.
+- A `/compact` of yours that is cancelled or fails leaves **Working** until your next prompt or the end of a turn of the main agent's (not tried).
+- Other background work, such as workflows, teammates and cloud sessions, doesn't keep the Session **Working** once the main agent's turn ends. The end of that turn may also clear a prompt still waiting in such work (not tried; from reading Claude Code 2.1.332).
 
 There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on Claude's tmux pane, so that it moves with it, and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, not follow a `/compact`, or read **Ready** while a resumed subagent works.
 
