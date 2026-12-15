@@ -106,12 +106,7 @@ export function launchOutput(error: unknown): string | null {
   return ((error as ApiError).data?.output as string | null | undefined) ?? null
 }
 
-export const COLUMNS: { name: ColumnName; label: string }[] = [
-  { name: 'now', label: 'Now' },
-  { name: 'next', label: 'Next' },
-  { name: 'later', label: 'Later' },
-  { name: 'done', label: 'Done' },
-]
+export { COLUMNS } from './columns'
 
 // Prefix of every cached board of a Project (the "all Done" and "last 14 days" views).
 const boardKey = (projectId: number | null) => ['board', projectId]
@@ -160,11 +155,12 @@ export function useRefetchBoards() {
   )
 }
 
-export function useTask(taskId: number) {
+/** A Task by its id; with null, nothing is asked: for one the board does not list, such as an old Done. */
+export function useTask(taskId: number | null) {
   return useQuery({
     // Under the boards' key, so that whatever refetches the boards refetches this Task too.
     queryKey: [...allBoards, 'task', taskId],
-    queryFn: () => apiGet<Task>(`/tasks/${taskId}`),
+    queryFn: taskId === null ? skipToken : () => apiGet<Task>(`/tasks/${taskId}`),
     retry: false, // a Task that doesn't exist will not turn up
   })
 }
@@ -522,15 +518,6 @@ export function useBlockerChoices(taskId: number) {
   return useQuery({
     queryKey: [...allBoards, 'blocker-choices', taskId],
     queryFn: () => apiGet<TaskChoice[]>(`/tasks/${taskId}/blocker-choices`),
-  })
-}
-
-/** A Task by its id, only when asked for: for one the board does not list, such as an old Done. */
-export function useTaskWhen(taskId: number | null) {
-  return useQuery({
-    queryKey: [...allBoards, 'task', taskId],
-    queryFn: taskId === null ? skipToken : () => apiGet<Task>(`/tasks/${taskId}`),
-    retry: false,
   })
 }
 

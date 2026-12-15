@@ -7,10 +7,8 @@ import { useProjects, type Project } from '../projects/api'
 import { pickProject, readLastProjectId } from '../projects/lastProject'
 import { useShortcut } from '../shortcuts'
 import {
-  childrenOpenRefusal,
   useFocusBoard,
   useMoveTask,
-  wipRefusal,
   type NowTask,
   type Task,
   type TaskMove,
@@ -50,7 +48,7 @@ export function FocusView() {
   const finish = useMoveTask(project?.id ?? null)
   const pull = useMoveTask(project?.id ?? null)
   // Only for its asking for Swaps: it opens no Session.
-  const { askForSwap, askAboutChildren, dialogs } = useSessionOpening()
+  const { handleRefusal, isAsked, dialogs } = useSessionOpening()
   const noteDrafts = useNoteDrafts()
   // The Task the user has asked to see and not yet been shown: on entering, whichever comes first.
   const [askedFor, setAskedFor] = useState<number | 'first' | null>('first')
@@ -84,7 +82,7 @@ export function FocusView() {
   }
   // A full Now is not shown as an error: it asks for a Swap instead.
   const moveError = [finish.error, pull.error].find(
-    (error) => error && !wipRefusal(error) && !childrenOpenRefusal(error),
+    (error) => error && !isAsked(error),
   )
 
   function pullIntoNow(move: TaskMove & { taskId: number }) {
@@ -92,17 +90,7 @@ export function FocusView() {
     pull.mutate(move, {
       onError: (error) => {
         setAskedFor(null)
-        const nowTasks = wipRefusal(error)
-        if (nowTasks) {
-          askForSwap({ nowTasks, retry: (swap) => pullIntoNow({ ...move, ...swap }) })
-        }
-        const children = childrenOpenRefusal(error)
-        if (children) {
-          askAboutChildren({
-            refusal: children,
-            confirm: () => pullIntoNow({ ...move, finish_children: 'wontfix' }),
-          })
-        }
+        handleRefusal(error, (more) => pullIntoNow({ ...move, ...more }))
       },
     })
   }
@@ -154,13 +142,7 @@ export function FocusView() {
         onError: (error) => {
           // Refused, so the Task stays: it is no longer one the user is moving on from.
           setAskedFor(null)
-          const children = childrenOpenRefusal(error)
-          if (children) {
-            askAboutChildren({
-              refusal: children,
-              confirm: () => finishCurrent(taskId, stopSession, 'wontfix'),
-            })
-          }
+          handleRefusal(error, () => finishCurrent(taskId, stopSession, 'wontfix'))
         },
       },
     )

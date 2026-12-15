@@ -1,7 +1,6 @@
 import type { CardTask, ColumnName } from './api'
+import { COLUMN_NAMES } from './columns.ts'
 import { hasLabel } from './labels.ts'
-
-const COLUMN_NAMES: ColumnName[] = ['now', 'next', 'later', 'done']
 
 type Filterable = Pick<CardTask, 'id' | 'column' | 'parent_id' | 'ancestor_ids' | 'ancestors' | 'labels'> & {
   project_id: number
