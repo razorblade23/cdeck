@@ -5,6 +5,7 @@ from typing import Any
 
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.project_tasks import label_names
 from cdeck.cli.projects import resolve_project
 from cdeck.cli.references import find_task_id, parse_reference, task_name
 
@@ -50,8 +51,7 @@ def _text(
     comments_error: str | None,
     notes: list[dict[str, Any]],
 ) -> str:
-    names = [label["name"] for label in task["labels"]]
-    names += [name for name in task["issue_labels"] or [] if name not in names]
+    names = label_names(task)
     issue = "none (a Local Task)"
     if task["issue_number"] is not None:
         issue = f"#{task['issue_number']}" + (f" {task['issue_url']}" if task["issue_url"] else "")

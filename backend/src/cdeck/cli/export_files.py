@@ -57,14 +57,9 @@ def quoted(text: str) -> str:
 
 def _labels(task: dict[str, Any]) -> list[str]:
     lines = []
-    names = set()
     for label in task["labels"]:
-        names.add(label["name"])
         lines.append(f"  - name: {quoted(label['name'])}")
         lines.append(f"    set_by: {quoted(label['origin'])}")
-    for name in task["issue_labels"] or []:
-        if name not in names:
-            lines += [f"  - name: {quoted(name)}", '    set_by: "issue"']
     return lines or ["  []"]
 
 

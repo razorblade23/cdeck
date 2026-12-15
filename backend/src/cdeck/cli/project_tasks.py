@@ -1,0 +1,28 @@
+"""What the command reads of a Project's Tasks, in one place: the board spans every Project in
+Now, so a Task is the Project's only if it says so.
+"""
+
+from typing import Any
+
+from cdeck.cli.context import Context
+
+COLUMNS = ("now", "next", "later", "done")
+
+
+def project_tasks(ctx: Context, project: dict[str, Any]) -> list[dict[str, Any]]:
+    """The Tasks of the Project, Child Tasks and Done included, by Column and then by position."""
+    board = ctx.api.get(f"/projects/{project['id']}/board", all_done="true", with_children="true")
+    return [
+        task for column in COLUMNS for task in board[column] if task["project_id"] == project["id"]
+    ]
+
+
+def label_names(task: dict[str, Any]) -> list[str]:
+    """The names of cdeck's own Labels of the Task, not those its Issue has or had."""
+    return [label["name"] for label in task["labels"]]
+
+
+def has_labels(task: dict[str, Any], wanted: list[str]) -> bool:
+    """Whether the Task has all of these Labels, told apart without regard to case."""
+    have = {name.lower() for name in label_names(task)}
+    return all(name.lower() in have for name in wanted)

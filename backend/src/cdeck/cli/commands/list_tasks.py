@@ -5,8 +5,9 @@ from typing import Any
 
 from cdeck.cli.commands.names import task_id_named
 from cdeck.cli.context import Context
+from cdeck.cli.project_tasks import COLUMNS, has_labels, label_names, project_tasks
 from cdeck.cli.projects import resolve_project
-from cdeck.cli.references import COLUMNS, task_name
+from cdeck.cli.references import task_name
 
 NAME = "list"
 HELP = "List a Project's Tasks: those not Done, unless a Column is asked for."
@@ -36,16 +37,13 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
             f"/projects/{project['id']}/tasks",
             **_graph_query(ctx, args, columns),
         )
-        found = [task for task in found if set(args.label) <= _label_names(task)]
+        found = [task for task in found if has_labels(task, args.label)]
         _say(ctx, args, found)
         return
-    board = ctx.api.get(f"/projects/{project['id']}/board", all_done="true", with_children="true")
     found = [
         task
-        for column in COLUMNS
-        if column in columns
-        for task in board[column]
-        if set(args.label) <= _label_names(task)
+        for task in project_tasks(ctx, project)
+        if task["column"] in columns and has_labels(task, args.label)
     ]
     _say(ctx, args, found)
 
@@ -71,13 +69,10 @@ def _say(ctx: Context, args: argparse.Namespace, found: list[dict[str, Any]]) ->
         ctx.say("No Tasks.")
 
 
-def _label_names(task: dict[str, Any]) -> set[str]:
-    return {label["name"] for label in task["labels"]} | set(task["issue_labels"] or [])
-
-
 def _line(task: dict[str, Any]) -> str:
     issue = f"#{task['issue_number']}" if task["issue_number"] is not None else "-"
-    labels = f"  [{', '.join(sorted(_label_names(task)))}]" if _label_names(task) else ""
+    names = label_names(task)
+    labels = f"  [{', '.join(sorted(names))}]" if names else ""
     # A Child Task outside Now and Done is stored in Later and has no Column of its own.
     place = "open" if task.get("parent_id") and task["column"] == "later" else task["column"]
     return f"{task_name(task)}  {place}  {issue}  {task['title']}{labels}"
