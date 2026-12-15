@@ -6,7 +6,7 @@ step's directory. A snapshot is taken as the step starts and another when it has
 import hashlib
 import os
 import re
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
@@ -20,6 +20,8 @@ CONFIGURATION_DIRECTORIES = (".claude", ".codex", ".agents")
 # for another Task while a step runs is not the step's doing, so a new one is not a change.
 WORKTREE_BRANCH = re.compile(r"refs/heads/cdeck/\d+-")
 
+HEADS = "refs/heads/"
+
 
 class RefChange(TypedDict):
     ref: str  # as git names it, `refs/heads/...` or `refs/tags/...`
@@ -28,18 +30,30 @@ class RefChange(TypedDict):
 
 
 def ref_changes(
-    before: dict[str, str], after: dict[str, str], own_branch: str | None
+    before: dict[str, str],
+    after: dict[str, str],
+    own_branch: str | None,
+    tolerates: Callable[[str, str], bool] | None = None,
 ) -> list[RefChange]:
     """The refs that differ, by name, leaving out the Task's own branch, which a step is there to
-    change.
+    change. `tolerates(branch, old)` says whether a branch (by its short name) that moved from
+    `old` to another commit is another Task's parallel work, which is no change (ADR-0035); it is
+    asked only of a branch that exists both before and after.
     """
-    own = f"refs/heads/{own_branch}" if own_branch else None
+    own = f"{HEADS}{own_branch}" if own_branch else None
     return [
         {"ref": ref, "old": before.get(ref), "new": after.get(ref)}
         for ref in sorted(before.keys() | after.keys())
         if ref != own
         and before.get(ref) != after.get(ref)
         and not (ref not in before and WORKTREE_BRANCH.match(ref))
+        and not (
+            tolerates is not None
+            and ref.startswith(HEADS)
+            and ref in before
+            and ref in after
+            and tolerates(ref.removeprefix(HEADS), before[ref])
+        )
     ]
 
 

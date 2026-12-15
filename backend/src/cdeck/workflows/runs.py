@@ -8,7 +8,7 @@ Card, counts toward the WIP limit or stops a Session, so nothing here touches th
 import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
@@ -1609,6 +1609,7 @@ class Runs:
             note=step.fallback_note,
             limits=request["limits"],
             refs_before=before[0] if before else None,
+            busy_tasks_before=self._busy_tasks(db, task) if before else None,
             configuration_before=before[1] if before else None,
             ignore_rules_before=before[2] if before else None,
         )
@@ -2136,6 +2137,47 @@ class Runs:
             rules,
         )
 
+    def _busy_tasks(self, db: Session, task: Task) -> list[int]:
+        """The ids of the other Tasks of the Task's Project with a live Session or a cancelled
+        step still stopping now. A Session host that can't be read tells of none, which never
+        fails a step.
+        """
+        live: frozenset[int] = frozenset()
+        if self._session_host is not None:
+            with suppress(UpstreamFailure):
+                live = live_task_ids(self._session_host)
+        busy = live | occupancy.stopping_task_ids(db, task.project_id)
+        if not busy:
+            return []
+        query = select(Task.id).where(
+            Task.project_id == task.project_id, Task.id != task.id, col(Task.id).in_(busy)
+        )
+        return sorted(id_ for id_ in db.exec(query) if id_ is not None)
+
+    def _busy_during(self, db: Session, task: Task, attempt: Attempt) -> set[int]:
+        """The ids of the other Tasks of the Project that were busy while the Attempt ran
+        (ADR-0035): any with an Attempt that overlapped it, or a Combine step carried out in its
+        time, or a Session or a stopping step as it began (kept on it) or as it ended.
+        """
+        busy = set(attempt.busy_tasks_before or []) | set(self._busy_tasks(db, task))
+        start, end = attempt.started_at, attempt.finished_at or utcnow()
+        others = (
+            select(Run.task_id)
+            .join(Step, col(Step.run_id) == Run.id)
+            .join(Task, col(Task.id) == Run.task_id)
+            .where(Task.project_id == task.project_id, Task.id != task.id)
+        )
+        overlapping = others.join(Attempt, col(Attempt.step_id) == Step.id).where(
+            Attempt.id != attempt.id,
+            Attempt.started_at <= end,
+            or_(col(Attempt.finished_at).is_(None), Attempt.finished_at >= start),
+        )
+        combined = others.where(
+            Step.type == "combine", Step.finished_at >= start, Step.finished_at <= end
+        )
+        busy |= set(db.exec(overlapping)) | set(db.exec(combined))
+        return busy
+
     def _configuration_after(
         self, directory: str, attempt: Attempt
     ) -> tuple[dict[str, str], dict[str, str]]:
@@ -2174,9 +2216,31 @@ class Runs:
             configuration_before, configuration = self._configuration_after(directory, attempt)
         except (GitError, OSError) as error:
             return checks.Findings([], [], f"The branches and tags could not be read: {error}")
-        own = get_task(db, run.task_id).worktree_branch
+        task = get_task(db, run.task_id)
+        busy: set[int] | None = None  # worked out once, and only if a branch needs it
+
+        def tolerates(branch: str, old: str) -> bool:
+            nonlocal busy
+            owner = db.exec(
+                select(Task).where(
+                    Task.project_id == task.project_id,
+                    Task.id != task.id,
+                    Task.worktree_branch == branch,
+                )
+            ).first()
+            if owner is None or owner.id is None:
+                return False
+            if busy is None:
+                busy = self._busy_during(db, task, attempt)
+            if owner.id not in busy:
+                return False
+            try:
+                return self._git.branch_contains(directory, branch, old)
+            except GitError:
+                return False
+
         return checks.Findings(
-            checks.ref_changes(attempt.refs_before, refs, own),
+            checks.ref_changes(attempt.refs_before, refs, task.worktree_branch, tolerates),
             checks.configuration_changes(configuration_before, configuration),
         )
 

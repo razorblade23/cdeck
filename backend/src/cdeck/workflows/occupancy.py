@@ -60,6 +60,15 @@ def project_has_stopping_step(db: Session, project_id: int) -> bool:
     return _any_stopping(db, StoppingAgent.project_id == project_id)
 
 
+def stopping_task_ids(db: Session, project_id: int) -> set[int]:
+    """The ids of the Project's Tasks with a cancelled Agent step still stopping."""
+    return {
+        agent.task_id
+        for agent in db.exec(select(StoppingAgent).where(StoppingAgent.project_id == project_id))
+        if agent.task_id is not None and is_stopping(agent)
+    }
+
+
 def _has_attempt_running(db: Session, task_id: int) -> bool:
     query = (
         select(Attempt.id)
