@@ -4,9 +4,12 @@ Track setting `ready-for-human` (ADR-0036).
 
 from pathlib import Path
 
+from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from test_projects import make_project
+from test_sync import REPO, sync
 from test_tasks import board, make_task
+from test_triggers import runs_of, synced_project, task_of, triggered
 
 AGENT = {"X-Cdeck-Author": "agent"}
 
@@ -142,3 +145,20 @@ def test_deleting_a_task_takes_its_labels_with_it(client: TestClient, tmp_path: 
 
     assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
     assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+
+
+def test_adding_a_label_a_live_trigger_watches_starts_no_run_and_writes_nothing_to_github(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage", label="needs-triage")
+    task = task_of(client, project, 1)
+    writes_before = list(github.writes)
+
+    assert add(client, task["id"], "needs-triage").status_code == 200
+    sync(client, project["id"])
+
+    assert names(task_of(client, project, 1)) == ["needs-triage"]
+    assert runs_of(client, project) == []
+    assert github.writes == writes_before == []
+    assert github.labels_of(REPO, 1) == ()
