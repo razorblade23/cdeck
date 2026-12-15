@@ -60,6 +60,7 @@ def _text(
         f"Issue: {issue}",
         f"Column: {task['column']}",
         f"Labels: {', '.join(names) if names else 'none'}",
+        *_graph_lines(task),
         "",
         task["body"].strip() if task["body"] and task["body"].strip() else "(no text)",
     ]
@@ -69,6 +70,42 @@ def _text(
         lines += ["", *_comment_lines(comments)]
     lines += ["", *_note_lines(notes)]
     return "\n".join(lines)
+
+
+def _graph_lines(task: dict[str, Any]) -> list[str]:
+    """Where the Task stands among others: its parent, Child Tasks, blockers and what it blocks."""
+    parent = (
+        f"T-{task['parent_id']} {task['parent_title']}" if task["parent_id"] is not None else "none"
+    )
+    lines = [f"Parent: {parent}"]
+    children = task["children"]
+    if children:
+        progress = task["child_progress"]
+        lines.append(f"Child Tasks ({progress['done']} of {progress['total']} done):")
+        lines += [f"  T-{c['id']}  {_child_state(c)}  {c['title']}" for c in children]
+    else:
+        lines.append("Child Tasks: none")
+    if task["blocked_by"]:
+        lines.append("Blocked by (Blocked):" if task["blocked"] else "Blocked by (all done):")
+    else:
+        lines.append("Blocked by: none")
+    lines += [f"  T-{b['id']}  {_blocker_state(b)}  {b['title']}" for b in task["blocked_by"]]
+    if task["blocks"]:
+        lines.append("Blocks:")
+        lines += [f"  T-{b['id']}  {_blocker_state(b)}  {b['title']}" for b in task["blocks"]]
+    else:
+        lines.append("Blocks: none")
+    return lines
+
+
+def _child_state(child: dict[str, Any]) -> str:
+    return "done" if child["column"] == "done" else "open"
+
+
+def _blocker_state(blocker: dict[str, Any]) -> str:
+    if blocker["column"] != "done":
+        return "open"
+    return "done (wontfix)" if blocker["wontfix"] else "done"
 
 
 def _note_lines(notes: list[dict[str, Any]]) -> list[str]:
