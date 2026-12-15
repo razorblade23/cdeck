@@ -16,10 +16,12 @@ import {
 } from '../tasks/api'
 import { useNoteDrafts } from '../tasks/noteDrafts'
 import { SessionsMenu } from '../tasks/SessionsMenu'
+import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import type { ScreenHandle } from '../terminal/TerminalScreen'
 import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
 import { Icon } from '../icons'
+import { IconButton } from '../IconButton'
 import { BarButton } from '../page'
 import { UsageReadout } from '../usage/UsageReadout'
 import { CurrentTask } from './CurrentTask'
@@ -32,7 +34,9 @@ import { CurrentTask } from './CurrentTask'
  * is used of the current Task's context and the plan limits. Of the single-key shortcuts only `i`,
  * for quick capture, applies here, and not while typing, as in the Terminal. While the on-screen
  * keyboard is open for that Terminal, the bar and any messages about moves and Sessions are
- * hidden.
+ * hidden. In the phone layout the bar is one row: the usage figures in short, led by the current
+ * Task's Session state, between the way back and the controls as icons, with one that switches to
+ * the other Task in Now if there is one.
  */
 export function FocusView() {
   const projects = useProjects()
@@ -53,6 +57,8 @@ export function FocusView() {
   // Without a Project there is no board to read, and nothing can be in Now.
   const now = project ? (board.data?.now ?? []) : []
   const current = now.find((t) => t.id === switchedToId) ?? now[0]
+  // The one after the current Task, which the phone layout's single button switches to.
+  const other = current && now.length > 1 ? now[(now.indexOf(current) + 1) % now.length] : undefined
   // A switch ends once its Task leaves Now, so that its return doesn't take over. A move to Done
   // still under way doesn't count yet: if refused, the Task is back and still the current one.
   const switchedToLeft = board.data !== undefined && !now.some((t) => t.id === switchedToId)
@@ -149,10 +155,26 @@ export function FocusView() {
           narrow={narrow}
           onClick={() => navigate(BOARD_PATH)}
         />
-        {current && now.length > 1 && (
+        {!narrow && current && now.length > 1 && (
           <TaskSwitcher tasks={now} currentId={current.id} onSwitch={switchTo} />
         )}
-        <UsageReadout taskId={current?.id} />
+        <UsageReadout
+          taskId={current?.id}
+          compact={narrow}
+          leading={
+            narrow && current?.has_session ? (
+              <SessionStateMarker session={current} compact />
+            ) : undefined
+          }
+        />
+        {narrow && current && other && (
+          <IconButton
+            icon="swap"
+            label="Switch Task"
+            detail={`${other.project_name} · ${other.title}`}
+            onClick={() => switchTo(other.id)}
+          />
+        )}
         <div className="bar-controls">
           <BarButton
             icon="lightbulb"
@@ -162,6 +184,7 @@ export function FocusView() {
             onClick={() => setCapturing(true)}
           />
           <SessionsMenu
+            icon={narrow}
             showInPlace={showInPlace}
             onClose={focusScreen}
             onOpenTerminal={focusScreen}
@@ -232,7 +255,7 @@ export function FocusView() {
   )
 }
 
-/** Switches between the Tasks in Now. In the phone layout, across a line of its own, after the rest. */
+/** Switches between the Tasks in Now, as a segmented switch. */
 function TaskSwitcher({
   tasks,
   currentId,

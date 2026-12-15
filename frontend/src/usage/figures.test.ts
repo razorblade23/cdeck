@@ -184,3 +184,40 @@ test('a reset time is the time of day today, and with the weekday on another day
   assert.equal(resetText(new Date(2026, 0, 10, 14, 5).toISOString(), now), '14:05')
   assert.equal(resetText(new Date(2026, 0, 12, 7, 30).toISOString(), now), 'Mon 07:30')
 })
+
+const shortShown = (sessions: SessionUsage[], taskId: number | undefined) =>
+  usageFigures(sessions, taskId, NOW, NAMES, true).map(
+    (figure) => `${figure.label} ${figure.percentage}%`,
+  )
+
+test('short labels are Ctx, 5h and Wk', () => {
+  const sessions = [
+    session(1, { context_percentage: 8, five_hour: limit(23), seven_day: limit(41) }),
+  ]
+
+  assert.deepEqual(shortShown(sessions, 1), ['Ctx 8%', '5h 23%', 'Wk 41%'])
+})
+
+test('short labels name each Agent on its first figure only', () => {
+  const sessions = [
+    session(1, { context_percentage: 8, five_hour: limit(23), seven_day: limit(41) }),
+    session(2, { five_hour: limit(5), seven_day: limit(9) }, 'codex'),
+  ]
+
+  assert.deepEqual(shortShown(sessions, 1), [
+    'Ctx 8%',
+    'Claude Code 5h 23%',
+    'Wk 41%',
+    'Codex 5h 5%',
+    'Wk 9%',
+  ])
+})
+
+test('short labels name no Agent when one has figures', () => {
+  const sessions = [
+    session(1, { five_hour: limit(23) }),
+    session(2, { five_hour: null, seven_day: null }, 'codex'),
+  ]
+
+  assert.deepEqual(shortShown(sessions, 1), ['5h 23%'])
+})

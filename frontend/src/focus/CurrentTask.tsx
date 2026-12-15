@@ -13,6 +13,7 @@ import { StopOnDoneDialog } from '../tasks/StopOnDoneDialog'
 import { useSessionOpening } from '../tasks/useSessionOpening'
 import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
 import { Icon } from '../icons'
+import { IconButton } from '../IconButton'
 import { ProjectTag } from '../page'
 import { FocusTerminal } from './FocusTerminal'
 
@@ -37,9 +38,10 @@ type Props = {
  * Terminal, or else the buttons that Start or Resume one. A Terminal takes the keys if it comes
  * with this on the user's asking, or of a Start or Resume asked for here, and never otherwise.
  *
- * With a live Session, in the phone layout the title is cut to one line and the Handoff note is
- * behind the toggle too. While the on-screen keyboard is open, only the title and Session state
- * are left above the Terminal's own part.
+ * With a live Session, in the phone layout the title row is one row of icons, with the title cut to
+ * one line under its Project's name and no Session state, as the bar above has it, and the Handoff
+ * note is behind the toggle too. While the on-screen keyboard is open, only the title and Session
+ * state are left above the Terminal's own part.
  */
 export function CurrentTask({
   task,
@@ -70,6 +72,10 @@ export function CurrentTask({
   // The title on one line, to leave the Terminal the room.
   const oneLine = slim || (live && narrow)
   const noteHidden = slim || (live && narrow && !detailsOpen)
+  // The phone layout's row of icons.
+  const iconRow = oneLine && !slim
+  // Where the Terminal puts its controls in the phone layout, once that has been made.
+  const [controlsSlot, setControlsSlot] = useState<HTMLElement | null>(null)
 
   function cancelDone() {
     setAskingStop(false)
@@ -81,32 +87,57 @@ export function CurrentTask({
       <div
         className="task-title-row"
         data-layout={slim ? 'slim' : oneLine ? 'one-line' : 'full'}
+        data-narrow={narrow || undefined}
       >
         <h1 title={oneLine ? task.title : undefined}>
           <ProjectTag projectId={task.project_id} name={task.project_name} />
           <span className="sr-only"> · </span>
           <span className="task-title-text">{task.title}</span>
         </h1>
-        {live && task.has_session && <SessionStateMarker session={task} />}
+        {/* Not in the row of icons, which has it in the bar above. */}
+        {live && task.has_session && !iconRow && (
+          <SessionStateMarker session={task} compact={narrow} />
+        )}
         <div className="task-title-actions" hidden={slim}>
-          <button
-            className="details-toggle"
-            aria-expanded={detailsOpen}
-            onClick={() => setDetailsOpen((open) => !open)}
-          >
-            <Icon name="chevronDown" className="details-chevron" />
-            {detailsOpen ? 'Hide details' : 'Show details'}
-          </button>
+          {iconRow ? (
+            <IconButton
+              icon="chevronDown"
+              label={detailsOpen ? 'Hide details' : 'Show details'}
+              expanded={detailsOpen}
+              onClick={() => setDetailsOpen((open) => !open)}
+            />
+          ) : (
+            <button
+              className="details-toggle"
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((open) => !open)}
+            >
+              <Icon name="chevronDown" className="details-chevron" />
+              {detailsOpen ? 'Hide details' : 'Show details'}
+            </button>
+          )}
           {/* With a live Session, asked before the move is made, as on the board. */}
-          <button
-            className="done-button"
-            disabled={finishDisabled}
-            onClick={() => (task.has_session ? setAskingStop(true) : onFinish(false))}
-          >
-            <Icon name="check" />
-            Done
-          </button>
+          {iconRow ? (
+            <IconButton
+              icon="check"
+              label="Done"
+              disabled={finishDisabled}
+              onClick={() => (task.has_session ? setAskingStop(true) : onFinish(false))}
+            />
+          ) : (
+            <button
+              className="done-button"
+              disabled={finishDisabled}
+              onClick={() => (task.has_session ? setAskingStop(true) : onFinish(false))}
+            >
+              <Icon name="check" />
+              Done
+            </button>
+          )}
         </div>
+        {/* The Terminal's own controls, in the phone layout: after the rest, and kept while slim
+            for the read-only warning. */}
+        {live && narrow && <div ref={setControlsSlot} style={{ display: 'contents' }} />}
       </div>
       {/* In the same place with and without a Terminal, so that a draft of the note outlives the
           Session. Above a Terminal it takes only part of the window, and while it is not wanted
@@ -130,6 +161,7 @@ export function CurrentTask({
           screen={screen}
           takesKeys={askedFor || opening.pending !== null}
           onOver={onOver}
+          controlsSlot={controlsSlot}
         />
       ) : (
         <div className="focus-start">
