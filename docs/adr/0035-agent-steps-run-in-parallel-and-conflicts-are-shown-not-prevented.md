@@ -28,6 +28,7 @@ ADR-0012 counted every Agent step under one limit, so a read-only triage waited 
 
 - A step that adds commits to a branch another Task is working on at that moment is no longer caught.
 - A step that amends or rebases its own commits can still fail a parallel one, which you may Accept.
+- cdeck keeps no history of Sessions, so one that both began and ended during an Attempt isn't known to have been live. Its commits still fail the step, which you may Accept.
 - More steps start at once, so several can start just under the Plan threshold and pass it together. ADR-0017 is unchanged: the hold applies as each step starts, and the limits bound how far it is passed.
 - Changes that merge cleanly but break each other are not found, and neither is uncommitted work.
 - A squash-merged branch can't be told from an unmerged one, so it can be named until its Task reaches Done.
