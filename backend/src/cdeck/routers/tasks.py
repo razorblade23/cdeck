@@ -207,7 +207,8 @@ class TaskCreate(BaseModel):
     # What to do with the open Child Tasks of a Task the Swap sends to Done; the answer to the
     # refusal `children_open`.
     finish_children: ChildrenAnswer | None = None
-    blocked_by: list[int] = []  # Tasks of the same Project it waits on; any one refused refuses all
+    # Tasks of the same Project it waits on; any one refused refuses all.
+    blocked_by: list[int] | None = None
 
 
 class ParentSet(BaseModel):
@@ -470,7 +471,7 @@ def create_task(
         agent_name=launcher.display_name,
         parent_id=body.parent_id,
         finish_children=body.finish_children,
-        blocked_by=body.blocked_by,
+        blocked_by=body.blocked_by or (),
     )
     return _read_task(task, host)
 

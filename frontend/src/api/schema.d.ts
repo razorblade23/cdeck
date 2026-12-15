@@ -2999,11 +2999,8 @@ export interface components {
             parent_id?: number | null;
             /** Finish Children */
             finish_children?: "wontfix" | null;
-            /**
-             * Blocked By
-             * @default []
-             */
-            blocked_by: number[];
+            /** Blocked By */
+            blocked_by?: number[] | null;
         };
         /** TaskFinish */
         TaskFinish: {
