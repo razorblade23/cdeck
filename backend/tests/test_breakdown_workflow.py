@@ -269,6 +269,59 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     wait_for_supervisor_to_end(client)
 
 
+def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combines(
+    client: TestClient,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    git.agent_commits = True  # each Agent commits after its blockers were merged in
+    task = installed(client, tmp_path, workflows)
+    repository = tmp_path / "repository"
+    diamond = [
+        {"title": "Base", "body": "Do A."},
+        {"title": "Left", "body": "Do B.", "blocked_by": [0]},
+        {"title": "Right", "body": "Do C.", "blocked_by": [0]},
+        {"title": "Top", "body": "Do D.", "blocked_by": [1, 2]},
+    ]
+    planned = {"outcome": "done", "subtasks": diamond, "questions": ""}
+    built = [{"outcome": "done", "summary": f"built {name}"} for name in "ABCD"]
+    review = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
+    script(claude, GRILLED, SPECCED, planned, *built, review)
+    run = dispatched(client, task["id"], "breakdown")
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+
+    done = settle(client, run["id"], "completed")
+
+    children = [get_run(client, c["run_id"]) for c in done["children"]]
+    assert [c["state"] for c in children] == ["completed"] * 4
+    base, left, right, top = (client.get(f"/api/tasks/{c['task_id']}").json() for c in children)
+    tips = git.branches_of(repository)
+    # Top started from Left's commit, merged Right's in, and its base is after that.
+    assert children[3]["base"] not in (None, tips[left["worktree_branch"]])
+    merged_into_top = [c for w, c in git.merged if w == top["worktree_path"]]
+    assert len(merged_into_top) == 1
+    for held in (base, left, right):
+        assert git.branch_contains(
+            str(repository), top["worktree_branch"], tips[held["worktree_branch"]]
+        )
+    # The Combine step merged only the end of the graph into the Parent Task's branch.
+    parent = client.get(f"/api/tasks/{task['id']}").json()
+    combine = next(s for s in done["steps"] if s["key"] == "combine")
+    assert [c["title"] for c in combine["output"]["combined"]] == ["Base", "Left", "Right", "Top"]
+    assert [c for w, c in git.merged if w == parent["worktree_path"]] == [
+        tips[top["worktree_branch"]]
+    ]
+    assert combine["output"]["tip"] == tips[parent["worktree_branch"]]
+    wait_for_supervisor_to_end(client)
+
+
 def test_a_cancelled_child_is_named_in_the_notify_message(
     client: TestClient,
     git: FakeGit,

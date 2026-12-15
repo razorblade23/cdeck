@@ -2189,6 +2189,24 @@ def test_a_commit_is_contained_by_a_tip_that_is_it_or_follows_it_and_not_by_one_
     assert not world.adapter.commit_contains(here, second, apart)
 
 
+def test_the_default_branch_holds_the_commits_on_it_and_not_those_off_it(real: World) -> None:
+    _, merged = branch_worktree(real, "merged")
+    _, unmerged = branch_worktree(real, "unmerged")
+    here = str(real.repository)
+    git(real.repository, "update-ref", "refs/remotes/origin/main", merged)
+    git(real.repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    assert real.adapter.default_branch_holds(here, merged)
+    assert not real.adapter.default_branch_holds(here, unmerged)
+    assert not real.adapter.default_branch_holds(here, "0" * 40)
+
+
+def test_no_known_default_branch_holds_nothing(real: World) -> None:
+    _, commit = branch_worktree(real, "work")
+
+    assert not real.adapter.default_branch_holds(str(real.repository), commit)
+
+
 def test_a_chain_of_commits_is_merged_by_fast_forwarding_to_the_last(world: World) -> None:
     _, first = branch_worktree(world, "first")
     _, second = branch_worktree(world, "second", first)

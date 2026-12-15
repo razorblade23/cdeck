@@ -156,7 +156,6 @@ All of the stages above are built: one `go` at the plan Gate creates the Child T
 Each is its own decision, for later:
 
 - A plan Gate answer that reruns decompose with your note.
-- Child Runs that start from several blockers ([#540](https://github.com/razorblade23/cdeck/issues/540)). The creating Task step makes Child Tasks with any number, but until then a Delegate step refuses a list where an item has more than one, and the plan Gate says so beside `go`.
 - Letting an Agent resolve a conflict that fails the Combine step.
 - Running children side by side, which needs lifting ADR-0012's cap of one Agent step.
 - A review step allowed to fix what it finds.
@@ -164,5 +163,5 @@ Each is its own decision, for later:
 ## Decisions on the open questions
 
 - **The spec stays a Note only.** It lives as a Note on the Task and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch until the Combine step gives it one, and each Child Task body stands alone, so a Child Run never needs the spec.
-- **Any number of blockers per item, up to the Delegate step.** An item names the earlier items it builds on, one index or a list, and the Task step makes them all blockers. The Delegate step can begin Child Runs on a one-blocker-per-item list only, for now.
+- **Any number of blockers per item.** An item names the earlier items it builds on, one index or a list. The Task step makes them all blockers, and a Child Run starts from the work of all of them: its branch starts at the first one's and the others are merged in (see [Delegating](spec.md#delegating-adr-0024)). A conflict between two of them Fails that Child Run, and you resolve it in a Session on its Task and Retry.
 - **The Join waits on an Asking child.** The child's own Notification is how you are asked. Only a Failed child holds the Join, and any Cancelled child counts toward `some_cancelled`.

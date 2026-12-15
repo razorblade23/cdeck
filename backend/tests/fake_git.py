@@ -98,6 +98,10 @@ class FakeGit:
         # Set to have every new Worktree's branch get a commit as the Worktree is made, as the
         # Agent step that works in it would commit.
         self.commits_on_add = False
+        # Set to have the branch of a Worktree get a commit as each Agent step that changes
+        # files begins in it, as the Agent would commit what it does: after the work that began a
+        # Child Run on its blockers' branches was merged in, not as the Worktree was made.
+        self.agent_commits = False
         # The commit each commit made on a Worktree's branch followed, by that commit.
         self._parents: dict[str, str] = {}
         # The commit a merge commit joined to the one it followed, by the merge commit.
@@ -110,6 +114,9 @@ class FakeGit:
         self.merged: list[tuple[str, str]] = []
         # Set to make every merge fail with this message.
         self.merge_failure: str | None = None
+        # Set to an exception to have a merge that succeeded raise it all the same, as cdeck
+        # stopping right after git merged would leave it.
+        self.crash_after_merge: Exception | None = None
         # Set to a commit to make every merge fail as one whose branch could not be put back at
         # it.
         self.merge_failure_leaves_branch_unrestored: str | None = None
@@ -156,6 +163,11 @@ class FakeGit:
         """
         if self.ignore_failure is not None:
             raise GitError(self.ignore_failure)
+        if self.agent_commits:
+            top = Path(directory).resolve()
+            for path, found in self.worktrees.items():
+                if top == path or path in top.parents:
+                    self._commit_on_branch(found)
         skipped = {p.rstrip("/") for p in self.ignored_paths(directory) if p.endswith("/")}
         found = {}
         for folder, names, files in os.walk(directory):
@@ -203,6 +215,17 @@ class FakeGit:
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         return commit in self._history(tip)
 
+    def default_branch_holds(self, directory: str, commit: str) -> bool:
+        return commit in self._history(self._repositories[self._shared(directory)].head)
+
+    def merge_into_default(self, repository: Path, commit: str) -> None:
+        """Have the default branch hold the commit, as after its Pull request was merged."""
+        root = repository.resolve()
+        old = self._repositories[root]
+        made = self._new_commit()
+        self._parents[made], self._joined[made] = old.head, commit
+        old.head = made
+
     def merge_branch_into(self, repository: Path, branch: str, other: str) -> None:
         """Have the branch hold what `other` holds, as one that was merged into it."""
         root = repository.resolve()
@@ -248,6 +271,8 @@ class FakeGit:
             merged.append(commit)
         self.branches[key] = tip  # only now: a failure above changed nothing
         self.merged += [(worktree, commit) for commit in merged]
+        if self.crash_after_merge is not None and merged:
+            raise self.crash_after_merge
         return merged
 
     def make_branch(self, repository: Path, branch: str) -> None:

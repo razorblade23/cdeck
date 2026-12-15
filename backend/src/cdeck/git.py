@@ -161,6 +161,13 @@ class Git(Protocol):
         """
         ...
 
+    def default_branch_holds(self, directory: str, commit: str) -> bool:
+        """Whether the commit is on the default branch of `origin`, as of the default branch the
+        repository knows (nothing is fetched). False for a commit the repository lacks, and where
+        that branch can't be found out.
+        """
+        ...
+
     def default_base(self, directory: str) -> str:
         """The commit a new Worktree starts at unless it builds on another: that of the default
         branch of the remote `origin`, which is fetched first, or, if that branch is unknown or
@@ -431,6 +438,12 @@ class GitCli:
         except GitError:
             return False
         return bool(listed.strip())
+
+    def default_branch_holds(self, directory: str, commit: str) -> bool:
+        try:
+            return self.commit_contains(directory, self._default_branch_ref(directory), commit)
+        except GitError:
+            return False
 
     def default_base(self, directory: str) -> str:
         return self._base(directory)

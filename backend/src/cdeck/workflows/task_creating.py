@@ -77,22 +77,6 @@ def _blockers_of(item: dict[str, Any], position: int) -> tuple[int, ...]:
     return tuple(found)
 
 
-def single_blockers(items: list[Item]) -> list[tuple[str, str, int | None]]:
-    """The items as a Delegate step begins Child Runs on them: a Child Run starts from one
-    blocker only, so an item with several is refused, before anything begins.
-    """
-    found = []
-    for position, item in enumerate(items, 1):
-        if len(item.blocked_by) > 1:
-            raise BadItems(
-                "blockers_unsupported",
-                f"Item {position} has {len(item.blocked_by)} blockers, and a Child Run can start "
-                "from one blocker only.",
-            )
-        found.append((item.title, item.body, item.blocked_by[0] if item.blocked_by else None))
-    return found
-
-
 def write(
     db: Session, run_id: int, task: Task, step_key: str, create: dict[str, Any], items: list[Item]
 ) -> list[dict[str, int]]:
