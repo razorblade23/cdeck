@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterBoard, filteredCount, labelsInUse, matchesLabels, toggleLabel } from './labelFilter.ts'
+import {
+  filterBoard,
+  filteredCount,
+  hasCard,
+  labelsInUse,
+  matchesLabels,
+  staysPut,
+  toggleLabel,
+} from './labelFilter.ts'
 import type { CardTask, ColumnName } from './api'
 
 let nextId = 1
@@ -113,4 +121,19 @@ test('an open Child Task comes last in Later when its Parent Task is in Done or 
 
 test('a count reads shown of all', () => {
   assert.equal(filteredCount(2, 9), '2 of 9')
+})
+
+test('an open Child Task has a Card in Later when its Parent Task is in Done, and nowhere else', () => {
+  const under = (column: ColumnName, parent: ColumnName) =>
+    ({
+      ...task(column, [], { parent_id: 1 }),
+      ancestors: [{ id: 1, title: 'p', column: parent }],
+    }) as CardTask
+  assert.equal(hasCard(under('later', 'done')), true)
+  assert.equal(hasCard(under('later', 'next')), false)
+  assert.equal(hasCard(under('done', 'done')), false)
+  assert.equal(hasCard(under('now', 'next')), true)
+  assert.equal(hasCard(task('later', [])), true)
+  assert.equal(staysPut(under('later', 'done')), true)
+  assert.equal(staysPut(under('now', 'done')), false)
 })

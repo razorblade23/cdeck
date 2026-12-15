@@ -1,6 +1,6 @@
 import { CardLabels } from './LabelsSection'
 import { FilterNotice } from './LabelFilter'
-import { filterBoard, filteredCount, hasCard } from './labelFilter'
+import { filterBoard, filteredCount, hasCard, staysPut } from './labelFilter'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   DndContext,
@@ -87,7 +87,12 @@ export function Board(props: {
   const filtered = board.data && filtering ? filterBoard(board.data, props.labelFilter) : null
   // What is shown, in each Column.
   const shown = filtered?.columns ?? cards
-  const cardless = filtered?.cardless
+  // The Cards that stay where they are: a Child Task shown without a Card of its own, or with one
+  // because its Parent Task is in Done. Neither is dragged or moved.
+  const fixedIds = new Set([
+    ...(filtered?.cardless ?? []),
+    ...listedTasks.filter((t) => hasCard(t) && staysPut(t)).map((t) => t.id),
+  ])
   const listedTask = listedTasks.find((t) => t.id === openTaskId)
   // A Task the board does not list, such as an old one in Done, opened from the tree.
   const unlisted = useTaskWhen(board.data && !listedTask ? openTaskId : null)
@@ -263,7 +268,7 @@ export function Board(props: {
         name="now"
         label="Now"
         tasks={shown.now}
-        cardless={cardless}
+        fixedIds={fixedIds}
         onOpen={openTask}
         onOpenParent={openParent}
         onWipRefused={askForSwap}
@@ -294,7 +299,7 @@ export function Board(props: {
               name={column.name}
               label={column.label}
               tasks={shown[column.name]}
-              cardless={cardless}
+              fixedIds={fixedIds}
               total={filtered?.totals[column.name]}
               onOpen={openTask}
               onOpenParent={openParent}
@@ -351,8 +356,8 @@ function Column(props: {
   name: ColumnName
   label: string
   tasks: CardTask[]
-  /** While filtered, the Tasks shown without a Card of their own, which can't be moved. */
-  cardless?: Set<number>
+  /** The Tasks that stay where they are, and can't be dragged or moved. */
+  fixedIds: Set<number>
   /** While filtered, how many Tasks the Column would show if all matched. */
   total?: number
   onOpen: (task: CardTask) => void
@@ -435,9 +440,9 @@ function Column(props: {
               onOpen={props.onOpen}
               onOpenParent={props.onOpenParent}
               opening={props.opening}
-              moving={props.phone && !props.cardless?.has(task.id) ? props.moving : undefined}
+              moving={props.phone && !props.fixedIds.has(task.id) ? props.moving : undefined}
               hidden={props.hidden}
-              fixed={props.cardless?.has(task.id)}
+              fixed={props.fixedIds.has(task.id)}
               unscaled={nowGrid}
             />
           ))}
