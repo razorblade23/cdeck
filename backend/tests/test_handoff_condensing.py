@@ -17,6 +17,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from sqlmodel import Session
+from task_ids import forget_the_task_sequence
 from test_conversation_tracking import watching_app
 from test_events import QUIET_SECONDS, api, event_stream, make_settings
 from test_handoff_notes import noted, read_note
@@ -432,6 +433,7 @@ def test_the_note_of_a_task_deleted_during_the_call_is_applied_to_no_task(
     assert client.delete(f"/api/tasks/{gone['id']}").status_code == 204
     others = [kept["id"]]
     if later_task:
+        forget_the_task_sequence(client)
         later = make_task(client, pid, "later")
         assert later["id"] == gone["id"]
         others.append(later["id"])

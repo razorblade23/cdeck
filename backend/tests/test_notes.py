@@ -3,6 +3,7 @@
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import open_and_sync
+from task_ids import forget_the_task_sequence
 from test_tasks import make_task
 
 AGENT = {"X-Cdeck-Author": "agent"}
@@ -109,7 +110,9 @@ def test_notes_go_with_a_deleted_task(client: TestClient, project: dict) -> None
 
     assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
 
+    forget_the_task_sequence(client)
     other = make_task(client, project["id"])
+    assert other["id"] == task["id"]
     assert notes_of(client, other["id"]) == []
 
 

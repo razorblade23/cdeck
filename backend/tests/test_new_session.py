@@ -10,6 +10,7 @@ from fake_session_host import FakeSessionHost, Launch
 from fastapi.testclient import TestClient
 from helpers import live_ids
 from httpx2 import Response
+from task_ids import forget_the_task_sequence
 from test_archiving import archive, unarchive
 from test_projects import make_project
 from test_resume import resume, resumed
@@ -169,8 +170,9 @@ def test_a_busy_project_asks_to_stop_it_and_continue(
     refusal = refused_with(client, session_host, pid)
     assert refusal["reason"] == "project_busy"
 
-    opened(client, pid, stop_session_task_ids=[busy["id"]])
-    assert live_ids(session_host) == [busy["id"] + 1]
+    new = opened(client, pid, stop_session_task_ids=[busy["id"]])
+    assert new["id"] != busy["id"]
+    assert live_ids(session_host) == [new["id"]]
     assert board(client, pid)["later"] == []
 
 
@@ -213,6 +215,7 @@ def test_a_task_that_got_the_deleted_ones_id_is_left_alone_with_its_session(
 
     def delete_and_replace() -> Response:
         assert client.delete(f"/api/tasks/{wanted_id}?stop_session=true").status_code == 204
+        forget_the_task_sequence(client)
         replacements.append(make_task(client, two, "theirs"))
         session_host.open(replacements[0]["id"])
         return client.get("/api/health")
