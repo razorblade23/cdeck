@@ -4618,3 +4618,40 @@ input.switch:disabled {
   border-color: var(--danger, currentColor);
   font-weight: 600;
 }
+
+/* The Board's Label filter: the Labels to choose from, under the heading's buttons. */
+.label-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-basis: 100%;
+  gap: 0.375rem;
+}
+
+.label-filter-chip {
+  border-radius: 999px;
+  padding: 0 0.7rem;
+}
+
+.label-filter-chip[aria-pressed='true'],
+.board-actions > button[data-active] {
+  background: var(--label-bg);
+  border-color: var(--now-border);
+  color: var(--label-text);
+}
+
+/* Says the board shows only some of its Tasks, with the way to show all. */
+.board-filter-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.board-filter-notice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

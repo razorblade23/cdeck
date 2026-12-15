@@ -20,6 +20,7 @@ import { pickProject, readLastProjectId, rememberProject } from './projects/last
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
+import { LabelFilter } from './tasks/LabelFilter'
 import { SessionsMenu } from './tasks/SessionsMenu'
 import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
@@ -53,6 +54,8 @@ export default function App() {
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
   // How many Tasks were asked to be opened, so that the board shows a new one even in its Project.
   const [openings, setOpenings] = useState(0)
+  // Per Project, until cleared or the page is reloaded.
+  const [labelFilters, setLabelFilters] = useState<Record<number, string[]>>({})
   const narrow = useNarrowScreen()
   const touch = useTouchInput()
   const panes = usePanes()
@@ -271,6 +274,13 @@ export default function App() {
                   <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
                 </h1>
                 <div className="board-actions">
+                  <LabelFilter
+                    projectId={current.id}
+                    chosen={labelFilters[current.id] ?? []}
+                    onChange={(chosen) =>
+                      setLabelFilters((all) => ({ ...all, [current.id]: chosen }))
+                    }
+                  />
                   {current.github_repo && (
                     <SyncNow key={`sync-${current.id}`} projectId={current.id} />
                   )}
@@ -282,6 +292,10 @@ export default function App() {
                 projectId={current.id}
                 initialOpenTaskId={openTaskId}
                 onOpenInProject={openTaskIn}
+                labelFilter={labelFilters[current.id] ?? []}
+                onClearLabelFilter={() =>
+                  setLabelFilters((all) => ({ ...all, [current.id]: [] }))
+                }
               />
             </>
           )
