@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from cdeck.board import backends, projects, workflow_listing
+from cdeck.board import projects, workflow_listing
 from cdeck.changes import publishes_itself
 from cdeck.routers.deps import ReadPathsDep, SessionDep
 from cdeck.workflows import editing
@@ -84,21 +84,14 @@ def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: 
         body.projects,
         template=body.template,
         confirm_widening=body.confirm_widening,
-        project_names=workflow_listing.project_names(session),
-        backend_names=backends.backend_names(session),
-        read_paths=read_paths,
+        context=workflow_listing.validation_context(session, read_paths),
     )
 
 
 @router.get("/{file_id}", response_model=WorkflowFileRead)
 def read_workflow_file(file_id: str, session: SessionDep, read_paths: ReadPathsDep):
     """The raw text of a Workflow file and a version of its content, read now."""
-    return editing.read(
-        file_id,
-        workflow_listing.project_names(session),
-        backends.backend_names(session),
-        read_paths,
-    )
+    return editing.read(file_id, workflow_listing.validation_context(session, read_paths))
 
 
 @router.put("/{file_id}", response_model=WorkflowFileRead)
@@ -118,9 +111,7 @@ def save_workflow_file(
         overwrite=body.overwrite,
         save_anyway=body.save_anyway,
         confirm_widening=body.confirm_widening,
-        project_names=workflow_listing.project_names(session),
-        backend_names=backends.backend_names(session),
-        read_paths=read_paths,
+        context=workflow_listing.validation_context(session, read_paths),
     )
 
 
@@ -131,10 +122,8 @@ def rename_workflow_file(
     """Rename a Workflow file, which changes the Workflow's id. Refused with `file_changed`,
     `unusable_name` or `name_taken`.
     """
-    names = workflow_listing.project_names(session)
-    renamed = editing.rename(
-        file_id, body.new_id, body.version, names, backends.backend_names(session), read_paths
-    )
+    context = workflow_listing.validation_context(session, read_paths)
+    renamed = editing.rename(file_id, body.new_id, body.version, context)
     projects.forget_picks_of(session, file_id, renamed.id)
     return renamed
 
@@ -146,10 +135,8 @@ def duplicate_workflow_file(
     """Copy a Workflow file, its Trigger `enabled: false`. Refused with `unusable_name`,
     `name_taken`, `not_text` or `trigger_not_switched_off`.
     """
-    names = workflow_listing.project_names(session)
-    return editing.duplicate(
-        file_id, body.new_id, names, backends.backend_names(session), read_paths
-    )
+    context = workflow_listing.validation_context(session, read_paths)
+    return editing.duplicate(file_id, body.new_id, context)
 
 
 @router.delete("/{file_id}", status_code=204)
@@ -169,9 +156,7 @@ def validate_workflow_file(
     file_id: str, body: WorkflowText, session: SessionDep, read_paths: ReadPathsDep
 ):
     """Check unsaved text as the file with this id would be checked. Nothing is written."""
-    names = workflow_listing.project_names(session)
-    checked = editing.validate(
-        file_id, body.text, names, backends.backend_names(session), read_paths
-    )
+    context = workflow_listing.validation_context(session, read_paths)
+    checked = editing.validate(file_id, body.text, context)
     location = None if checked.location is None else asdict(checked.location)
     return WorkflowCheckRead(error=checked.error, location=location)

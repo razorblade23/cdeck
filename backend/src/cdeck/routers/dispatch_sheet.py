@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlmodel import col, select
 
-from cdeck.board import backends, task_lookup, workflow_listing
+from cdeck.board import task_lookup, workflow_listing
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
@@ -63,8 +63,8 @@ def read_sheet(
     """The Step outline of a Workflow and the Issue text that Dispatching it would approve."""
     task = task_lookup.get_task(session, task_id)
     project = get_project(session, task.project_id)
-    names = workflow_listing.project_names(session)
-    workflow = files.read(workflow_id, names, backends.backend_names(session), read_paths)
+    context = workflow_listing.validation_context(session, read_paths)
+    workflow = files.read(workflow_id, context)
     if workflow is None or not workflow.names_project(project.name) or workflow.document is None:
         raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
     approved = None

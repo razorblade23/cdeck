@@ -9,7 +9,7 @@ import hashlib
 import os
 import secrets
 import threading
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,7 @@ import yaml
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.workflows import files, trigger_switch, widening
-from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.validation_context import ValidationContext
 
 NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
 
@@ -46,9 +46,7 @@ class FileContent:
 
 def read(
     file_id: str,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
+    context: ValidationContext,
 ) -> FileContent:
     """The file with this id as it is now."""
     path = _listed(file_id)
@@ -59,7 +57,7 @@ def read(
         file_name=path.name,
         version=_version(data),
         text=text,
-        error=files.read_path(path, project_names, backend_names, read_paths).error,
+        error=files.read_path(path, context).error,
         unsaveable_reason=files.name_problem_of(file_id) or (NOT_TEXT if text is None else None),
     )
 
@@ -67,14 +65,10 @@ def read(
 def validate(
     file_id: str,
     text: str,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
+    context: ValidationContext,
 ) -> files.WorkflowFile:
     """What the listing would make of the file were it saved with this text."""
-    return files.check(
-        file_id, _with_plain_newlines(text), project_names, backend_names, read_paths
-    )
+    return files.check(file_id, _with_plain_newlines(text), context)
 
 
 def save(
@@ -85,9 +79,7 @@ def save(
     overwrite: bool,
     save_anyway: bool,
     confirm_widening: bool,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
+    context: ValidationContext,
 ) -> FileContent:
     """Write the text to the file with this id, which was read at `version`.
 
@@ -105,26 +97,20 @@ def save(
             raise _file_changed()
         if _text_of(current) is None and not overwrite:
             raise InvalidInput("not_text", NOT_TEXT)
-        error = validate(file_id, text, project_names, backend_names, read_paths).error
+        error = validate(file_id, text, context).error
         if error is not None and not save_anyway:
             raise InvalidInput("invalid_workflow", "The Workflow is not valid.", error=error)
         if not confirm_widening:
             # Only a valid file says what is already allowed.
             on_disk = _text_of(current)
-            before = (
-                None
-                if on_disk is None
-                else files.check(
-                    file_id, on_disk, project_names, backend_names, read_paths
-                ).document
-            )
+            before = None if on_disk is None else files.check(file_id, on_disk, context).document
             _refuse_widening(
                 before, _with_plain_newlines(text), "The save widens a Grant or a Trigger."
             )
         if b"\r\n" in current:
             text = _with_plain_newlines(text).replace("\n", "\r\n")
         _write(path, text.encode("utf-8"))
-        return read(file_id, project_names, backend_names, read_paths)
+        return read(file_id, context)
 
 
 def create(
@@ -133,9 +119,7 @@ def create(
     *,
     template: str | None,
     confirm_widening: bool,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
+    context: ValidationContext,
 ) -> FileContent:
     """Make a new file with a Workflow for these Projects: the minimal valid one, or that of the
     `template` named. Refused where it has a Grant or a Trigger, unless told to
@@ -144,23 +128,19 @@ def create(
     with _writing:
         path = _new_path(file_id, files.EXTENSIONS[0])
         text = _minimal(projects) if template is None else _from_template(template, projects)
-        if (
-            error := validate(file_id, text, project_names, backend_names, read_paths).error
-        ) is not None:
+        if (error := validate(file_id, text, context).error) is not None:
             raise InvalidInput("invalid_workflow", error, error=error)
         if not confirm_widening:
             _refuse_widening(None, text, "The new file has a Grant or a Trigger.")
         _make(path, text.encode("utf-8"))
-        return read(file_id, project_names, backend_names, read_paths)
+        return read(file_id, context)
 
 
 def rename(
     file_id: str,
     new_id: str,
     version: str,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
+    context: ValidationContext,
 ) -> FileContent:
     """Give the file, which was read at `version`, a new name with the same extension, and so
     the Workflow a new id. A symlink is renamed itself, its target left where it is.
@@ -173,15 +153,13 @@ def rename(
             # Not `rename`, which would write over a file made meanwhile outside cdeck.
             _link(path, new_path)
             path.unlink()
-        return read(new_id, project_names, backend_names, read_paths)
+        return read(new_id, context)
 
 
 def duplicate(
     file_id: str,
     new_id: str,
-    project_names: Collection[str],
-    backend_names: Collection[str],
-    read_paths: ReadPathPolicy,
+    context: ValidationContext,
 ) -> FileContent:
     """Copy the file as a new one with the same extension, its Trigger switched off so that the
     two don't clash. All else is as written.
@@ -205,7 +183,7 @@ def duplicate(
         with _reporting_failure():
             mode = path.stat().st_mode & 0o7777
         _make(new_path, copy.encode("utf-8"), mode)
-        return read(new_id, project_names, backend_names, read_paths)
+        return read(new_id, context)
 
 
 def delete(file_id: str, version: str) -> None:

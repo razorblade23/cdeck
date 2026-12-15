@@ -7,6 +7,7 @@ from cdeck.board.models import Project, Task
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.validation_context import ValidationContext
 
 
 def unusable_reason(workflow: WorkflowFile, task: Task, project: Project) -> str | None:
@@ -25,6 +26,17 @@ def project_names(session: Session) -> set[str]:
     return set(session.exec(select(Project.name)).all())
 
 
+def validation_context(session: Session, read_paths: ReadPathPolicy) -> ValidationContext:
+    """What a Workflow file is checked against, read from the session now. Build one for each
+    operation and don't keep it, so that a Project or Backend added since counts at once.
+    """
+    return ValidationContext(
+        project_names=frozenset(project_names(session)),
+        backend_names=frozenset(backend_names(session)),
+        read_paths=read_paths,
+    )
+
+
 def workflows_for(
     session: Session, task: Task, read_paths: ReadPathPolicy
 ) -> list[tuple[WorkflowFile, str | None]]:
@@ -35,6 +47,6 @@ def workflows_for(
     assert project is not None
     return [
         (workflow, unusable_reason(workflow, task, project))
-        for workflow in files.read_all(project_names(session), backend_names(session), read_paths)
+        for workflow in files.read_all(validation_context(session, read_paths))
         if workflow.names_project(project.name)
     ]

@@ -17,7 +17,6 @@ from threading import Event, Lock
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board import backends
 from cdeck.board.errors import DomainError
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import (
@@ -39,7 +38,7 @@ from cdeck.board.tasks import (
 )
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import linked_tasks, make_local
-from cdeck.board.workflow_listing import project_names
+from cdeck.board.workflow_listing import validation_context
 from cdeck.board.worktrees import remove_done_worktree, remove_worktree_in_turn
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
@@ -299,9 +298,7 @@ def _apply(
     detector = triggers.Detector(
         session,
         project,
-        triggers.live_triggers(
-            project.name, project_names(session), backends.backend_names(session), read_paths
-        ),
+        triggers.live_triggers(project.name, validation_context(session, read_paths)),
         utcnow(),
         read_at,
     )
