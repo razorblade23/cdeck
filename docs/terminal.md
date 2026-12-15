@@ -96,7 +96,7 @@ Images are kept in `$XDG_DATA_HOME/cdeck/images`, or else `~/.local/share/cdeck/
 Other files are kept in `$XDG_DATA_HOME/cdeck/files`, or else `~/.local/share/cdeck/files`, in a directory for each Task of each database, so a cdeck run with another database leaves them alone. The Agent reads them from disk when it needs them, so they belong to the Task and last across its Sessions and Resumes. They are removed:
 
 - once the Task is in Done with no live Session, however it got there and however the Session ended, even while cdeck was not running;
-- when the Task is removed: by Delete, Dismiss, a Sync, or a Link to the Issue it holds.
+- when the Task is removed: by Delete, Dismiss, or a Link to the Issue it holds.
 
 Both happen at the next [clean-up](setup.md#configuration), a moment later by default. A Task moved back out of Done can Resume a conversation that names files now gone; send them again.
 

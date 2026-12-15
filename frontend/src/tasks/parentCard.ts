@@ -94,3 +94,16 @@ export function parentNotes(
   }
   return notes
 }
+
+/**
+ * The Issue of a Linked Task that you finished in cdeck while it is still open on GitHub, which
+ * Sync leaves open (cdeck writes nothing to GitHub). Null for a Task not in Done, a Local Task and
+ * one whose Issue is closed.
+ */
+export function issueStillOpen(
+  task: Pick<Task, 'column' | 'issue_url' | 'issue_number' | 'issue_state'>,
+): { number: number; url: string } | null {
+  if (task.column !== 'done' || !task.issue_url || task.issue_number == null) return null
+  if (task.issue_state === 'closed') return null
+  return { number: task.issue_number, url: task.issue_url }
+}

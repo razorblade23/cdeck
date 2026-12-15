@@ -62,7 +62,7 @@ A Task has one Worktree, and every later Session of it runs there, with the unco
 
 **Resume** of a conversation begun in the main checkout makes a Worktree and continues the conversation there. Uncommitted changes in the main checkout stay there.
 
-cdeck removes the Worktree of a Task that is [Done](#removal-on-done), or that [Sync removes](#when-sync-removes-a-task), if nothing would be lost, and that of a Task you [delete or Dismiss](#deleting-or-dismissing-a-task-with-a-worktree), asking before unfinished work is discarded. Remove any other you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
+cdeck removes the Worktree of a Task that is [Done](#removal-on-done), if nothing would be lost, and that of a Task you [delete or Dismiss](#deleting-or-dismissing-a-task-with-a-worktree), asking before unfinished work is discarded. Remove any other you no longer need with [**Remove Worktree**](#removing-a-worktree). A Task whose Worktree directory is there but broken, or belongs to another repository than the working directory's, is refused a Start or Resume, with the reason, and never runs in your main checkout instead.
 
 ## Removal on Done
 
@@ -100,13 +100,15 @@ A Task with a Worktree also can't be deleted while an Agent step is running on i
 
 The deletion also fails, deleting nothing and dismissing no Issue, if git refuses the removal, as [for **Remove Worktree**](#removing-a-worktree): a confirmed discard overrides unfinished work but never a lock. A Session already stopped stays stopped, and **Resume** continues its conversation. A Task with a Worktree can't be deleted while a Start or Resume in its Project, a removal of one of its Worktrees or a change of its working directory is under way: try again once it is over. A Start or Resume asked for during the deletion waits for it.
 
-## When Sync removes a Task
+## When Sync closes a Task
 
-**Sync** removes the Task of an Issue closed as not planned or as a duplicate, except a Parent Task with open Child Tasks, which stays (see [Finishing and deleting a Parent Task](board.md#finishing-and-deleting-a-parent-task)). A Worktree the Task has is removed first, as by **Remove Worktree**, and its branch is kept. Sync never discards work: the Task stays, with its Worktree, while that holds [unfinished work](#removing-a-worktree), including when cdeck can't check, or if git refuses the removal, as for a locked Worktree or a file it isn't allowed to delete. It also stays while it has a live Session, while an Agent step is running on it or a [cancelled one is still stopping](workflows/using.md#a-cancelled-step-that-is-still-stopping), while cdeck can't tell which Sessions are live, and while a Start or Resume in the Project is under way. The rest of the Sync goes on, and a later Sync removes the Task and its Worktree once nothing stands in the way. A Sync that fails to apply removes no Worktree.
+**Sync** never deletes a Task: only your **Delete** or **Dismiss** does. An Issue closed as not planned or as a duplicate moves its Task to **Done** as any close does, and gives it the `wontfix` Label as cdeck's, because its Notes and Labels exist nowhere else. A Parent Task with open Child Tasks stays where it is, as for an Issue closed as completed (see [Finishing and deleting a Parent Task](board.md#finishing-and-deleting-a-parent-task)).
 
-An unexpected error while removing a Task doesn't stop the Sync either: the other removals go ahead, as do those of the Worktrees of Tasks the Sync moved to [Done](#removal-on-done), and a later Sync tries the failed Task again. Unlike the reasons above, such an error makes the Sync fail: it shows `Sync failed unexpectedly (<error type>). The server log has the details.`, naming the type of the first one. The rest of the Sync was saved all the same, so the time of the last successful Sync is that of this one.
+The Task's Worktree then follows the rules of any Task in [Done](#removal-on-done): it is removed if it holds no [unfinished work](#removing-a-worktree) and the Task has no live Session, and kept, with a note, otherwise. The branch is kept, and a Session that is live goes on. Sync discards no work. The removal is made once the rest of the Sync is saved, and an error in it fails no Sync. A Sync that fails to apply moves no Task and removes no Worktree.
 
-An Issue reopened and closed again between two Syncs counts as closed anew, which Sync tells by its close time. Closed as not planned or as a duplicate, its Task is removed as above; otherwise the Task moves to **Done**, or stays there, finished at the new close time. A Linked Task's title, body and labels follow its Issue whether it is open or closed.
+Reopening the Issue brings the Task back to the bottom of Later, as for any closed Issue, and takes off the `wontfix` that Sync gave it. One you or an Agent set stays. A Task that was Blocked by it is told, while it is in Done as `wontfix`, that its blocker was dropped, not done.
+
+An Issue reopened and closed again between two Syncs counts as closed anew, which Sync tells by its close time: its Task moves to **Done**, or stays there, finished at the new close time, and closed as not planned or as a duplicate it has `wontfix`. A Linked Task's title, body and labels follow its Issue whether it is open or closed.
 
 ## Recreating a deleted Worktree
 

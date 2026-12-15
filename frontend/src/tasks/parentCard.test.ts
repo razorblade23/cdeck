@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { insideMarkers, parentNotes, placeName, underParent } from './parentCard.ts'
+import { insideMarkers, issueStillOpen, parentNotes, placeName, underParent } from './parentCard.ts'
 
 test('a Task with nothing below it, or nothing going on there, has no markers', () => {
   assert.deepEqual(insideMarkers({ inside: null }), [])
@@ -75,5 +75,24 @@ test('no note for a Task in Done, with no Child Tasks, or with some still open',
   assert.deepEqual(
     parentNotes({ column: 'later', child_progress: { done: 1, total: 3 }, issue_state: 'open' }),
     [],
+  )
+})
+
+test('a Linked Task in Done says its Issue is still open, with the link to it', () => {
+  const linked = { column: 'done' as const, issue_url: 'https://github.com/o/r/issues/7', issue_number: 7 }
+  assert.deepEqual(issueStillOpen({ ...linked, issue_state: 'open' }), {
+    number: 7,
+    url: 'https://github.com/o/r/issues/7',
+  })
+  assert.notEqual(issueStillOpen({ ...linked, issue_state: null }), null)
+})
+
+test('nothing about an Issue for a Task not in Done, a Local Task or a closed Issue', () => {
+  const linked = { issue_url: 'https://github.com/o/r/issues/7', issue_number: 7 }
+  assert.equal(issueStillOpen({ ...linked, column: 'later', issue_state: 'open' }), null)
+  assert.equal(issueStillOpen({ ...linked, column: 'done', issue_state: 'closed' }), null)
+  assert.equal(
+    issueStillOpen({ column: 'done', issue_url: null, issue_number: null, issue_state: null }),
+    null,
   )
 })

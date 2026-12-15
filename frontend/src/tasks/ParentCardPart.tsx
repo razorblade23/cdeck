@@ -1,5 +1,6 @@
 import type { Task } from './api'
 import { noDrag } from './cardDrag'
+import { IssueStillOpen } from './IssueStillOpen'
 import { parentNotes, underParent } from './parentCard'
 import { StateMarkers } from './StateMarkers'
 
@@ -40,6 +41,7 @@ export function ParentCardPart({
           {note.text}
         </small>
       ))}
+      <IssueStillOpen task={task} />
     </div>
   )
 }

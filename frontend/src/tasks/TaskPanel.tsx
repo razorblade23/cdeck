@@ -16,6 +16,7 @@ import { Timeline } from './Timeline'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
 import { ChildTasksSection } from './ChildTasksSection'
+import { IssueStillOpen } from './IssueStillOpen'
 import { DeleteParentDialog } from './DeleteParentDialog'
 import { BlockersSection } from './BlockersSection'
 import { ClaimSection } from './ClaimSection'
@@ -167,6 +168,7 @@ export function TaskPanel({
       {alerts}
       <TaskPath task={task} onOpen={onOpenTask} />
       <StateMarkers task={task} />
+      <IssueStillOpen task={task} />
       <ClaimSection task={task} />
       <form onSubmit={save} style={{ display: 'grid', gap: '0.75rem' }}>
         {linked && (
