@@ -2,6 +2,17 @@
 `run`; add it to `COMMANDS` to have it offered.
 """
 
-from cdeck.cli.commands import create, edit, finish, label, list_tasks, move, note, show
+from cdeck.cli.commands import (
+    block,
+    create,
+    edit,
+    finish,
+    label,
+    list_tasks,
+    move,
+    note,
+    parent,
+    show,
+)
 
-COMMANDS = (create, show, list_tasks, edit, label, note, move, finish)
+COMMANDS = (create, show, list_tasks, edit, label, note, move, finish, parent, block)

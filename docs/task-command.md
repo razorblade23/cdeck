@@ -3,20 +3,22 @@
 An Agent in a Session works with cdeck's Tasks through the `cdeck` command, which is a client of cdeck's HTTP API on this machine. It never opens the database. Run with no arguments, `cdeck` still starts the server.
 
 ```
-cdeck task create TITLE [--body TEXT|-] [--label NAME]...
+cdeck task create TITLE [--body TEXT|-] [--label NAME]... [--parent T-40] [--blocked-by T-41]...
 cdeck task show T-42            # or '#42'
-cdeck task list [--column COLUMN]... [--label NAME]...
+cdeck task list [--column COLUMN]... [--label NAME]... [--parent T-40] [--ready]
 cdeck task edit T-42 [--title TEXT] [--body TEXT|-]
 cdeck task label T-42 [NAME]... [--remove NAME]...
 cdeck task note T-42 [TEXT|-]
 cdeck task move T-42 later|next
 cdeck task finish T-42 [--wontfix]
+cdeck task parent T-42 T-40     # or: cdeck task parent T-42 --remove
+cdeck task block T-42 --by T-41 [--by T-43]... [--remove]
 ```
 
 Every subcommand takes `--project NAME` and `--json`.
 
 - **create** makes a Local Task in Later and prints its number, such as `T-42`. `--body -` reads the text from standard input. `--label` may be repeated. If a Label can't be set, the Task still exists and the message says so.
-- **show** prints the title and number, the Issue (or that it is a Local Task), the Column, the Labels, the text and, for a Linked Task, the Issue's Comments (without those hidden on GitHub, which it counts). If GitHub can't be reached it says so in place of the Comments.
+- **show** prints the title and number, the Issue (or that it is a Local Task), the Column, the Labels, the Parent Task, the Child Tasks with how many are done, the blockers with their state (open, done, or done as `wontfix`) and the Tasks it blocks, then the text and, for a Linked Task, the Issue's Comments (without those hidden on GitHub, which it counts). If GitHub can't be reached it says so in place of the Comments.
 - **list** prints one line per Task: number, Column, Issue and title, then Labels. Without `--column` it leaves out Done. `--label` and `--column` may be repeated; a Task must have every Label given.
 
 - **edit** changes a Local Task's title and text (`--body -` reads standard input). A Linked Task's come from its Issue, so it is refused and says so.
@@ -24,6 +26,10 @@ Every subcommand takes `--project NAME` and `--json`.
 - **note** adds a Note, with the text given or read from standard input. **show** prints the Task's Notes after its text, each with whether an Agent or you wrote it.
 - **move** puts the Task at the bottom of Later or Next, and nothing else: Now and Done are not offered.
 - **finish** moves the Task to Done; `--wontfix` also sets the `wontfix` Label. It is refused while another Session is live on the Task, and it never ends a Session. A Session may finish its own Task, and goes on running. A Task with open Child Tasks is refused, with the reason `children_open`: whether to finish them as `wontfix` is for you to say on the board, and an Agent may not.
+
+- **create** with `--parent` puts the new Task under a Parent Task, and `--blocked-by` (repeatable) makes it wait on Tasks of the same Project. All of it is checked by the API in the one request, so if the parent or any blocker is refused nothing is created.
+- **parent** puts a Task under a Parent Task, moving it if it has one, and `--remove` takes it out of its parent. **block** makes a Task wait on the Tasks given with `--by` (repeatable), and with `--remove` stops it. They are refused for what the rules for Child Tasks and blockers forbid (a loop, another Project, a blocker above or below it in the tree).
+- **list** with `--parent T-40` lists only its direct Child Tasks, and with `--ready` only what can be picked up: not in Done, not Blocked, and not a Parent Task with open Child Tasks, whose work is in those. Together they give the frontier of a ticket list. Either way the Tasks come in the order they were made, which keeps the order of a ticket list, and the API works out "ready" (`GET /api/projects/{id}/tasks?parent_id=&ready=`). A Task is ready the moment its last open blocker is in Done, with no other step. Without `--column` Done is left out, as in any list.
 
 A Task is named `T-42`, or `#42` for the Linked Task of the Project whose Issue that is (quote it in a shell, which may take `#` for a comment).
 
