@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { COLUMNS, useCreateTask, useSetParent, type Task } from './api'
+import { unblockedFirst } from './blockers'
 import { parentChoices, progressText } from './childTasks'
 import { taskNumber } from './taskNumber'
 
@@ -90,7 +91,7 @@ export function ChildTasksSection({ task, boardTasks, onOpen }: Props) {
             gap: '0.25rem',
           }}
         >
-          {task.children.map((child) => (
+          {unblockedFirst(task.children, task.blocked_child_ids).map((child) => (
             <li key={child.id} style={{ display: 'flex', gap: '0.5rem', alignItems: 'baseline' }}>
               <button
                 type="button"
@@ -101,7 +102,10 @@ export function ChildTasksSection({ task, boardTasks, onOpen }: Props) {
                 {taskNumber(child.id)}
               </button>
               <span style={{ flex: 1 }}>{child.title}</span>
-              <small>{columnName(child.column)}</small>
+              <small>
+                {task.blocked_child_ids.includes(child.id) && 'Blocked · '}
+                {columnName(child.column)}
+              </small>
             </li>
           ))}
         </ul>

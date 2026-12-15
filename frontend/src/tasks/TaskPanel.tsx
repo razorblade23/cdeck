@@ -16,6 +16,7 @@ import { Timeline } from './Timeline'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
 import { ChildTasksSection } from './ChildTasksSection'
+import { BlockersSection } from './BlockersSection'
 import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
@@ -155,6 +156,9 @@ export function TaskPanel({
       {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
       <div style={{ marginBottom: '0.75rem' }}>
         <ChildTasksSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
+      </div>
+      <div style={{ marginBottom: '0.75rem' }}>
+        <BlockersSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
       </div>
       <div style={{ marginBottom: '0.75rem' }}>
         <LabelsSection task={task} />

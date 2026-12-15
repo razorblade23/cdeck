@@ -8,6 +8,7 @@ from sqlalchemy.orm import object_session
 from sqlmodel import Session
 
 from cdeck.board import (
+    blockers,
     comments,
     ideas,
     labels,
@@ -59,6 +60,15 @@ class ChildProgress(BaseModel):
     total: int
 
 
+class BlockerRead(BaseModel):
+    """A Task as the blocker of another, or as what another waits on it for."""
+
+    id: int
+    title: str
+    column: ColumnName
+    wontfix: bool  # it has the `wontfix` Label: in Done it was dropped, not carried out
+
+
 class TaskRead(BaseModel):
     id: int
     project_id: int
@@ -76,6 +86,11 @@ class TaskRead(BaseModel):
     ancestor_ids: list[int] = []  # every Task above it, the top one first
     children: list[ChildRead] = []  # its Child Tasks, oldest first
     child_progress: ChildProgress | None = None  # None for a Task with no Child Tasks
+    blocked_child_ids: list[int] = []  # of its Child Tasks, those that are Blocked
+    blocked_by: list[BlockerRead] = []  # every blocker, in Done or not, in the order they were made
+    blocks: list[BlockerRead] = []  # the Tasks it is a blocker of
+    blocked: bool = False  # some blocker is not in Done
+    freed_by_wontfix: list[int] = []  # blockers in Done as `wontfix`, once nothing else blocks it
     created_at: datetime
     updated_at: datetime
     has_conversation: bool  # whether there is an earlier conversation to Resume
@@ -278,7 +293,9 @@ def _tree_fields(
     db = object_session(found[0]) if found else None
     if not isinstance(db, Session):
         return {task_id: {} for task_id, _ in ids}
-    tree = task_tree.TaskTree.load(db, {project_id for _, project_id in ids})
+    projects = {project_id for _, project_id in ids}
+    tree = task_tree.TaskTree.load(db, projects)
+    waits = blockers.Blockers.load(db, projects, tree)
     fields: dict[int, dict[str, Any]] = {}
     for task_id, _ in ids:
         progress = tree.progress(task_id)
@@ -288,8 +305,22 @@ def _tree_fields(
                 ChildRead(id=c.id, title=c.title, column=c.column) for c in tree.children(task_id)
             ],
             "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
+            "blocked_child_ids": [c.id for c in tree.children(task_id) if waits.is_blocked(c.id)],
+            "blocked_by": [_blocker_read(b) for b in waits.blockers_of(task_id)],
+            "blocks": [_blocker_read(b) for b in waits.blocks(task_id)],
+            "blocked": waits.is_blocked(task_id),
+            "freed_by_wontfix": [b.id for b in waits.freed_by_wontfix(task_id)],
         }
     return fields
+
+
+def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
+    return BlockerRead(
+        id=blocker.id,
+        title=blocker.title,
+        column=blocker.column,  # type: ignore[arg-type]
+        wontfix=blocker.wontfix,
+    )
 
 
 def _with_unfinished_runs(found: Sequence[Task]) -> set[int]:
