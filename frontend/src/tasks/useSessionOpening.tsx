@@ -232,9 +232,9 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     ? (model: string | null) => {
         const { taskId, projectId } = unresumed
         if (taskId === null) return
-        const asked = lastTask.current?.id === taskId ? lastTask.current : null
+        const earlier = lastTask.current?.id === taskId ? lastTask.current : null
         // With what the Resume was asked for, so that a Blocked or Claimed Task warns as at Start.
-        opening.onOpenSession(asked ?? { id: taskId, project_id: projectId }, false, model)
+        opening.onOpenSession(earlier ?? { id: taskId, project_id: projectId }, false, model)
       }
     : undefined
   // A failed read of the Starter skills takes the place of an earlier refusal, and keeps the Start

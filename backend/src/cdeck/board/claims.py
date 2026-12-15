@@ -110,8 +110,8 @@ def claim_task(
     session: Session, host: SessionHost, task_id: int, caller_session: int | None
 ) -> None:
     """Claim the Task for the Session the request comes from, and commit. Claiming again from the
-    same Session is fine. Refused from outside a Session, from one that is not live, and where
-    another Session holds it.
+    same Session is fine. Refused from outside a Session, from one that is not live, for a Task
+    with a live Session of its own (its own Session may), and where another Session holds it.
     """
     if caller_session is None:
         raise RuleViolation(
