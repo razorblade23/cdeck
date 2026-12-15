@@ -42,6 +42,8 @@ Every Task, Linked or Local, carries its own **Labels**, shown as chips on its C
 
 The five Triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) exclude each other: setting one takes any other off, and other Labels stay. You may remove the last one. Choosing the `human` Track sets `ready-for-human` as yours; setting that Label does not change the Track.
 
+When an Issue first comes onto the board, its labels are copied onto its Task as Labels, marked as copied rather than set by you or an Agent. This happens once: a Task Linked before the copy existed gets it at its first Sync, a Label you remove afterwards does not come back, and later changes to the Issue's labels on GitHub change no Label. Linking a Local Task to an Issue by hand copies its labels too, and unlinking forgets the copy, so a Task Linked to a different Issue afterwards gets that Issue's labels. An Issue with several Triage labels is copied with one, the first present of `wontfix`, `needs-info`, `needs-triage`, `ready-for-human`, `ready-for-agent`, which keeps the most cautious reading. A Task that already has a Triage label keeps it, and the Issue's Triage labels are not copied. The copy begins no Run.
+
 These are cdeck's own Labels, apart from the labels of a Linked Task's Issue, which are shown after its issue number as they were copied. Adding or removing a Label in cdeck writes nothing to GitHub and begins no Run yet: Triggers still read the Issue's labels.
 
 ## Live updates

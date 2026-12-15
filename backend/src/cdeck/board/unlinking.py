@@ -36,7 +36,8 @@ def make_local(session: Session, task: Task) -> None:
 
     The caller owns the transaction.
     """
-    task.sqlmodel_update({**issue_fields(None), "updated_at": utcnow()})
+    # The copy is forgotten, so a later Link copies the labels of its Issue afresh.
+    task.sqlmodel_update({**issue_fields(None), "labels_copied": False, "updated_at": utcnow()})
     session.add(task)
 
 
