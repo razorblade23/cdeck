@@ -18,7 +18,7 @@ _Avoid_: Ticket, item, issue
 How a Task appears on the board. "Moving a card" means moving its Task.
 
 **Label**:
-A short name cdeck keeps on a Task, with who set it: you or an Agent. The labels of an Issue are copied onto its Task once, when the Issue first comes onto the board, and the two sets are separate from then on.
+A short name cdeck keeps on a Task, with who set it: you, an Agent, or cdeck for what a Run's Task step wrote. The labels of an Issue are copied onto its Task once, when the Issue first comes onto the board, and the two sets are separate from then on.
 _Avoid_: Tag, status
 
 **Triage label**:
@@ -26,7 +26,7 @@ One of five Labels saying how far a Task is specified: `needs-triage`, `needs-in
 _Avoid_: Triage state, status
 
 **Note**:
-A message on a Task, kept in cdeck, by you or an Agent. It never goes to GitHub, and a Task may have many.
+A message on a Task, kept in cdeck, by you, an Agent, or cdeck for what a Run's Task step wrote. It never goes to GitHub, and a Task may have many.
 _Avoid_: Comment (which is on an Issue), Handoff note (a Task has only one)
 
 **Parent Task**:

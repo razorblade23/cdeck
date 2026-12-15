@@ -91,3 +91,16 @@ test('a Gate card lists the names of answers written as names or as {answer, doe
     [['Gate', 'Message: Go?', 'Answers: go, no']],
   )
 })
+
+test('a Task step says its Labels and its Note', () => {
+  assert.deepEqual(
+    facts(`
+  - { id: t, type: task, add: [triaged], remove: [needs-triage], note: Looked }
+  - { id: u, type: task, note: Only }
+`),
+    [
+      ['Task step', 'Adds labels: triaged', 'Removes labels: needs-triage', 'Note: Looked'],
+      ['Task step', 'Note: Only'],
+    ],
+  )
+})

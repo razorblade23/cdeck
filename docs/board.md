@@ -44,7 +44,7 @@ The **state markers** are one wrapping row, on the Card and at the top of the pa
 
 ## Labels
 
-Every Task, Linked or Local, carries its own **Labels**, shown as chips on its Card and listed in the Task panel, each saying in a few words, muted and on one line, whether you or an Agent set it and the day, such as `You, Dec 15`; the full time is in its tooltip. Add one in the panel's field and take one off with its **Remove** button. Labels are free-form, and are told apart without regard to case, so adding `Bug` where `bug` is already there changes nothing, including who set it.
+Every Task, Linked or Local, carries its own **Labels**, shown as chips on its Card and listed in the Task panel, each saying in a few words, muted and on one line, whether you, an Agent or cdeck (a Workflow's Task step) set it and the day, such as `You, Dec 15`; the full time is in its tooltip. Add one in the panel's field and take one off with its **Remove** button. Labels are free-form, and are told apart without regard to case, so adding `Bug` where `bug` is already there changes nothing, including who set it.
 
 The five Triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) exclude each other: setting one takes any other off, and other Labels stay. You may remove the last one. Choosing the `human` Track sets `ready-for-human` as yours; setting that Label does not change the Track.
 

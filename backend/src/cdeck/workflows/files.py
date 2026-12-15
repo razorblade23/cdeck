@@ -39,7 +39,7 @@ _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]
 # What a Join step's `outcome` is: every Child Run Completed, or any of them Cancelled.
 JOIN_OUTCOMES = ("completed", "some_cancelled")
 # The text of a Step a `{{ ... }}` may stand in; Labels are literal and `output` is a schema.
-_TEXT_FIELDS = ("prompt", "message", "comment")
+_TEXT_FIELDS = ("prompt", "message", "comment", "note")
 
 
 class _Loader(yaml.SafeLoader):

@@ -102,7 +102,7 @@ def render(task: dict[str, Any], notes: list[dict[str, Any]]) -> str:
     if notes:
         parts.append("## Notes")
         for note in notes:
-            who = "an Agent" if note["author"] == "agent" else "you"
+            who = {"agent": "an Agent", "cdeck": "cdeck"}.get(note["author"], "you")
             when = f"{_time(note['created_at'])}"
             if note["edited_at"]:
                 when += f", edited {_time(note['edited_at'])}"

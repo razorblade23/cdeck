@@ -2254,12 +2254,14 @@ export interface components {
              * Origin
              * @enum {string}
              */
-            origin: "user" | "agent" | "copied";
+            origin: "user" | "agent" | "copied" | "cdeck";
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Run Id */
+            run_id?: number | null;
         };
         /** LimitUseRead */
         LimitUseRead: {
@@ -2419,7 +2421,11 @@ export interface components {
             id: number;
             /** Task Id */
             task_id: number;
-            author: components["schemas"]["Author"];
+            /**
+             * Author
+             * @enum {string}
+             */
+            author: "user" | "agent" | "cdeck";
             /** Text */
             text: string;
             /**
@@ -2429,6 +2435,8 @@ export interface components {
             created_at: string;
             /** Edited At */
             edited_at: string | null;
+            /** Run Id */
+            run_id?: number | null;
         };
         /** NoteWrite */
         NoteWrite: {

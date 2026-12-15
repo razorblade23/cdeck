@@ -56,6 +56,7 @@ from cdeck.workflows import (
     plan_hold,
     records,
     rendering,
+    task_steps,
     task_text,
     triggers,
 )
@@ -125,6 +126,9 @@ FAILURE_TEXT = {
     "condition_without_value": "The Condition reads a value that there is none of.",
     "prompt_not_rendered": "The step's text names a value that there is none of.",
     "issue_not_writable": "The Task is no longer Linked to the open Issue the Run began with.",
+    "task_gone": "The Task is gone.",
+    "note_empty": "The step's Note came out empty.",
+    "note_too_long": "The step's Note is longer than a Note may be.",
     "label_missing": "A label the step names does not exist in the repo.",
     "github_failed": "GitHub could not be written to. What was written is not undone.",
     "list_invalid": "The list the step creates Issues from is not a list of titles and bodies.",
@@ -167,7 +171,7 @@ FAILURE_TEXT = {
 
 
 # The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
-_CARRIED_OUT_STEP_TYPES = ("issue", "delegate", "combine")
+_CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine")
 
 
 def unfinished_task_ids(db: Session) -> set[int]:
@@ -1049,6 +1053,8 @@ class Runs:
                     return self._carry_out_delegate_step(db, run, pending)
                 if pending.type == "combine":
                     return self._carry_out_combine_step(db, run, pending)
+                if pending.type == "task":
+                    return self._carry_out_task_step(db, run, pending)
                 return self._carry_out_issue_step(db, run, pending)
             if attempt is None and (waiting := self._waiting_step(db, run)) is not None:
                 return self._start_waiting(db, run, waiting)
@@ -2467,6 +2473,45 @@ class Runs:
         self._send_notifications()
         if wrote and not creating and self._sync is not None and project is not None:
             self._sync(project.id)
+        return True
+
+    # --- Task steps (ADR-0036) ---------------------------------------------------------------
+
+    def _carry_out_task_step(self, db: Session, run: Run, step: Step) -> bool:
+        """Record what the Task step says on the Task, then carry the Run on or fail it. The
+        writes and the step's success are saved together, so a step caught by a restart is carried
+        out again whole, and its Note is not added twice.
+        """
+        definition = _definition(run, step.key)
+        steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
+        failure: tuple[str, str | None] | None = None
+        note = None
+        try:
+            if "note" in definition:
+                note = rendering.render(definition["note"], self._values(db, run, steps))
+        except rendering.RenderError as error:
+            failure = ("prompt_not_rendered", str(error))
+        lock_out_other_changes(db)
+        self._forget_notifications()
+        db.refresh(run)
+        db.refresh(step)
+        if run.state not in ("queued", "running") or step.state != "running":
+            return False
+        assert run.id is not None
+        if failure is None and db.get(Task, run.task_id) is None:
+            failure = ("task_gone", None)
+        if failure is None:
+            try:
+                task_steps.write(db, run.id, run.task_id, step.key, definition, note)
+            except InvalidInput as error:
+                failure = (error.reason, error.message)
+        if failure is not None:
+            self._fail_step(run, step, *failure)
+        else:
+            step.state, step.finished_at = "succeeded", utcnow()
+            self._begin_next(db, run, get_task(db, run.task_id))
+        db.commit()
+        self._send_notifications()
         return True
 
     # --- Delegate steps (ADR-0024) -----------------------------------------------------------

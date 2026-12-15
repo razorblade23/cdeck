@@ -116,7 +116,7 @@ def _note_lines(notes: list[dict[str, Any]]) -> list[str]:
         return ["Notes: none"]
     lines = [f"Notes ({len(notes)}):"]
     for note in notes:
-        who = "an Agent" if note["author"] == "agent" else "you"
+        who = {"agent": "an Agent", "cdeck": "cdeck"}.get(note["author"], "you")
         edited = ", edited" if note["edited_at"] else ""
         lines += ["", f"{who}, {note['created_at']}{edited}:", *_indented(note["text"])]
     return lines

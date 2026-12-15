@@ -8,6 +8,7 @@ import {
   useNotes,
   type Note,
 } from "./api";
+import { openRun } from "../navigation";
 import { mergeTimeline, noteAuthor } from "./timeline";
 
 /**
@@ -157,6 +158,14 @@ function NoteItem({ note, repo }: { note: Note; repo?: string }) {
         style={{ display: "block", overflowWrap: "anywhere" }}
       >
         <strong>{noteAuthor(note)}</strong> ·{" "}
+        {note.run_id != null && (
+          <>
+            <button type="button" onClick={() => openRun(note.run_id!)}>
+              Run {note.run_id}
+            </button>{" "}
+            ·{" "}
+          </>
+        )}
         <span title="A Note stays in cdeck and is never sent to GitHub">
           Note, only in cdeck
         </span>{" "}

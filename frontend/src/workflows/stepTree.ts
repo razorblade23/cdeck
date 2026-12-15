@@ -42,6 +42,7 @@ export type StepContent =
   | { kind: 'model'; backend: string | null; model: string | null }
   | { kind: 'condition'; value: string | null; branches: Branch[] }
   | { kind: 'issue'; add: string[]; remove: string[]; comment: string | null }
+  | { kind: 'task'; add: string[]; remove: string[]; note: string | null }
   | { kind: 'notify'; message: string | null }
   | {
       kind: 'gate'
@@ -69,6 +70,7 @@ const KINDS: StepKind[] = [
   'model',
   'condition',
   'issue',
+  'task',
   'notify',
   'gate',
   'delegate',
@@ -239,6 +241,8 @@ function readSteps(document: Document): StepList {
         return { kind, value: one('value'), branches: branches(map, path, where) }
       case 'issue':
         return { kind, add: many('add'), remove: many('remove'), comment: one('comment') }
+      case 'task':
+        return { kind, add: many('add'), remove: many('remove'), note: one('note') }
       case 'notify':
         return { kind, message: one('message') }
       case 'gate': {
