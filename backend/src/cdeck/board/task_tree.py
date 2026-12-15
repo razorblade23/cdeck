@@ -66,6 +66,10 @@ class TaskTree:
         )
         return cls(Node(*row) for row in session.exec(query))
 
+    def nodes(self) -> list[Node]:
+        """Every Task of the tree, oldest first."""
+        return sorted(self._nodes.values(), key=lambda n: n.id)
+
     def node(self, task_id: int) -> Node | None:
         return self._nodes.get(task_id)
 
@@ -158,8 +162,8 @@ def set_parent(session: Session, task: Task, parent_id: int | None) -> None:
         session.add(task)
 
 
-def release_children(session: Session, task_id: int) -> None:
+def release_children(session: Session, task_id: int, to: int | None = None) -> None:
     """Take every Child Task out of a Task that is being deleted, so none names a Task that is
-    gone. They stay, as Tasks of their own.
+    gone. They stay, as Tasks of their own, or under the Task `to` if one is given.
     """
-    session.exec(update(Task).where(col(Task.parent_id) == task_id).values(parent_id=None))
+    session.exec(update(Task).where(col(Task.parent_id) == task_id).values(parent_id=to))

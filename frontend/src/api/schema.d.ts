@@ -253,6 +253,27 @@ export interface paths {
         patch: operations["edit_note_api_notes__note_id__patch"];
         trace?: never;
     };
+    "/api/tasks/{task_id}/parent-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Parent Choices
+         * @description Every open Task of the Task's Project that may be its parent: not one under it, nor one
+         *     that the rule for blockers refuses.
+         */
+        get: operations["get_parent_choices_api_tasks__task_id__parent_choices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/parent": {
         parameters: {
             query?: never;
@@ -2304,6 +2325,8 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -2361,6 +2384,8 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Issue State */
+            issue_state?: ("open" | "closed") | null;
             /** Issue Labels */
             issue_labels: string[] | null;
             /**
@@ -2377,6 +2402,11 @@ export interface components {
              * @default []
              */
             ancestor_ids: number[];
+            /**
+             * Ancestors
+             * @default []
+             */
+            ancestors: components["schemas"]["ChildRead"][];
             /**
              * Children
              * @default []
@@ -2490,6 +2520,18 @@ export interface components {
             available: boolean;
             /** Unavailable Reason */
             unavailable_reason: string | null;
+        };
+        /** ParentChoiceRead */
+        ParentChoiceRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
         };
         /** ParentSet */
         ParentSet: {
@@ -2949,6 +2991,8 @@ export interface components {
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /** Parent Id */
             parent_id?: number | null;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
         };
         /** TaskFinish */
         TaskFinish: {
@@ -2957,6 +3001,8 @@ export interface components {
              * @default false
              */
             wontfix: boolean;
+            /** Children */
+            children?: "wontfix" | null;
         };
         /** TaskLink */
         TaskLink: {
@@ -2981,6 +3027,8 @@ export interface components {
              * @default false
              */
             stop_session: boolean;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
         };
         /**
          * TaskOpenSession
@@ -2991,6 +3039,8 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -3022,6 +3072,8 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Issue State */
+            issue_state?: ("open" | "closed") | null;
             /** Issue Labels */
             issue_labels: string[] | null;
             /**
@@ -3038,6 +3090,11 @@ export interface components {
              * @default []
              */
             ancestor_ids: number[];
+            /**
+             * Ancestors
+             * @default []
+             */
+            ancestors: components["schemas"]["ChildRead"][];
             /**
              * Children
              * @default []
@@ -3131,6 +3188,8 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -3805,6 +3864,7 @@ export interface operations {
             query?: {
                 stop_session?: boolean;
                 discard_unfinished?: boolean;
+                children?: "keep" | "delete";
             };
             header?: {
                 "x-cdeck-author"?: components["schemas"]["Author"];
@@ -4023,6 +4083,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_parent_choices_api_tasks__task_id__parent_choices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentChoiceRead"][];
                 };
             };
             /** @description Validation Error */

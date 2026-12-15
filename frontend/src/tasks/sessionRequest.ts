@@ -32,6 +32,12 @@ export const withStarterSkill = (request: OpenSessionRequest, skill: string | nu
 
 export const withSwap = (request: OpenSessionRequest, swap: Swap) => ({ ...request, ...swap })
 
+/** Answers the question about the open Child Tasks of a Task a Swap sends to Done. */
+export const withFinishChildren = (request: OpenSessionRequest): OpenSessionRequest => ({
+  ...request,
+  finish_children: 'wontfix',
+})
+
 export const withStop = (request: OpenSessionRequest, taskIds: number[]) => ({
   ...request,
   stop_session_task_ids: taskIds,

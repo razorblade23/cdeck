@@ -12,6 +12,7 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   BOTTOM,
   COLUMNS,
+  childrenOpenRefusal,
   useBoard,
   useCreateTask,
   useMoveTask,
@@ -19,6 +20,7 @@ import {
   wipRefusal,
   type CardTask,
   type ColumnName,
+  type TaskCreate,
 } from './api'
 import { CardRunLine } from '../workflows/CardRunLine'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
@@ -43,7 +45,7 @@ import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskNumber } from './TaskNumber'
 import { TaskPanel } from './TaskPanel'
 import { TrackControl } from './TrackControl'
-import { useSessionOpening, type PendingSwap } from './useSessionOpening'
+import { useSessionOpening, type PendingChildren, type PendingSwap } from './useSessionOpening'
 
 const columnDropId = (column: ColumnName) => `column-${column}`
 
@@ -62,7 +64,8 @@ export function Board(props: {
   const noteDrafts = useNoteDrafts()
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
   const move = useMoveTask(projectId, allDone)
-  const { opening, askForSwap, dialogs, refusal } = useSessionOpening(openTerminal)
+  const { opening, askForSwap, askAboutChildren, dialogs, refusal } =
+    useSessionOpening(openTerminal)
   const sensors = useCardSensors()
   // What the Card now being dragged, if any, was picked up with.
   const [draggedBy, setDraggedBy] = useState<'touch' | 'mouse' | null>(null)
@@ -152,7 +155,14 @@ export function Board(props: {
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
-          askForSwap({ nowTasks, retry: (swap) => move.mutate({ ...vars, ...swap }) })
+          askForSwap({ nowTasks, retry: (swap) => requestMove({ ...vars, ...swap }) })
+        }
+        const children = childrenOpenRefusal(error)
+        if (children) {
+          askAboutChildren({
+            refusal: children,
+            confirm: () => requestMove({ ...vars, finish_children: 'wontfix' }),
+          })
         }
       },
     })
@@ -188,7 +198,7 @@ export function Board(props: {
   const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
   const alerts = (
     <>
-      {move.isError && !wipRefusal(move.error) && (
+      {move.isError && !wipRefusal(move.error) && !childrenOpenRefusal(move.error) && (
         <MoveError message={move.error.message} scrollTo={narrow} />
       )}
       {refusal && <SessionError {...refusal} />}
@@ -235,6 +245,7 @@ export function Board(props: {
         tasks={board.data.now}
         onOpen={openTask}
         onWipRefused={askForSwap}
+        onChildrenOpen={askAboutChildren}
         opening={opening}
         moving={moving}
         openedTaskId={openedTask?.id}
@@ -258,6 +269,7 @@ export function Board(props: {
               tasks={board.data[column.name]}
               onOpen={openTask}
               onWipRefused={askForSwap}
+              onChildrenOpen={askAboutChildren}
               opening={opening}
               moving={moving}
               openedTaskId={openedTask?.id}
@@ -312,6 +324,7 @@ function Column(props: {
   tasks: CardTask[]
   onOpen: (task: CardTask) => void
   onWipRefused: (swap: PendingSwap) => void
+  onChildrenOpen: (children: PendingChildren) => void
   opening: Opening
   moving: Moving
   /** The Task whose panel is open, if any. */
@@ -395,6 +408,7 @@ function Column(props: {
           column={props.name}
           onDone={() => setAdding(false)}
           onWipRefused={props.onWipRefused}
+          onChildrenOpen={props.onChildrenOpen}
         />
       )}
     </section>
@@ -515,26 +529,34 @@ function NewTask(props: {
   column: ColumnName
   onDone: () => void
   onWipRefused: (swap: PendingSwap) => void
+  onChildrenOpen: (children: PendingChildren) => void
 }) {
   const create = useCreateTask(props.projectId)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    const vars = { title, body: body.trim() === '' ? null : body, column: props.column }
+  function send(vars: TaskCreate) {
     create.mutate(vars, {
       onSuccess: props.onDone,
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
-          props.onWipRefused({
-            nowTasks,
-            retry: (swap) => create.mutate({ ...vars, ...swap }, { onSuccess: props.onDone }),
+          props.onWipRefused({ nowTasks, retry: (swap) => send({ ...vars, ...swap }) })
+        }
+        const children = childrenOpenRefusal(error)
+        if (children) {
+          props.onChildrenOpen({
+            refusal: children,
+            confirm: () => send({ ...vars, finish_children: 'wontfix' }),
           })
         }
       },
     })
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    send({ title, body: body.trim() === '' ? null : body, column: props.column })
   }
 
   return (
@@ -554,7 +576,7 @@ function NewTask(props: {
         onChange={(e) => setBody(e.target.value)}
         rows={3}
       />
-      {create.error && !wipRefusal(create.error) && (
+      {create.error && !wipRefusal(create.error) && !childrenOpenRefusal(create.error) && (
         <p role="alert" className="board-alert">
           {create.error.message}
         </p>

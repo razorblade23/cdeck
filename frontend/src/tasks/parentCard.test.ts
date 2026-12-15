@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { insideMarkers, placeName, underParent } from './parentCard.ts'
+import { insideMarkers, parentNotes, placeName, underParent } from './parentCard.ts'
 
 test('a Task with nothing below it, or nothing going on there, has no markers', () => {
   assert.deepEqual(insideMarkers({ inside: null }), [])
@@ -36,4 +36,40 @@ test('an open Child Task is in Open, whatever it is stored as', () => {
 test('a Card in Now names its parent', () => {
   assert.equal(underParent({ parent_title: 'The spec' }), 'Under The spec')
   assert.equal(underParent({ parent_title: null }), null)
+})
+
+test('a Parent Task whose Child Tasks are all done says so, and waits to be finished', () => {
+  const notes = parentNotes({
+    column: 'later',
+    child_progress: { done: 3, total: 3 },
+    issue_state: null,
+  })
+  assert.deepEqual(
+    notes.map((n) => n.kind),
+    ['all_done'],
+  )
+})
+
+test('a Parent Task whose Issue closed with Child Tasks open says it was not moved', () => {
+  const notes = parentNotes({
+    column: 'later',
+    child_progress: { done: 1, total: 3 },
+    issue_state: 'closed',
+  })
+  assert.deepEqual(
+    notes.map((n) => n.kind),
+    ['issue_closed'],
+  )
+})
+
+test('no note for a Task in Done, with no Child Tasks, or with some still open', () => {
+  assert.deepEqual(
+    parentNotes({ column: 'done', child_progress: { done: 3, total: 3 }, issue_state: 'closed' }),
+    [],
+  )
+  assert.deepEqual(parentNotes({ column: 'later', child_progress: null, issue_state: 'closed' }), [])
+  assert.deepEqual(
+    parentNotes({ column: 'later', child_progress: { done: 1, total: 3 }, issue_state: 'open' }),
+    [],
+  )
 })

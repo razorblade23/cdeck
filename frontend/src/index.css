@@ -4585,6 +4585,14 @@ input.switch:disabled {
   font-weight: 500;
 }
 
+.card-parent-note {
+  flex-basis: 100%;
+}
+
+.card-parent-note[data-kind='issue_closed'] {
+  color: var(--warning, inherit);
+}
+
 .card-inside {
   display: inline-flex;
   align-items: center;

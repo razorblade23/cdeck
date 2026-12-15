@@ -57,6 +57,27 @@ export function wipRefusal(error: unknown): NowTask[] | null {
   return null
 }
 
+/** A Task that is open below a Parent Task being finished. */
+export type OpenChild = { id: number; title: string; column: ColumnName }
+
+/** A Parent Task whose finishing waits for your answer about its open Child Tasks. */
+export type ChildrenOpen = { taskId: number; title: string; children: OpenChild[] }
+
+/**
+ * The Parent Task refused for having open Child Tasks (409 `children_open`), with those, or null
+ * for any other error. The page asks, then repeats the request with `finish_children: 'wontfix'`.
+ */
+export function childrenOpenRefusal(error: unknown): ChildrenOpen | null {
+  if (error instanceof ApiError && error.status === 409 && error.reason === 'children_open') {
+    return {
+      taskId: error.data?.task_id as number,
+      title: (error.data?.task_title as string | undefined) ?? '',
+      children: (error.data?.children as OpenChild[] | undefined) ?? [],
+    }
+  }
+  return null
+}
+
 /** A Task whose Session keeps its Project busy. */
 export type HoldingTask = { id: number; title: string; agent: string }
 
@@ -304,8 +325,15 @@ function useRefetchBoardsWhenSettled() {
   }
 }
 
-/** What the user has confirmed of a deletion of a Task. */
-export type DeleteConfirmations = { stopSession: boolean; discardUnfinished: boolean }
+/**
+ * What the user has confirmed of a deletion of a Task. `children` says what becomes of its Child
+ * Tasks: kept, which is the default, or deleted with it.
+ */
+export type DeleteConfirmations = {
+  stopSession: boolean
+  discardUnfinished: boolean
+  children?: 'keep' | 'delete'
+}
 
 /**
  * Delete a Task, removing its Worktree. One with a live Session is only deleted if `stopSession`
@@ -315,10 +343,11 @@ export type DeleteConfirmations = { stopSession: boolean; discardUnfinished: boo
 export function useDeleteTask(taskId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
-    mutationFn: ({ stopSession, discardUnfinished }: DeleteConfirmations) => {
+    mutationFn: ({ stopSession, discardUnfinished, children }: DeleteConfirmations) => {
       const query = new URLSearchParams()
       if (stopSession) query.set('stop_session', 'true')
       if (discardUnfinished) query.set('discard_unfinished', 'true')
+      if (children === 'delete') query.set('children', 'delete')
       return apiDelete(`/tasks/${taskId}${query.size > 0 ? `?${query}` : ''}`)
     },
     // Also after a refusal, so the board shows a Session it didn't know of and the next try warns.
@@ -457,6 +486,20 @@ export function useSetParent(taskId: number) {
     mutationFn: (parentId: number | null) =>
       apiPut<Task>(`/tasks/${taskId}/parent`, { parent_id: parentId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+export type ParentChoice = { id: number; title: string; column: ColumnName }
+
+/**
+ * Every open Task of the Task's Project that it may be put under, with Child Tasks that have no
+ * Card among them, and not those below it or those the rule for blockers refuses.
+ */
+export function useParentChoices(taskId: number) {
+  return useQuery({
+    // Under the boards' key, so that whatever refetches the boards refetches this too.
+    queryKey: [...allBoards, 'parent-choices', taskId],
+    queryFn: () => apiGet<ParentChoice[]>(`/tasks/${taskId}/parent-choices`),
   })
 }
 
