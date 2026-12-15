@@ -1371,6 +1371,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Publish
+         * @description Exactly what Publishing the Local Task would send, and what in it to look at twice.
+         */
+        get: operations["preview_publish_api_tasks__task_id__publish_get"];
+        put?: never;
+        /** Publish Task */
+        post: operations["publish_task_api_tasks__task_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/trigger-notes": {
         parameters: {
             query?: never;
@@ -2702,6 +2723,28 @@ export interface components {
         PublicKeyRead: {
             /** Public Key */
             public_key: string;
+        };
+        /** PublishPreview */
+        PublishPreview: {
+            /** Repo */
+            repo: string;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Digest */
+            digest: string;
+            /** Mentions */
+            mentions: string[];
+            /** Task References */
+            task_references: string[];
+            /** Existing Issue Number */
+            existing_issue_number: number | null;
+        };
+        /** PublishRequest */
+        PublishRequest: {
+            /** Digest */
+            digest: string;
         };
         /** PullRequestOpen */
         PullRequestOpen: {
@@ -6311,6 +6354,74 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_publish_api_tasks__task_id__publish_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_task_api_tasks__task_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
