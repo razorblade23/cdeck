@@ -8,7 +8,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, moved
-from run_helpers import approved_text, dispatched, finished, get_run
+from run_helpers import approved_text, dispatch, dispatched, finished, get_run
 from sqlmodel import Session, select
 from test_projects import make_project
 from test_sync import REPO, sync
@@ -153,7 +153,7 @@ def test_two_enabled_workflows_naming_one_label_are_reported_clashing_and_can_be
     assert by_id["a"]["trigger_state"] == "clashing"
     assert by_id["b"]["trigger_state"] == "clashing"
     assert by_id["c"]["trigger_state"] == "disabled"
-    response = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": "a"})
+    response = dispatch(client, task["id"], "a")
     assert response.status_code == 201, response.text
 
 

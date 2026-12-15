@@ -23,6 +23,7 @@ from run_helpers import (
     dispatched,
     finished,
     get_run,
+    retry_run,
 )
 from test_post_step_checks import accept, run_with_change
 from test_projects import make_project
@@ -617,7 +618,7 @@ def test_carrying_on_after_an_accept_leaves_the_step_accepted(
 
 def retried(client: TestClient, run: dict, **limits) -> dict:
     """The Run once the Step it failed at, Retried, has ended or asks."""
-    response = client.post(f"/api/runs/{run['id']}/retry", json={"limits": limits})
+    response = retry_run(client, run["id"], {"limits": limits})
     assert response.status_code == 200, response.text
     return finished(client, run["id"])
 

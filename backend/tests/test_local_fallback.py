@@ -8,7 +8,7 @@ import pytest
 import stand_in_claude
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import GOOD_OUTPUT, dispatched, finished, get_run, models_given
+from run_helpers import GOOD_OUTPUT, dispatched, finished, get_run, models_given, retry_run
 from stand_in_ollama import StandInOllama
 from test_file_changing_steps import script, wait_until_called
 from test_local_attempts import STEP, set_up
@@ -178,7 +178,7 @@ def test_a_retry_starts_on_the_local_backend_again_with_fallback_available(
     run = finished(client, dispatched(client, task["id"], "label")["id"])
     assert run["state"] == "failed"
 
-    assert client.post(f"/api/runs/{run['id']}/retry", json={}).status_code == 200
+    assert retry_run(client, run["id"], {}).status_code == 200
     retried = finished(client, run["id"])
 
     assert retried["state"] == "failed"
@@ -187,7 +187,7 @@ def test_a_retry_starts_on_the_local_backend_again_with_fallback_available(
     assert len(stand_in_claude.calls(claude)) == 2
 
     ollama.answer(GOOD_OUTPUT)
-    assert client.post(f"/api/runs/{run['id']}/retry", json={}).status_code == 200
+    assert retry_run(client, run["id"], {}).status_code == 200
     again = finished(client, run["id"])
     assert again["state"] == "completed"
     assert [a["backend"] for a in attempts_of(again)] == ["local", None, "local", None, "local"]

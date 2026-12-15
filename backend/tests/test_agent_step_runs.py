@@ -19,6 +19,7 @@ from run_helpers import (
     finished,
     get_run,
     models_given,
+    retry_run,
 )
 from sqlmodel import Session
 from test_projects import make_project
@@ -618,7 +619,7 @@ def test_a_run_stopped_by_a_plan_limit_is_retried_from_its_step_like_any_failed_
     done = finished(client, dispatched(client, task["id"], "triage")["id"])
     succeeds(claude)
 
-    response = client.post(f"/api/runs/{done['id']}/retry", json={})
+    response = retry_run(client, done["id"], {})
 
     assert response.status_code == 200, response.text
     again = finished(client, done["id"])
@@ -749,7 +750,7 @@ def test_a_retry_runs_with_the_model_chosen_at_dispatch(
     assert done["state"] == "failed"
     succeeds(claude)
 
-    response = client.post(f"/api/runs/{done['id']}/retry", json={})
+    response = retry_run(client, done["id"], {})
 
     assert response.status_code == 200, response.text
     again = finished(client, done["id"])

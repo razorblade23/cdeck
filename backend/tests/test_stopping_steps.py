@@ -23,6 +23,7 @@ from run_helpers import (
     dispatched,
     finished,
     get_run,
+    retry_run,
 )
 from sqlmodel import Session, select
 from task_ids import forget_the_task_sequence
@@ -349,7 +350,7 @@ def test_a_retry_waits_for_the_cancelled_step_of_the_task_to_stop(
     stopping = cancel(client, claude, tmp_path, task["id"])
     stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
 
-    response = client.post(f"/api/runs/{failed['id']}/retry", json={})
+    response = retry_run(client, failed["id"], {})
     client.app.state.runs.look()
 
     assert response.status_code == 200, response.text

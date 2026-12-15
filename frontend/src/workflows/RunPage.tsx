@@ -556,11 +556,10 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   const retry = useRetry(run.id)
   const [edited, setEdited] = useState<Partial<LimitFields>>({})
   const [problem, setProblem] = useState<string | null>(null)
-  const linked = run.issue_number !== null
-  const issue = useRunIssue(run.id, linked)
+  const issue = useRunIssue(run.id, true)
   const fields = { ...dock.fields, ...edited }
   const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey))
-  const waiting = linked && (!issue.data || issue.isError)
+  const waiting = !issue.data || issue.isError
   const approved = issue.data ?? null
 
   function submit() {
@@ -575,13 +574,11 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
       <p className="run-failure" role="alert">
         <strong>Failed at {dock.stepKey}.</strong> {dock.reason}
       </p>
-      {linked && (
-        <details>
-          <summary>Text you approve by retrying</summary>
-          {issue.isPending && <p>Reading…</p>}
-          {issue.data && <ApprovedText approved={issue.data} />}
-        </details>
-      )}
+      <details>
+        <summary>Text you approve by retrying</summary>
+        {issue.isPending && <p>Reading…</p>}
+        {issue.data && <ApprovedText approved={issue.data} />}
+      </details>
       {issue.error && <p role="alert">{issue.error.message}</p>}
       <form
         className="run-row"

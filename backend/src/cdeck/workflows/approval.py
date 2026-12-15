@@ -90,7 +90,7 @@ def check_approved(read: IssueText, approved: Approved | None) -> None:
     if approved is None:
         raise InvalidInput(
             "approval_required",
-            "A Run on a Linked Task needs the text of its Issue that you approve.",
+            "A Run needs the text of its Task that you approve.",
         )
     if (read.title, read.body, read.comments, read.notes) != (
         approved.title,
