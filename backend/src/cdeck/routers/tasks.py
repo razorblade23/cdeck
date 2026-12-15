@@ -10,6 +10,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import (
     blockers,
+    claims,
     comments,
     finishing,
     ideas,
@@ -89,6 +90,13 @@ class BlockerRead(BaseModel):
     wontfix: bool  # it has the `wontfix` Label: in Done it was dropped, not carried out
 
 
+class ClaimRead(BaseModel):
+    """Whose Claim a Task is under: the Session on another (or its own) Task."""
+
+    holder_task_id: int  # the Task whose Session holds it
+    holder_title: str | None  # None if that Task is gone
+
+
 class TaskRead(BaseModel):
     id: int
     project_id: int
@@ -116,6 +124,7 @@ class TaskRead(BaseModel):
     blocks: list[BlockerRead] = []  # the Tasks it is a blocker of
     blocked: bool = False  # some blocker is not in Done
     freed_by_wontfix: list[int] = []  # blockers in Done as `wontfix`, once nothing else blocks it
+    claim: ClaimRead | None = None  # the Claim on it that counts; none once its Session has ended
     created_at: datetime
     updated_at: datetime
     has_conversation: bool  # whether there is an earlier conversation to Resume
@@ -297,17 +306,31 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
     with_runs = _with_unfinished_runs(found)
     own_labels = _own_labels([task.id for task in found], found)
     in_tree = _tree_fields([(task.id, task.project_id) for task in found], found, states)
+    held = _claims_on(found, states)
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
             labels=own_labels[task.id],
             **in_tree[task.id],
+            claim=held.get(task.id),
             handoff_note=task.handoff_note,
             **_derived_fields(task.id, task.conversation_id, states, task.id in with_runs),
         )
         for task in found
     ]
+
+
+def _claims_on(found: Sequence[Task], states: SessionStates) -> dict[int, ClaimRead]:
+    db = object_session(found[0]) if found else None
+    if not isinstance(db, Session):
+        return {}
+    # Claims are held while the Sessions can't be queried.
+    keys = None if states.error is not None else dict(states.keys)
+    return {
+        task_id: ClaimRead(holder_task_id=c.holder_task_id, holder_title=c.holder_title)
+        for task_id, c in claims.read_claims(db, [t.id for t in found], keys).items()
+    }
 
 
 def _own_labels(task_ids: Sequence[int], found: Sequence[Task]) -> dict[int, list[LabelRead]]:
@@ -487,10 +510,11 @@ def list_tasks(
 ):
     """The Project's Tasks in the order they were made, Child Tasks included. `parent_id` keeps
     the direct Child Tasks of that Task. `ready` keeps those that can be picked up: not in Done,
-    not Blocked, and not a Parent Task with open Child Tasks.
+    not Blocked, not a Parent Task with open Child Tasks, and not Claimed, with a live Session
+    or with an unfinished Run.
     """
     found = task_graph.list_tasks(
-        session, project_id, parent_id=parent_id, ready=ready, columns=column
+        session, project_id, parent_id=parent_id, ready=ready, columns=column, host=host
     )
     return read_tasks(found, sessions.read_states(host))
 

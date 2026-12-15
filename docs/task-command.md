@@ -13,6 +13,7 @@ cdeck task move T-42 later|next
 cdeck task finish T-42 [--wontfix]
 cdeck task parent T-42 T-40     # or: cdeck task parent T-42 --remove
 cdeck task block T-42 --by T-41 [--by T-43]... [--remove]
+cdeck task claim T-42 [--release]
 ```
 
 Every subcommand takes `--project NAME` and `--json`.
@@ -29,9 +30,20 @@ Every subcommand takes `--project NAME` and `--json`.
 
 - **create** with `--parent` puts the new Task under a Parent Task, and `--blocked-by` (repeatable) makes it wait on Tasks of the same Project. All of it is checked by the API in the one request, so if the parent or any blocker is refused nothing is created.
 - **parent** puts a Task under a Parent Task, moving it if it has one, and `--remove` takes it out of its parent. **block** makes a Task wait on the Tasks given with `--by` (repeatable), and with `--remove` stops it. They are refused for what the rules for Child Tasks and blockers forbid (a loop, another Project, a blocker above or below it in the tree).
+- **claim** holds a Task for the Session the command runs in, so that another Session working through the same list doesn't take it; `--release` lets go. See [Claims](#claims). **show** says who holds it.
 - **list** with `--parent T-40` lists only its direct Child Tasks, and with `--ready` only what can be picked up: not in Done, not Blocked, and not a Parent Task with open Child Tasks, whose work is in those. Together they give the frontier of a ticket list. Either way the Tasks come in the order they were made, which keeps the order of a ticket list, and the API works out "ready" (`GET /api/projects/{id}/tasks?parent_id=&ready=`). A Task is ready the moment its last open blocker is in Done, with no other step. Without `--column` Done is left out, as in any list.
 
 A Task is named `T-42`, or `#42` for the Linked Task of the Project whose Issue that is (quote it in a shell, which may take `#` for a comment).
+
+## Claims
+
+A **Claim** is a Session's hold on a Task, so that no other Session takes it up. `cdeck task claim T-42` Claims it for the Session it runs in. Outside a Session, or from a Session that is not live, it is refused with the reason. Claiming again from the same Session succeeds; from another it is refused, naming the Task whose Session holds it. Two Claims at the same moment can't both succeed: a Task has one Claim, enforced by the database.
+
+A Claim is kept with the Session's own key, which each Session has. It counts only while the live Session on that Task has that key. So it lapses by itself when its Session ends in any way, a crash or cdeck being off included, and a new Session on the same Task does not inherit it; the rows left behind are cleaned up when convenient and nothing relies on that. If the Sessions can't be queried, Claims are taken as held, and a refusal says so. A Claim also ends when the Task is finished, moved to Done or deleted, and when it is released: you may release any Claim, in the Task panel or by `--release`, and an Agent only its own Session's.
+
+Claims keep Sessions apart, not the subagents of one Session: a subagent counts as the Session it works in, so claiming twice from it succeeds.
+
+A Claimed Task is left out of `list --ready`, as is one with a live Session or an unfinished Run. Another Session's Agent may not finish a Claimed Task (409, `task_claimed`, naming the holder); you may. On the board, the Card says **Claimed** and the panel names whose Claim it is, with **Release**. **Start** on a Task another Session has Claimed warns you, as on a Blocked one, in the same dialog if both apply.
 
 ## Which Project
 
@@ -51,6 +63,6 @@ Text by default, JSON with `--json`. A failure prints one line to standard error
 
 ## How a Session finds it
 
-cdeck keeps a `bin` directory in its data directory (`~/.local/share/cdeck/bin`) holding only a `cdeck` launcher that runs this installation's Python on the command. It is put at the front of a Session's `PATH`, and works from any directory and with any other virtualenv active. cdeck's own virtualenv is never added to the `PATH`. The Session also gets `CDECK_URL`, the address of cdeck, as the port is configurable. It also gets `CDECK_SESSION_TASK`, the number of its Task, which the command sends as `X-Cdeck-Session` so that cdeck knows which Session finishes a Task. Without `CDECK_URL` the command uses `CDECK_PORT` or 8420 on `127.0.0.1`.
+cdeck keeps a `bin` directory in its data directory (`~/.local/share/cdeck/bin`) holding only a `cdeck` launcher that runs this installation's Python on the command. It is put at the front of a Session's `PATH`, and works from any directory and with any other virtualenv active. cdeck's own virtualenv is never added to the `PATH`. The Session also gets `CDECK_URL`, the address of cdeck, as the port is configurable. It also gets `CDECK_SESSION_TASK`, the number of its Task, which the command sends as `X-Cdeck-Session` so that cdeck knows which Session finishes or Claims a Task. Without `CDECK_URL` the command uses `CDECK_PORT` or 8420 on `127.0.0.1`.
 
 Agent steps of Runs get neither, and cannot use the command (ADR-0036).

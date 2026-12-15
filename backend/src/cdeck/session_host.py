@@ -125,6 +125,9 @@ class LiveSession:
     # The model it was launched with, as `Launch.model`: None for the Agent's own choice, or for
     # one launched by an earlier version of cdeck.
     model: str | None = None
+    # The key that tells this Session from a later one on the same Task (tmux `@cdeck_key`); None
+    # for a Session launched by an earlier version of cdeck that has not been given one.
+    key: str | None = None
 
 
 class Attachment(Protocol):
@@ -504,6 +507,7 @@ class TmuxSessionHost:
                     shared,
                     None if self._is_home(pane) else pane.target,
                     pane.model or None,
+                    pane.key or None,
                 )
             )
         return found

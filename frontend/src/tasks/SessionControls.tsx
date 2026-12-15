@@ -23,7 +23,7 @@ export type Opening = {
    * chosen, null for the default Agent; a Resume takes neither.
    */
   onOpenSession: (
-    task: Pick<Task, 'id' | 'project_id'> & Partial<Pick<Task, 'title' | 'blocked_by'>>,
+    task: Pick<Task, 'id' | 'project_id'> & Partial<Pick<Task, 'title' | 'blocked_by' | 'claim'>>,
     resume: boolean,
     model?: string | null,
     agent?: string | null,

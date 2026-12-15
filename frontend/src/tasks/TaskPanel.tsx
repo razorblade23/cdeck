@@ -18,6 +18,7 @@ import { HandoffNoteSection } from './HandoffNote'
 import { ChildTasksSection } from './ChildTasksSection'
 import { DeleteParentDialog } from './DeleteParentDialog'
 import { BlockersSection } from './BlockersSection'
+import { ClaimSection } from './ClaimSection'
 import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
@@ -166,6 +167,11 @@ export function TaskPanel({
       <div style={{ marginBottom: '0.75rem' }}>
         <ChildTasksSection task={task} onOpen={onOpenTask} />
       </div>
+      {task.claim && (
+        <div style={{ marginBottom: '0.75rem' }}>
+          <ClaimSection task={task} />
+        </div>
+      )}
       <div style={{ marginBottom: '0.75rem' }}>
         <BlockersSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
       </div>

@@ -1,4 +1,5 @@
 import { CardBlocked } from './BlockersSection'
+import { CardClaim } from './ClaimSection'
 import { CardLabels } from './LabelsSection'
 import { FilterNotice } from './LabelFilter'
 import { filterBoard, filteredCount, hasCard } from './labelFilter'
@@ -535,6 +536,7 @@ function SortableCard({
         {moving && <MoveButton task={task} moving={moving} icon />}
       </div>
       <CardBlocked task={task} />
+      <CardClaim task={task} />
       <CardLabels task={task} />
       {task.issue_url && (
         <div className="card-part card-issue">

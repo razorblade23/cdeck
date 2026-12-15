@@ -43,6 +43,7 @@ from cdeck.routers import (
     sessions,
     skills,
     task_blockers,
+    task_claims,
     task_labels,
     tasks,
     terminal,
@@ -84,6 +85,7 @@ api.include_router(project_runs.router)
 api.include_router(desk.router)
 api.include_router(dispatch_sheet.router)
 api.include_router(task_blockers.router)
+api.include_router(task_claims.router)
 api.include_router(task_labels.router)
 api.include_router(trigger_notes.router)
 api.include_router(agents.router)

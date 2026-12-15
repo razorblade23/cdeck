@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 from sqlmodel import Session
 
-from cdeck.board import labels, parent_rules
+from cdeck.board import claims, labels, parent_rules
 from cdeck.board.authors import Author
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Task
@@ -48,6 +48,9 @@ def finish_task(
             f"Another Session is live on T-{task_id}, so it is not finished. "
             "Finish it from that Session, or stop that Session first.",
         )
+    claims.refuse_other_holder(
+        session, claims.keys_of(host), task_id, author=author, caller_session=caller_session
+    )
     moved = task.column != "done"
     finished: list[int] = []
     if moved:
