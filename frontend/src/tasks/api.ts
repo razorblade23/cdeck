@@ -422,3 +422,19 @@ export function useModels() {
     queryFn: () => apiGet<Models>('/models'),
   })
 }
+
+/** Add one of cdeck's own Labels to a Task, or take one off, as your own act. */
+export function useTaskLabels(taskId: number) {
+  const queryClient = useQueryClient()
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: allBoards })
+  const add = useMutation({
+    mutationFn: (name: string) => apiPost<Task>(`/tasks/${taskId}/labels`, { name }),
+    onSuccess,
+  })
+  const remove = useMutation({
+    mutationFn: (name: string) =>
+      apiDelete(`/tasks/${taskId}/labels?name=${encodeURIComponent(name)}`),
+    onSuccess,
+  })
+  return { add, remove }
+}
