@@ -31,3 +31,9 @@ An Agent step is one more interface of ADR-0009, apart from launching, condensin
 - The sandbox, profile and `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` are the adapter's, so an Agent without them would have to say what it does instead.
 - No spend is stopped at its limit, only ended after it; the Plan limits remain the real cap.
 - A step killed early shows no cost, so a Run's total can be short of what was spent.
+
+## Addendum: a personal skill (2026-12-15)
+
+`--setting-sources ""` drops the skills in `~/.claude/skills`, so a step naming one failed as `unknown_skill`. The adapter now gives back only the one the step names: when `skill:` is a bare name and `~/.claude/skills/<name>/SKILL.md` is a file, it copies that skill's folder into a temporary plugin `cdeck-step` in the step's private directory and passes it with `--plugin-dir`. The prompt's opening `/name` becomes `/cdeck-step:name`, so the personal skill wins over a plugin's of the same name. The plugin is removed with the rest of the directory. A name that isn't one plain path component, a `plugin:skill` name and a skill with no such folder change nothing, so an unknown skill still fails as `unknown_skill`.
+
+`--setting-sources user` was not used: it would also bring the user's other settings, such as permission rules, into a step, which the profile keeps out.

@@ -191,6 +191,114 @@ def test_a_step_gets_no_hook_or_status_line_that_reports_to_a_session(
         assert reporting not in everything
 
 
+def personal_skill(tmp_path: Path, name: str = "triage") -> Path:
+    folder = tmp_path / "home" / ".claude" / "skills" / name
+    (folder / "references").mkdir(parents=True)
+    (folder / "SKILL.md").write_text(f"---\nname: {name}\n---\nDo it.\n")
+    (folder / "references" / "notes.md").write_text("notes")
+    return folder
+
+
+def stdin_prompt(spec: dict) -> str:
+    return json.loads(spec["stdin"])["message"]["content"]
+
+
+def test_a_personal_skill_the_step_names_is_wrapped_in_a_plugin_of_its_own(
+    built, tmp_path: Path
+) -> None:
+    personal_skill(tmp_path)
+    personal_skill(tmp_path, "other")
+
+    spec, _ = built()
+
+    argv = spec["argv"]
+    plugin = Path(option(argv, "--plugin-dir"))
+    assert plugin.parent == Path(spec["cleanup_directories"][0])
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {
+        "name": "cdeck-step",
+        "version": "1.0.0",
+        "description": "The personal skill that an Agent step of cdeck names.",
+    }
+    assert (plugin / "skills" / "triage" / "SKILL.md").is_file()
+    assert (plugin / "skills" / "triage" / "references" / "notes.md").read_text() == "notes"
+    assert [p.name for p in (plugin / "skills").iterdir()] == ["triage"]
+    assert option(argv, "--setting-sources") == ""
+    assert stdin_prompt(spec) == "/cdeck-step:triage do it"
+
+
+def test_a_prompt_that_only_is_the_invocation_is_prefixed_too(built, tmp_path: Path) -> None:
+    personal_skill(tmp_path)
+
+    spec, _ = built(prompt="/triage")
+
+    assert stdin_prompt(spec) == "/cdeck-step:triage"
+
+
+def test_a_symlinked_personal_skill_folder_is_copied(built, tmp_path: Path) -> None:
+    real = tmp_path / "elsewhere" / "triage"
+    real.mkdir(parents=True)
+    (real / "SKILL.md").write_text("---\nname: triage\n---\n")
+    (real / "dangling").symlink_to(tmp_path / "missing")
+    skills = tmp_path / "home" / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    (skills / "triage").symlink_to(real, target_is_directory=True)
+
+    spec, _ = built()
+
+    plugin = Path(option(spec["argv"], "--plugin-dir"))
+    copy = plugin / "skills" / "triage"
+    assert not copy.is_symlink()
+    assert (copy / "SKILL.md").is_file()
+
+
+@pytest.mark.parametrize("skill", ["triage", "mattpocock-skills:triage", "../escape", "a/b", ".."])
+def test_a_skill_that_is_not_a_personal_one_leaves_the_command_as_it_was(
+    built, tmp_path: Path, skill: str
+) -> None:
+    personal_skill(tmp_path, "other")
+    (tmp_path / "home" / ".claude" / "escape").mkdir(parents=True)
+    (tmp_path / "home" / ".claude" / "escape" / "SKILL.md").write_text("x")
+    (tmp_path / "home" / ".claude" / "SKILL.md").write_text("x")
+
+    spec, _ = built(skill=skill, prompt=f"/{skill} do it")
+
+    assert "--plugin-dir" not in spec["argv"]
+    assert stdin_prompt(spec) == f"/{skill} do it"
+    assert not (Path(spec["cleanup_directories"][0]) / "plugin").exists()
+
+
+def test_a_step_without_a_skill_gets_no_plugin(built, tmp_path: Path) -> None:
+    personal_skill(tmp_path)
+
+    spec, _ = built(skill=None, prompt="just do it")
+
+    assert "--plugin-dir" not in spec["argv"]
+    assert stdin_prompt(spec) == "just do it"
+
+
+def test_a_skill_that_cannot_be_copied_fails_the_setup_and_leaves_nothing(
+    built, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    personal_skill(tmp_path)
+    made: list[str] = []
+    real = stepping.tempfile.mkdtemp
+
+    def mkdtemp(*args: Any, **kwargs: Any) -> str:
+        made.append(real(*args, **kwargs))
+        return made[-1]
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise OSError("no space left")
+
+    monkeypatch.setattr(stepping.tempfile, "mkdtemp", mkdtemp)
+    monkeypatch.setattr(stepping.shutil, "copytree", refuse)
+
+    with pytest.raises(stepping.AdapterError, match="no space left"):
+        built()
+
+    assert made and not Path(made[0]).exists()
+
+
 def test_the_skills_the_user_enabled_are_kept_and_nothing_else_of_their_settings(
     built, tmp_path: Path
 ) -> None:
@@ -456,6 +564,12 @@ def test_a_rate_limit_event_becomes_a_usage_reading_with_utc_reset_times() -> No
     five, seven = found["plan_limits"]["five_hour"], found["plan_limits"]["seven_day"]
     assert five["resets_at"] == seven["resets_at"] == "2027-01-15T08:00:00+00:00"
     assert five["utilization"] == 0.4
+
+
+def test_a_personal_skill_listed_under_the_step_plugin_is_known() -> None:
+    init = {"type": "system", "subtype": "init", "skills": ["cdeck-step:triage", "x"]}
+
+    assert not any(e.get("stop") for e in stepping.parse(json.dumps(init), {"skill": "triage"}))
 
 
 def test_an_unknown_skill_in_the_init_event_ends_the_step_at_once() -> None:
