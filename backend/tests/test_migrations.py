@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0057"]
+    assert _version(engine) == ["0058"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -768,6 +768,22 @@ def test_the_run_task_text_migration_adds_and_drops_the_columns(tmp_path: Path) 
 
     _migrate(engine, "0056", down=True)
     assert not {"task_body", "task_notes"} & set(_columns(engine, "run"))
+    engine.dispose()
+
+
+def test_the_run_written_notes_migration_adds_and_drops_the_columns(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0057")
+    assert not {"run_id", "step_key"} & set(_columns(engine, "note"))
+    assert "run_id" not in _columns(engine, "tasklabel")
+
+    _migrate(engine, "0058")
+    assert {"run_id", "step_key"} <= set(_columns(engine, "note"))
+    assert "run_id" in _columns(engine, "tasklabel")
+
+    _migrate(engine, "0057", down=True)
+    assert not {"run_id", "step_key"} & set(_columns(engine, "note"))
+    assert "run_id" not in _columns(engine, "tasklabel")
     engine.dispose()
 
 

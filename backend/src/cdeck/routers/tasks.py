@@ -57,8 +57,9 @@ class LabelRead(BaseModel):
     """One of cdeck's own Labels on a Task, as opposed to a label of its Issue."""
 
     name: str
-    origin: labels.LabelOrigin  # who set it: you, an Agent, or the Issue it came from
+    origin: labels.LabelOrigin  # who set it: you, an Agent, its Issue, or cdeck for a Run
     created_at: datetime
+    run_id: int | None = None  # the Run that set it, for origin `cdeck`
 
 
 class ChildRead(BaseModel):
@@ -198,10 +199,11 @@ class CommentsRead(BaseModel):
 class NoteRead(BaseModel):
     id: int
     task_id: int
-    author: Author
+    author: notes.NoteAuthor
     text: str
     created_at: datetime
     edited_at: datetime | None  # None until it is edited
+    run_id: int | None = None  # the Run whose Task step wrote it, for cdeck's own
 
 
 class NoteWrite(BaseModel):
@@ -340,7 +342,10 @@ def _own_labels(task_ids: Sequence[int], found: Sequence[Task]) -> dict[int, lis
     if not isinstance(db, Session):
         return {task_id: [] for task_id in task_ids}
     return {
-        task_id: [LabelRead(name=x.name, origin=x.origin, created_at=x.created_at) for x in rows]
+        task_id: [
+            LabelRead(name=x.name, origin=x.origin, created_at=x.created_at, run_id=x.run_id)
+            for x in rows
+        ]
         for task_id, rows in labels.read_labels(db, task_ids).items()
     }
 

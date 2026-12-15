@@ -35,7 +35,7 @@ def task_text(
     if _visible(body):
         parts.append(_visible(body))
     for note in notes or []:
-        who = "an Agent" if note.get("author") == "agent" else "the user"
+        who = {"agent": "an Agent", "cdeck": "cdeck"}.get(note.get("author"), "the user")
         parts.append(f"Note by {who}:\n{_visible(note.get('text'))}")
     for comment in comments or []:
         author = comment.get("author") or "a deleted account"

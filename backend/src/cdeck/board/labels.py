@@ -17,8 +17,8 @@ from cdeck.board.errors import InvalidInput
 from cdeck.board.models import utcnow
 from cdeck.board.task_lookup import get_task
 
-# Who set a Label: you, an Agent, or the Issue it was copied from.
-LabelOrigin = Literal["user", "agent", "copied"]
+# Who set a Label: you, an Agent, the Issue it was copied from, or cdeck for a Run's Task step.
+LabelOrigin = Literal["user", "agent", "copied", "cdeck"]
 
 WONTFIX = "wontfix"
 READY_FOR_HUMAN = "ready-for-human"
@@ -39,6 +39,7 @@ class TaskLabel(SQLModel, table=True):
     key: str  # the name folded, which tells Labels apart
     origin: str  # a LabelOrigin
     created_at: datetime = Field(default_factory=utcnow)
+    run_id: int | None = None  # the Run whose Task step set it, for origin `cdeck`
 
 
 def read_labels(session: Session, task_ids: Iterable[int]) -> dict[int, list[TaskLabel]]:
@@ -68,18 +69,25 @@ def add_label(session: Session, task_id: int, name: str, author: Author) -> None
     session.commit()
 
 
-def put_label(session: Session, task_id: int, name: str, origin: LabelOrigin) -> None:
+def put_label(
+    session: Session, task_id: int, name: str, origin: LabelOrigin, run_id: int | None = None
+) -> None:
     """As `add_label`, without committing, for a change that has more to save with it."""
-    _put(session, task_id, name.strip(), origin)
+    _put(session, task_id, name.strip(), origin, run_id)
 
 
 def remove_label(session: Session, task_id: int, name: str) -> None:
     """Take the Label off the Task, and commit; one it doesn't have is left alone."""
     task = get_task(session, task_id)
-    session.exec(
-        delete(TaskLabel).where(col(TaskLabel.task_id) == task.id, col(TaskLabel.key) == fold(name))
-    )
+    take_off(session, task.id, name)
     session.commit()
+
+
+def take_off(session: Session, task_id: int, name: str) -> None:
+    """As `remove_label`, without committing, for a change that has more to save with it."""
+    session.exec(
+        delete(TaskLabel).where(col(TaskLabel.task_id) == task_id, col(TaskLabel.key) == fold(name))
+    )
 
 
 def delete_for(session: Session, task_id: int) -> None:
@@ -87,7 +95,7 @@ def delete_for(session: Session, task_id: int) -> None:
     session.exec(delete(TaskLabel).where(col(TaskLabel.task_id) == task_id))
 
 
-def _put(session: Session, task_id: int, name: str, origin: str) -> None:
+def _put(session: Session, task_id: int, name: str, origin: str, run_id: int | None = None) -> None:
     key = fold(name)
     existing = session.exec(
         select(TaskLabel).where(TaskLabel.task_id == task_id, TaskLabel.key == key)
@@ -100,5 +108,5 @@ def _put(session: Session, task_id: int, name: str, origin: str) -> None:
             )
         )
     if existing is None:
-        session.add(TaskLabel(task_id=task_id, name=name, key=key, origin=origin))
+        session.add(TaskLabel(task_id=task_id, name=name, key=key, origin=origin, run_id=run_id))
         session.flush()

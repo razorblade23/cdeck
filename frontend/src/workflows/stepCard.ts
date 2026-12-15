@@ -7,6 +7,7 @@ export const KIND_LABELS:Record<StepKind, string> = {
   model: 'Model step',
   condition: 'Condition step',
   issue: 'Issue step',
+  task: 'Task step',
   notify: 'Notify step',
   gate: 'Gate',
   delegate: 'Delegate step',
@@ -42,6 +43,12 @@ function essentials(step: TreeStep): StepCardView['facts'] {
         fact('Adds labels', listed(step.add, '')),
         fact('Removes labels', listed(step.remove, '')),
         fact('Comments', step.comment ?? ''),
+      ].filter((f) => f.value)
+    case 'task':
+      return [
+        fact('Adds labels', listed(step.add, '')),
+        fact('Removes labels', listed(step.remove, '')),
+        fact('Note', step.note ?? ''),
       ].filter((f) => f.value)
     case 'notify':
       return [fact('Message', step.message || 'Not set')]

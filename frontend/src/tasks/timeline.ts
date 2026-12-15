@@ -33,5 +33,5 @@ export function mergeTimeline(
 
 /** Who wrote a Note, as it is shown. */
 export function noteAuthor(note: Pick<Note, 'author'>): string {
-  return note.author === 'agent' ? 'Agent' : 'You'
+  return note.author === 'agent' ? 'Agent' : note.author === 'cdeck' ? 'cdeck' : 'You'
 }

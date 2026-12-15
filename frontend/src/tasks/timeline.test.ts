@@ -21,6 +21,10 @@ const comment = (text: string, created_at: string) => ({
   text,
 })
 
+test("a Note a Run wrote is cdeck's", () => {
+  assert.equal(noteAuthor({ author: 'cdeck' }), 'cdeck')
+})
+
 test('Notes and Comments are merged oldest first', () => {
   const merged = mergeTimeline(
     [note(1, '2026-01-02T00:00:00Z'), note(2, '2026-01-04T00:00:00Z')],

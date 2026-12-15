@@ -4,6 +4,8 @@ An Agent may add Notes; only you may edit or delete one, which the routes enforc
 its author and its place in the timeline when edited, and records when.
 """
 
+from typing import Literal
+
 from sqlmodel import Session, col, delete, select
 
 from cdeck.board.authors import Author
@@ -13,6 +15,9 @@ from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 
 NOTE_MAX_LENGTH = 20_000
+# The author of a Note a Run's Task step wrote, besides you and an Agent.
+CDECK = "cdeck"
+NoteAuthor = Literal["user", "agent", "cdeck"]
 
 
 def _clean(text: str) -> str:

@@ -33,6 +33,12 @@ def _detail(step: dict[str, Any]) -> str | None:
             if "comment" in step:
                 changes.append("comment")
             return " ".join(changes) or None
+        case "task":
+            changes = [f"+{label}" for label in step.get("add", [])]
+            changes += [f"-{label}" for label in step.get("remove", [])]
+            if "note" in step:
+                changes.append("note")
+            return " ".join(changes) or None
     return None
 
 
