@@ -4,7 +4,7 @@ The Terminal shows a Session in the browser: the real Claude Code interface, fil
 
 A successful **Start**, **Resume** or **Stop it and continue** on the board opens the Task's Terminal by itself (in the [Focus view](focus-view.md#focus-view) it shows there); one that is refused or fails leaves you on the board with the reason. If you leave the board while the launch is still under way, such as for the Inbox or another Project, nothing opens by itself. **Open terminal** gets you back to a Session: it is on a running Card, in the Now strip too, in the Task panel, and in the **Sessions** list, which reaches a Session of any Project. A running Card shows it as an [icon](board.md#card-controls) after the [Session state](sessions.md#session-state), on one row with **Stop**. The Task panel and the **Sessions** list also give the attach command, with its **Copy** button, which a Card leaves out. A Task without a live Session offers no Terminal, and a Task in Done that still has a Session does.
 
-A bar shows the Project and Task title and, while the Session is live, its [Session state](sessions.md#session-state), with these controls:
+A bar shows the Project and Task title and, while the Session is live, its [Session state](sessions.md#session-state), with these controls (in the [phone layout](phone.md#the-focus-view-and-the-terminal-page), icons in a first row, **Read-only** a lock, and the Session state in a second):
 
 | Control | What it does |
 | --- | --- |

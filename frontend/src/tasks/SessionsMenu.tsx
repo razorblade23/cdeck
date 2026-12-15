@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { IconButton } from '../IconButton'
 import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
 import { TerminalLink } from '../terminal/TerminalLink'
@@ -13,15 +14,19 @@ import { SessionStateMarker } from './SessionStateMarker'
  * that over with `showInPlace`, as for a TerminalLink.
  *
  * In the phone layout the panel spans the width of the `<header>` this must then be in, under it.
+ * With `icon`, the button is the layers icon alone, which names itself in a tooltip: for the bars
+ * of the Terminal page and the Focus view in the phone layout.
  */
 export function SessionsMenu({
   onClose,
   onOpenTerminal,
   showInPlace,
+  icon = false,
 }: {
   onClose?: () => void
   onOpenTerminal?: (taskId: number) => void
   showInPlace?: (taskId: number) => boolean
+  icon?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const narrow = useNarrowScreen()
@@ -38,13 +43,22 @@ export function SessionsMenu({
       className={narrow ? 'phone-sessions-menu' : undefined}
       style={narrow ? { flexShrink: 0 } : { position: 'relative', marginLeft: 'auto' }}
     >
-      <button
-        aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
-        style={narrow ? { whiteSpace: 'nowrap' } : undefined}
-      >
-        Sessions
-      </button>
+      {icon ? (
+        <IconButton
+          icon="layers"
+          label="Sessions"
+          expanded={open}
+          onClick={() => (open ? close() : setOpen(true))}
+        />
+      ) : (
+        <button
+          aria-expanded={open}
+          onClick={() => (open ? close() : setOpen(true))}
+          style={narrow ? { whiteSpace: 'nowrap' } : undefined}
+        >
+          Sessions
+        </button>
+      )}
       {open && (
         <section
           aria-label="Live Sessions"

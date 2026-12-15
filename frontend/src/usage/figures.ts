@@ -11,8 +11,8 @@ export type SessionUsage = Pick<LiveSession, 'task_id' | 'usage'> & {
 export type Figure = { label: string; percentage: number; resetsAt?: string }
 
 const LIMITS = [
-  { key: 'five_hour', label: '5h' },
-  { key: 'seven_day', label: 'Week' },
+  { key: 'five_hour', label: '5h', short: '5h' },
+  { key: 'seven_day', label: 'Week', short: 'Wk' },
 ] as const
 
 /** The Agent a Session with no key of its own is taken to run: what older responses meant. */
@@ -24,49 +24,63 @@ const FALLBACK_AGENT = 'claude-code'
  * has its own, as the latest report of any live Session of that Agent has it; where more than one
  * Agent has figures to show, each limit is named by its Agent (`agentName`), the Task's own
  * Session's Agent first. A limit past its reset time is left out, as is anything unknown.
+ *
+ * With `short`, the labels are Ctx, 5h and Wk, and of the figures of each Agent, where more than
+ * one has any, only its first carries its name.
  */
 export function usageFigures(
   sessions: SessionUsage[],
   taskId: number | undefined,
   now: number,
   agentName: (key: string) => string = (key) => key,
+  short = false,
 ): Figure[] {
   const figures: Figure[] = []
   const own = sessions.find((s) => s.task_id === taskId)
   const context = own?.usage?.context_percentage
-  if (context != null) figures.push({ label: 'Context', percentage: context })
+  if (context != null) figures.push({ label: short ? 'Ctx' : 'Context', percentage: context })
   const ownAgent = own ? (own.agent ?? FALLBACK_AGENT) : undefined
   const agents = [...new Set(sessions.map((s) => s.agent ?? FALLBACK_AGENT))].sort(
     (a, b) => Number(b === ownAgent) - Number(a === ownAgent) || a.localeCompare(b),
   )
   const limits = agents.map((agent) => ({
     agent,
-    found: limitsOf(sessions, agent, now),
+    found: limitsOf(sessions, agent, now, short),
   }))
   const shown = limits.filter(({ found }) => found.length > 0)
   for (const { agent, found } of shown) {
-    for (const { label, percentage, resetsAt } of found) {
+    found.forEach(({ label, percentage, resetsAt }, index) => {
+      const named = shown.length > 1 && (!short || index === 0)
       figures.push({
-        label: shown.length > 1 ? `${agentName(agent)} ${label}` : label,
+        label: named ? `${agentName(agent)} ${label}` : label,
         percentage,
         resetsAt,
       })
-    }
+    })
   }
   return figures
 }
 
 /** Each plan limit of the Agent that the latest report of one of its live Sessions has. */
-function limitsOf(sessions: SessionUsage[], agent: string, now: number): Figure[] {
+function limitsOf(
+  sessions: SessionUsage[],
+  agent: string,
+  now: number,
+  short: boolean,
+): Figure[] {
   const found: Figure[] = []
-  for (const { key, label } of LIMITS) {
+  for (const { key, label, short: shortLabel } of LIMITS) {
     const [latest] = sessions
       .filter((s) => (s.agent ?? FALLBACK_AGENT) === agent)
       .flatMap((s) => s.usage?.[key] ?? [])
       .filter((limit) => Date.parse(limit.resets_at) > now)
       .sort((a, b) => Date.parse(b.reported_at) - Date.parse(a.reported_at))
     if (latest) {
-      found.push({ label, percentage: latest.used_percentage, resetsAt: latest.resets_at })
+      found.push({
+        label: short ? shortLabel : label,
+        percentage: latest.used_percentage,
+        resetsAt: latest.resets_at,
+      })
     }
   }
   return found

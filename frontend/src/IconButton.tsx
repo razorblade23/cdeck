@@ -42,6 +42,8 @@ type ButtonProps = Common & {
   /** Can't be used. Still focusable and hovered, so that its tooltip can say why. */
   disabled?: boolean
   expanded?: boolean
+  /** A toggle that is on: `aria-pressed`. Leave out for a control that isn't a toggle. */
+  pressed?: boolean
 }
 
 type LinkProps = Common & {
@@ -99,7 +101,7 @@ export function IconButton(props: ButtonProps | LinkProps) {
       </>
     )
   }
-  const { disabled, onClick, expanded } = props
+  const { disabled, onClick, expanded, pressed } = props
   return (
     <>
       <button
@@ -113,6 +115,7 @@ export function IconButton(props: ButtonProps | LinkProps) {
         aria-describedby={describedBy}
         aria-disabled={disabled || undefined}
         aria-expanded={expanded}
+        aria-pressed={pressed}
         onClick={(event) => {
           if (tip.swallowClick(event) || disabled) return
           onClick()

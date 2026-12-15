@@ -949,8 +949,10 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* The bar of a read-only Terminal, in the warning colour. */
-:where(.view-bar)[data-read-only] {
+/* The bar of a read-only Terminal, in the warning colour, and the Focus view's title row with the
+   Terminal's read-only icon or warning in it. */
+:where(.view-bar)[data-read-only],
+:where(.task-title-row):has(.read-only-on) {
   background: color-mix(in srgb, var(--warning) 18%, var(--bg));
   border-bottom-color: var(--warning);
 }
@@ -3794,14 +3796,11 @@ input.switch:disabled {
     border-color 240ms var(--ease-out);
 }
 
-.view-bar[data-layout='narrow'] {
-  gap: 0.5rem;
-}
-
 .view-bar[data-layout='phone'] {
   flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
+  gap: 0;
+  min-height: 0;
+  padding: 2px 4px;
 }
 
 .view-bar[data-layout='slim'] {
@@ -3847,14 +3846,13 @@ input.switch:disabled {
   min-width: 16rem;
 }
 
-.view-bar:is([data-layout='narrow'], [data-layout='slim'], [data-layout='phone']) .bar-heading {
+.view-bar:is([data-layout='slim'], [data-layout='phone']) .bar-heading {
   gap: 0.5rem;
   min-width: 0;
 }
 
 .view-bar[data-layout='phone'] .bar-heading {
-  display: grid;
-  gap: 0.15rem;
+  padding-inline: 0.25rem;
 }
 
 .bar-title {
@@ -3872,13 +3870,42 @@ input.switch:disabled {
   flex: 1 1 0;
 }
 
+.view-bar[data-layout='slim'][data-narrow] .bar-title {
+  font-size: 0.875rem;
+}
+
+/* The Project's name keeps its width however long the title is, and ends in an ellipsis if it is
+   too long itself. */
 .bar-title .desk-project {
-  flex-shrink: 1;
+  flex-shrink: 0;
   min-width: 0;
   max-width: 40%;
+  font-size: 0.875rem;
+}
+
+.bar-project-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The phone layout: the Project's name small on a line of its own above the title. */
+.view-bar[data-layout='phone'] .bar-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 0;
   font-size: 0.875rem;
+}
+
+.view-bar[data-layout='phone'] .bar-title .desk-project {
+  max-width: 100%;
+  font-size: 0.75rem;
+}
+
+.view-bar[data-layout='phone'] .bar-sep {
+  display: none;
 }
 
 .bar-sep {
@@ -3890,6 +3917,7 @@ input.switch:disabled {
 
 .bar-task {
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -3900,7 +3928,7 @@ input.switch:disabled {
   font-size: 0.875rem;
 }
 
-.view-bar:not([data-layout='wide']) .bar-state {
+.view-bar[data-layout='slim'] .bar-state {
   font-size: 0.8125rem;
 }
 
@@ -3917,13 +3945,26 @@ input.switch:disabled {
   gap: 0.75rem;
 }
 
-.view-bar[data-layout='phone'] .bar-controls {
-  flex-basis: 100%;
-  justify-content: space-between;
+/* The Terminal page's controls are items of the bar itself, so that a refusal to Stop can take a
+   line of its own. */
+.view-bar[data-layout='phone']:not(.focus-bar) > .bar-controls {
+  display: contents;
 }
 
-/* How much is used: centred in the room between the other controls, or a line of its own on a
-   phone. */
+/* The phone layout's icons: next to no gap, as wide as their glyph needs. */
+.view-bar[data-layout='phone'] .icon-button:not(.phone-sessions *),
+.task-title-row[data-layout='one-line'] .icon-button {
+  min-width: 2.25rem;
+  height: 2.5rem;
+  padding-inline: 0;
+}
+
+.view-bar[data-layout='phone'] .card-expand {
+  padding-inline: 0.5rem;
+}
+
+/* How much is used: centred in the room between the other controls, or in a row of its own under
+   them in the phone layout. */
 .view-bar .usage-readout {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -3934,8 +3975,37 @@ input.switch:disabled {
   min-width: 0;
 }
 
-.view-bar:not([data-layout='wide']) .usage-readout {
+.view-bar[data-layout='phone']:not(.focus-bar) > .usage-readout {
+  order: 2;
   flex-basis: 100%;
+  padding: 0 0.25rem 3px;
+  line-height: 1.5;
+}
+
+/* The Session state, as an icon and its time, in line with the figures. */
+.session-state[data-compact] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-block: 1px;
+  line-height: 1;
+}
+
+/* Centred on its line, rather than set on the baseline by its icon. */
+.usage-readout[data-compact] > span,
+.view-bar[data-layout='slim'] .bar-state {
+  display: flex;
+  align-items: center;
+}
+
+.task-title-row[data-layout='slim'] .session-state[data-compact] {
+  flex-shrink: 0;
+  font-size: 0.8125rem;
+}
+
+.session-state[data-compact] .icon {
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
 /* The Focus view's bar: its controls stay at the end, on the first line. */
@@ -3944,19 +4014,19 @@ input.switch:disabled {
 }
 
 .focus-bar[data-layout='phone'] > .bar-controls {
-  flex-basis: auto;
+  flex-wrap: nowrap;
+  gap: 0;
 }
 
-.view-bar[data-layout='phone'] > .task-switcher {
-  order: 1;
-  flex-basis: 100%;
+/* The Focus view's bar in the phone layout is one row, the figures taking what the buttons leave,
+   on up to two lines. */
+.focus-bar[data-layout='phone'] > .usage-readout {
+  flex: 1 1 0;
+  min-width: 0;
+  line-height: 1rem;
 }
 
-.view-bar[data-layout='phone'] > .usage-readout {
-  order: 2;
-}
-
-/* The Tasks in Now, as a segmented switch. */
+/* The Tasks in Now, as a segmented switch, in the wide layout. */
 .task-switcher {
   display: flex;
   gap: 2px;
@@ -3977,11 +4047,6 @@ input.switch:disabled {
   background: transparent;
   border-color: transparent;
   border-radius: 7px;
-}
-
-.view-bar[data-layout='phone'] .task-switcher button {
-  flex: 1 1 0;
-  max-width: none;
 }
 
 .task-switcher button[aria-pressed='true'] {
@@ -4031,24 +4096,27 @@ input.switch:disabled {
   animation: page-in 240ms var(--ease-out) both;
 }
 
+/* A read-only Terminal's switch, pressed: filled in the warning colour. */
+:is(.view-bar, .task-title-row) .icon-button[aria-pressed='true'] {
+  color: var(--state-needs-input-text);
+  background: var(--warning);
+  border-color: var(--warning);
+}
+
 /* The phone layout: icons as big as other controls to tap. */
 @media (max-width: 600px) {
-  .view-bar .icon-button,
-  .terminal-controls .icon-button {
+  .view-bar .icon-button {
     min-width: 2.5rem;
     height: 2.5rem;
   }
 
-  .view-bar .icon-button .icon {
+  .view-bar .icon-button .icon,
+  .task-title-row[data-layout='one-line'] .icon-button .icon {
     width: 1.25rem;
     height: 1.25rem;
   }
 
   .view-bar :is(button:not(.icon-button), select) {
-    min-height: 2.5rem;
-  }
-
-  .read-only-switch {
     min-height: 2.5rem;
   }
 }
@@ -4067,9 +4135,13 @@ input.switch:disabled {
 }
 
 .task-title-row[data-layout='one-line'] {
-  gap: 0.5rem;
-  padding: 0.4rem 0.75rem;
+  gap: 0;
+  padding: 2px 4px 2px 0.75rem;
   white-space: nowrap;
+}
+
+.task-title-row:has(.read-only-on) {
+  border-bottom-color: var(--warning);
 }
 
 .task-title-row[data-layout='slim'] {
@@ -4092,25 +4164,50 @@ input.switch:disabled {
 }
 
 .task-title-row h1 .desk-project {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
   font-size: 0.875rem;
   font-weight: 500;
 }
 
-.task-title-row:is([data-layout='one-line'], [data-layout='slim']) h1 {
+.task-title-row[data-layout='slim'] h1 {
+  flex: 1 1 0;
   flex-wrap: nowrap;
   font-size: 1rem;
 }
 
-.task-title-row[data-layout='one-line'] h1 {
-  flex: 0 0 100%;
+.task-title-row[data-layout='slim'][data-narrow] h1 {
+  font-size: 0.875rem;
 }
 
-.task-title-row[data-layout='slim'] h1 {
+.task-title-row[data-layout='slim'] h1 .desk-project {
+  max-width: 40%;
+}
+
+/* The phone layout, with a live Session: the Project's name small over the title, which takes what
+   the icons leave. */
+.task-title-row[data-layout='one-line'] h1 {
+  display: grid;
   flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 0;
+  font-size: 0.875rem;
+}
+
+.task-title-row[data-layout='one-line'] h1 .desk-project {
+  font-size: 0.75rem;
+}
+
+.task-title-row[data-layout='one-line'] .card-expand {
+  padding-inline: 0.5rem 0;
+  white-space: normal;
 }
 
 .task-title-row:is([data-layout='one-line'], [data-layout='slim']) .task-title-text {
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -4121,11 +4218,18 @@ input.switch:disabled {
   margin-left: auto;
 }
 
-.details-chevron {
+.task-title-row[data-layout='one-line'] .task-title-actions {
+  gap: 0;
+  margin-left: 0;
+}
+
+.details-chevron,
+.task-title-actions .icon-button .icon {
   transition: transform 220ms var(--ease-out);
 }
 
-.details-toggle[aria-expanded='true'] .details-chevron {
+.details-toggle[aria-expanded='true'] .details-chevron,
+.task-title-actions .icon-button[aria-expanded='true'] .icon {
   transform: rotate(180deg);
 }
 
@@ -4238,7 +4342,8 @@ input.switch:disabled {
 
   input.switch::before,
   .disclosure-chevron,
-  .details-chevron {
+  .details-chevron,
+  .task-title-actions .icon-button .icon {
     transition: none;
   }
 

@@ -112,8 +112,8 @@ export function BarButton({
 }
 
 /**
- * A Task's title in a bar, after its Project's name and colour when the Project is known, cut short
- * to one line.
+ * A Task's title in a bar, after its Project's name and colour when the Project is known, each cut
+ * short to one line. In the phone layout the Project's name is a line of its own above the title.
  */
 export function BarTitle({
   title,
@@ -136,11 +136,11 @@ export function BarTitle({
   )
 }
 
-/** A Project's name after a dot in its colour, as on the Desk. */
+/** A Project's name after a dot in its colour, as on the Desk, ending in an ellipsis if cut short. */
 export function ProjectTag({ projectId, name }: { projectId: number; name: string }) {
   return (
     <span className="desk-project bar-project" style={projectColourStyle(projectId) as CSSProperties}>
-      {name}
+      <span className="bar-project-name">{name}</span>
     </span>
   )
 }

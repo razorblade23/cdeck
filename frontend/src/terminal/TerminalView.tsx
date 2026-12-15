@@ -25,7 +25,8 @@ import { useKeyboardOpen } from './useKeyboardOpen'
  * is used of its context and the plan limits, and offers what can be done meanwhile. There are no
  * keyboard shortcuts here: every key is Claude Code's. While the on-screen keyboard is open, the
  * bar slims to one line that only says whose Session it is, and that the Terminal is read-only if
- * it is.
+ * it is. In the phone layout the bar is two rows: the controls as icons, then the Session state
+ * and the usage figures in short.
  */
 export function TerminalView({ taskId }: { taskId: number }) {
   const [status, setStatus] = useState<Status | null>(null)
@@ -50,8 +51,11 @@ export function TerminalView({ taskId }: { taskId: number }) {
   useCloseConfirmation(!hasNoSession(status))
   const narrow = useNarrowScreen()
   const slim = useKeyboardOpen()
-  // In the phone layout, unless slim, the controls get a line of their own.
+  // In the phone layout, unless slim, the Session state and usage get a row of their own.
   const twoLines = narrow && !slim
+
+  // The Task, if its Session is shown, for its state.
+  const sessionTask = task?.has_session && !hasNoSession(status) ? task : undefined
 
   const withoutSession = existingTaskHasNoSession(status)
   // What was last heard of the Task may be from before its Session ended.
@@ -95,31 +99,33 @@ export function TerminalView({ taskId }: { taskId: number }) {
     >
       <header
         className="view-bar"
-        data-layout={slim ? 'slim' : twoLines ? 'phone' : narrow ? 'narrow' : 'wide'}
+        data-layout={slim ? 'slim' : twoLines ? 'phone' : 'wide'}
+        data-narrow={narrow || undefined}
         data-read-only={readOnly || undefined}
       >
         {/* Hidden rather than removed while slim. */}
         <div className="bar-start" hidden={slim}>
           <BarButton icon="arrowLeft" label="Back to board" narrow={narrow} onClick={backToBoard} />
         </div>
-        {/* Title over Session state on two lines, otherwise beside it. Either way they take what
-            the controls leave, so that the title is cut short before the controls wrap. */}
+        {/* The title beside the Session state, which in the phone layout is the first of the
+            usage figures below. They take what the controls leave, so that the title is cut short
+            before the controls wrap. */}
         <div className="bar-heading">
           {task && <BarTitle title={task.title} project={project} />}
-          {task?.has_session && !hasNoSession(status) && (
+          {!twoLines && sessionTask && (
             <span className="bar-state">
-              <SessionStateMarker session={task} />
+              <SessionStateMarker session={sessionTask} compact={narrow} />
             </span>
           )}
         </div>
         <div className="bar-controls">
-          {/* In the phone layout, on a line of its own among the controls. */}
-          {!slim && <UsageReadout taskId={taskId} />}
+          {!slim && !twoLines && <UsageReadout taskId={taskId} />}
           <ReadOnlyToggle
             readOnly={readOnly}
             disabled={status !== null}
             onChange={setReadOnly}
             warningOnly={slim}
+            icon={narrow}
           />
           {/* Hidden rather than removed while slim, so that they keep what they show. */}
           <div style={{ display: slim ? 'none' : 'contents' }}>
@@ -129,6 +135,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
                 title={task.title}
                 agent={task.agent}
                 onAnswered={focusScreen}
+                icon={narrow}
               />
             )}
             {/* Only once the Task's Project is known, as that is what capture starts from. */}
@@ -140,6 +147,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
               onClick={() => setCapturing(true)}
             />
             <SessionsMenu
+              icon={narrow}
               onClose={focusScreen}
               onOpenTerminal={(openedId) => {
                 if (endedHere(openedId)) showOpened()
@@ -148,6 +156,13 @@ export function TerminalView({ taskId }: { taskId: number }) {
             />
           </div>
         </div>
+        {twoLines && (
+          <UsageReadout
+            taskId={taskId}
+            compact
+            leading={sessionTask && <SessionStateMarker session={sessionTask} compact />}
+          />
+        )}
       </header>
       <main style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <TerminalPane
