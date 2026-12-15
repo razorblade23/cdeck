@@ -23,7 +23,8 @@ import { WorkflowMenu } from '../workflows/WorkflowMenu'
 import { offersWorkflow } from '../workflows/workflowButton'
 import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
-import { useNarrowScreen } from '../layout'
+import { useNarrowScreen, usePanelPlacement } from '../layout'
+import { pointInRect } from '../panes'
 import { openTerminal, useBackToClose } from '../navigation'
 import { useTouchInput } from '../touch'
 import { useProjectColourStyle } from '../projects/api'
@@ -61,6 +62,7 @@ export function Board(props: {
   // What the Card now being dragged, if any, was picked up with.
   const [draggedBy, setDraggedBy] = useState<'touch' | 'mouse' | null>(null)
   const narrow = useNarrowScreen()
+  const placement = usePanelPlacement()
   // The Column the phone layout shows below Now.
   const [tab, setTab] = useState<TabColumn>('next')
   const openedTask =
@@ -72,6 +74,15 @@ export function Board(props: {
   // own Column is all that it can be dropped on.
   const collisionDetection: CollisionDetection = (args) => {
     if (!board.data) return []
+    // Over the board, the panel hides Columns that a drop is still found in by position.
+    const panel = placement === 'over' ? document.querySelector('.task-panel') : null
+    if (
+      panel &&
+      args.pointerCoordinates &&
+      pointInRect(args.pointerCoordinates, panel.getBoundingClientRect())
+    ) {
+      return []
+    }
     const columns = COLUMNS.map((c) => ({
       id: columnDropId(c.name),
       cardIds: board.data[c.name].map((t) => t.id),
@@ -178,8 +189,8 @@ export function Board(props: {
       )}
     </>
   )
-  // The full-screen panel hides the top of the board, so it shows these itself.
-  const alertsInPanel = narrow && openedTask !== undefined
+  // A panel full screen or over the board hides part of it, so it shows these itself.
+  const alertsInPanel = placement !== 'beside' && openedTask !== undefined
 
   return (
     <>

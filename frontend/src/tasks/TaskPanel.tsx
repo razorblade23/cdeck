@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type FormEvent, type ReactNode } from 're
 import { useAgentName } from '../agents/api'
 import { LAYERS } from '../layers'
 import { Markdown } from '../markdown/Markdown'
-import { useNarrowScreen } from '../layout'
+import { usePanelPlacement } from '../layout'
 import { useProjects } from '../projects/api'
 import {
   unfinishedWorkRefusal,
@@ -36,6 +36,21 @@ const BESIDE_BOARD: CSSProperties = {
   padding: '1rem',
 }
 
+const OVER_BOARD: CSSProperties = {
+  position: 'fixed',
+  top: 0,
+  right: 0,
+  bottom: 0,
+  width: '22rem',
+  maxWidth: '100%',
+  zIndex: LAYERS.overBoardPanel,
+  overflowY: 'auto',
+  overflowX: 'hidden',
+  overscrollBehavior: 'contain',
+  overflowWrap: 'anywhere',
+  padding: '1rem',
+}
+
 const FULL_SCREEN: CSSProperties = {
   position: 'fixed',
   inset: 0,
@@ -52,10 +67,11 @@ const FULL_SCREEN: CSSProperties = {
  * read-only, and the body is shown in full, rendered as markdown, with the Issue's Comments
  * further down. The panel also shows the Task's Session, or offers Start or Resume, its Worktree
  * if it has one, and its Handoff note, which can be edited. In the phone layout it fills the
- * window and scrolls, and has **Move**.
+ * window and scrolls, and has **Move**. From 601 to 900 px it lies over the board's right edge.
  */
 export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }: Props) {
-  const narrow = useNarrowScreen()
+  const placement = usePanelPlacement()
+  const narrow = placement === 'full'
   const update = useUpdateTask(task.id)
   const remove = useDeleteTask(task.id)
   const [title, setTitle] = useState(task.title)
@@ -109,7 +125,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
     <aside
       aria-label="Task details"
       className={narrow ? 'task-panel fits-phone' : 'task-panel'}
-      style={narrow ? FULL_SCREEN : BESIDE_BOARD}
+      style={placement === 'full' ? FULL_SCREEN : placement === 'over' ? OVER_BOARD : BESIDE_BOARD}
     >
       <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
         <SessionControls task={task} opening={opening} />

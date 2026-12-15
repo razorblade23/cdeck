@@ -3,6 +3,7 @@
  * `wideDialog`, which is level with `terminalNotice`.
  */
 export const LAYERS = {
+  overBoardPanel: 9, // the Task panel over the board, below all that is opened from it
   terminalNotice: 10, // above the terminal's own layers
   wideDialog: 10, // a dialog outside the phone layout
   sessionsMenu: 20,

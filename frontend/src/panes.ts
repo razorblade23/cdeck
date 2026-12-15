@@ -4,6 +4,8 @@ export type Panes = 1 | 2 | 3
 
 /** The widest window, in px, with one pane: the phone layout. */
 export const ONE_PANE_MAX_WIDTH = 600
+/** The widest window, in px, where the Task panel lies over the board instead of beside it. */
+export const PANEL_OVER_BOARD_MAX_WIDTH = 900
 /** The narrowest window, in px, with three panes. */
 export const THREE_PANES_MIN_WIDTH = 1200
 
@@ -11,6 +13,27 @@ export const THREE_PANES_MIN_WIDTH = 1200
 export function panesForWidth(width: number): Panes {
   if (width <= ONE_PANE_MAX_WIDTH) return 1
   return width < THREE_PANES_MIN_WIDTH ? 2 : 3
+}
+
+export type PanelPlacement = 'full' | 'over' | 'beside'
+
+/**
+ * Where the Task panel opens: filling the window up to 600 px, over the board's right edge from
+ * 601 to 900 px, and beside the Columns above that.
+ */
+export function panelPlacementForWidth(width: number): PanelPlacement {
+  if (width <= ONE_PANE_MAX_WIDTH) return 'full'
+  return width <= PANEL_OVER_BOARD_MAX_WIDTH ? 'over' : 'beside'
+}
+
+/** Whether a drop at (`x`, `y`) is over `rect`, such as the panel lying over the board. */
+export function pointInRect(
+  point: { x: number; y: number },
+  rect: { left: number; right: number; top: number; bottom: number },
+): boolean {
+  return (
+    point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
+  )
 }
 
 /**
