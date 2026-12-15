@@ -263,7 +263,7 @@ def test_a_deleted_blocker_no_longer_blocks_and_a_deleted_task_leaves_no_rows(
 # --- what a Blocked Task refuses ------------------------------------------------------------
 
 
-def test_dispatch_is_refused_naming_the_open_blockers_for_anyone(
+def test_dispatch_is_refused_naming_the_open_blockers(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
     pid, task_id, blocker_id = pair(client, tmp_path)
@@ -274,13 +274,10 @@ def test_dispatch_is_refused_naming_the_open_blockers_for_anyone(
         "    answers: [go, no]\n",
     )
 
-    for headers in ({}, AGENT):
-        response = client.post(
-            f"/api/tasks/{task_id}/runs", json={"workflow_id": "go"}, headers=headers
-        )
-        assert response.status_code == 409, response.text
-        assert response.json()["reason"] == "task_blocked"
-        assert f"T-{blocker_id}" in response.json()["message"]
+    response = dispatch(client, task_id, "go")
+    assert response.status_code == 409, response.text
+    assert response.json()["reason"] == "task_blocked"
+    assert f"T-{blocker_id}" in response.json()["message"]
     assert client.get(f"/api/tasks/{task_id}/runs").json() == []
 
     moved(client, blocker_id, "done")

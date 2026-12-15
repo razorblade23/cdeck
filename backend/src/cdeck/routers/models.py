@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from cdeck.board import default_model
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import SessionDep
 
 router = APIRouter(tags=["models"])
@@ -48,7 +49,7 @@ def list_models(request: Request, session: SessionDep) -> ModelsRead:
     )
 
 
-@router.put("/default-model", status_code=204)
+@router.put("/default-model", status_code=204, dependencies=[user_only("choose the default model")])
 def set_default_model(body: DefaultModelSet, request: Request, session: SessionDep) -> None:
     """Set the Default model of one Agent, or with null unset it. A model the Agent doesn't offer
     is refused with `unknown_model`.

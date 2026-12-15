@@ -472,7 +472,7 @@ class TmuxSessionHost:
             )
         )
 
-        environment = self._with_cdeck_command(dict(command.environment), inherited)
+        environment = self._with_cdeck_command(dict(command.environment), inherited, task_id)
         spec = _write_spec({"cwd": working_dir, "argv": command.argv, "env": environment})
         try:
             self._ensure_not_running_elsewhere(task_id)
@@ -620,11 +620,13 @@ class TmuxSessionHost:
         return pane
 
     def _with_cdeck_command(
-        self, environment: dict[str, str], inherited: Mapping[str, str]
+        self, environment: dict[str, str], inherited: Mapping[str, str], task_id: int
     ) -> dict[str, str]:
-        """The environment with `cdeck` found on the PATH, and cdeck's address given in
-        `CDECK_URL`. Without the command's directory, the Session still opens.
+        """The environment with `cdeck` found on the PATH, cdeck's address given in `CDECK_URL`
+        and the Task the Session is on in `CDECK_SESSION_TASK`, which the command sends to say
+        whose Session it runs in. Without the command's directory, the Session still opens.
         """
+        environment["CDECK_SESSION_TASK"] = str(task_id)
         try:
             directory = ensure_command_directory(self._data_dir)
         except OSError as error:
