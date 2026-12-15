@@ -20,6 +20,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 ## Sessions
 
 - [Sessions](sessions.md): start and resume, Starter skills, session state, context use and plan limits.
+- [The `cdeck task` command](task-command.md): how an Agent creates, reads and lists Tasks from a Session.
 - [Terminal](terminal.md): keys, images and files, the key bar, scrolling and several viewers.
 - [Parallel Sessions and Worktrees](worktrees.md), with [opening a Pull request](worktrees.md#opening-a-pull-request).
 

@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     # condenses its own Sessions' exchanges with a model of its own.
     codex_handoff_model: str = "gpt-6-luna"
 
+    @property
+    def local_url(self) -> str:
+        """Where a Session on this machine reaches cdeck."""
+        host = "127.0.0.1" if self.host in ("0.0.0.0", "::", "") else self.host
+        return f"http://[{host}]:{self.port}" if ":" in host else f"http://{host}:{self.port}"
+
 
 @lru_cache
 def get_settings() -> Settings:

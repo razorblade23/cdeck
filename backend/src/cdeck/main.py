@@ -299,6 +299,7 @@ def create_app(
     app.state.session_host = session_host or TmuxSessionHost(
         app.state.launcher,
         launchers={key: a.launcher for key, a in app.state.agents.items() if a.launcher},
+        cdeck_url=settings.local_url,
     )
     agent.require_condenser()  # Claude Code's, which the Agents are not to be without
     app.state.push_sender = push_sender or WebPushSender()

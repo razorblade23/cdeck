@@ -1,0 +1,64 @@
+"""The `cdeck` command of a Session: `cdeck task ...`.
+
+It starts fast, so it imports nothing of the server.
+"""
+
+import argparse
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from typing import TextIO
+
+from cdeck.cli.address import cdeck_url
+from cdeck.cli.api import Api, RequestsTransport, Transport
+from cdeck.cli.commands import COMMANDS
+from cdeck.cli.context import Context
+from cdeck.cli.errors import CliError
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cdeck", description="Work with cdeck's Tasks from a Session."
+    )
+    groups = parser.add_subparsers(dest="group", metavar="task", required=True)
+    task = groups.add_parser("task", help="create, show and list Tasks")
+    commands = task.add_subparsers(dest="command", metavar="COMMAND", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--project",
+        "-p",
+        metavar="NAME",
+        help="the Project, by name; by default the one the current directory belongs to",
+    )
+    common.add_argument("--json", action="store_true", help="print JSON rather than text")
+    for module in COMMANDS:
+        sub = commands.add_parser(module.NAME, help=module.HELP, parents=[common])
+        module.add_arguments(sub)
+        sub.set_defaults(run=module.run)
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    cwd: str | None = None,
+    stdin: TextIO | None = None,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+    transport: Transport | None = None,
+) -> int:
+    """Runs the command and returns its exit code: 0, 1 for what went wrong, 2 for a command
+    line that is not understood. The rest is for a test to replace.
+    """
+    env = os.environ if env is None else env
+    stderr = stderr or sys.stderr
+    args = build_parser().parse_args(argv)
+    try:
+        api = Api(cdeck_url(env), transport or RequestsTransport())
+        ctx = Context(api, cwd or os.getcwd(), env, stdin or sys.stdin, stdout or sys.stdout)
+        args.run(ctx, args)
+    except CliError as error:
+        print(f"cdeck: {error.message}", file=stderr)
+        return error.exit_code
+    return 0

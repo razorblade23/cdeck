@@ -41,6 +41,7 @@ for at, word in enumerate(argv):
 (here / "settings.json").write_text(json.dumps(settings))
 record = {{"argv": argv, "cwd": os.getcwd()}}
 (here / "record.tmp").write_text(json.dumps(record))
+(here / "environment.json").write_text(json.dumps(dict(os.environ)))
 (here / "record.tmp").rename(here / "record.json")
 
 
@@ -145,6 +146,11 @@ class Tmux:
         path = self.claude.parent / "record.json"
         wait_until(path.exists)
         return json.loads(path.read_text())
+
+    def environment(self) -> dict[str, str]:
+        """The environment the stand-in last run was given."""
+        self.record()
+        return json.loads((self.claude.parent / "environment.json").read_text())
 
     def settings(self) -> dict[str, Any]:
         """The settings the stand-in last run was given through `--settings`."""
