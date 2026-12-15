@@ -16,6 +16,7 @@ import { Timeline } from './Timeline'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
 import { ChildTasksSection } from './ChildTasksSection'
+import { DeleteParentDialog } from './DeleteParentDialog'
 import { BlockersSection } from './BlockersSection'
 import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
@@ -94,6 +95,8 @@ export function TaskPanel({
   const [title, setTitle] = useState(task.title)
   const [body, setBody] = useState(task.body ?? '')
   const [editingBody, setEditingBody] = useState(false)
+  // The question about a Parent Task's Child Tasks, while it is being asked.
+  const [askingChildren, setAskingChildren] = useState<string | null>(null)
   const linked = task.issue_number !== null
   const agent = useAgentName(task.agent)
   const project = useProjects().data?.find((p) => p.id === task.project_id)
@@ -117,19 +120,25 @@ export function TaskPanel({
     const running = task.has_session === true
     const stopping = running ? ` Its Session will be stopped, which ends ${agent}.` : ''
     const question = `Delete "${task.title}"?${stopping}${dismissal} This cannot be undone.`
+    // A Parent Task asks what becomes of its Child Tasks in the same breath.
+    if (task.children.length > 0) setAskingChildren(question)
     // Confirmed only if warned: a Session not known of here makes the delete be refused.
-    if (window.confirm(question)) deleteTask(running, false)
+    else if (window.confirm(question)) deleteTask(running, false)
   }
 
-  function deleteTask(stopSession: boolean, discardUnfinished: boolean) {
+  function deleteTask(
+    stopSession: boolean,
+    discardUnfinished: boolean,
+    children: 'keep' | 'delete' = 'keep',
+  ) {
     remove.mutate(
-      { stopSession, discardUnfinished },
+      { stopSession, discardUnfinished, children },
       {
         onSuccess: onClose,
         onError: (error) =>
           confirmDiscard(error, task, 'Delete the Task', {
             // The stop stays confirmed, though the Session may have been stopped by now.
-            discard: () => deleteTask(stopSession, true),
+            discard: () => deleteTask(stopSession, true, children),
             decline: () => remove.reset(), // which cancels the deletion: nothing to report
           }),
       },
@@ -155,7 +164,7 @@ export function TaskPanel({
       {alerts}
       {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
       <div style={{ marginBottom: '0.75rem' }}>
-        <ChildTasksSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
+        <ChildTasksSection task={task} onOpen={onOpenTask} />
       </div>
       <div style={{ marginBottom: '0.75rem' }}>
         <BlockersSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
@@ -269,6 +278,18 @@ export function TaskPanel({
           </button>
         </div>
       </form>
+      {askingChildren !== null && (
+        <DeleteParentDialog
+          question={askingChildren}
+          childCount={task.children.length}
+          hasParent={task.parent_id != null}
+          onCancel={() => setAskingChildren(null)}
+          onConfirm={(children) => {
+            setAskingChildren(null)
+            deleteTask(task.has_session === true, false, children)
+          }}
+        />
+      )}
       <div style={{ marginTop: '1.5rem' }}>
         <Timeline
           taskId={task.id}

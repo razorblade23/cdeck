@@ -20,6 +20,7 @@ from cdeck.board import default_agent, default_model, now_holds
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
+from cdeck.board.parent_rules import ChildrenAnswer, Finishing
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
     ReportedConversation,
@@ -428,6 +429,8 @@ class OpenOptions:
     # The Tasks whose Sessions the user confirmed stopping, which only counts with Parallel
     # Sessions off.
     stop_session_task_ids: Collection[int] = ()
+    # What you answered about the open Child Tasks of a Task a Swap sends to Done.
+    finish_children: ChildrenAnswer | None = None
 
 
 def _ensure_offered(db: Session, task: Task, starter_skill: str, agent: str) -> None:
@@ -786,6 +789,7 @@ def _open_session(
                     options.swap_out_task_id,
                     options.swap_destination,
                     agent_name=launcher.display_name,
+                    finishing=Finishing(host, options.finish_children),
                 )
             db.flush()
             # Asked once a round, as a directory can disappear between two askings.
@@ -846,6 +850,7 @@ def _open_session(
                         hold.swap_out_task_id,
                         options.swap_destination,
                         agent_name=launcher.display_name,
+                        finishing=Finishing(host, options.finish_children),
                     )
                 # An Agent that makes its own ids reports it once it is known, and until then the
                 # Task has no conversation of that Agent to Resume.
@@ -857,8 +862,8 @@ def _open_session(
                     task.worktree_branch = adopted.branch
                 db.add(task)
                 db.commit()
-                if final_swap is not None and final_swap.done_task_id is not None:
-                    to_tidy.append(final_swap.done_task_id)
+                if final_swap is not None:
+                    to_tidy.extend(final_swap.done_task_ids)
                 if adopted is not None:
                     worktree.keep()  # the Task's now
             except BaseException:  # an interrupt too must not leave the Session running

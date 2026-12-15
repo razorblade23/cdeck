@@ -20,7 +20,7 @@ const SWIPE_MIN_SLOPE = 1.5
  */
 export function ColumnTabs(props: {
   tabbed: boolean
-  tabs: { name: TabColumn; label: string; count: number }[]
+  tabs: { name: TabColumn; label: string; count: number | string }[]
   selected: TabColumn
   onSelect: (name: TabColumn) => void
   /** Whether a Card is being dragged. */

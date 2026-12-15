@@ -4,20 +4,24 @@ import { useStarterSkills } from '../settings/api'
 import { CLAUDE_CODE_KEY, offeredSkills } from '../settings/starterSkills'
 import {
   busyRefusal,
+  childrenOpenRefusal,
   launchFailed,
   useOpenSession,
   wipRefusal,
+  type ChildrenOpen,
   type HoldingTask,
   type NowTask,
   type OpenSessionRequest,
 } from './api'
 import { BlockedStartDialog } from './BlockedStartDialog'
+import { FinishChildrenDialog } from './FinishChildrenDialog'
 import { openBlockers } from './blockers'
 import type { Opening } from './SessionControls'
 import {
   newSessionRequest,
   sessionRequest,
   withStarterSkill,
+  withFinishChildren,
   withStop,
   withSwap,
   type Swap,
@@ -28,6 +32,11 @@ import { SwapDialog } from './SwapDialog'
 
 /** A refused request, waiting for the user to pick a Task to swap out. */
 export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
+/**
+ * A request that would send a Parent Task to Done, refused for its open Child Tasks, waiting to
+ * hear whether to finish them as `wontfix`; `confirm` repeats the request with that answer.
+ */
+export type PendingChildren = { refusal: ChildrenOpen; confirm: () => void }
 /**
  * A Start or Resume refused for a busy Project, waiting to hear whether to Stop the Sessions
  * holding it.
@@ -60,12 +69,15 @@ type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: numb
 export function useSessionOpening(onOpened?: (taskId: number) => void): {
   opening: Opening
   askForSwap: (swap: PendingSwap) => void
+  /** Has the question about open Child Tasks asked, on behalf of another request. */
+  askAboutChildren: (children: PendingChildren) => void
   dialogs: ReactNode
   refusal: { error: Error; onStartFresh?: (model: string | null) => void } | null
 } {
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
   const [pendingChoice, setPendingChoice] = useState<PendingChoice | null>(null)
+  const [pendingChildren, setPendingChildren] = useState<PendingChildren | null>(null)
   const [pendingBlocked, setPendingBlocked] = useState<PendingBlocked | null>(null)
   // A Start that came before the Starter skills had been read, waiting for them.
   const [reading, setReading] = useState<OpenSessionRequest | null>(null)
@@ -89,6 +101,13 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
           setPendingSwap({ nowTasks, retry: (swap) => openSession(withSwap(request, swap)) })
+        }
+        const children = childrenOpenRefusal(error)
+        if (children) {
+          setPendingChildren({
+            refusal: children,
+            confirm: () => openSession(withFinishChildren(request)),
+          })
         }
         const holdingTasks = busyRefusal(error)
         // Not if something has been asked for since, such as a Swap by `askForSwap`.
@@ -140,7 +159,15 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     // So that one question is asked at a time.
     abandonStart()
     setPendingStop(null)
+    setPendingChildren(null)
     setPendingSwap(swap)
+  }
+
+  function askAboutChildren(children: PendingChildren) {
+    abandonStart()
+    setPendingStop(null)
+    setPendingSwap(null)
+    setPendingChildren(children)
   }
 
   const opening: Opening = {
@@ -149,6 +176,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       abandonStart()
       setPendingSwap(null)
       setPendingStop(null)
+      setPendingChildren(null)
       setUnread(null)
       // Each retry after a question sends this same request, which makes its Task afresh.
       openSession(newSessionRequest(projectId, model, agent))
@@ -158,6 +186,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       abandonStart()
       setPendingSwap(null)
       setPendingStop(null)
+      setPendingChildren(null)
       setUnread(null)
       const request = sessionRequest(task, resume, model, agent)
       const blockers = openBlockers({ blocked_by: task.blocked_by ?? [] })
@@ -195,7 +224,10 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
         ),
         onStartFresh: unread.taskId === unresumed?.taskId ? startFresh : undefined,
       }
-    : session.isError && !wipRefusal(session.error) && !busyRefusal(session.error)
+    : session.isError &&
+        !wipRefusal(session.error) &&
+        !busyRefusal(session.error) &&
+        !childrenOpenRefusal(session.error)
       ? { error: session.error, onStartFresh: startFresh }
       : null
 
@@ -233,6 +265,16 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
           }}
         />
       )}
+      {pendingChildren && (
+        <FinishChildrenDialog
+          refusal={pendingChildren.refusal}
+          onCancel={() => setPendingChildren(null)}
+          onConfirm={() => {
+            pendingChildren.confirm()
+            setPendingChildren(null)
+          }}
+        />
+      )}
       {pendingStop && (
         <StopAndContinueDialog
           holdingTasks={pendingStop.holdingTasks}
@@ -246,5 +288,5 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     </>
   )
 
-  return { opening, askForSwap, dialogs, refusal }
+  return { opening, askForSwap, askAboutChildren, dialogs, refusal }
 }

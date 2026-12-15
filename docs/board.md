@@ -48,9 +48,9 @@ These are cdeck's own Labels, apart from the labels of a Linked Task's Issue, wh
 
 ## Parent Tasks and Child Tasks
 
-A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, **Parent Task** puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason.
+A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, **Parent Task** offers every open Task of the Project, Child Tasks that have no Card included, so a tree can have three levels and more, and puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason, and is not offered. Nor is a Task in Done, or one that the rule for [blockers](#blockers) refuses.
 
-The panel lists the Child Tasks with where each is, and how many of them are in Done, such as `3/8`; only the Task's own Child Tasks are counted, not theirs. A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. Above the list a path shows every level above the Task, such as `T-40 › T-41`, and each part opens that Task in the same panel. It is the same in the phone layout.
+The panel lists the Child Tasks with where each is, and how many of them are in Done, such as `3/8`; only the Task's own Child Tasks are counted, not theirs. A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. Above the list a path shows every level above the Task, such as `T-40 › T-41`, and each part opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card. It is the same in the phone layout.
 
 ### One Card per Parent Task
 
@@ -64,13 +64,31 @@ A Child Task cannot be put in Next or Later by itself, whether by dragging, **Mo
 
 - A Task in Next or Later that is put under a parent leaves the board and is Open. One in Now or Done stays where it is.
 - An Open Task taken out of its parent comes onto the board at the bottom of its former parent's Column, or of Later if that was not Next. One in Now or Done stays where it is.
-- An Open Child Task of a Parent Task that is deleted or Dismissed comes onto the board the same way.
+- An Open Child Task of a Parent Task that is deleted or Dismissed comes onto the board the same way, unless the Parent Task has a parent of its own: they go under that one, and stay where they are.
 
 Child Tasks made before they had no place of their own, and sitting in Next, are moved to Open by a migration.
 
 The Desk and the Focus view still show a Child Task directly, as a Session or a Run that needs you or is in progress, and name its Parent Task: a Desk row says `Under` the Parent Task's title, and the Focus view shows it after the title.
 
-Deleting or Dismissing a Parent Task keeps its Child Tasks and takes them out of it, so none names a Task that is gone. A Task never changes Project, so a Task and its parent stay in one.
+A Task never changes Project, so a Task and its parent stay in one.
+
+### Finishing and deleting a Parent Task
+
+When all of a Parent Task's Child Tasks are in Done, its Card and panel say so. Nothing moves it by itself: it stays where it is until you finish it.
+
+Finishing a Parent Task that has open Child Tasks, at any level, asks whether to **Finish them as wontfix** (each gets the `wontfix` Label as yours) or **Leave it open**, which is the default. It is asked wherever a Task goes to Done: moving it on the board or with **Move**, **Done** in the [Focus view](focus-view.md), a Swap that sends it to Done, and `cdeck task finish`. The API answers with the reason `children_open`, listing the open Child Tasks, and the page repeats the request with your choice (`finish_children`, or `children` for the finish route). Finishing them is refused as a whole, naming which, with the reason `children_busy`, while any of them has a live Session or an unfinished Run; nothing is finished then. An Agent is refused with the reason `children_open`, whatever it sends: only you decide it.
+
+Deleting a Parent Task, or Dismissing a Linked one, asks what becomes of its Child Tasks. **Keep** is the default: they pass to the deleted Task's own parent if it has one, and otherwise come onto the board as described above. **Delete them too** deletes every Task below it, at any level, Done ones included, and Dismisses the Issues of Linked ones. All of them are checked first. It is refused as a whole, naming which, with the reason `children_busy`, while any of them has a live Session, an unfinished Run or unfinished work in its Worktree, and then nothing is deleted. The Task itself is checked as when deleted alone.
+
+A Sync that closes the Issue of a Parent Task with open Child Tasks, whatever the reason, moves none of them to Done and removes none: the Task stays where it is, and its Card says its Issue is closed but Child Tasks are still open. You finish it yourself, as above.
+
+## Filtering by Label
+
+**Labels**, by the Project's name above the board, opens the Labels in use on the Project's open and Done Tasks, Child Tasks included, with any difference of case counted as one. Choose one or more, and take one off by choosing it again; **Clear** ends the filter in one step. It is the same in the phone layout.
+
+A Task is shown when it has every Label chosen. A Card stays in its Column. A matching Child Task that has no Card is shown too, in the Column of its topmost Parent Task, naming its direct parent, and can be opened and Started, but not dragged to Next or Later. If that Parent Task is itself in Done, the open Child Task comes last in Later, so that open work is never hidden. A matching Child Task in Done is shown in Done, and is left out like any Done Card once it is older than 14 days, unless **Show all** is on. A Parent Task that does not match is not shown because a Child Task does.
+
+While it is on, a line above the Columns names the Labels and has **Clear filter**, and each Column's count says what it shows, such as `2 of 9`, out of everything it would show without regard to Labels, Child Tasks included. **Now**'s WIP status still counts every Task. The filter is kept per Project until it is cleared or the page is reloaded, and is not stored. Cards are dragged to a place among all of a Column's Cards, not only those shown.
 
 ### Links copied from GitHub
 

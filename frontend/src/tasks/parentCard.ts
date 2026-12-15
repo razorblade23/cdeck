@@ -64,3 +64,28 @@ export function placeName(task: Pick<Task, 'column' | 'parent_id'>): string {
 export function underParent(task: Pick<Task, 'parent_title'>): string | null {
   return task.parent_title ? `Under ${task.parent_title}` : null
 }
+
+/** A line a Parent Task's Card, and its panel, say about where it stands. */
+export type ParentNote = { kind: 'all_done' | 'issue_closed'; text: string }
+
+/**
+ * What a Parent Task that is not in Done says about itself, and nothing moves it by itself: that
+ * all of its Child Tasks are done, so it waits for you to finish it, and that its Issue closed
+ * while Child Tasks were still open, so Sync left it and them alone. Empty for any other Task.
+ */
+export function parentNotes(
+  task: Pick<Task, 'column' | 'child_progress' | 'issue_state'>,
+): ParentNote[] {
+  const progress = task.child_progress
+  if (!progress || task.column === 'done') return []
+  const notes: ParentNote[] = []
+  if (progress.done === progress.total) {
+    notes.push({ kind: 'all_done', text: 'All Child Tasks are done. Finish it when you are ready.' })
+  } else if (task.issue_state === 'closed') {
+    notes.push({
+      kind: 'issue_closed',
+      text: 'Its Issue is closed, but Child Tasks are still open, so it was not moved to Done.',
+    })
+  }
+  return notes
+}

@@ -1,5 +1,7 @@
 import { CardBlocked } from './BlockersSection'
 import { CardLabels } from './LabelsSection'
+import { FilterNotice } from './LabelFilter'
+import { filterBoard, filteredCount, hasCard } from './labelFilter'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   DndContext,
@@ -12,6 +14,7 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   BOTTOM,
   COLUMNS,
+  childrenOpenRefusal,
   useBoard,
   useCreateTask,
   useMoveTask,
@@ -19,6 +22,7 @@ import {
   wipRefusal,
   type CardTask,
   type ColumnName,
+  type TaskCreate,
 } from './api'
 import { CardRunLine } from '../workflows/CardRunLine'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
@@ -43,7 +47,7 @@ import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskNumber } from './TaskNumber'
 import { TaskPanel } from './TaskPanel'
 import { TrackControl } from './TrackControl'
-import { useSessionOpening, type PendingSwap } from './useSessionOpening'
+import { useSessionOpening, type PendingChildren, type PendingSwap } from './useSessionOpening'
 
 const columnDropId = (column: ColumnName) => `column-${column}`
 
@@ -54,15 +58,20 @@ export function Board(props: {
   projectId: number
   initialOpenTaskId: number | null
   onOpenInProject: (projectId: number, taskId: number) => void
+  /** The Labels chosen to narrow the board to; none shows it all. */
+  labelFilter: string[]
+  onClearLabelFilter: () => void
 }) {
   const { projectId } = props
   const [allDone, setAllDone] = useState(false)
-  const board = useBoard(projectId, allDone)
+  const filtering = props.labelFilter.length > 0
+  const board = useBoard(projectId, allDone, filtering)
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
   const noteDrafts = useNoteDrafts()
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
-  const move = useMoveTask(projectId, allDone)
-  const { opening, askForSwap, dialogs, refusal } = useSessionOpening(openTerminal)
+  const move = useMoveTask(projectId, allDone, filtering)
+  const { opening, askForSwap, askAboutChildren, dialogs, refusal } =
+    useSessionOpening(openTerminal)
   const sensors = useCardSensors()
   // What the Card now being dragged, if any, was picked up with.
   const [draggedBy, setDraggedBy] = useState<'touch' | 'mouse' | null>(null)
@@ -70,7 +79,16 @@ export function Board(props: {
   const placement = usePanelPlacement()
   // The Column the phone layout shows below Now.
   const [tab, setTab] = useState<TabColumn>('next')
+  // What the board was read with, Child Tasks without a Card included while it is filtered.
   const listedTasks = board.data ? COLUMNS.flatMap((c) => board.data[c.name]) : []
+  // The Cards, which is all there is without a filter: positions are those among them.
+  const cards = Object.fromEntries(
+    COLUMNS.map((c) => [c.name, board.data ? board.data[c.name].filter(hasCard) : []]),
+  ) as Record<ColumnName, CardTask[]>
+  const filtered = board.data && filtering ? filterBoard(board.data, props.labelFilter) : null
+  // What is shown, in each Column.
+  const shown = filtered?.columns ?? cards
+  const cardless = filtered?.cardless
   const listedTask = listedTasks.find((t) => t.id === openTaskId)
   // A Task the board does not list, such as an old one in Done, opened from the tree.
   const unlisted = useTaskWhen(board.data && !listedTask ? openTaskId : null)
@@ -95,7 +113,7 @@ export function Board(props: {
     }
     const columns = COLUMNS.map((c) => ({
       id: columnDropId(c.name),
-      cardIds: board.data[c.name].map((t) => t.id),
+      cardIds: shown[c.name].map((t) => t.id),
       previewsEnd: c.name === 'now' && !narrow,
     }))
     const reorderOnly = narrow && draggedBy === 'touch'
@@ -114,21 +132,20 @@ export function Board(props: {
     const overColumn = COLUMNS.find((c) => columnDropId(c.name) === overId)
     if (overColumn) {
       column = overColumn.name
-      position = board.data[column].length
+      position = cards[column].length
     } else {
-      const overTask = COLUMNS.flatMap((c) => board.data[c.name]).find(
-        (t) => t.id === Number(overId),
-      )
+      const overTask = COLUMNS.flatMap((c) => cards[c.name]).find((t) => t.id === Number(overId))
       if (!overTask) return
       column = overTask.column
       // Past the Cards, where the last of them stands in for the end of its Column.
       position = collisions?.[0]?.data?.atEnd
-        ? board.data[column].length
-        : board.data[column].findIndex((t) => t.id === overTask.id)
+        ? cards[column].length
+        : cards[column].findIndex((t) => t.id === overTask.id)
     }
-    const current = board.data[column].findIndex((t) => t.id === taskId)
+    const current = cards[column].findIndex((t) => t.id === taskId)
     if (current === position) return
-    const task = COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === taskId)
+    // A Child Task without a Card is no Card to move: it is not dragged to Next or Later.
+    const task = COLUMNS.flatMap((c) => cards[c.name]).find((t) => t.id === taskId)
     if (task) moveTask(task, column, position)
   }
 
@@ -152,7 +169,14 @@ export function Board(props: {
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
-          askForSwap({ nowTasks, retry: (swap) => move.mutate({ ...vars, ...swap }) })
+          askForSwap({ nowTasks, retry: (swap) => requestMove({ ...vars, ...swap }) })
+        }
+        const children = childrenOpenRefusal(error)
+        if (children) {
+          askAboutChildren({
+            refusal: children,
+            confirm: () => requestMove({ ...vars, finish_children: 'wontfix' }),
+          })
         }
       },
     })
@@ -188,7 +212,7 @@ export function Board(props: {
   const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
   const alerts = (
     <>
-      {move.isError && !wipRefusal(move.error) && (
+      {move.isError && !wipRefusal(move.error) && !childrenOpenRefusal(move.error) && (
         <MoveError message={move.error.message} scrollTo={narrow} />
       )}
       {refusal && <SessionError {...refusal} />}
@@ -226,15 +250,18 @@ export function Board(props: {
         }}
       />
     )}
+    {filtering && <FilterNotice chosen={props.labelFilter} onClear={props.onClearLabelFilter} />}
     {/* In the phone layout nothing may widen the page, a Card dragged sideways included. */}
     <div className="board" data-phone={narrow || undefined}>
       <Column
         projectId={projectId}
         name="now"
         label="Now"
-        tasks={board.data.now}
+        tasks={shown.now}
+        cardless={cardless}
         onOpen={openTask}
         onWipRefused={askForSwap}
+        onChildrenOpen={askAboutChildren}
         opening={opening}
         moving={moving}
         openedTaskId={openedTask?.id}
@@ -244,7 +271,12 @@ export function Board(props: {
       <div className="board-below">
         <ColumnTabs
           tabbed={narrow}
-          tabs={belowNow.map((c) => ({ ...c, count: board.data[c.name].length }))}
+          tabs={belowNow.map((c) => ({
+            ...c,
+            count: filtered
+              ? filteredCount(shown[c.name].length, filtered.totals[c.name])
+              : shown[c.name].length,
+          }))}
           selected={tab}
           onSelect={setTab}
           cardDragged={draggedBy !== null}
@@ -255,9 +287,12 @@ export function Board(props: {
               projectId={projectId}
               name={column.name}
               label={column.label}
-              tasks={board.data[column.name]}
+              tasks={shown[column.name]}
+              cardless={cardless}
+              total={filtered?.totals[column.name]}
               onOpen={openTask}
               onWipRefused={askForSwap}
+              onChildrenOpen={askAboutChildren}
               opening={opening}
               moving={moving}
               openedTaskId={openedTask?.id}
@@ -310,8 +345,13 @@ function Column(props: {
   name: ColumnName
   label: string
   tasks: CardTask[]
+  /** While filtered, the Tasks shown without a Card of their own, which can't be moved. */
+  cardless?: Set<number>
+  /** While filtered, how many Tasks the Column would show if all matched. */
+  total?: number
   onOpen: (task: CardTask) => void
   onWipRefused: (swap: PendingSwap) => void
+  onChildrenOpen: (children: PendingChildren) => void
   opening: Opening
   moving: Moving
   /** The Task whose panel is open, if any. */
@@ -355,7 +395,11 @@ function Column(props: {
           ) : (
             // The phone layout's tabs carry the count already.
             !props.phone &&
-            props.tasks.length > 0 && <span className="column-count">{props.tasks.length}</span>
+            (props.total !== undefined ? (
+              <span className="column-count">{filteredCount(props.tasks.length, props.total)}</span>
+            ) : (
+              props.tasks.length > 0 && <span className="column-count">{props.tasks.length}</span>
+            ))
           )}
         </h2>
         {props.name === 'now' && <NewSession projectId={props.projectId} opening={props.opening} />}
@@ -382,8 +426,9 @@ function Column(props: {
               open={task.id === props.openedTaskId}
               onOpen={props.onOpen}
               opening={props.opening}
-              moving={props.phone ? props.moving : undefined}
+              moving={props.phone && !props.cardless?.has(task.id) ? props.moving : undefined}
               hidden={props.hidden}
+              fixed={props.cardless?.has(task.id)}
               unscaled={nowGrid}
             />
           ))}
@@ -395,6 +440,7 @@ function Column(props: {
           column={props.name}
           onDone={() => setAdding(false)}
           onWipRefused={props.onWipRefused}
+          onChildrenOpen={props.onChildrenOpen}
         />
       )}
     </section>
@@ -408,6 +454,7 @@ function SortableCard({
   opening,
   moving,
   hidden,
+  fixed,
   unscaled,
 }: {
   task: CardTask
@@ -419,12 +466,14 @@ function SortableCard({
   moving?: Moving
   /** Its Column is out of sight, so nothing is dragged to or from it. */
   hidden?: boolean
+  /** It has no Card of its own, so it is not dragged. */
+  fixed?: boolean
   /** Dragged, it keeps its own size rather than take that of what it is over. */
   unscaled: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
-    disabled: hidden,
+    disabled: hidden || fixed,
   })
   const touch = useTouchInput()
   const projectStyle = useProjectColourStyle(task.project_id)
@@ -515,26 +564,34 @@ function NewTask(props: {
   column: ColumnName
   onDone: () => void
   onWipRefused: (swap: PendingSwap) => void
+  onChildrenOpen: (children: PendingChildren) => void
 }) {
   const create = useCreateTask(props.projectId)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    const vars = { title, body: body.trim() === '' ? null : body, column: props.column }
+  function send(vars: TaskCreate) {
     create.mutate(vars, {
       onSuccess: props.onDone,
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
-          props.onWipRefused({
-            nowTasks,
-            retry: (swap) => create.mutate({ ...vars, ...swap }, { onSuccess: props.onDone }),
+          props.onWipRefused({ nowTasks, retry: (swap) => send({ ...vars, ...swap }) })
+        }
+        const children = childrenOpenRefusal(error)
+        if (children) {
+          props.onChildrenOpen({
+            refusal: children,
+            confirm: () => send({ ...vars, finish_children: 'wontfix' }),
           })
         }
       },
     })
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    send({ title, body: body.trim() === '' ? null : body, column: props.column })
   }
 
   return (
@@ -554,7 +611,7 @@ function NewTask(props: {
         onChange={(e) => setBody(e.target.value)}
         rows={3}
       />
-      {create.error && !wipRefusal(create.error) && (
+      {create.error && !wipRefusal(create.error) && !childrenOpenRefusal(create.error) && (
         <p role="alert" className="board-alert">
           {create.error.message}
         </p>
