@@ -6,6 +6,8 @@ Only the standard library may be imported here, as the supervisor loads this fil
 The builder turns a request, which holds intent, into the profile of ADR-0013 as the containment
 prototype found it to hold: Claude Code's sandbox, an explicit list of tools, a private temporary
 directory, no settings from the repository or the user, no hooks, and a cleaned environment.
+What of the user's it keeps are their enabled plugins and the one personal skill the step names,
+which is copied into a plugin of its own, as `--setting-sources ""` would drop it.
 """
 
 import json
@@ -44,6 +46,7 @@ CREDENTIAL_PATHS = {
     "~/.claude": ("skills", "plugins/cache", "plugins/marketplaces"),
 }
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
+STEP_PLUGIN = "cdeck-step"
 PLAN_LIMIT_MESSAGE = re.compile(
     r"(usage|session|weekly|5-hour|five-hour) limit (reached|hit|exceeded)", re.IGNORECASE
 )
@@ -112,6 +115,12 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
     # the working directory.
     no_tools = bool(request.get("no_tools"))
     tools = [] if no_tools else [*TOOLS, *(WEB_TOOLS if grants.get("web_tools") else ())]
+    prompt = request["prompt"]
+    skill = request.get("skill")
+    plugin = _personal_skill(skill, temporary) if isinstance(skill, str) else None
+    if plugin:
+        # A personal skill wins over a plugin's of the same bare name, as it does in Claude Code.
+        prompt = re.sub(rf"^/{re.escape(skill)}(?=\s|$)", f"/{STEP_PLUGIN}:{skill}", prompt)
     argv = [
         claude,
         "-p",
@@ -135,6 +144,8 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "--session-id",
         request["conversation_id"],
     ]
+    if plugin:
+        argv += ["--plugin-dir", plugin]
     if not no_tools:
         argv += ["--add-dir", directory]
     if limits.get("usd"):
@@ -151,7 +162,7 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "argv": argv,
         "cwd": cwd,
         "env": _environment(temporary, grants),
-        "stdin": message(request["prompt"]),  # not an argument, which others could read
+        "stdin": message(prompt),  # not an argument, which others could read
         "close_stdin_on": "turn_result",  # stdin stays open until the first turn has its result
         "gentle_signal": "SIGINT",  # which still has Claude Code report what it cost
         "gentle_seconds": GENTLE_SECONDS,
@@ -217,6 +228,37 @@ def _enabled_plugins() -> dict[str, Any]:
     except (OSError, ValueError, AttributeError):
         return {}
     return plugins if isinstance(plugins, dict) else {}
+
+
+def _personal_skill(skill: str, temporary: str) -> str | None:
+    """A plugin in the step's temporary directory that holds only the personal skill of that bare
+    name from `~/.claude/skills`, copied (a skill's folder is often a symlink), or None where
+    there is no such skill. `--setting-sources ""` drops personal skills, and a plugin is how the
+    one the step names is given back, without the user's other settings or skills.
+    """
+    if ":" in skill or skill in ("", ".", "..") or "/" in skill or "\\" in skill or "\0" in skill:
+        return None
+    source = Path.home() / ".claude" / "skills" / skill
+    if not (source / "SKILL.md").is_file():
+        return None
+    plugin = Path(temporary) / "plugin"
+    try:
+        (plugin / ".claude-plugin").mkdir(parents=True)
+        manifest = {
+            "name": STEP_PLUGIN,
+            "version": "1.0.0",
+            "description": "The personal skill that an Agent step of cdeck names.",
+        }
+        (plugin / ".claude-plugin" / "plugin.json").write_text(json.dumps(manifest))
+        shutil.copytree(
+            source, plugin / "skills" / skill, symlinks=False, ignore_dangling_symlinks=True
+        )
+    except (OSError, shutil.Error) as error:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise AdapterError(
+            f"The skill {skill!r} in ~/.claude/skills can't be copied: {error}"
+        ) from error
+    return str(plugin)
 
 
 def _settings(
