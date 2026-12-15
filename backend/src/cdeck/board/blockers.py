@@ -7,7 +7,8 @@ again, and a deleted one no longer blocks.
 `Blockers` is read once for the Projects whose Tasks are being shown and answers every question
 from memory, so a whole board costs no query per Task. `open_blockers` answers it for one Task.
 A blocker may not be the Task, in another Project, above or below it in the tree, or one that
-waits on the Task, directly or through others.
+waits on the Task, directly or through others. A Parent Task counts as waiting for its Child Tasks,
+so a wait that comes back to a Task through the tree is a loop too.
 """
 
 from collections.abc import Iterable
@@ -122,16 +123,20 @@ class Blockers:
         return [b for b in found if b is not None]
 
     def waits_on(self, task_id: int, other_id: int) -> bool:
-        """Whether the Task waits on the other, directly or through other blockers."""
+        """Whether the Task waits on the other, directly or through other blockers, a Parent Task
+        waiting for its Child Tasks as well.
+        """
         seen: set[int] = set()
         waiting = [task_id]
         while waiting:
-            for blocker_id in self._blockers.get(waiting.pop(), []):
-                if blocker_id == other_id:
+            current = waiting.pop()
+            below = [c.id for c in self._tree.children(current)]
+            for next_id in [*self._blockers.get(current, []), *below]:
+                if next_id == other_id:
                     return True
-                if blocker_id not in seen:
-                    seen.add(blocker_id)
-                    waiting.append(blocker_id)
+                if next_id not in seen:
+                    seen.add(next_id)
+                    waiting.append(next_id)
         return False
 
     def related(self, task_id: int, other_id: int) -> bool:
@@ -139,6 +144,59 @@ class Blockers:
         return other_id in self._blockers.get(task_id, []) or task_id in self._blockers.get(
             other_id, []
         )
+
+    def parent_refusal(self, task_id: int, parent_id: int) -> InvalidInput | None:
+        """Why the Task may not be put under that parent, as far as blockers go: it or a Task
+        below it would be above or below a Task it is blocked by or blocks, or the parent would
+        wait on the Task through others, which it waits for as its Child Task.
+        """
+        moving = [task_id, *self._tree.descendants(task_id)]
+        above = [parent_id, *self._tree.ancestors(parent_id)]
+        for x in moving:
+            for y in above:
+                if self.related(x, y):
+                    return InvalidInput(
+                        "parent_blocker",
+                        f"T-{x} and T-{y} are Blocked by one another, so one cannot be under "
+                        "the other.",
+                    )
+        if not self._tree.would_loop(task_id, parent_id) and self.waits_on(task_id, parent_id):
+            return InvalidInput("blocker_loop", _loop_message(task_id, parent_id))
+        return None
+
+    def blocker_refusal(
+        self, blocker_id: int, task_id: int | None, parent_id: int | None
+    ) -> InvalidInput | None:
+        """Why the Task, or a Task about to be made under `parent_id`, may not be Blocked by
+        `blocker_id`, a Task of its Project: it is the Task, above or below it in the tree, or
+        Blocked by it, directly, through others or through a Parent Task's Child Tasks.
+        """
+        tree = self._tree
+        if blocker_id == task_id:
+            return InvalidInput("blocker_self", f"T-{task_id} cannot be Blocked by itself.")
+        if task_id is not None:
+            subject = f"above or below T-{task_id}"
+            around = {*tree.ancestors(task_id), *tree.descendants(task_id)}
+            waiter = task_id
+        else:
+            subject = "above the new Task"
+            above = [parent_id, *tree.ancestors(parent_id)] if parent_id is not None else []
+            around, waiter = set(above), parent_id
+        if blocker_id in around:
+            return InvalidInput(
+                "blocker_in_tree",
+                f"T-{blocker_id} is {subject} in its tree, so it can never be finished first.",
+            )
+        if waiter is not None and self.waits_on(blocker_id, waiter):
+            return InvalidInput("blocker_loop", _loop_message(blocker_id, waiter))
+        return None
+
+
+def _loop_message(task_id: int, other_id: int) -> str:
+    return (
+        f"T-{task_id} is already Blocked by T-{other_id}, directly, through other Tasks or "
+        "through the Child Tasks a Parent Task waits for, so they would be Blocked by each other."
+    )
 
 
 def open_blockers(session: Session, task_id: int) -> list[Blocker]:
@@ -160,33 +218,46 @@ def check_free(session: Session, task_id: int) -> None:
         )
 
 
+def _check_blocker_task(session: Session, project_id: int, blocker_id: int) -> None:
+    blocker = session.get(Task, blocker_id)
+    if blocker is None:
+        raise NotFound("blocker_not_found", f"There is no Task {blocker_id} to wait on.")
+    if blocker.project_id != project_id:
+        raise InvalidInput(
+            "blocker_other_project", "A Task can only be Blocked by a Task of its own Project."
+        )
+
+
 def check_blocker(session: Session, task_id: int, blocker_id: int) -> Task:
     """Refuse a blocker that is no Task, is the Task itself, is in another Project, lies above or
     below the Task in the tree, or waits on the Task. Returns the Task.
     """
     task = get_task(session, task_id)
-    blocker = session.get(Task, blocker_id)
-    if blocker is None:
-        raise NotFound("blocker_not_found", f"There is no Task {blocker_id} to wait on.")
-    if blocker.id == task.id:
-        raise InvalidInput("blocker_self", f"T-{task_id} cannot be blocked by itself.")
-    if blocker.project_id != task.project_id:
-        raise InvalidInput(
-            "blocker_other_project", "A Task can only be blocked by a Task of its own Project."
-        )
-    tree = TaskTree.load(session, [task.project_id])
-    if blocker_id in tree.ancestors(task_id) or blocker_id in tree.descendants(task_id):
-        raise InvalidInput(
-            "blocker_in_tree",
-            f"T-{blocker_id} is above or below T-{task_id} in its tree, so it can never be "
-            "finished first.",
-        )
-    if Blockers.load(session, [task.project_id], tree).waits_on(blocker_id, task_id):
-        raise InvalidInput(
-            "blocker_loop",
-            f"T-{blocker_id} already waits on T-{task_id}, so they would wait on each other.",
-        )
+    _check_blocker_task(session, task.project_id, blocker_id)
+    waits = Blockers.load(session, [task.project_id])
+    refusal = waits.blocker_refusal(blocker_id, task_id, None)
+    if refusal is not None:
+        raise refusal
     return task
+
+
+def check_new_blockers(
+    session: Session, project_id: int, parent_id: int | None, blocker_ids: Iterable[int]
+) -> list[int]:
+    """The same refusals for a Task not yet made, under `parent_id` if it is given: a blocker
+    that is no Task, is in another Project, is its parent or above it, or waits on its parent,
+    which waits for it. Returns the ids without repeats.
+    """
+    waits = Blockers.load(session, [project_id])
+    found: list[int] = []
+    for blocker_id in blocker_ids:
+        _check_blocker_task(session, project_id, blocker_id)
+        refusal = waits.blocker_refusal(blocker_id, None, parent_id)
+        if refusal is not None:
+            raise refusal
+        if blocker_id not in found:
+            found.append(blocker_id)
+    return found
 
 
 def add_blocker(session: Session, task_id: int, blocker_id: int) -> None:
@@ -229,16 +300,8 @@ def delete_for(session: Session, task_id: int) -> None:
 
 def check_parent(session: Session, task: Task, parent_id: int) -> None:
     """Refuse a new parent that would put the Task or a Task below it above or below one it is
-    blocked by or blocks, which no blocker may be.
+    Blocked by or blocks, or that would make a loop of waiting through the tree.
     """
-    tree = TaskTree.load(session, [task.project_id])
-    blockers = Blockers.load(session, [task.project_id], tree)
-    moving = [task.id, *tree.descendants(task.id)]
-    above = [parent_id, *tree.ancestors(parent_id)]
-    for x in moving:
-        for y in above:
-            if blockers.related(x, y):
-                raise InvalidInput(
-                    "parent_blocker",
-                    f"T-{x} and T-{y} block each other's work, so one cannot be under the other.",
-                )
+    refusal = Blockers.load(session, [task.project_id]).parent_refusal(task.id, parent_id)
+    if refusal is not None:
+        raise refusal

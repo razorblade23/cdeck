@@ -439,7 +439,7 @@ def create_task(
         task_tree.check_parent(session, project_id, None, parent_id)
         if column == "next":
             raise _child_not_in_next()
-    blocker_ids = task_graph.check_new_blockers(session, project_id, parent_id, blocked_by)
+    blocker_ids = blockers.check_new_blockers(session, project_id, parent_id, blocked_by)
     task, swap = _add_task(
         session,
         project_id,

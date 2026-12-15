@@ -11,42 +11,13 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import claims
 from cdeck.board.blockers import Blockers, TaskBlocker
-from cdeck.board.errors import InvalidInput, NotFound, UpstreamFailure
+from cdeck.board.errors import InvalidInput, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.board.task_tree import TaskTree
 from cdeck.session_host import SessionHost, SessionHostError
 from cdeck.workflows.runs import unfinished_task_ids
-
-
-def check_new_blockers(
-    session: Session, project_id: int, parent_id: int | None, blocker_ids: Iterable[int]
-) -> list[int]:
-    """Refuse a blocker for a Task not yet made that is no Task, is in another Project, or is its
-    parent or above it, which could never be finished first. Returns the ids without repeats. A
-    new Task has nothing below it and nothing waiting on it, so it can form no loop.
-    """
-    tree = TaskTree.load(session, [project_id])
-    above = {parent_id, *tree.ancestors(parent_id)} if parent_id is not None else set()
-    found: list[int] = []
-    for blocker_id in blocker_ids:
-        blocker = session.get(Task, blocker_id)
-        if blocker is None:
-            raise NotFound("blocker_not_found", f"There is no Task {blocker_id} to wait on.")
-        if blocker.project_id != project_id:
-            raise InvalidInput(
-                "blocker_other_project", "A Task can only be blocked by a Task of its own Project."
-            )
-        if blocker_id in above:
-            raise InvalidInput(
-                "blocker_in_tree",
-                f"T-{blocker_id} is above the new Task in its tree, so it can never be finished "
-                "first.",
-            )
-        if blocker_id not in found:
-            found.append(blocker_id)
-    return found
 
 
 def add_new_blockers(session: Session, task_id: int, blocker_ids: Iterable[int]) -> None:

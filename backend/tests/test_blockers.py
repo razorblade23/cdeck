@@ -150,6 +150,65 @@ def test_a_loop_is_refused_directly_and_through_others(client: TestClient, tmp_p
     assert through.json()["reason"] == "blocker_loop"
 
 
+def waiting_through_the_tree(client: TestClient, tmp_path: Path) -> tuple[int, dict, dict, dict]:
+    """Project, a Parent Task, its Child Task and an outside Task that is Blocked by the parent."""
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid, "parent")
+    child = make_task(client, pid, "child", parent_id=parent["id"])
+    outside = make_task(client, pid, "outside")
+    assert block(client, outside["id"], parent["id"]).status_code == 200
+    return pid, parent, child, outside
+
+
+def test_a_loop_through_the_tree_is_refused_for_a_blocker(
+    client: TestClient, tmp_path: Path
+) -> None:
+    _, _, child, outside = waiting_through_the_tree(client, tmp_path)
+
+    response = block(client, child["id"], outside["id"])  # the parent waits for the child
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "blocker_loop"
+
+
+def test_a_loop_through_a_deeper_tree_is_refused(client: TestClient, tmp_path: Path) -> None:
+    pid, _, child, outside = waiting_through_the_tree(client, tmp_path)
+    grandchild = make_task(client, pid, "grandchild", parent_id=child["id"])
+
+    response = block(client, grandchild["id"], outside["id"])
+
+    assert response.json()["reason"] == "blocker_loop"
+
+
+def test_a_parent_that_closes_a_loop_through_the_tree_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid, parent, _, outside = waiting_through_the_tree(client, tmp_path)
+    waiting = make_task(client, pid, "waiting")
+    assert block(client, waiting["id"], outside["id"]).status_code == 200
+
+    response = client.put(f"/api/tasks/{waiting['id']}/parent", json={"parent_id": parent["id"]})
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "blocker_loop"
+    assert read(client, waiting["id"])["parent_id"] is None
+
+
+def test_a_new_task_that_closes_a_loop_through_the_tree_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid, parent, _, outside = waiting_through_the_tree(client, tmp_path)
+
+    response = client.post(
+        f"/api/projects/{pid}/tasks",
+        json={"title": "new", "parent_id": parent["id"], "blocked_by": [outside["id"]]},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "blocker_loop"
+    assert len(client.get(f"/api/projects/{pid}/tasks").json()) == 3
+
+
 def test_a_parent_sibling_or_any_other_task_may_block(client: TestClient, tmp_path: Path) -> None:
     pid = project(client, tmp_path)
     parent = make_task(client, pid, "parent")

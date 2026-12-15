@@ -258,6 +258,20 @@ def test_a_blocker_above_or_below_the_task_is_skipped(
     assert blocker_numbers(client, 2) == []
 
 
+def test_a_link_that_would_loop_through_the_tree_is_skipped(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    open_issues(github, 1, 2, 3)
+    github.link_sub_issue(REPO, 1, 2)  # 1 waits for its child 2
+    github.link_blocker(REPO, 3, 1)  # 3 is blocked by 1
+    github.link_blocker(REPO, 2, 3)  # 2 blocked by 3: a loop through the tree
+
+    sync(client, project["id"])
+
+    copied = blocker_numbers(client, 3) + blocker_numbers(client, 2)
+    assert len(copied) == 1  # the second of the two would close the loop
+
+
 def test_a_repo_without_the_features_syncs_as_before(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
