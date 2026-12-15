@@ -4564,3 +4564,9 @@ input.switch:disabled {
   margin: 0 0.5rem 0 0.15rem;
   vertical-align: 0.2em;
 }
+
+/* A Card's note that its Task is Blocked. */
+.issue-label[data-blocked] {
+  border-color: var(--danger, currentColor);
+  font-weight: 600;
+}
