@@ -13,6 +13,7 @@ cdeck task move T-42 later|next
 cdeck task finish T-42 [--wontfix]
 cdeck task parent T-42 T-40     # or: cdeck task parent T-42 --remove
 cdeck task block T-42 --by T-41 [--by T-43]... [--remove]
+cdeck task export T-42 [--with-children] --to DIR   # or: cdeck task export --all --to DIR
 ```
 
 Every subcommand takes `--project NAME` and `--json`.
@@ -30,6 +31,16 @@ Every subcommand takes `--project NAME` and `--json`.
 - **create** with `--parent` puts the new Task under a Parent Task, and `--blocked-by` (repeatable) makes it wait on Tasks of the same Project. All of it is checked by the API in the one request, so if the parent or any blocker is refused nothing is created.
 - **parent** puts a Task under a Parent Task, moving it if it has one, and `--remove` takes it out of its parent. **block** makes a Task wait on the Tasks given with `--by` (repeatable), and with `--remove` stops it. They are refused for what the rules for Child Tasks and blockers forbid (a loop, another Project, a blocker above or below it in the tree).
 - **list** with `--parent T-40` lists only its direct Child Tasks, and with `--ready` only what can be picked up: not in Done, not Blocked, and not a Parent Task with open Child Tasks, whose work is in those. Together they give the frontier of a ticket list. Either way the Tasks come in the order they were made, which keeps the order of a ticket list, and the API works out "ready" (`GET /api/projects/{id}/tasks?parent_id=&ready=`). A Task is ready the moment its last open blocker is in Done, with no other step. Without `--column` Done is left out, as in any list.
+
+## Export
+
+**export** writes Tasks as Markdown, so your specs and Notes can be read or moved without cdeck. `export T-42 --to DIR` writes one Task, `--with-children` also every Task below it, and `export --all --to DIR` the whole Project, Done included. `DIR` is made if it is missing. There is one file for each Task, named `T-42-<slug of the title>.md`.
+
+A file is YAML front matter, then the text, then the Notes, oldest first, each with who wrote it (you or an Agent) and when. The front matter holds `number`, `title`, `column`, `labels` (each with `set_by`: you, an Agent, or the Issue it was copied from), `parent`, `blocked_by`, `issue` (its number and address, or null for a Local Task), `created_at` and `finished_at`. Titles and Labels are quoted, so any of them, with quotes, colons or line breaks, parses back as it was.
+
+It never overwrites a file it didn't write. Every file it writes has a line `# written by cdeck task export: T-42` in its front matter. A file of the same name without that line, or a symbolic link, is left alone and named on standard error, the other files are still written, and the exit code is 1. Writing again replaces cdeck's own file, and when the title changed, the earlier file of that Task under its old name (the same number in its marker) is removed, so the new one is not left beside it. A Linked Task's Comments are not exported: they live on GitHub.
+
+The command reads the Tasks of the Project in one request and the Notes of each exported Task in another.
 
 A Task is named `T-42`, or `#42` for the Linked Task of the Project whose Issue that is (quote it in a shell, which may take `#` for a comment).
 
