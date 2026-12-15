@@ -15,6 +15,7 @@ import {
 import { Timeline } from './Timeline'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
+import { ChildTasksSection } from './ChildTasksSection'
 import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
@@ -28,6 +29,10 @@ type Props = {
   opening: Opening
   moving: Moving
   noteDrafts: NoteDrafts
+  /** The Tasks of its Project that the board lists. */
+  boardTasks: readonly Task[]
+  /** Open another Task, such as a parent or a Child Task, in the panel. */
+  onOpenTask: (taskId: number) => void
   /** Messages of the board that the panel would hide when it fills the window. */
   alerts?: ReactNode
 }
@@ -71,7 +76,16 @@ const FULL_SCREEN: CSSProperties = {
  * if it has one, and its Handoff note, which can be edited. In the phone layout it fills the
  * window and scrolls, and has **Move**. From 601 to 900 px it lies over the board's right edge.
  */
-export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }: Props) {
+export function TaskPanel({
+  task,
+  onClose,
+  opening,
+  moving,
+  noteDrafts,
+  boardTasks,
+  onOpenTask,
+  alerts,
+}: Props) {
   const placement = usePanelPlacement()
   const narrow = placement === 'full'
   const update = useUpdateTask(task.id)
@@ -139,6 +153,9 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
       )}
       {alerts}
       {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
+      <div style={{ marginBottom: '0.75rem' }}>
+        <ChildTasksSection task={task} boardTasks={boardTasks} onOpen={onOpenTask} />
+      </div>
       <div style={{ marginBottom: '0.75rem' }}>
         <LabelsSection task={task} />
       </div>

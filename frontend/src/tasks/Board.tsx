@@ -14,6 +14,7 @@ import {
   useBoard,
   useCreateTask,
   useMoveTask,
+  useTaskWhen,
   wipRefusal,
   type CardTask,
   type ColumnName,
@@ -67,8 +68,13 @@ export function Board(props: {
   const placement = usePanelPlacement()
   // The Column the phone layout shows below Now.
   const [tab, setTab] = useState<TabColumn>('next')
-  const openedTask =
-    board.data && COLUMNS.flatMap((c) => board.data[c.name]).find((t) => t.id === openTaskId)
+  const listedTasks = board.data ? COLUMNS.flatMap((c) => board.data[c.name]) : []
+  const listedTask = listedTasks.find((t) => t.id === openTaskId)
+  // A Task the board does not list, such as an old one in Done, opened from the tree.
+  const unlisted = useTaskWhen(board.data && !listedTask ? openTaskId : null)
+  const openedTask = board.data
+    ? (listedTask ?? (unlisted.data?.project_id === projectId ? unlisted.data : undefined))
+    : undefined
   // Here, not in the panel, which is remounted when its Task is linked.
   useBackToClose(() => showPanel(null), openedTask !== undefined)
 
@@ -269,6 +275,8 @@ export function Board(props: {
             opening={opening}
             moving={moving}
             noteDrafts={noteDrafts}
+            boardTasks={listedTasks.filter((t) => t.project_id === projectId)}
+            onOpenTask={showPanel}
             alerts={alertsInPanel && alerts}
           />
         )}
