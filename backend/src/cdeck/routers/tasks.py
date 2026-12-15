@@ -1,9 +1,9 @@
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import object_session
 from sqlmodel import Session, col, select
@@ -18,6 +18,7 @@ from cdeck.board import (
     notes,
     sessions,
     sync,
+    task_graph,
     task_tree,
     tasks,
     worktrees,
@@ -206,6 +207,8 @@ class TaskCreate(BaseModel):
     # What to do with the open Child Tasks of a Task the Swap sends to Done; the answer to the
     # refusal `children_open`.
     finish_children: ChildrenAnswer | None = None
+    # Tasks of the same Project it waits on; any one refused refuses all.
+    blocked_by: list[int] | None = None
 
 
 class ParentSet(BaseModel):
@@ -468,8 +471,28 @@ def create_task(
         agent_name=launcher.display_name,
         parent_id=body.parent_id,
         finish_children=body.finish_children,
+        blocked_by=body.blocked_by or (),
     )
     return _read_task(task, host)
+
+
+@router.get("/projects/{project_id}/tasks", response_model=list[TaskRead])
+def list_tasks(
+    project_id: int,
+    session: SessionDep,
+    host: SessionHostDep,
+    parent_id: int | None = None,
+    ready: bool = False,
+    column: Annotated[list[ColumnName] | None, Query()] = None,
+):
+    """The Project's Tasks in the order they were made, Child Tasks included. `parent_id` keeps
+    the direct Child Tasks of that Task. `ready` keeps those that can be picked up: not in Done,
+    not Blocked, and not a Parent Task with open Child Tasks.
+    """
+    found = task_graph.list_tasks(
+        session, project_id, parent_id=parent_id, ready=ready, columns=column
+    )
+    return read_tasks(found, sessions.read_states(host))
 
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)

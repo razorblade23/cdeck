@@ -5,7 +5,16 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import blockers, labels, notes, now_holds, parent_rules, pending_links, task_tree
+from cdeck.board import (
+    blockers,
+    labels,
+    notes,
+    now_holds,
+    parent_rules,
+    pending_links,
+    task_graph,
+    task_tree,
+)
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
@@ -414,9 +423,11 @@ def create_task(
     agent_name: str,
     parent_id: int | None = None,
     finish_children: ChildrenAnswer | None = None,
+    blocked_by: Sequence[int] = (),
 ) -> Task:
     """Create a Task at the bottom of its Column (Now is counted across all Projects), under the
-    Task `parent_id` if one is given, which must be of the same Project.
+    Task `parent_id` if one is given and waiting on the Tasks `blocked_by`, all of the same Project.
+    If the parent or a blocker is refused, nothing is created.
 
     Once it is saved, the Worktree of a Task a Swap sent to Done is removed if it can be (see
     `remove_done_worktree`, which `changed` is for).
@@ -426,6 +437,7 @@ def create_task(
         task_tree.check_parent(session, project_id, None, parent_id)
         if column == "next":
             raise _child_not_in_next()
+    blocker_ids = task_graph.check_new_blockers(session, project_id, parent_id, blocked_by)
     task, swap = _add_task(
         session,
         project_id,
@@ -440,6 +452,7 @@ def create_task(
         parent_id,
         Finishing(host, finish_children),
     )
+    task_graph.add_new_blockers(session, task.id, blocker_ids)
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
     session.refresh(task)

@@ -171,7 +171,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Tasks
+         * @description The Project's Tasks in the order they were made, Child Tasks included. `parent_id` keeps
+         *     the direct Child Tasks of that Task. `ready` keeps those that can be picked up: not in Done,
+         *     not Blocked, and not a Parent Task with open Child Tasks.
+         */
+        get: operations["list_tasks_api_projects__project_id__tasks_get"];
         put?: never;
         /** Create Task */
         post: operations["create_task_api_projects__project_id__tasks_post"];
@@ -2993,6 +2999,8 @@ export interface components {
             parent_id?: number | null;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Blocked By */
+            blocked_by?: number[] | null;
         };
         /** TaskFinish */
         TaskFinish: {
@@ -3778,6 +3786,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tasks_api_projects__project_id__tasks_get: {
+        parameters: {
+            query?: {
+                parent_id?: number | null;
+                ready?: boolean;
+                column?: ("now" | "next" | "later" | "done")[] | null;
+            };
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"][];
                 };
             };
             /** @description Validation Error */
