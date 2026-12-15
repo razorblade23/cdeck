@@ -142,6 +142,13 @@ class TaskStart(TaskOpenSession):
     agent: str | None = None
 
 
+class NewSession(TaskOpenSession):
+    """What a New session accepts: the Agent and model a Start takes, but no Starter skill."""
+
+    model: str | None = None
+    agent: str | None = None
+
+
 class HandoffNoteSet(BaseModel):
     text: str
 
@@ -376,6 +383,23 @@ def start_session(
         starter_skill=body.starter_skill,
         model=body.model,
         agent=body.agent,
+    )
+    return _read_task(task, host)
+
+
+@router.post("/projects/{project_id}/new-session", response_model=TaskRead, status_code=201)
+def new_session(
+    project_id: int,
+    body: NewSession,
+    session: SessionDep,
+    host: SessionHostDep,
+    agents: AgentsDep,
+    git: GitDep,
+    changed: ChangedDep,
+):
+    options = sessions.OpenOptions(**body.model_dump(exclude={"model", "agent"}))
+    task = sessions.new_session(
+        session, host, agents, git, changed, project_id, options, model=body.model, agent=body.agent
     )
     return _read_task(task, host)
 

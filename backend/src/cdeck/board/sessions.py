@@ -37,7 +37,7 @@ from cdeck.board.task_lookup import (
     identity_of,
     is_same_task,
 )
-from cdeck.board.tasks import move_into_now
+from cdeck.board.tasks import add_task, delete_without_dismissing, move_into_now
 from cdeck.board.turns import turn_to_open
 from cdeck.board.worktrees import (
     add_worktree,
@@ -401,6 +401,13 @@ class _Opening:
     agent: str = CLAUDE_CODE  # its key
 
 
+@dataclass
+class _Left:
+    """Whether an opening that failed may have left its Session running, which it could not stop."""
+
+    running: bool = False
+
+
 @dataclass(frozen=True)
 class _Prepared:
     """What was made ready for a Session before any turn or lock was taken."""
@@ -491,6 +498,78 @@ def start_session(
     return _open_session(db, host, agents, git, changed, task_id, prepare, options)
 
 
+def new_session(
+    db: Session,
+    host: SessionHost,
+    agents: Mapping[str, Agent],
+    git: Git,
+    changed: Callable[[], object],
+    project_id: int,
+    options: OpenOptions = OpenOptions(),
+    model: str | None = None,
+    agent: str | None = None,
+) -> Task:
+    """New session: create a Local Task for a Project, titled after the Agent, and open a Session
+    on it that is sent no prompt, so the user types the first message. See `_open_session`, whose
+    rules, WIP limit and Swap included, hold as for a Start. `agent` and `model` are chosen and
+    checked as for `start_session`.
+
+    The Task is saved first, in Later, so that the opening has a Task to work on, then moves into
+    Now with the Session. If the request fails or is refused for any reason the Task is deleted
+    again (see `_delete_unopened_task`), unless a Session may still be running for it (the case in
+    which an opening leaves its Worktree too), so that no
+    Task, Worktree or change to Now is left. The Task keeps no conversation until the Session
+    reports one with a prompt in it, and so has nothing to Resume before then.
+    """
+    agent_key = agent or default_agent.get_default_agent(db, agents)
+    launcher = default_agent.launcher_of(agents, agent_key)
+    if model is not None:
+        default_model.check_model(launcher, model)
+    lock_out_other_changes(db)  # the Columns must not change before the Task is saved
+    name = launcher.display_name
+    task = add_task(db, project_id, f"{name} session", None, "later", agent_name=name)
+    db.commit()
+    task_id, identity = task.id, identity_of(task)
+
+    def choose(_: Task) -> _Opening:
+        # An Agent that makes its own ids has no such method: the id is learnt after launch.
+        make_id = getattr(launcher, "new_conversation_id", None)
+        conversation = NewConversation(None if make_id is None else make_id(), None)
+        return _Opening(conversation, _model_for(db, agent_key, launcher, model), agent_key)
+
+    left = _Left()
+    try:
+        return _open_session(
+            db, host, agents, git, changed, task_id, lambda _: _Prepared(choose), options, left
+        )
+    except BaseException:
+        if not left.running:
+            _delete_unopened_task(db, task_id, identity)
+        raise
+
+
+def _delete_unopened_task(db: Session, task_id: int, identity: TaskIdentity) -> None:
+    """Delete the Task a New session made, as its opening failed with no Session left that might
+    be running. Never raises an `Exception`, as what made the opening fail is to be reported.
+
+    A Task is left in place if it is not the one made (its id passed to a later Task once it was
+    deleted, whose Session is not ours to touch) or if it holds a Worktree, which only a request
+    that got as far as keeping one gives it.
+    """
+    try:
+        db.rollback()
+        lock_out_other_changes(db)  # so that no Task can take the id meanwhile
+        task = db.get(Task, task_id)
+        if task is None or not is_same_task(task, identity) or task.worktree_path is not None:
+            return
+        delete_without_dismissing(db, task)
+        db.commit()
+    except Exception:
+        logger.exception("Could not delete the Task %s made for a New session", task_id)
+    finally:
+        db.rollback()
+
+
 def resume_session(
     db: Session,
     host: SessionHost,
@@ -578,6 +657,15 @@ def _model_for(db: Session, agent: str, launcher: Launcher, chosen: str | None) 
     return default_model.resolve(db, agent, launcher, chosen)
 
 
+def _stored_id(conversation: Conversation) -> str | None:
+    """The conversation id a Task keeps once the Session opens. A conversation sent no prompt has
+    none to Resume (Claude Code refuses one), so none is kept until a prompt is reported.
+    """
+    if isinstance(conversation, NewConversation) and conversation.prompt is None:
+        return None
+    return conversation.id
+
+
 def _last_conversation(task: Task) -> _Opening:
     """The Task's last conversation, with its model, refusing a Task that has had none."""
     if task.conversation_id is None:
@@ -613,6 +701,7 @@ def _open_session(
     task_id: int,
     prepare: Callable[[Task], _Prepared],
     options: OpenOptions,
+    left: _Left | None = None,
 ) -> Task:
     """Open a Session for a Task, moving the Task into Now and storing its conversation's id and
     the model it runs with.
@@ -651,7 +740,10 @@ def _open_session(
     Once the turn is over, whether or not the request succeeds, the Worktree of each Done Task
     whose Session it stopped, or that its Swap sent to Done, is removed if it can be (see
     `remove_done_worktree`, which `changed` is for).
+
+    `left.running` is set if the request fails with a Session that may still be running.
     """
+    left = left or _Left()
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
     identity = identity_of(asked_for)  # a deleted Task's id is given out again
@@ -733,6 +825,7 @@ def _open_session(
                 except BaseException:  # anything else may leave one
                     give_up_lock()  # if the Session never opened, to take the lock anew
                     if not _stop_after_failed_opening(db, host, task_id, identity):
+                        left.running = True
                         worktree.leave()
                     raise
             finally:
@@ -754,7 +847,7 @@ def _open_session(
                     )
                 # An Agent that makes its own ids reports it once it is known, and until then the
                 # Task has no conversation of that Agent to Resume.
-                task.conversation_id = opening.conversation.id
+                task.conversation_id = _stored_id(opening.conversation)
                 task.agent = opening.agent
                 task.model = opening.model
                 if adopted is not None:
@@ -768,6 +861,7 @@ def _open_session(
                     worktree.keep()  # the Task's now
             except BaseException:  # an interrupt too must not leave the Session running
                 if not _stop_after_failed_opening(db, host, task_id, identity):
+                    left.running = True
                     worktree.leave()
                 raise
         finally:

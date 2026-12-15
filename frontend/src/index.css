@@ -330,9 +330,14 @@
 /* A Column's heading: its name and count, and its add button. */
 .column-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
+}
+
+/* The first control after the name, so that they stay on the right on a row of their own too. */
+.column-head > :nth-child(2) {
+  margin-left: auto;
 }
 
 /* After the base button styles, whose hover this keeps. */
@@ -356,6 +361,29 @@
     background-color: color-mix(in srgb, var(--accent) 12%, var(--button-bg));
     border-color: var(--accent);
   }
+}
+
+.new-session {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.new-session-button {
+  height: 2rem;
+  padding: 0 0.625rem;
+  font-size: 0.8125rem;
+}
+
+/* A row of their own under the heading, after the add button. */
+.new-session-pickers {
+  order: 1;
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+
+.new-session-pickers label {
+  white-space: nowrap;
 }
 
 .card-list {

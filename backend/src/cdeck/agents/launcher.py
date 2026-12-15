@@ -13,11 +13,12 @@ from cdeck.agents.reporting import ExchangeDestination
 class NewConversation:
     """A conversation that a launch begins, by sending `prompt`, under an id the Agent's adapter
     made, or with none (`id` is None) for an Agent that makes its own, which the Session reports
-    once it is known.
+    once it is known. With no `prompt` (None) the Agent is given none, and waits for the user's
+    first message, as if run in a terminal.
     """
 
     id: str | None  # opaque to all but the adapter
-    prompt: str
+    prompt: str | None
 
 
 @dataclass(frozen=True)

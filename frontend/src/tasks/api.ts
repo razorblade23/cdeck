@@ -10,6 +10,7 @@ import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/c
 import type { components } from '../api/schema'
 import type { Models } from './modelChoices'
 import type { PullRequestState } from './pullRequest'
+import { requestTarget } from './sessionRequest'
 
 export type Task = components['schemas']['TaskRead']
 export type Board = components['schemas']['BoardRead']
@@ -19,10 +20,10 @@ export type TaskMove = components['schemas']['TaskMove']
 export type TaskStart = components['schemas']['TaskStart']
 /**
  * A request to open a Session for a Task: Resume its last conversation, or else Start, which alone
- * takes a Starter skill.
+ * takes a Starter skill; or a New session in a Project, which makes its Task and takes none.
  */
 export type OpenSessionRequest = TaskStart & {
-  taskId: number
+  taskId: number | null // null for a New session, whose Task is made by the request
   projectId: number // the Task's, whose Starter skills a Start offers
   resume: boolean
 }
@@ -324,15 +325,14 @@ export function useLinkTask(taskId: number) {
   })
 }
 
-/** Start or Resume a Session for a Task. A refusal's message says why. */
+/** Start or Resume a Session for a Task, or open a New session. A refusal's message says why. */
 export function useOpenSession() {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
-    mutationFn: ({ taskId, resume, ...body }: OpenSessionRequest) =>
-      apiPost<Task>(`/tasks/${taskId}/${resume ? 'resume' : 'start'}`, {
-        ...body,
-        projectId: undefined, // not the server's to be told, and so left out of the JSON
-      }),
+    mutationFn: (request: OpenSessionRequest) => {
+      const { path, body } = requestTarget(request)
+      return apiPost<Task>(path, body)
+    },
     onSettled: refetchBoards,
   })
 }

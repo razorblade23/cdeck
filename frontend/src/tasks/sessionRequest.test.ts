@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sessionRequest, withStarterSkill, withStop, withSwap } from './sessionRequest.ts'
+import {
+  newSessionRequest,
+  requestTarget,
+  sessionRequest,
+  withStarterSkill,
+  withStop,
+  withSwap,
+} from './sessionRequest.ts'
 
 const task = { id: 7, project_id: 3 }
 
@@ -42,4 +49,57 @@ test('the Starter skill, a Swap and Stop it and continue keep the model', () => 
   assert.equal(stopped.model, 'haiku')
   assert.equal(stopped.swap_out_task_id, 9)
   assert.deepEqual(stopped.stop_session_task_ids, [4, 5])
+})
+
+test('a New session has no Task yet, and sends the Agent and model chosen', () => {
+  assert.deepEqual(newSessionRequest(3, 'haiku', 'codex'), {
+    taskId: null,
+    projectId: 3,
+    resume: false,
+    stop_session_task_ids: [],
+    model: 'haiku',
+    agent: 'codex',
+  })
+  const request = newSessionRequest(3)
+  assert.equal('model' in request, false)
+  assert.equal('agent' in request, false)
+})
+
+test('a New session goes to its Project, without the Task, Project or skill in the body', () => {
+  const target = requestTarget(newSessionRequest(3, 'haiku', 'codex'))
+  assert.equal(target.path, '/projects/3/new-session')
+  assert.deepEqual(target.body, {
+    stop_session_task_ids: [],
+    model: 'haiku',
+    agent: 'codex',
+  })
+  assert.equal('starter_skill' in target.body, false)
+})
+
+test('the answers to a New session keep its Agent and model, and it stays one', () => {
+  const asked = withStop(
+    withSwap(newSessionRequest(3, 'haiku', 'codex'), {
+      swap_out_task_id: 9,
+      swap_destination: 'later',
+    }),
+    [4],
+  )
+  const target = requestTarget(asked)
+  assert.equal(target.path, '/projects/3/new-session')
+  assert.deepEqual(target.body, {
+    stop_session_task_ids: [4],
+    model: 'haiku',
+    agent: 'codex',
+    swap_out_task_id: 9,
+    swap_destination: 'later',
+  })
+})
+
+test('a Start and a Resume go to their Task', () => {
+  assert.equal(requestTarget(sessionRequest(task, false)).path, '/tasks/7/start')
+  assert.equal(requestTarget(sessionRequest(task, true)).path, '/tasks/7/resume')
+  assert.deepEqual(requestTarget(sessionRequest(task, false, 'haiku')).body, {
+    stop_session_task_ids: [],
+    model: 'haiku',
+  })
 })

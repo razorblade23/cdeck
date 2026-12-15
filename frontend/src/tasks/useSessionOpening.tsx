@@ -12,7 +12,14 @@ import {
   type OpenSessionRequest,
 } from './api'
 import type { Opening } from './SessionControls'
-import { sessionRequest, withStarterSkill, withStop, withSwap, type Swap } from './sessionRequest'
+import {
+  newSessionRequest,
+  sessionRequest,
+  withStarterSkill,
+  withStop,
+  withSwap,
+  type Swap,
+} from './sessionRequest'
 import { StarterSkillDialog } from './StarterSkillDialog'
 import { StopAndContinueDialog } from './StopAndContinueDialog'
 import { SwapDialog } from './SwapDialog'
@@ -31,9 +38,9 @@ type PendingStop = { holdingTasks: HoldingTask[]; confirm: () => void }
 type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: number }
 
 /**
- * The Start and Resume flow of every page: a Start in a Project with Starter skills first asks
- * which to use, if any. Then a full Now asks for a Swap, and a busy Project whether to stop its
- * Sessions and continue.
+ * The Start, Resume and New session flow of every page: a Start in a Project with Starter skills
+ * first asks which to use, if any; a New session offers none, as a skill is itself a prompt. Then a
+ * full Now asks for a Swap, and a busy Project whether to stop its Sessions and continue.
  *
  * `dialogs` is to be rendered, and asks those questions; `askForSwap` has it ask for a Swap on
  * behalf of another request too, which gives up a Start still to be asked about its skill, and
@@ -54,7 +61,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   // A Start that came before the Starter skills had been read, waiting for them.
   const [reading, setReading] = useState<OpenSessionRequest | null>(null)
   // Why that read failed, and for which Task.
-  const [unread, setUnread] = useState<{ taskId: number; error: Error | null } | null>(null)
+  const [unread, setUnread] = useState<{ taskId: number | null; error: Error | null } | null>(null)
   // Counts what has been asked for here, so that a Start that waited, for a read or a refusal, can
   // tell whether it still is.
   const asked = useRef(0)
@@ -68,7 +75,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   function openSession(request: OpenSessionRequest) {
     const turn = asked.current
     session.mutate(request, {
-      onSuccess: () => onOpened?.(request.taskId),
+      onSuccess: (task) => onOpened?.(task.id),
       onError: (error) => {
         const nowTasks = wipRefusal(error)
         if (nowTasks) {
@@ -128,6 +135,14 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
 
   const opening: Opening = {
     pending: session.isPending ? session.variables : reading,
+    onNewSession: (projectId, model, agent) => {
+      abandonStart()
+      setPendingSwap(null)
+      setPendingStop(null)
+      setUnread(null)
+      // Each retry after a question sends this same request, which makes its Task afresh.
+      openSession(newSessionRequest(projectId, model, agent))
+    },
     onOpenSession: (task, resume, model, agent) => {
       // What was asked before no longer stands: a holding Task, say, may not hold any more.
       abandonStart()
@@ -148,6 +163,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   const startFresh = unresumed
     ? (model: string | null) => {
         const { taskId, projectId } = unresumed
+        if (taskId === null) return
         opening.onOpenSession({ id: taskId, project_id: projectId }, false, model)
       }
     : undefined

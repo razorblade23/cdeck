@@ -14,7 +14,7 @@ import { IconButton } from '../IconButton'
 import { ModelPicker } from './ModelPicker'
 import { SessionStateMarker } from './SessionStateMarker'
 
-/** What a Card or panel needs to offer Start and Resume. */
+/** What a Card, panel or Column needs to offer Start, Resume and New session. */
 export type Opening = {
   /** The Start or Resume under way, if any; no other can be asked for meanwhile. */
   pending: OpenSessionRequest | null
@@ -28,6 +28,11 @@ export type Opening = {
     model?: string | null,
     agent?: string | null,
   ) => void
+  /**
+   * A New session in the Project: a Local Task made for a Session sent no prompt, with `model` and
+   * `agent` as for a Start.
+   */
+  onNewSession: (projectId: number, model?: string | null, agent?: string | null) => void
 }
 
 /**
@@ -221,7 +226,7 @@ function CardOpenOffer(props: {
 }
 
 /** Which installed Agent to Start with, the default one first chosen. Nothing if only one is. */
-function AgentPicker({
+export function AgentPicker({
   value,
   onChange,
   disabled,

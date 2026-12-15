@@ -28,6 +28,18 @@ A Codex Session opens in a [Terminal](terminal.md#terminal) like any other and *
 
 A Codex Session reports its [Session state](#session-state), its conversation, so a Codex Task can be **Resumed** (`codex resume`), a [Handoff note](handoff-notes.md) when it ends, and its [context use and plan limits](#context-use-and-plan-limits). Codex's models are [asked of Codex](#how-codex-models-are-listed), and each Agent has its own [Default model](#default-model). Starter skills are kept [per Agent](#starter-skills).
 
+## New session
+
+**New session**, at the top of **Now** on a Project's board, in the wide and the phone layout, opens Claude Code or Codex as if you had typed `claude` or `codex` in a terminal: no prompt is sent, and you type the first message in the [Terminal](terminal.md#terminal), which one click shows. A chevron beside it shows the same **Agent** and model pickers as **Start** (the Default Agent and its [Default model](#default-model) unless you change them). No [Starter skill](#starter-skills-at-start) is asked about, as a skill is itself a prompt.
+
+It makes a Local Task in **Now** with an empty body, titled after the Agent, such as "Claude Code session" or "Codex session", and opens its Session in one request. You can rename, link, move and delete the Task like any other. It stays in **Now** when its Session ends: nothing removes it or moves it to Done.
+
+The Session is launched as for a Start, with the same hooks, status line, extra arguments, model and directory, and in a [Worktree](worktrees.md#parallel-sessions) of the new Task, named after its title, when Parallel Sessions is on, but the Agent is given no prompt at all. The usual rules apply: the new Task counts towards the WIP limit, so a full Now asks for a Swap, and a busy Project without Parallel Sessions asks **Stop it and continue**; your answer keeps the Agent and model you chose. If the request is refused, you cancel a question, or the Agent fails to launch, no Task is left, no Worktree and no change to Now, and the failure's message and what the Agent printed are shown. Sessions you confirmed stopping stay stopped, as for a Start. Should a Session that could not be stopped possibly still run, its Task is kept, as its Worktree is.
+
+There is nothing to **Resume** until a prompt has been sent: `claude --resume` refuses a conversation in which none was, so the Task keeps no conversation after an unprompted launch, though it keeps the Agent and model it was launched with. If the Session ends first, the Card offers **Start**, which is an ordinary Start: it sends the starting prompt built from the Task's title and body as they then are. Once you have sent a prompt, cdeck stores the conversation as it does for any Session, and after the Session ends the Card offers **Resume**, which continues it with that Agent and model.
+
+Claude Code reports **Ready** as its conversation begins. Codex reports nothing until the first prompt, so its Session shows **Running** until then (see [Codex Sessions](#codex-sessions)); cdeck doesn't guess a state.
+
 ## Moving Claude's pane
 
 The Session is Claude's pane, in whichever tmux session of the same server it is. After you move it, as with `tmux join-pane`, it goes on as the Task's live Session: it reports its [Session state](#session-state), [context use](#context-use-and-plan-limits), conversation and [exchange](handoff-notes.md#where-a-note-comes-from), keeps its start time, and no second Session can be started for the Task. A pane moved to another tmux server is not followed.
@@ -164,7 +176,7 @@ A Codex Session reports the same three states, from the events Codex's hooks rep
 - **Needs input** while an approval prompt is unanswered. A tool starting or finishing clears it.
 - **Ready** when a turn ends, and when you interrupt one with Esc, for which Codex reports no end of turn but an interrupt.
 
-Codex has no subagents or background work to count. A Session has no state until you send its first prompt, as Codex reports nothing before it, and a conversation is learned from the same prompt: it is the one Resume continues. A plain-text question from Codex shows as **Ready**, and so does a turn that failed, as Codex reports no failure to tell it from a turn that ended. If you answer **No** to an approval, the Session reads **Needs input** until the turn ends, which it does soon. [Notifications](notifications.md) follow from the state as for Claude Code.
+Codex has no subagents or background work to count. A Session has no state until you send its first prompt, as Codex reports nothing before it (so a [New session](#new-session) shows **Running** until then), and a conversation is learned from the same prompt: it is the one Resume continues. A plain-text question from Codex shows as **Ready**, and so does a turn that failed, as Codex reports no failure to tell it from a turn that ended. If you answer **No** to an approval, the Session reads **Needs input** until the turn ends, which it does soon. [Notifications](notifications.md) follow from the state as for Claude Code.
 
 ## Context use and plan limits
 
