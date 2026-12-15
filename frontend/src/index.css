@@ -510,6 +510,26 @@
   color: var(--project-colour);
 }
 
+:where(.task-number) {
+  display: inline-block;
+  margin-right: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+:where(.task-reference) {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 :where(.handoff-preview) {
   font-size: 0.85rem;
   font-weight: normal;

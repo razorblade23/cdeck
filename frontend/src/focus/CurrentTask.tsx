@@ -15,6 +15,7 @@ import { useKeyboardOpen } from '../terminal/useKeyboardOpen'
 import { Icon } from '../icons'
 import { IconButton } from '../IconButton'
 import { ProjectTag } from '../page'
+import { TaskNumber } from '../tasks/TaskNumber'
 import { FocusTerminal } from './FocusTerminal'
 
 type Props = {
@@ -92,6 +93,7 @@ export function CurrentTask({
         <h1 title={oneLine ? task.title : undefined}>
           <ProjectTag projectId={task.project_id} name={task.project_name} />
           <span className="sr-only"> · </span>
+          <TaskNumber taskId={task.id} />
           <span className="task-title-text">{task.title}</span>
         </h1>
         {/* Not in the row of icons, which has it in the bar above. */}

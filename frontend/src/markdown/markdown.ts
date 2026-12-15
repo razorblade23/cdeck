@@ -62,7 +62,7 @@ export function rehypeOpenLinksInNewTab() {
     walk(tree, (el) => {
       if (!('tagName' in el) || el.tagName !== 'a') return
       const href = el.properties.href
-      if (typeof href !== 'string' || href.startsWith('#')) return
+      if (typeof href !== 'string' || href.startsWith('#') || isTaskReference(href)) return
       el.properties.target = '_blank'
       el.properties.rel = ['noreferrer', 'noopener']
     })
@@ -276,6 +276,61 @@ export function rehypeLinkReferences(repo?: string) {
   }
 }
 
+/** The scheme of the link a `T-42` becomes, which the renderer turns into a link to the Task. */
+const TASK_REFERENCE_SCHEME = 'cdeck-task:'
+
+// `T-42`, not glued to a word or a path (as in `NOT-42` or `a/T-42`) or to more digits or letters.
+const TASK_NUMBER = /(?<![\w@#/&.-])T-(\d+)(?![\w-])/g
+
+/** The Task number of a link made for a `T-42`, or null for any other `href`. */
+export function taskNumberOfHref(href: string): number | null {
+  if (!href.startsWith(TASK_REFERENCE_SCHEME)) return null
+  const number = Number(href.slice(TASK_REFERENCE_SCHEME.length))
+  return Number.isSafeInteger(number) && number > 0 ? number : null
+}
+
+const isTaskReference = (href: string) => taskNumberOfHref(href) !== null
+
+/**
+ * Rehype plugin, run after the sanitizer: marks each `T-42` in text as a link to a Task of cdeck,
+ * which the renderer opens, or shows as plain text when no such Task exists. Text inside code,
+ * `<pre>` or a link is left alone.
+ */
+export function rehypeLinkTaskNumbers() {
+  return (tree: HastRoot) => {
+    const split = (value: string): ElementContent[] | null => {
+      const out: ElementContent[] = []
+      let last = 0
+      for (const match of value.matchAll(TASK_NUMBER)) {
+        const number = Number(match[1])
+        if (!Number.isSafeInteger(number) || number < 1) continue
+        if (match.index > last) out.push({ type: 'text', value: value.slice(last, match.index) })
+        out.push({
+          type: 'element',
+          tagName: 'a',
+          properties: { href: `${TASK_REFERENCE_SCHEME}${number}` },
+          children: [{ type: 'text', value: match[0] }],
+        })
+        last = match.index + match[0].length
+      }
+      if (out.length === 0) return null
+      if (last < value.length) out.push({ type: 'text', value: value.slice(last) })
+      return out
+    }
+    const visit = (node: HastRoot | Element) => {
+      if (node.type === 'element' && ['a', 'code', 'pre'].includes(node.tagName)) return
+      node.children = node.children.flatMap((child) => {
+        if (child.type === 'element') {
+          visit(child)
+          return [child]
+        }
+        return ((child.type === 'text' && split(child.value)) || [child]) as ElementContent[]
+      }) as typeof node.children
+    }
+    visit(tree)
+  }
+}
+
 /**
  * Options for remark-rehype. It adds no prefix to footnote ids: the sanitizer prefixes them, with
  * every other id.
@@ -347,6 +402,7 @@ export function rehypePlugins(idPrefix: string, baseUrl?: string, repo?: string)
     [rehypePrefixFragmentLinks, idPrefix],
     [rehypeResolveRelativeLinks, baseUrl],
     [rehypeLinkReferences, repo],
+    rehypeLinkTaskNumbers,
     rehypeOpenLinksInNewTab,
     rehypeHighlightCode,
   ] as never

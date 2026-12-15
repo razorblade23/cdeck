@@ -18,6 +18,7 @@ import { HandoffNoteSection } from './HandoffNote'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
 import { PullRequestSection } from './PullRequestSection'
+import { TaskNumber } from './TaskNumber'
 import { SessionControls, type Opening } from './SessionControls'
 
 type Props = {
@@ -141,6 +142,9 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
         <HandoffNoteSection task={task} drafts={noteDrafts} />
       </div>
       <form onSubmit={save} style={{ display: 'grid', gap: '0.75rem' }}>
+        <p style={{ margin: 0 }}>
+          <TaskNumber taskId={task.id} />
+        </p>
         {linked && (
           <p style={{ margin: 0, fontSize: '0.85rem' }}>
             Title and body come from{' '}

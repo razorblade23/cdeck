@@ -260,7 +260,7 @@ class StoppingAgent(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(index=True)
-    # None once the Task is gone, as its id is given out again. No foreign key for that reason.
+    # None once the Task is gone. No foreign key, as the Agent may outlive its Task's row.
     task_id: int | None = Field(default=None, index=True)
     supervisor_pid: int
     directory: str  # of the Attempt's record, by which its supervisor is told from other processes
