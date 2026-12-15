@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0054"]
+    assert _version(engine) == ["0055"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -797,4 +797,40 @@ def test_the_open_child_tasks_migration_moves_child_tasks_out_of_next(tmp_path: 
         "ticket in later": "later",
         "lone task in next": "next",
     }
+    engine.dispose()
+
+
+def test_the_copied_links_migration_leaves_existing_tasks_unread_and_downgrades(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0054")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into project (id, name, working_dir, github_repo, archived, "
+                "parallel_sessions, last_synced_at, created_at, updated_at) "
+                "values (1, 'mine', :dir, 'o/r', 0, 0, null, '2026-01-01', '2026-01-01')"
+            ),
+            {"dir": str(tmp_path)},
+        )
+        conn.execute(
+            text(
+                'insert into task (project_id, title, "column", position, issue_number, '
+                "created_at, updated_at) values (1, 't', 'later', 0, 5, '2026-01-01', '2026-01-01')"
+            )
+        )
+
+    _migrate(engine, "0055")
+
+    with engine.connect() as conn:
+        flags = conn.execute(
+            text("select links_read, parent_touched, blockers_touched from task")
+        ).one()
+    assert tuple(flags) == (0, 0, 0)
+    assert "pendinglink" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0054", down=True)
+    assert "pendinglink" not in inspect(engine).get_table_names()
+    assert "links_read" not in _columns(engine, "task")
     engine.dispose()

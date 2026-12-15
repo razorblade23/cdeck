@@ -90,6 +90,20 @@ A Task is shown when it has every Label chosen. A Card stays in its Column. A ma
 
 While it is on, a line above the Columns names the Labels and has **Clear filter**, and each Column's count says what it shows, such as `2 of 9`, out of everything it would show without regard to Labels, Child Tasks included. **Now**'s WIP status still counts every Task. The filter is kept per Project until it is cleared or the page is reloaded, and is not stored. Cards are dragged to a place among all of a Column's Cards, not only those shown.
 
+### Links copied from GitHub
+
+An Issue's own links on GitHub carry over, once. When an Issue first comes onto the board, its **sub-issue** link makes its Task a Child Task of its parent Issue's Task, and each **blocked-by** link makes the Task of the Issue that blocks it a blocker, under the same rules as those you set by hand (see below). A Task Linked before the copy existed gets it at its first Sync after the upgrade, which can change an existing board visibly: a Task that is now a Child Task loses its Card, unless it is in Now, and is found inside its Parent Task. Linking a Local Task to an Issue by hand copies its links at the next Sync, and unlinking forgets the copy, as for labels.
+
+Once is per link:
+
+- A link is copied only when both Issues have a Task in the Project. If the other Issue has none yet, the link waits and is copied by the Sync that finds it has one. Waiting costs no request to GitHub.
+- A link added on GitHub after an Issue's links were first read is a later change and is ignored.
+- A parent you set or removed in cdeck is never replaced, also when you did it before the first copy. Likewise, a Task whose blockers you set or removed yourself gets none from GitHub that was not copied already. A link that was copied is never copied again, so a parent or blocker you remove afterwards does not come back.
+- A link the rules refuse, such as one that would make a loop, is skipped for good and written to the server log. The Sync still succeeds.
+- Links are read in one request for every hundred Issues whose links were not read yet, so a Sync with nothing new reads none. If reading them fails, or the repo has no sub-issues or issue dependencies, the Sync is not failed: those Issues are asked again at the next Sync, or have no links.
+
+The Sub-issues a running [Breakdown](workflows/breakdown.md) creates get their parent and blockers the same way, so after the Breakdown creates them they are Child Tasks of the Issue's Task, with the blockers it listed. The Breakdown works as before.
+
 ## Blockers
 
 A Task may have any number of **blockers**, other Tasks of its Project. It is **Blocked** until every one of them is in Done, which cdeck works out by itself on every read, so nobody removes a blocker when the work is finished: a blocker that leaves Done blocks again, and a deleted Task no longer blocks anything. In the Task panel, **Blocked by** lists what blocks the Task, with the Column of each, and a field adds another or removes one; **Blocks** lists the Tasks waiting on it. An Agent may set and remove blockers too.

@@ -2,6 +2,8 @@
 
 How a Breakdown takes one big Issue to one reviewed, combined branch, with you answering rounds of questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
 
+Once the Sub-issues are made, the next Sync copies their links (see [Links copied from GitHub](../board.md#links-copied-from-github)): each becomes a Child Task of the Issue's Task, with the blockers the plan gave it, and so has no Card of its own on the board.
+
 ## The idea
 
 A large Issue goes in, already routed here by [Triage](README.md#triageyaml). It is first grilled: an Agent asks you rounds of questions, each with a recommended answer, until the design is settled, much as `/grill-with-docs` does in a conversation. A spec is written from your answers, then the sub-issues from the spec, mirroring `/to-spec`, `/to-tickets` and `/implement-spec`. What comes out is one branch that holds the work of every sub-issue, ready for you to review and open as one Pull request. Each sub-issue is built on its own branch first, and a Combine step merges them. If the grilling shows the Issue isn't large after all, the Agent escalates to another Track instead.

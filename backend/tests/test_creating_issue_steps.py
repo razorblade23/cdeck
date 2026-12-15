@@ -8,12 +8,16 @@ import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished
+from sqlmodel import Session, col, select
 from test_gate_steps import answer
+from test_link_copy import read as read_task
 from test_projects import make_project
 from test_sync import REPO, sync
 from test_tasks import board
 from test_triggers import runs_of, triggered
 from workflow_helpers import write_workflow
+
+from cdeck.board.models import Task
 
 ITEMS = [
     {"title": "First piece", "body": "Do the first piece.\n\n- [ ] it works"},
@@ -76,13 +80,14 @@ def approve(client: TestClient, run: dict) -> dict:
 
 
 def tasks_by_number(client: TestClient, project: dict) -> dict[int, dict]:
-    state = board(client, project["id"])
-    return {
-        t["issue_number"]: t
-        for column in ("now", "next", "later", "done")
-        for t in state[column]
-        if t["issue_number"] is not None
-    }
+    """The Project's Linked Tasks by Issue number, Child Tasks too, which have no Card."""
+    with Session(client.app.state.engine) as session:
+        found = session.exec(
+            select(Task.issue_number, Task.id).where(
+                Task.project_id == project["id"], col(Task.issue_number).is_not(None)
+            )
+        ).all()
+    return {number: client.get(f"/api/tasks/{task_id}").json() for number, task_id in found}
 
 
 def test_nothing_is_written_while_the_run_waits_at_the_gate(
@@ -131,8 +136,7 @@ def test_each_created_issue_is_an_open_linked_task_and_the_result_lists_them_in_
         ]
     }
     assert [tasks[n]["title"] for n in numbers] == [i["title"] for i in ITEMS]
-    open_numbers = {t["issue_number"] for t in board(client, project["id"])["later"]}
-    assert set(numbers) <= open_numbers
+    assert all(tasks[n]["column"] == "later" for n in numbers)  # Open, as Child Tasks
 
 
 def test_each_body_says_where_it_came_from_and_the_items_text_cannot_forge_or_notify(
@@ -355,6 +359,23 @@ def test_an_items_blocked_by_becomes_a_native_blocked_by_link_between_the_create
     assert github.blocked_by(REPO, first) == []
     assert github.blocked_by(REPO, second) == [first]
     assert github.blocked_by(REPO, third) == [second]
+
+
+def test_the_created_sub_issues_get_their_parent_and_blockers_as_tasks(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    items = blocked_flow_items(None, 0, 1)
+    _, run = creating(client, github, tmp_path, workflows, claude, items=items)
+
+    done = approve(client, run)
+
+    assert done["state"] == "completed"
+    first, second, third = github.sub_issues_of(REPO, 1)
+    tasks = {n: read_task(client, n) for n in (1, first, second, third)}
+    for number in (first, second, third):
+        assert tasks[number]["parent_id"] == tasks[1]["id"]
+    assert [b["id"] for b in tasks[second]["blocked_by"]] == [tasks[first]["id"]]
+    assert [b["id"] for b in tasks[third]["blocked_by"]] == [tasks[second]["id"]]
 
 
 def test_a_blocked_by_listed_once_is_one_blocker(

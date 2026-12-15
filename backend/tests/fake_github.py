@@ -10,6 +10,7 @@ from cdeck.github import (
     GitHubError,
     GitHubFeatureUnavailable,
     Issue,
+    IssueLinks,
     Snapshot,
     SubIssue,
 )
@@ -71,6 +72,10 @@ class FakeGitHub:
         self.unavailable: set[str] = set()
         # The open Pull requests, as the URL of each by (repo, branch).
         self._pull_requests: dict[tuple[str, str], str] = {}
+        # The Issues whose links were asked for, one list for each call, as (repo, numbers).
+        self.link_reads: list[tuple[str, tuple[int, ...]]] = []
+        # Set to make reading links, and nothing else, fail with this message.
+        self.links_failure: str | None = None
         # Set to make creating a Pull request fail with this message.
         self.pull_request_failure: str | None = None
 
@@ -176,6 +181,38 @@ class FakeGitHub:
         if failure is not None:
             raise GitHubError(failure)
         return self._watched(snapshot)
+
+    def issue_links(self, repo: str, numbers: Collection[int]) -> dict[int, IssueLinks]:
+        self.link_reads.append((repo, tuple(sorted(numbers))))
+        self._fail_if_asked(repo)
+        if self.links_failure is not None:
+            raise GitHubError(self.links_failure)
+        found: dict[int, IssueLinks] = {}
+        for number in numbers:
+            if number not in self._open.get(repo, {}) and number not in self._closed.get(repo, {}):
+                continue
+            parent = next(
+                (
+                    p
+                    for (r, p), children in self._sub_issues.items()
+                    if r == repo and number in children
+                ),
+                None,
+            )
+            blockers = self._blockers.get((repo, number), [])
+            found[number] = IssueLinks(
+                None if "sub-issues" in self.unavailable else parent,
+                () if "dependencies" in self.unavailable else tuple(blockers),
+            )
+        return found
+
+    def link_sub_issue(self, repo: str, parent: int, child: int) -> None:
+        """Make `child` a Sub-issue of `parent` on GitHub, as a person does there."""
+        self._sub_issues.setdefault((repo, parent), []).append(child)
+
+    def link_blocker(self, repo: str, number: int, blocker: int) -> None:
+        """Make `blocker` block `number` on GitHub, as a person does there."""
+        self._blockers.setdefault((repo, number), []).append(blocker)
 
     def _watched(self, snapshot: Snapshot) -> Snapshot:
         """The answer, set up to run `during_write` if a test asked for that."""

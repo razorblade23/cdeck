@@ -47,6 +47,16 @@ class ClosedIssue(Issue):
 
 
 @dataclass(frozen=True)
+class IssueLinks:
+    """What GitHub holds of one Issue's own links: the Issue it is a Sub-issue of, and the Issues
+    that block it. A repo without those features has none.
+    """
+
+    parent: int | None = None
+    blocked_by: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
 class Snapshot:
     """A repo's Issues at one moment: every open one, never pull requests, never truncated.
 
@@ -79,6 +89,13 @@ class GitHub(Protocol):
 
         Raises GitHubError unless the snapshot is complete. A repo that can't be found is such a
         failure, never a set of gone Issues.
+        """
+        ...
+
+    def issue_links(self, repo: str, numbers: Collection[int]) -> dict[int, IssueLinks]:
+        """Read the parent and blockers of each of these Issues of the `owner/name` repo, a
+        hundred to a request. A number that names no Issue is left out. Raises GitHubError unless
+        every other number was read.
         """
         ...
 
@@ -197,6 +214,22 @@ query($owner: String!, $name: String!) {{
 """
 
 
+def _links_query(aliases: dict[str, int]) -> str:
+    lookups = "\n".join(
+        f"{alias}: issue(number: {number:d}) {{ parent {{ number }} "
+        f"blockedBy(first: 100) {{ totalCount nodes {{ number }} }} }}"
+        for alias, number in aliases.items()
+    )
+    return f"""
+query($owner: String!, $name: String!) {{
+  repository(owner: $owner, name: $name) {{
+    hasIssuesEnabled
+    {lookups}
+  }}
+}}
+"""
+
+
 def _comments_query(number: int) -> str:
     return f"""
 query($owner: String!, $name: String!, $cursor: String) {{
@@ -249,6 +282,20 @@ class GhCli:
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
         return Snapshot(tuple(issues.values()), tuple(closed), frozenset(gone))
+
+    def issue_links(self, repo: str, numbers: Collection[int]) -> dict[int, IssueLinks]:
+        found: dict[int, IssueLinks] = {}
+        ordered = sorted(set(numbers))
+        try:
+            for start in range(0, len(ordered), BATCH_SIZE):
+                batch = {f"i{number}": number for number in ordered[start : start + BATCH_SIZE]}
+                repository = self._query_repository(repo, _links_query(batch), batch.keys())
+                for alias, number in batch.items():
+                    if repository[alias] is not None:
+                        found[number] = _parse_links(number, repository[alias])
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+        return found
 
     def comments(self, repo: str, number: int, time_limit: float | None = None) -> Comments:
         deadline = None
@@ -564,6 +611,15 @@ def _parse_issue(node: dict[str, Any]) -> Issue:
     if labels["totalCount"] > len(names):
         raise GitHubError(f"Issue #{node['number']} has too many labels to read.")
     return Issue(node["number"], node["title"], node["body"], names, node["url"])
+
+
+def _parse_links(number: int, node: dict[str, Any]) -> IssueLinks:
+    blockers = node["blockedBy"]
+    numbers = tuple(int(blocker["number"]) for blocker in blockers["nodes"])
+    if blockers["totalCount"] > len(numbers):
+        raise GitHubError(f"Issue #{number} has too many blockers to read.")
+    parent = node["parent"]
+    return IssueLinks(int(parent["number"]) if parent else None, numbers)
 
 
 def _parse_closed_issue(node: dict[str, Any]) -> ClosedIssue:
