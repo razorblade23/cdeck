@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, StringConstraints, model_validator
+from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from cdeck.agents.registry import CLAUDE_CODE, Agent
@@ -14,7 +15,7 @@ from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.task_lookup import get_task
-from cdeck.git import GitError, deleted_by_hand
+from cdeck.git import Git, GitError, GitTooOld, deleted_by_hand
 from cdeck.github import GitHubError
 from cdeck.routers.deps import (
     AgentsDep,
@@ -31,6 +32,7 @@ from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import activity, approval, files, records
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
+    Runs,
     answer_effects,
     asking_attempt,
     can_steer,
@@ -379,7 +381,7 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> 
     return read
 
 
-def read_run(db: Session, run: Run) -> RunRead:
+def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     reads = []
     activity_on = backends.get_activity_backend(db) is not None
@@ -402,7 +404,9 @@ def read_run(db: Session, run: Run) -> RunRead:
             answers=files.answer_names(definition),
             effects=[
                 AnswerEffectRead(answer=name, effect=effect)
-                for name, effect in answer_effects(run, steps, step.key, definition)
+                for name, effect in answer_effects(
+                    run, steps, step.key, definition, runs.at_a_time()
+                )
             ],
             track=get_task(db, run.task_id).track,
             workflow_name=run.workflow_name,
@@ -503,7 +507,7 @@ def dispatch_run(
     run_id = runs.dispatch(
         session, github, task_id, body.workflow_id, approved, body.model, model_agent
     )
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.post("/tasks/{task_id}/track-run", response_model=RunRead, status_code=201)
@@ -525,20 +529,20 @@ def run_on_track(
     workflow_id = track_workflow.read_for(session, task, read_paths).require()
     approved = approval.Approved.from_issue(body.approved)
     run_id = runs.dispatch(session, github, task_id, workflow_id, approved, body.model, model_agent)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.get("/tasks/{task_id}/runs", response_model=list[RunRead])
-def list_runs(task_id: int, session: SessionDep):
+def list_runs(task_id: int, session: SessionDep, runs: RunsDep):
     """The Task's Runs, the newest first."""
     get_task(session, task_id)
     found = session.exec(select(Run).where(Run.task_id == task_id).order_by(col(Run.id).desc()))
-    return [read_run(session, run) for run in found]
+    return [read_run(session, run, runs) for run in found]
 
 
 @router.get("/runs/{run_id}", response_model=RunRead)
-def get_run(run_id: int, session: SessionDep):
-    return read_run(session, _get_run(session, run_id))
+def get_run(run_id: int, session: SessionDep, runs: RunsDep):
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 class FileChangeRead(BaseModel):
@@ -547,15 +551,84 @@ class FileChangeRead(BaseModel):
     removed: int
 
 
+class ConflictRead(BaseModel):
+    """Another Task whose branch conflicts with the Run's Task branch, and the files that clash."""
+
+    task_id: int
+    issue_number: int | None
+    title: str
+    files: list[str]
+    run_id: int | None  # the Task's latest Run
+
+
 class EvidenceRead(BaseModel):
-    """What the Run page shows besides the Run itself: what the Task's branch changes, and its
-    Pull request. Empty for a Task with no Worktree branch.
+    """What the Run page shows besides the Run itself: what the Task's branch changes, its
+    Pull request, and the other Tasks whose branch conflicts with it (ADR-0035). Empty for a Task
+    with no Worktree branch.
     """
 
     files: list[FileChangeRead]
     added: int
     removed: int
     pull_request_url: str | None
+    conflicts: list[ConflictRead]
+    # Why the conflicts could not all be checked, as a sentence to show; None if they all were.
+    conflicts_unchecked: str | None
+
+
+def _other_branches(session: Session, task: Task) -> dict[str, ConflictRead]:
+    """The other Tasks of the Project that are not Done and have a Worktree branch, by branch,
+    each as a ConflictRead with no files yet. Plain values, as the session is closed before git
+    is asked.
+    """
+    others = session.exec(
+        select(Task).where(
+            Task.project_id == task.project_id,
+            Task.id != task.id,
+            Task.column != "done",
+            col(Task.worktree_branch).is_not(None),
+        )
+    ).all()
+    latest = dict(
+        session.exec(
+            select(Run.task_id, func.max(Run.id))
+            .where(col(Run.task_id).in_([t.id for t in others]))
+            .group_by(Run.task_id)
+        ).all()
+    )
+    return {
+        other.worktree_branch: ConflictRead(
+            task_id=other.id,
+            issue_number=other.issue_number,
+            title=other.title,
+            files=[],
+            run_id=latest.get(other.id),
+        )
+        for other in others
+        if other.worktree_branch
+    }
+
+
+def _conflicts_with_others(
+    git: Git, directory: str, branch: str, others: dict[str, ConflictRead]
+) -> tuple[list[ConflictRead], str | None]:
+    """The other Tasks whose branch conflicts with this one, and why not all could be checked.
+    This never fails: what can't be read is said in the sentence.
+    """
+    try:
+        checked = git.conflicting_files(directory, branch, list(others))
+    except GitTooOld:
+        return [], "Conflicts with other Tasks can't be checked: this needs git 2.38 or newer."
+    except GitError as error:
+        return [], f"Conflicts with other Tasks can't be checked: {error}"
+    conflicts = [
+        others[name].model_copy(update={"files": files}) for name, files in checked.files.items()
+    ]
+    unchecked = None
+    if checked.unreadable:
+        names = ", ".join(checked.unreadable)
+        unchecked = f"Conflicts with some Tasks can't be checked: could not read {names}."
+    return conflicts, unchecked
 
 
 @router.get("/runs/{run_id}/evidence", response_model=EvidenceRead)
@@ -565,11 +638,20 @@ def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDe
     """
     run = _get_run(session, run_id)
     task = get_task(session, run.task_id)
-    repo = get_project(session, task.project_id).github_repo
+    project = get_project(session, task.project_id)
+    repo, directory = project.github_repo, project.working_dir
     branch, worktree, cached = task.worktree_branch, task.worktree_path, task.pull_request_url
+    others = _other_branches(session, task) if task.column != "done" and branch else {}
     session.commit()  # no transaction stays open while git or GitHub is asked
     if branch is None or worktree is None:
-        return EvidenceRead(files=[], added=0, removed=0, pull_request_url=None)
+        return EvidenceRead(
+            files=[],
+            added=0,
+            removed=0,
+            pull_request_url=None,
+            conflicts=[],
+            conflicts_unchecked=None,
+        )
     changed = []
     if not deleted_by_hand(worktree):
         try:
@@ -582,11 +664,16 @@ def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDe
     if repo is not None:
         with contextlib.suppress(GitHubError):  # the link last known stands
             url = github.open_pull_request(repo, branch)
+    conflicts, unchecked = (
+        _conflicts_with_others(git, directory, branch, others) if others else ([], None)
+    )
     return EvidenceRead(
         files=[FileChangeRead(path=f.path, added=f.added, removed=f.removed) for f in changed],
         added=sum(f.added for f in changed),
         removed=sum(f.removed for f in changed),
         pull_request_url=url,
+        conflicts=conflicts,
+        conflicts_unchecked=unchecked,
     )
 
 
@@ -594,7 +681,7 @@ def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDe
 def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
     """Cancel an unfinished Run, which stops its Agent step. It is the user's doing."""
     runs.cancel(session, run_id)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 class SteeringMessage(BaseModel):
@@ -608,7 +695,7 @@ def steer_run(run_id: int, body: SteeringMessage, session: SessionDep, runs: Run
     call finishes. Nothing is stored but a file in the Attempt's directory.
     """
     runs.steer(session, run_id, body.attempt_id, body.text)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.get("/runs/{run_id}/attempts/{attempt_id}/log", response_model=EventsRead)
@@ -648,7 +735,7 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
         body.limits.model_dump(exclude_none=True),
         approval.Approved.from_issue(body.approved),
     )
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 class RunAccept(BaseModel):
@@ -662,14 +749,14 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
     Approval. Only for a Step that failed solely because branches or tags changed.
     """
     runs.accept(session, github, run_id, approval.Approved.from_issue(body.approved))
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.post("/runs/{run_id}/answer", response_model=RunRead)
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
     runs.answer(session, run_id, body.answer, body.note)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.post("/runs/{run_id}/asking", response_model=RunRead)
@@ -681,7 +768,7 @@ def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: R
         runs.carry_on(session, run_id, body.attempt_id)
     else:
         runs.answer_questions(session, run_id, body.attempt_id, answer)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.get("/runs/{run_id}/issue-change", response_model=IssueChangeRead)

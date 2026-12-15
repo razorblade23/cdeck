@@ -141,6 +141,10 @@ def cancel(
 def a_project(client: TestClient, tmp_path: Path, workflows: Path, name: str = "mine") -> dict:
     directory = tmp_path / name
     directory.mkdir()
+    # The triage here only reads, so its place is under the Read-only step limit, which the tests
+    # here keep to the Agent step limit.
+    runs = client.app.state.runs
+    runs._read_only_step_limit = runs._agent_step_limit
     project = make_project(client, directory, name)
     write_workflow(workflows, "triage", TRIAGE_LOCAL, projects=name)
     return project
@@ -206,7 +210,7 @@ def test_a_cancelled_step_keeps_its_place_under_the_cap_until_it_has_stopped(
     waiting = dispatched(client, other["id"], "triage")
     client.app.state.runs.look()
 
-    assert (waiting["state"], waiting["queued_for"]) == ("queued", "cap")
+    assert (waiting["state"], waiting["queued_for"]) == ("queued", "read_only_cap")
     assert get_run(client, waiting["id"])["state"] == "queued"
 
     stopping.stop()
@@ -220,6 +224,7 @@ def test_a_new_run_on_the_task_waits_for_the_cancelled_step_to_stop_and_starts_b
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path, cap: int
 ) -> None:
     client.app.state.runs._agent_step_limit = cap
+    client.app.state.runs._read_only_step_limit = cap  # these Runs' steps are read-only
     project = a_project(client, tmp_path, workflows)
     task = make_task(client, project["id"])
     stopping = cancel(client, claude, tmp_path, task["id"])
@@ -408,8 +413,9 @@ def test_a_cancelled_step_still_counts_after_cdeck_restarts(
         again.app.state.runs.look()
         assert_refused_as_stopping(remove(again, task["id"]))
         stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+        again.app.state.runs._read_only_step_limit = 1
         waiting = dispatched(again, other["id"], "triage")
-        assert (waiting["state"], waiting["queued_for"]) == ("queued", "cap")
+        assert (waiting["state"], waiting["queued_for"]) == ("queued", "read_only_cap")
 
         stopping.stop()
         again.app.state.runs.look()
@@ -437,7 +443,7 @@ def test_a_task_without_a_worktree_is_deleted_at_once_and_its_agent_counts_until
     client.app.state.runs.look()
 
     assert stopping.alive()
-    assert get_run(client, waiting["id"])["queued_for"] == "cap"
+    assert get_run(client, waiting["id"])["queued_for"] == "read_only_cap"
     later = make_task(client, project["id"], "later")
     assert later["id"] == task["id"]  # the id is given out again, and holds nothing over
     assert start(client, later["id"]).status_code == 200

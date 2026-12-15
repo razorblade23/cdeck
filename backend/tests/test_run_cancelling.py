@@ -203,6 +203,7 @@ def test_deleting_a_task_whose_run_is_at_a_gate_removes_the_run(
 def test_a_queued_run_that_waits_for_the_cap_is_cancelled_with_its_waiting_step(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
+    client.app.state.runs._read_only_step_limit = 1  # the triage only reads
     project, _, first = hanging_run(client, tmp_path, workflows, claude)
     other = make_task(client, project["id"], "Waits its turn")
     waiting = dispatched(client, other["id"], "triage")

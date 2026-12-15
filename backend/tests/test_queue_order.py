@@ -73,10 +73,18 @@ TWO_LOOKS_NOTIFIED_BETWEEN = (
 
 def limit(client: TestClient, cap: int) -> None:
     client.app.state.runs._agent_step_limit = cap
+    client.app.state.runs._read_only_step_limit = cap  # these Runs' steps are read-only
 
 
 def ceiling(client: TestClient, places: int | None) -> None:
     client.app.state.runs._agent_step_ceiling = places
+
+
+def cap_of(workflow_id: str) -> str:
+    """What a Run of the Workflow waits for when its Project's limit is full: the Agent step
+    limit for `build`, the Read-only step limit for the read-only Workflows here.
+    """
+    return "cap" if workflow_id == "build" else "read_only_cap"
 
 
 def queued_behind_no_place(client: TestClient, task_id: int, workflow_id: str = "look") -> dict:
@@ -84,7 +92,7 @@ def queued_behind_no_place(client: TestClient, task_id: int, workflow_id: str = 
     limit(client, 0)
     run = dispatched(client, task_id, workflow_id)
     limit(client, 1)
-    assert (run["state"], run["queued_for"]) == ("queued", "cap")
+    assert (run["state"], run["queued_for"]) == ("queued", cap_of(workflow_id))
     return run
 
 
@@ -102,15 +110,18 @@ def state_of(client: TestClient, run: dict) -> tuple[str, str | None]:
     return found["state"], found["queued_for"]
 
 
-def assert_waits_behind(client: TestClient, newer: dict, older: dict, *, then: str = "cap") -> None:
+def assert_waits_behind(
+    client: TestClient, newer: dict, older: dict, *, then: str | None = None
+) -> None:
     """The newer Run has not taken the free place, and the next look gives it to the older. The
     newer then waits for `then`: the limit of its own Project, or the ceiling across Projects.
     """
-    assert state_of(client, newer) == ("queued", "cap")
+    own = cap_of(newer["workflow_id"])
+    assert state_of(client, newer) == ("queued", own)
     assert get_run(client, older["id"])["state"] == "queued"
     client.app.state.runs.look()
     assert get_run(client, older["id"])["state"] == "running"
-    assert state_of(client, newer) == ("queued", then)
+    assert state_of(client, newer) == ("queued", then or own)
 
 
 def test_a_newly_dispatched_run_does_not_pass_an_older_queued_one_it_competes_with_for_the_ceiling(
@@ -124,7 +135,7 @@ def test_a_newly_dispatched_run_does_not_pass_an_older_queued_one_it_competes_wi
     newer = dispatched(client, make_task(client, mine["id"])["id"], "look")
 
     [listed] = project_runs(client, mine["id"])
-    assert (listed["queue_position"], listed["queued_for"]) == (1, "cap")
+    assert (listed["queue_position"], listed["queued_for"]) == (1, "read_only_cap")
     assert_waits_behind(client, newer, older, then="ceiling")
     gate.touch()
     assert finished(client, older["id"])["state"] == "completed"
@@ -278,7 +289,7 @@ def test_only_a_run_going_straight_on_to_its_next_agent_step_goes_ahead_of_an_ol
 
     if done["state"] == "at_gate":
         response = client.post(f"/api/runs/{newer['id']}/answer", json={"answer": "go"})
-        assert response.json()["queued_for"] == "cap", response.text
+        assert response.json()["queued_for"] == "read_only_cap", response.text
     else:
         assert done["state"] == "completed"
         # The older Run was looked at first in each look, and the place was never free for it.
@@ -347,11 +358,10 @@ def test_an_older_run_waiting_for_its_worktree_to_be_made_is_not_passed(
 ) -> None:
     project = switched_on(client, git, tmp_path)
     write_workflow(workflows, "build", BUILD, projects=project["name"])
-    write_workflow(workflows, "look", LOOK, projects=project["name"])
     script(claude, tmp_path, held=True)
     older = queued_behind_no_place(client, make_task(client, project["id"], "a")["id"], "build")
 
-    newer = dispatched(client, make_task(client, project["id"], "b")["id"], "look")
+    newer = dispatched(client, make_task(client, project["id"], "b")["id"], "build")
 
     assert_waits_behind(client, newer, older)
 
@@ -379,12 +389,17 @@ def test_two_steps_in_one_project_still_wait_for_the_limit(
 ) -> None:
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "look", LOOK, projects="mine")
+    limit(client, 1)  # the Read-only step limit is 3 by default
     gate = script(claude, tmp_path, held=True)
 
     first = dispatched(client, make_task(client, project["id"], "a")["id"], "look")
     second = dispatched(client, make_task(client, project["id"], "b")["id"], "look")
 
-    assert (first["state"], second["state"], second["queued_for"]) == ("running", "queued", "cap")
+    assert (first["state"], second["state"], second["queued_for"]) == (
+        "running",
+        "queued",
+        "read_only_cap",
+    )
     gate.touch()
     assert finished(client, first["id"])["state"] == "completed"
     assert finished(client, second["id"])["state"] == "completed"
@@ -453,7 +468,7 @@ def test_an_older_queued_run_of_another_project_holds_back_a_newer_one_the_ceili
     newer = dispatched(client, make_task(client, third["id"])["id"], "look")
 
     # One place is left under the ceiling, and the older Run has it by age.
-    assert (newer["state"], newer["queued_for"]) == ("queued", "cap")
+    assert (newer["state"], newer["queued_for"]) == ("queued", "read_only_cap")
     assert get_run(client, older["id"])["state"] == "queued"
 
 
@@ -462,12 +477,13 @@ def test_a_stopping_step_counts_only_in_its_own_project(
 ) -> None:
     mine, other = two_projects(client, tmp_path, workflows)
     write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="other")
+    limit(client, 1)
     stopping = cancel(client, claude, tmp_path, make_task(client, other["id"], "gone")["id"])
     script(claude, tmp_path, held=True)
 
     same = dispatched(client, make_task(client, other["id"], "same")["id"], "look")
     elsewhere = dispatched(client, make_task(client, mine["id"])["id"], "look")
 
-    assert (same["state"], same["queued_for"]) == ("queued", "cap")
+    assert (same["state"], same["queued_for"]) == ("queued", "read_only_cap")
     assert elsewhere["state"] == "running"
     stopping.stop()

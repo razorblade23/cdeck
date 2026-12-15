@@ -30,7 +30,7 @@ import {
   type RunStep,
 } from './api'
 import { ApprovedText } from './DispatchSheet'
-import { diffRows, evidenceSections, type EvidenceSection } from './evidence'
+import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runTrackParts, trackHandover } from './trackRun'
 import { gateSheet } from './gateSheet'
 import {
@@ -418,8 +418,36 @@ function DiffEvidence({ runId }: { runId: number }) {
   if (evidence.isPending) return <p>Reading…</p>
   if (evidence.error) return <p role="alert">{evidence.error.message}</p>
   const rows = diffRows(evidence.data)
+  const conflicts = conflictRows(evidence.data)
   return (
     <section aria-label="Changed files">
+      {(conflicts.lines.length > 0 || conflicts.unchecked) && (
+        <div className="run-stack" aria-label="Conflicts with other Tasks">
+          {conflicts.unchecked && <p className="muted">{conflicts.unchecked}</p>}
+          {conflicts.lines.length > 0 && (
+            <ul className="run-plain">
+              {conflicts.lines.map((line) => (
+                <li key={line.taskId} className="run-failure">
+                  {line.runId !== null ? (
+                    <button type="button" onClick={() => openRun(line.runId!)}>
+                      {line.text}
+                    </button>
+                  ) : (
+                    line.text
+                  )}{' '}
+                  in{' '}
+                  {line.files.map((file, i) => (
+                    <span key={file}>
+                      {i > 0 && ', '}
+                      <code>{file}</code>
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <p>{rows.total}</p>
       <ul className="run-plain">
         {rows.files.map((file) => (

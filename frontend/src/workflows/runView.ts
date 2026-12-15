@@ -60,6 +60,7 @@ export function cardRunLinks(
 const QUEUED_SHORT: Record<string, string> = {
   stopping: 'waiting for a cancelled step to stop',
   cap: 'waiting for a free place',
+  read_only_cap: 'waiting for a free place for read-only steps',
   ceiling: 'waiting for a free place across all Projects',
   session: 'waiting for its Session to end',
   worktree: 'waiting for its Worktree',
@@ -85,6 +86,8 @@ export function queuedReason(
       return 'Queued: a cancelled Agent step on this Task is still stopping. It starts once that has.'
     case 'cap':
       return 'Queued: another Agent step is running, and only so many run at once.'
+    case 'read_only_cap':
+      return 'Queued: as many read-only steps are running as the limit for them allows. It starts when one ends; steps that change files do not count.'
     case 'ceiling':
       return 'Queued: As many Agent steps are running across all Projects as the ceiling allows.'
     case 'session':

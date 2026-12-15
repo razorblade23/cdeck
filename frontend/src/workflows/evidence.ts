@@ -109,3 +109,22 @@ export function diffRows(evidence: Evidence) {
         : `${count} ${count === 1 ? 'file' : 'files'} changed, ${lines(evidence.added, evidence.removed)}`,
   }
 }
+
+/**
+ * The Tasks whose branch conflicts with the Run's, one line each, and the sentence saying the
+ * check could not be made, if it was not. A line links to the Task's latest Run when it has one.
+ * Nothing at all when there is no conflict and no sentence.
+ */
+export function conflictRows(
+  evidence: Pick<Evidence, 'conflicts' | 'conflicts_unchecked'>,
+) {
+  return {
+    lines: evidence.conflicts.map((c) => ({
+      taskId: c.task_id,
+      runId: c.run_id,
+      text: `Conflicts with ${c.issue_number !== null ? `#${c.issue_number} ` : ''}${c.title}`,
+      files: c.files,
+    })),
+    unchecked: evidence.conflicts_unchecked,
+  }
+}

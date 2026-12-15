@@ -232,15 +232,19 @@ Said of a Run, or its Agent step, that is waiting for its turn to run, or for th
 _Avoid_: Pending, waiting
 
 **Queue**:
-A Project's Queued Runs, in the order they will run, oldest first. One that cannot start for a reason of its own holds up no other, and a Run going straight on to its next Agent step may go ahead of them all. It is not the Next Column.
+A Project's Queued Runs, in the order they will run, oldest first. One that cannot start for a reason of its own holds up no other, and a Run going straight on to a next step under the same limit as its last may go ahead of them all. It is not the Next Column.
 _Avoid_: Backlog, task queue
 
 **Agent step limit**:
-How many Agent steps, and Model steps on Claude, may run at once in one Project, a cancelled one still stopping among them. Each Project has its own count. Sessions don't count.
+How many Agent steps that may change files may run at once in one Project, a cancelled one still stopping among them. Each Project has its own count. Sessions and read-only steps don't count.
 _Avoid_: Cap, WIP limit (which is about Now), concurrency
 
+**Read-only step limit**:
+How many Agent steps that may not change files, and Model steps on Claude, may run at once in one Project, counted as for the Agent step limit but apart from it.
+_Avoid_: Cap, concurrency
+
 **Agent step ceiling**:
-An optional limit on the same steps across all Projects together, to protect this machine and the Plan. Where it is lower than the Agent step limit, it is the one that holds.
+An optional limit on the steps under the Agent step limit and the Read-only step limit, counted together across all Projects, to protect this machine and the Plan. Where it leaves less room than they do, it is the one that holds.
 _Avoid_: Global cap, global limit
 
 **At a Gate**:

@@ -201,6 +201,7 @@ def test_the_fallback_waits_in_the_queue_for_a_place_under_the_claude_cap(
     claude: Path,
 ) -> None:
     task = set_up(client, tmp_path, workflows, ollama)
+    client.app.state.runs._read_only_step_limit = 1  # the fallback is read-only, as `look` is
     other = make_task(client, task["project_id"], "Claude's")
     write_workflow(workflows, "look", LOOK, projects="mine")
     ollama.answer(BAD_OUTPUT)
@@ -212,7 +213,7 @@ def test_the_fallback_waits_in_the_queue_for_a_place_under_the_claude_cap(
     queued(client, run["id"])
 
     waiting = get_run(client, run["id"])
-    assert (waiting["state"], waiting["queued_for"]) == ("queued", "cap")
+    assert (waiting["state"], waiting["queued_for"]) == ("queued", "read_only_cap")
     assert [a["state"] for a in attempts_of(waiting)] == ["failed"]
     gate.touch()
     assert finished(client, on_claude["id"])["state"] == "completed"

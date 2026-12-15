@@ -50,8 +50,9 @@ With [Notifications](../notifications.md#enabling) enabled, a browser is told wh
 An Agent step waits, and its Run is **Queued**, while:
 
 - a cancelled Agent step on its Task is [still stopping](#a-cancelled-step-that-is-still-stopping);
-- as many Agent steps are running in its Project as the [Agent step limit](../setup.md#workflows) (`CDECK_AGENT_STEP_LIMIT`) allows, 1 by default (Sessions don't count), so a Run waits for another Project's step only through the ceiling;
-- as many are running across all Projects as the optional Agent step ceiling (`CDECK_AGENT_STEP_CEILING`) allows. The Card says it waits for a free place across all Projects, and the Run's page says so too;
+- it changes files, or runs on a local Backend, and as many Agent steps that change files are running in its Project as the [Agent step limit](../setup.md#workflows) (`CDECK_AGENT_STEP_LIMIT`) allows, 1 by default (Sessions don't count), so a Run waits for another Project's step only through the ceiling. A Local Attempt waits for the cap on local Attempts instead. It says it waits for a free place;
+- it is read-only (an Agent step with `changes_files: false`, or a Model step on Claude) and as many such steps are running in its Project as the Read-only step limit (`CDECK_READ_ONLY_STEP_LIMIT`) allows, 3 by default. It says it waits for a free place for read-only steps, on the Card, the Run's page, the Queue, the Desk and the Dispatch sheet. A read-only step doesn't wait for a step that changes files, nor the other way round;
+- as many steps of both kinds are running across all Projects as the optional Agent step ceiling (`CDECK_AGENT_STEP_CEILING`) allows. The Card says it waits for a free place across all Projects, and the Run's page says so too;
 - its Task has a Session, or cdeck can't tell whether it has one;
 - the optional [Plan limit hold](#plan-limits) applies;
 - the Task's Worktree is still to be made, for a Step that changes files.
@@ -60,9 +61,9 @@ It then starts by itself. A Run never stops a Session. While a Step is running, 
 
 Queued Runs start oldest first, across all Projects, where they compete for a place: the oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
 
-- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that an older Queued Run could use, when starting the older one would leave no room for it, in their shared Project or under the ceiling. An older Run on another Project never holds a newer one back while the ceiling has room for both. It is Queued, waiting for a free place, even while one is free for a moment. With a limit above 1 the newer one goes ahead where there is a free place for each.
+- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that an older Queued Run could use, when starting the older one would leave no room for it, where they compete: in their shared Project under the same limit (both read-only, or both changing files), under the ceiling, or both on local Backends. An older Run on another Project never holds a newer one back while the ceiling has room for both, nor does an older read-only Run hold back a newer file-changing one, or the other way round. A Run held back for an older one shows what its own step waits for, `a free place` or `a free place for read-only steps`. It is Queued, waiting for a free place, even while one is free for a moment. With a limit above 1 the newer one goes ahead where there is a free place for each.
 - With no such older Run and nothing else to wait for, the Step starts at once. Where it still needs the Task's Worktree made, it does so only after a Dispatch, a Trigger or an Answer to an Asking Run. After an Answer at a Gate, carrying on without an Answer, a Retry or an Accept, the Run shows Queued until cdeck next looks at it, which makes the Worktree and starts the Step.
-- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of older Queued Runs. An Answer, carrying on without one, a Retry or an Accept is not going straight on, and neither is passing an Issue step, which is written a moment later, by when an older Queued Run may have the place. If the next Step has to wait, for a Worktree among other things, the Run is Queued and takes its turn by age.
+- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of older Queued Runs, but only where its next step counts under the same limit as the step it just finished (changing files, read-only, or local); a step of another kind queues by age. An Answer, carrying on without one, a Retry or an Accept is not going straight on, and neither is passing an Issue step, which is written a moment later, by when an older Queued Run may have the place. If the next Step has to wait, for a Worktree among other things, the Run is Queued and takes its turn by age.
 - An older Queued Run that can't start for a reason of its own (a cancelled step still stopping, its Task's Session, or a Worktree that can't be made while its Project is busy, such as while a Session is being opened) holds up no other.
 
 Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk). A Project with an unfinished Run, or a cancelled step still stopping, can't be archived or have its working directory changed.
@@ -73,7 +74,7 @@ Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the A
 
 - You can't open a Session on its Task, Resume included, or remove the Task's Worktree. cdeck says that the cancelled step is still stopping.
 - You can't [open a Pull request](../worktrees.md#opening-a-pull-request) for the Task, as the Agent may still be committing to its branch. One that is already open is still linked.
-- It keeps its place under the [Agent step limit and ceiling](../setup.md#workflows), in its Task's Project.
+- It keeps its place under the limit of its own kind, the [Agent step limit or Read-only step limit, and the ceiling](../setup.md#workflows), in its Task's Project.
 - A new Run on the Task, by Dispatch, Retry or Trigger, is Queued even if the limit has room, and starts by itself.
 - If the Task is in Done, its Worktree is removed once the step has stopped, on the terms of [removal on Done](../worktrees.md#removal-on-done).
 - A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the limit until it stops. One with a Worktree can't be until the step has stopped, and a Sync that would remove it leaves it for a later Sync.
@@ -113,7 +114,11 @@ Above the timeline, a fold named **Evidence** shows what cdeck chooses for what 
 - **Failed**: the reason and the limits the Step ran under. **Retry** and **Accept** stay pinned at the bottom.
 - **Any other Run that reached a Step that changes files**, running or ended: the files its Task's branch changes against the default branch, each with the lines added and removed and the totals; the latest Agent step's summary; Plan limit readings; and **Open Pull request**, or the link to the Pull request GitHub shows for the branch.
 
-It shows no CI checks and no acceptance criteria. The diff comes from `GET /api/runs/{id}/evidence`, which is empty for a Task with no Worktree branch, and answers a 502 if git cannot read the branch.
+Above the changed files, that Evidence names the other Tasks whose branch conflicts with this Run's Task branch ([ADR-0035](../adr/0035-agent-steps-run-in-parallel-and-conflicts-are-shown-not-prevented.md)), one line each, such as "Conflicts with #356 Task title in `workflows/runs.py`", with every file that clashes. A line links to the Task's latest Run page if it has one. cdeck compares the branch with that of every other Task of the Project that is not in Done and still has its branch, whether a Run or a Session worked on it, even if its Worktree directory is gone, by a trial merge of their committed work (`git merge-tree`), which touches no branch, index or checkout. Only files that both branches change are named, and two branches where one holds the other (stacked or combined) are skipped. Uncommitted work, and changes that merge cleanly but break each other, are not seen. A branch that was squash merged cannot be told from one that was not, so it can be named until its Task reaches Done. A Task in Done, or with no branch, shows none. Nothing is shown when there are no conflicts. This only informs: it puts no marker on a Card, sends no Notification and never holds or fails a Run.
+
+The check needs git 2.38 or newer. With an older git, or when a branch can't be read, a sentence says that conflicts with other Tasks can't be checked, and the conflicts found for the other branches are still shown. The check never makes the request fail.
+
+It shows no CI checks and no acceptance criteria. The diff comes from `GET /api/runs/{id}/evidence` (its `conflicts` and `conflicts_unchecked` hold the above), which is empty for a Task with no Worktree branch, and answers a 502 if git cannot read the branch.
 
 An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits, and inside it:
 
@@ -148,7 +153,7 @@ A Steering message is a file in the Attempt's directory, as Cancel is, which the
 
 At a Gate the page shows a sheet that puts the evidence first. In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Track picks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Sub-issues, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
 
-What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Sub-issues it creates, the Workflow of the Child Runs, that they run one at a time and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one. At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)). An Answer that nothing says anything of is simply not listed there. The step tree, the step cards and the values a Condition may read show the names only.
+What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Sub-issues it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one. At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)). An Answer that nothing says anything of is simply not listed there. The step tree, the step cards and the values a Condition may read show the names only.
 
 At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, in the evidence, the Workflow the Child Runs will carry out and the Issues as they will be written, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
 
@@ -160,7 +165,7 @@ A Gate waits as long as you leave it, with no default, timeout or reminder, and 
 
 A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks that its creating step made to another Workflow. At the Gate before the creating step you see the list, and your Answer begins one Child Run on each Sub-issue, in the order of the list. The Parent Run goes on once they are Queued.
 
-- The children run one after another, as any Runs do, behind the Agent step limit of one per Project and the Plan threshold. Each shows as Queued, with what it waits for, until its turn.
+- The children run as any Runs do, with no special case: independent ones run side by side as far as the Agent step limit (one per Project by default), the ceiling and the Plan threshold allow, so one at a time at the default, in the order of the list. The Gate says "one at a time", or "up to N at a time", N being the Agent step limit, or the ceiling if that is lower. A child that builds on another waits for it. Each shows as Queued, with what it waits for, until its turn.
 - A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
 - A failed Child Run is [retried](#a-run-that-failed) like any Run.
@@ -198,7 +203,7 @@ The bottom of the page shows which Step failed and why.
   - Raised limits are kept by the Attempt that runs under them. If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
   - A Step that failed after an [Answer](#asking) before its new Attempt began is treated the same: Retry uses the file's limits, not those of the Attempt that asked, and shows no limit fields.
   - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
-- **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing. If the Step's result also [asks](#asking), the Run is Asking instead.
+- **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing. If the Step's result also [asks](#asking), the Run is Asking instead. Commits that another Task of the Project, busy meanwhile with a step, a Combine step or a Session, added to its own branch are not counted, so parallel steps do not fail each other. A Session that began and ended during the step is not known, so its commits still fail the step, and you may Accept them.
 
 For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue as it is now, and they are refused if it changes again or is closed. Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy. If the Issue's text can't be read, the dock says why and neither button works.
 
@@ -216,7 +221,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 Each group on the Runs tab carries the number of its Runs. A Run waiting on you is edged in amber, a Failed one in red.
 
-Runs and Queue have a Project picker. The Agent step limit counts each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its page.
+Runs and Queue have a Project picker. The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its page.
 
 ## Editing a Workflow file
 

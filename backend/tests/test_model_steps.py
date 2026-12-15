@@ -217,6 +217,7 @@ def test_a_model_step_cannot_be_steered(
 def test_a_model_step_counts_toward_the_agent_step_cap_like_an_agent_step(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
+    client.app.state.runs._read_only_step_limit = 1  # Model steps count with read-only steps
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "look", LOOK, projects="mine")
     write_workflow(workflows, "label", RUNNABLE)
@@ -228,7 +229,7 @@ def test_a_model_step_counts_toward_the_agent_step_cap_like_an_agent_step(
     waiting = dispatched(client, second["id"], "label")
 
     assert (running["state"], waiting["state"]) == ("running", "queued")
-    assert get_run(client, waiting["id"])["queued_for"] == "cap"
+    assert get_run(client, waiting["id"])["queued_for"] == "read_only_cap"
     gate.touch()
     assert finished(client, running["id"])["state"] == "completed"
     assert finished(client, waiting["id"])["steps"][0]["type"] == "model"
