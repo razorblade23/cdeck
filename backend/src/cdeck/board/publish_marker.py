@@ -23,8 +23,8 @@ _MENTION = re.compile(r"(?<![\w@`])@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:/
 
 
 def marker_for(task: Task) -> str:
-    """The marker of the Task. Its id is given out again once it is deleted, so its creation time
-    is part of it.
+    """The marker of the Task. Its creation time is part of it, so that another cdeck's Task with
+    the same number is never taken for it.
     """
     # Without a zone: SQLite hands the time back without one.
     created = task.created_at.replace(tzinfo=None).isoformat(timespec="microseconds")
