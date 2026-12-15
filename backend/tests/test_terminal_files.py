@@ -10,6 +10,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, moved
+from task_ids import forget_the_task_sequence
 from test_projects import make_project
 from test_sync import REPO, make_synced_project, sync
 from test_sync_timer import wait_until
@@ -263,6 +264,7 @@ def test_a_deleted_task_loses_its_files_and_one_with_its_id_never_has_them(
     params = {"stop_session": "true"} if live else {}
     assert app_client.delete(f"/api/tasks/{task['id']}", params=params).status_code == 204
     # Before any sweep can have run, the next Task takes the id.
+    forget_the_task_sequence(app_client)
     again = make_task(app_client, project["id"], "b")
 
     assert again["id"] == task["id"]

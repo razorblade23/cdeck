@@ -25,6 +25,7 @@ from run_helpers import (
     get_run,
 )
 from sqlmodel import Session, select
+from task_ids import forget_the_task_sequence
 from test_agent_step_runs import reading
 from test_archiving import archive
 from test_plan_hold import hold
@@ -444,6 +445,7 @@ def test_a_task_without_a_worktree_is_deleted_at_once_and_its_agent_counts_until
 
     assert stopping.alive()
     assert get_run(client, waiting["id"])["queued_for"] == "read_only_cap"
+    forget_the_task_sequence(client)
     later = make_task(client, project["id"], "later")
     assert later["id"] == task["id"]  # the id is given out again, and holds nothing over
     assert start(client, later["id"]).status_code == 200

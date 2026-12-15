@@ -14,6 +14,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, live_ids, move, moved, open_and_sync
 from httpx2 import Response
+from task_ids import forget_the_task_sequence
 from test_projects import make_project
 from test_resume import ended_task, resume, resumed
 from test_start import start, started
@@ -216,6 +217,7 @@ def test_a_task_created_in_place_of_a_deleted_one_is_not_moved_by_its_start(
 
         def delete_and_create() -> Response:
             assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+            forget_the_task_sequence(client)
             replacements.append(make_task(client, pid, "new"))
             return client.get("/api/health")
 
@@ -511,6 +513,7 @@ def test_a_start_whose_task_id_passed_to_another_project_while_it_waited_stops_n
 
     def delete_and_create() -> Response:
         assert client.delete(f"/api/tasks/{wanted['id']}").status_code == 204
+        forget_the_task_sequence(client)
         replacements.append(make_task(client, two, "new"))
         return client.get("/api/health")
 
@@ -869,9 +872,15 @@ def test_the_slot_is_let_go_when_the_task_being_opened_is_deleted(
     make_task(client, pid, "a", column="now")
     d = make_task(client, other_pid, "d")
     wanted = make_task(client, pid, "wanted")  # the highest id, so the next Task gets it again
+
+    def delete_and_forget() -> Response:
+        deleted = delete_stopping(client, wanted["id"])
+        forget_the_task_sequence(client)
+        return deleted
+
     attempts = during_watch(
         session_host,
-        lambda: delete_stopping(client, wanted["id"]),
+        delete_and_forget,
         # With the deleted Task's id, this one must not pass for the Task the slot was held for.
         lambda: create_in_now(client, pid),
         lambda: move(client, d["id"], "now"),
