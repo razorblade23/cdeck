@@ -32,6 +32,7 @@ from pathlib import Path
 import pytest
 import stand_in_claude
 import stand_in_codex
+from cdeck_cli_runner import CdeckCli
 from fake_condenser import FakeCondenser
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -153,6 +154,14 @@ def client(
     )
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture
+def cdeck_cli(client: TestClient, tmp_path: Path) -> CdeckCli:
+    """Runs `cdeck task ...` against the app of `client`, returning its exit code and what it
+    printed. The arguments come after `task`; `cwd`, `stdin` and `env` may be given.
+    """
+    return CdeckCli(client, tmp_path)
 
 
 @pytest.fixture
