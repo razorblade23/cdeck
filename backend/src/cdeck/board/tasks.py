@@ -5,7 +5,16 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import blockers, labels, notes, now_holds, parent_rules, task_tree
+from cdeck.board import (
+    blockers,
+    labels,
+    notes,
+    now_holds,
+    parent_rules,
+    pending_links,
+    task_graph,
+    task_tree,
+)
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
@@ -391,6 +400,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     now_holds.note_leaving(session, task.id)
     cancelling.delete_runs(session, task.id)
     labels.delete_for(session, task.id)
+    pending_links.delete_for(session, task.id)
     notes.delete_notes_of(session, task.id)
     _release_children(session, task)
     blockers.delete_for(session, task.id)
@@ -413,9 +423,11 @@ def create_task(
     agent_name: str,
     parent_id: int | None = None,
     finish_children: ChildrenAnswer | None = None,
+    blocked_by: Sequence[int] = (),
 ) -> Task:
     """Create a Task at the bottom of its Column (Now is counted across all Projects), under the
-    Task `parent_id` if one is given, which must be of the same Project.
+    Task `parent_id` if one is given and waiting on the Tasks `blocked_by`, all of the same Project.
+    If the parent or a blocker is refused, nothing is created.
 
     Once it is saved, the Worktree of a Task a Swap sent to Done is removed if it can be (see
     `remove_done_worktree`, which `changed` is for).
@@ -425,6 +437,7 @@ def create_task(
         task_tree.check_parent(session, project_id, None, parent_id)
         if column == "next":
             raise _child_not_in_next()
+    blocker_ids = task_graph.check_new_blockers(session, project_id, parent_id, blocked_by)
     task, swap = _add_task(
         session,
         project_id,
@@ -439,6 +452,7 @@ def create_task(
         parent_id,
         Finishing(host, finish_children),
     )
+    task_graph.add_new_blockers(session, task.id, blocker_ids)
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
     session.refresh(task)
@@ -466,6 +480,8 @@ def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
     if parent_id is not None and parent_id != task.parent_id:
         blockers.check_parent(session, task, parent_id)
     task_tree.set_parent(session, task, parent_id)
+    task.parent_touched = True  # GitHub's parent never replaces what you set or removed
+    session.add(task)
     if task.parent_id is not None and task.column in ("next", "later"):
         place_task(session, task, "later")
     elif former is not None and task.parent_id is None and task.column == "later":
@@ -677,6 +693,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     now_holds.note_leaving(session, task.id)
     cancelling.delete_runs(session, task_id)
     labels.delete_for(session, task_id)
+    pending_links.delete_for(session, task_id)
     notes.delete_notes_of(session, task_id)
     _release_children(session, task)
     blockers.delete_for(session, task_id)
