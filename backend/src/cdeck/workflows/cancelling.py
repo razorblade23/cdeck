@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlmodel import Session, col, delete, select
 
 from cdeck.board.models import Task, utcnow
-from cdeck.workflows import created_tasks, occupancy, records
+from cdeck.workflows import created_tasks, occupancy, records, run_blockers
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Attempt,
@@ -75,16 +75,12 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
 
 
 def cancel_dependants(db: Session, run: Run) -> None:
-    """Cancel the unfinished Child Runs stacked on a Cancelled Run, and so, as each is Cancelled in
-    turn, those stacked on them: a Child Run can't wait for a blocker that will never Complete.
-    (One whose blocker Failed waits for its Retry.) The caller owns the transaction.
+    """Cancel the unfinished Child Runs that build on a Cancelled Run, whether it is their only
+    blocker or one of several, and so, as each is Cancelled in turn, those stacked on them: a
+    Child Run can't wait for a blocker that will never Complete. (One whose blocker Failed waits
+    for its Retry.) The caller owns the transaction.
     """
-    dependants = db.exec(
-        select(Run).where(
-            Run.blocked_by_run_id == run.id, col(Run.state).in_(UNFINISHED_RUN_STATES)
-        )
-    ).all()
-    for dependant in dependants:
+    for dependant in run_blockers.dependants_of(db, run):
         cancel_run(db, dependant, BLOCKER_CANCELLED)
 
 
@@ -120,6 +116,7 @@ def delete_runs(db: Session, task_id: int) -> None:
         child.parent_run_id = None
         db.add(child)
     created_tasks.forget_runs(db, [run.id for run in runs])
+    run_blockers.forget_runs(db, [run.id for run in runs])
     for run in runs:
         steps = db.exec(select(Step.id).where(Step.run_id == run.id)).all()
         attempts = db.exec(select(Attempt).where(col(Attempt.step_id).in_(steps))).all()

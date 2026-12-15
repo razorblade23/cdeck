@@ -84,10 +84,12 @@ class Run(SQLModel, table=True):
     approved_by_gate: str | None = None
     approved_answer: str | None = None
     approved_at: datetime | None = None
-    # Of a stacked Child Run (ADR-0024): the Child Run it waits to Complete and builds on, which
-    # is None for any other Run; the commit its Task's Worktree branch started from, recorded when
-    # that Worktree is made from the blocker's branch tip; and, of a Child Run that Completed, the
-    # tip of its Task's branch then, which a Child Run stacked on it must still find on that branch.
+    # Of a stacked Child Run (ADR-0024, ADR-0037): the first of the Child Runs it waits to
+    # Complete and builds on, which is None for any other Run (all of them are in `RunBlocker`);
+    # the commit where its own work begins, recorded when its Worktree is made from the first
+    # blocker's branch tip and moved after the other blockers are merged in; and, of a Child Run
+    # that Completed, the tip of its Task's branch then, which a Child Run stacked on it must still
+    # find on that branch.
     blocked_by_run_id: int | None = None
     base: str | None = None
     end_commit: str | None = None

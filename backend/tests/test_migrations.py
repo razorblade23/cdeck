@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0060"]
+    assert _version(engine) == ["0061"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -902,4 +902,33 @@ def test_the_created_tasks_migration_adds_and_drops_the_table(tmp_path: Path) ->
 
     _migrate(engine, "0059", down=True)
     assert "createdtask" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_run_blockers_migration_keeps_the_one_blocker_a_run_had_as_its_first(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0060")
+    assert "runblocker" not in inspect(engine).get_table_names()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into run (id, task_id, workflow_id, workflow_name, workflow, state, "
+                "task_title, blocked_by_run_id, created_at) values "
+                "(7, 1, 'w', 'w', '{}', 'queued', 't', 5, '2026-01-01'), "
+                "(8, 2, 'w', 'w', '{}', 'queued', 't', NULL, '2026-01-01')"
+            )
+        )
+
+    _migrate(engine, "0061")
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("select run_id, blocked_by_run_id, position from runblocker")
+        ).all()
+    assert [tuple(r) for r in rows] == [(7, 5, 0)]
+
+    _migrate(engine, "0060", down=True)
+    assert "runblocker" not in inspect(engine).get_table_names()
     engine.dispose()
