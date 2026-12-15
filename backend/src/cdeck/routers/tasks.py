@@ -57,7 +57,7 @@ class LabelRead(BaseModel):
     """One of cdeck's own Labels on a Task, as opposed to a label of its Issue."""
 
     name: str
-    origin: labels.LabelOrigin  # who set it: you, an Agent, or (later) the Issue it came from
+    origin: labels.LabelOrigin  # who set it: you, an Agent, or the Issue it came from
     created_at: datetime
 
 

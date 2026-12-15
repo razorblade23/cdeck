@@ -34,7 +34,7 @@ A Task that holds Child Tasks and shows how many of them are in Done. It may its
 _Avoid_: Epic, group
 
 **Child Task**:
-A Task held by one Parent Task of the same Project, whoever put it there: you, an Agent or a Run. On the board it is found inside its Parent Task.
+A Task held by one Parent Task of the same Project, whoever put it there: you, an Agent or a Run. On the board it is found inside its Parent Task. While it is neither in Now nor in Done its place is **Open** (stored as Later): it is inside its Parent Task, and has a Card of its own only if that is in Done. Pages say Open for it, never Later.
 _Avoid_: Sub-issue, subtask, child issue
 
 **Blocked**:

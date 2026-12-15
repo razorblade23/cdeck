@@ -17,13 +17,13 @@ It is for staying focused across several projects: the board makes the next task
 - **Pick up where you left off** with automatic [handoff notes](docs/handoff-notes.md) and a [Focus view](docs/focus-view.md) of the current task.
 - **Several tasks at once** in one project, each in its own [git worktree](docs/worktrees.md), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request).
 - **Workflows.** Run a pipeline of [agent steps on a task](docs/workflows/README.md), such as triage and then implement, and [create and edit it in the browser](docs/workflows/using.md#editing-a-workflow-file).
-- **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a session create, read and finish Tasks, and `cdeck task guide` is the tracker document for a repository that uses cdeck in place of GitHub Issues.
+- **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a session create, read and finish Tasks, and `cdeck task guide` is the tracker document for a repository that tracks its work in cdeck, with GitHub Issues as one way work comes in.
 - **Phone friendly.** A [phone layout](docs/phone.md), installable to your home screen.
 
 ## What it is not
 
 - Not for teams: no multiple users, permissions or public hosting.
-- Not a replacement for GitHub Issues. The board is a view and a workflow on top of them.
+- Not a hosted tracker, and not a mirror of GitHub Issues. Issues come in by Sync, but a Task's Labels, Notes, Child Tasks and blockers are cdeck's own.
 - Not a general project management tool: no sprints, estimates or reports.
 
 ## Requirements
