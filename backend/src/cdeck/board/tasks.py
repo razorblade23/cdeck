@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import now_holds
+from cdeck.board import labels, now_holds
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -334,6 +334,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     others = [t for t in _column_tasks(session, task.project_id, task.column) if t.id != task.id]
     now_holds.note_leaving(session, task.id)
     cancelling.delete_runs(session, task.id)
+    labels.delete_for(session, task.id)
     session.delete(task)
     _renumber(session, others)
 
@@ -422,7 +423,8 @@ def set_handoff_note(session: Session, task_id: int, text: str) -> Task:
 def set_track(session: Session, task_id: int, track: Track | None, reason: str | None) -> Task:
     """Set, change or clear the Task's Track as the user's own act (ADR-0026). It begins no Run and
     needs no Gate, even when it moves up, and is refused while the Task has an unfinished Run.
-    Clearing it leaves the Task untriaged, with no source and no reason.
+    Clearing it leaves the Task untriaged, with no source and no reason. Choosing `human` also sets
+    the `ready-for-human` Label as yours; the Label never changes the Track.
     """
     lock_out_other_changes(session)  # no Run may begin before the Track is saved
     task = get_task(session, task_id)
@@ -436,6 +438,8 @@ def set_track(session: Session, task_id: int, track: Track | None, reason: str |
     task.track_reason = reason if track is not None else None
     task.updated_at = utcnow()
     session.add(task)
+    if track == "human":
+        labels.put_label(session, task.id, labels.READY_FOR_HUMAN, "user")
     session.commit()
     session.refresh(task)
     return task
@@ -535,6 +539,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
     now_holds.note_leaving(session, task.id)
     cancelling.delete_runs(session, task_id)
+    labels.delete_for(session, task_id)
     session.delete(task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped

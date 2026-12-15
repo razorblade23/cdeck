@@ -1,3 +1,4 @@
+import { CardLabels } from './LabelsSection'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   DndContext,
@@ -473,6 +474,7 @@ function SortableCard({
         )}
         {moving && <MoveButton task={task} moving={moving} icon />}
       </div>
+      <CardLabels task={task} />
       {task.issue_url && (
         <div className="card-part card-issue">
           {/* Outside the button: a link can't nest in it. Pressing it must not start a drag. */}

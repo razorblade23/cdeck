@@ -15,6 +15,7 @@ import {
 import { CommentsSection } from './Comments'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
+import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
 import { PullRequestSection } from './PullRequestSection'
@@ -138,6 +139,9 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
       )}
       {alerts}
       {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
+      <div style={{ marginBottom: '0.75rem' }}>
+        <LabelsSection task={task} />
+      </div>
       <div style={{ marginBottom: '0.75rem' }}>
         <HandoffNoteSection task={task} drafts={noteDrafts} />
       </div>

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import object_session
 from sqlmodel import Session
 
-from cdeck.board import comments, ideas, linking, sessions, sync, tasks, worktrees
+from cdeck.board import comments, ideas, labels, linking, sessions, sync, tasks, worktrees
 from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
 from cdeck.board.sessions import SessionStates
 from cdeck.routers.deps import (
@@ -26,6 +26,14 @@ from cdeck.workflows.runs import unfinished_task_ids
 router = APIRouter(tags=["tasks"])
 
 
+class LabelRead(BaseModel):
+    """One of cdeck's own Labels on a Task, as opposed to a label of its Issue."""
+
+    name: str
+    origin: labels.LabelOrigin  # who set it: you, an Agent, or (later) the Issue it came from
+    created_at: datetime
+
+
 class TaskRead(BaseModel):
     id: int
     project_id: int
@@ -37,7 +45,8 @@ class TaskRead(BaseModel):
     source_idea_id: int | None
     issue_number: int | None  # None for a Local Task
     issue_url: str | None
-    issue_labels: list[str] | None  # names only
+    issue_labels: list[str] | None  # names only: the Issue's labels as copied, which Triggers read
+    labels: list[LabelRead] = []  # cdeck's own Labels, oldest first; not those of the Issue
     created_at: datetime
     updated_at: datetime
     has_conversation: bool  # whether there is an earlier conversation to Resume
@@ -190,15 +199,27 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
     unfinished Run.
     """
     with_runs = _with_unfinished_runs(found)
+    own_labels = _own_labels([task.id for task in found], found)
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
+            labels=own_labels[task.id],
             handoff_note=task.handoff_note,
             **_derived_fields(task.id, task.conversation_id, states, task.id in with_runs),
         )
         for task in found
     ]
+
+
+def _own_labels(task_ids: Sequence[int], found: Sequence[Task]) -> dict[int, list[LabelRead]]:
+    db = object_session(found[0]) if found else None
+    if not isinstance(db, Session):
+        return {task_id: [] for task_id in task_ids}
+    return {
+        task_id: [LabelRead(name=x.name, origin=x.origin, created_at=x.created_at) for x in rows]
+        for task_id, rows in labels.read_labels(db, task_ids).items()
+    }
 
 
 def _with_unfinished_runs(found: Sequence[Task]) -> set[int]:
@@ -219,8 +240,15 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     for column in ("next", "later", "done"):
         columns[column] = read_tasks(columns[column], states)
     with_runs = unfinished_task_ids(session)
+    now_labels = _own_labels(
+        [t["id"] for t in columns["now"]], [session.get(Task, t["id"]) for t in columns["now"]]
+    )
     columns["now"] = [
-        {**t, **_derived_fields(t["id"], t["conversation_id"], states, t["id"] in with_runs)}
+        {
+            **t,
+            "labels": now_labels[t["id"]],
+            **_derived_fields(t["id"], t["conversation_id"], states, t["id"] in with_runs),
+        }
         for t in columns["now"]
     ]
     return {

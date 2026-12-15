@@ -36,6 +36,14 @@ A Card keeps to its title and one row of controls under it, each shown as an ico
 
 What a control opens, such as the pickers, the Track form or the list of Workflows, opens under the whole row. **Move** is the exception: its Columns open in a small menu over the Cards below, so the Card keeps its height. The Task panel and the Focus view keep their controls in words.
 
+## Labels
+
+Every Task, Linked or Local, carries its own **Labels**, shown as chips on its Card and listed in the Task panel, each saying whether you or an Agent set it and when. Add one in the panel's field and take one off with its **Remove** button. Labels are free-form, and are told apart without regard to case, so adding `Bug` where `bug` is already there changes nothing, including who set it.
+
+The five Triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) exclude each other: setting one takes any other off, and other Labels stay. You may remove the last one. Choosing the `human` Track sets `ready-for-human` as yours; setting that Label does not change the Track.
+
+These are cdeck's own Labels, apart from the labels of a Linked Task's Issue, which are shown after its issue number as they were copied. Adding or removing a Label in cdeck writes nothing to GitHub and begins no Run yet: Triggers still read the Issue's labels.
+
 ## Live updates
 
 An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](sessions.md#session-state), and a Session that appears or ends, however it ends, show within about a second.
