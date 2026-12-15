@@ -3,16 +3,20 @@
 It never ends a Session. It is refused while a Session other than the caller's own is live on
 the Task, so that nobody's work is pulled from under them. Finishing from the Task's own Session
 is allowed, and that Session goes on.
+
+A Task with open Child Tasks is finished only once `children` says to finish them as `wontfix`,
+which an Agent may not say (see `parent_rules.settle_children`).
 """
 
 from collections.abc import Callable
 
 from sqlmodel import Session
 
-from cdeck.board import labels
+from cdeck.board import labels, parent_rules
 from cdeck.board.authors import Author
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Task
+from cdeck.board.parent_rules import ChildrenAnswer, Finishing
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_task
@@ -31,6 +35,7 @@ def finish_task(
     task_id: int,
     *,
     wontfix: bool,
+    children: ChildrenAnswer | None = None,
     author: Author,
     caller_session: int | None,
 ) -> Task:
@@ -44,11 +49,20 @@ def finish_task(
             "Finish it from that Session, or stop that Session first.",
         )
     moved = task.column != "done"
+    finished: list[int] = []
     if moved:
+        finished = parent_rules.settle_children(
+            session,
+            task,
+            Finishing(host, children),
+            lambda db, child: place_task(db, child, "done"),
+            author=author,
+        )
         place_task(session, task, "done")
     if wontfix:
         labels.put_label(session, task_id, "wontfix", author.value)
     session.commit()
     if moved:
-        remove_done_worktree(session, host, git, changed, task_id)
+        for done_id in (task_id, *finished):
+            remove_done_worktree(session, host, git, changed, done_id)
     return get_task(session, task_id)

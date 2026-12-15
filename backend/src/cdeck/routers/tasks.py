@@ -24,7 +24,9 @@ from cdeck.board import (
 )
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
-from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
+from cdeck.board.models import ColumnName, HandoffNote, IssueState, Task, Track, TrackSource
+from cdeck.board.parent_choices import parent_choices
+from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting
 from cdeck.board.sessions import SessionStates
 from cdeck.routers import desk
 from cdeck.routers.agent_rules import agent_may, refuse_agent, user_only
@@ -97,11 +99,14 @@ class TaskRead(BaseModel):
     source_idea_id: int | None
     issue_number: int | None  # None for a Local Task
     issue_url: str | None
+    issue_state: IssueState | None = None  # as Sync last saw it; "closed" here and not in Done
+    #   means a Parent Task's Issue closed with Child Tasks still open
     issue_labels: list[str] | None  # names only: the Issue's labels as copied, which Triggers read
     labels: list[LabelRead] = []  # cdeck's own Labels, oldest first; not those of the Issue
     parent_id: int | None = None  # its Parent Task, in the same Project
     parent_title: str | None = None  # the title of its Parent Task
     ancestor_ids: list[int] = []  # every Task above it, the top one first
+    ancestors: list[ChildRead] = []  # the same Tasks with their titles and Columns
     children: list[ChildRead] = []  # its Child Tasks, oldest first
     child_progress: ChildProgress | None = None  # None for a Task with no Child Tasks
     inside: InsideRead | None = None  # None for a Task with no Child Tasks
@@ -198,6 +203,9 @@ class TaskCreate(BaseModel):
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
     parent_id: int | None = None  # the Parent Task to create it under, of the same Project
+    # What to do with the open Child Tasks of a Task the Swap sends to Done; the answer to the
+    # refusal `children_open`.
+    finish_children: ChildrenAnswer | None = None
 
 
 class ParentSet(BaseModel):
@@ -210,6 +218,9 @@ class TaskMove(BaseModel):
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
     stop_session: bool = False  # with a move to Done, also stop the Task's Session
+    # What to do with the open Child Tasks of the Task sent to Done, by this move or by its Swap;
+    # the answer to the refusal `children_open`.
+    finish_children: ChildrenAnswer | None = None
 
 
 class TaskOpenSession(BaseModel):
@@ -217,6 +228,7 @@ class TaskOpenSession(BaseModel):
 
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
+    finish_children: ChildrenAnswer | None = None  # as for a move that makes a Swap
     # The Tasks whose Sessions the user confirmed stopping, should the Project be busy.
     stop_session_task_ids: list[int] = []
 
@@ -328,6 +340,11 @@ def _tree_fields(
         fields[task_id] = {
             "parent_title": parent and parent.title,
             "ancestor_ids": tree.ancestors(task_id),
+            "ancestors": [
+                ChildRead(id=a.id, title=a.title, column=a.column)
+                for a in (tree.node(i) for i in tree.ancestors(task_id))
+                if a
+            ],
             "children": [
                 ChildRead(id=c.id, title=c.title, column=c.column) for c in tree.children(task_id)
             ],
@@ -450,6 +467,7 @@ def create_task(
         body.swap_destination,
         agent_name=launcher.display_name,
         parent_id=body.parent_id,
+        finish_children=body.finish_children,
     )
     return _read_task(task, host)
 
@@ -515,6 +533,23 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
     return _read_task(tasks.update_task(session, task_id, changes), host)
 
 
+class ParentChoiceRead(BaseModel):
+    id: int
+    title: str
+    column: ColumnName
+
+
+@router.get("/tasks/{task_id}/parent-choices", response_model=list[ParentChoiceRead])
+def get_parent_choices(task_id: int, session: SessionDep):
+    """Every open Task of the Task's Project that may be its parent: not one under it, nor one
+    that the rule for blockers refuses.
+    """
+    return [
+        ParentChoiceRead(id=c.id, title=c.title, column=c.column)
+        for c in parent_choices(session, tasks.read_task(session, task_id))
+    ]
+
+
 @router.put(
     "/tasks/{task_id}/parent",
     response_model=TaskRead,
@@ -548,8 +583,9 @@ def delete_task(
     git: GitDep,
     stop_session: bool = False,
     discard_unfinished: bool = False,  # delete it even if its Worktree holds unfinished work
+    children: OnDeleting = "keep",  # "delete" deletes the Tasks below it too
 ):
-    tasks.delete_task(session, host, git, task_id, stop_session, discard_unfinished)
+    tasks.delete_task(session, host, git, task_id, stop_session, discard_unfinished, children)
     return Response(status_code=204)
 
 
@@ -611,6 +647,7 @@ def move_task(
         body.swap_out_task_id,
         body.swap_destination,
         body.stop_session,
+        body.finish_children,
         agent_name=launcher.display_name,
     )
     return _read_task(task, host)
@@ -618,6 +655,8 @@ def move_task(
 
 class TaskFinish(BaseModel):
     wontfix: bool = False
+    # What to do with open Child Tasks, which only you may say; an Agent is refused instead.
+    children: ChildrenAnswer | None = None
 
 
 @router.post(
@@ -642,6 +681,7 @@ def finish_task(
         changed,
         task_id,
         wontfix=body.wontfix,
+        children=body.children,
         author=author,
         caller_session=caller_session,
     )

@@ -17,6 +17,7 @@ from threading import Event, Lock
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from cdeck.board import parent_rules
 from cdeck.board.errors import DomainError
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import Project, Task, utcnow
@@ -391,6 +392,9 @@ def _close(
     closed, or a close time other than the one last acted on, as the Issue was then reopened and
     closed again between two Syncs.
 
+    A Parent Task with a Child Task still open is neither moved nor removed, however its Issue
+    closed: its Child Tasks are not finished or lost with it, and its Card says its Issue is closed.
+
     A Task to be removed stays while it has a live Session, or while that can't be found out.
     One with a Worktree stays too, and True says it is still to be removed with that. The close of
     a Task that stays is not recorded, so a later Sync removes it.
@@ -404,6 +408,13 @@ def _close(
         # SQLite hands times back without a zone; they were saved as UTC.
         if task.issue_closed_at.replace(tzinfo=UTC) == issue.closed_at:
             return False
+    if parent_rules.has_open_below(session, task):
+        # Finishing or removing it would finish or lose its open Child Tasks: only you may say.
+        # The close is recorded, which the Card shows, and the Task stays where it is.
+        task.issue_state = "closed"
+        task.issue_closed_at = issue.closed_at
+        session.add(task)
+        return False
     if issue.reason in REMOVING_REASONS:
         if sessions().has_session(task.id) is not False:
             return False

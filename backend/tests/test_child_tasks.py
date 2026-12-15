@@ -158,7 +158,7 @@ def test_an_agent_may_set_parents(client: TestClient, tmp_path: Path) -> None:
     assert set_parent(client, child["id"], parent["id"], headers=AGENT).status_code == 200
 
 
-def test_deleting_a_parent_keeps_its_children_and_takes_them_out(
+def test_deleting_a_parent_passes_its_children_to_its_own_parent(
     client: TestClient, tmp_path: Path
 ) -> None:
     pid = project(client, tmp_path)
@@ -168,5 +168,5 @@ def test_deleting_a_parent_keeps_its_children_and_takes_them_out(
 
     assert client.delete(f"/api/tasks/{middle['id']}").status_code == 204
 
-    assert read(client, leaf["id"])["parent_id"] is None
-    assert read(client, parent["id"])["children"] == []
+    assert read(client, leaf["id"])["parent_id"] == parent["id"]
+    assert [c["id"] for c in read(client, parent["id"])["children"]] == [leaf["id"]]
