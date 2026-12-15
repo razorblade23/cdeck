@@ -2175,6 +2175,8 @@ export interface components {
             archived: boolean;
             /** Parallel Sessions */
             parallel_sessions: boolean;
+            /** Colour */
+            colour: string | null;
             track_workflows: components["schemas"]["TrackWorkflows"];
             /** Track Pick Warning */
             track_pick_warning: string | null;
@@ -2229,6 +2231,8 @@ export interface components {
             github_repo?: string | null;
             /** Parallel Sessions */
             parallel_sessions?: boolean | null;
+            /** Colour */
+            colour?: string | null;
             track_workflows?: components["schemas"]["TrackWorkflows"] | null;
         };
         /** PromoteResult */

@@ -10,14 +10,6 @@
   --state-working: #60a5fa;
   --state-ready: #34d399;
   --state-needs-input: #fbbf24;
-  /* A Project's colour, one of six assigned by its id (projects/colour.ts). They keep clear of
-     the reserved Session state, danger and warning colours. */
-  --project-colour-1: #67e8f9;
-  --project-colour-2: #c2855a;
-  --project-colour-3: #c4b5fd;
-  --project-colour-4: #bef264;
-  --project-colour-5: #e879f9;
-  --project-colour-6: #f5d9b0;
   /* Syntax highlighting in rendered markdown code blocks, on --field-bg. */
   --code-comment: #7d82a8;
   --code-keyword: #c4a7fa;
@@ -3338,6 +3330,150 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* A Project's colour: round swatches, one the Project's, then a sample of a Card in it. A swatch is
+   its label; the input in it is invisible and covers it, so that it takes the click and the keys. */
+.colour-field {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.colour-field > legend {
+  padding: 0;
+  margin-bottom: 0.375rem;
+}
+
+.colour-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.colour-swatch {
+  --swatch-size: 2rem;
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--swatch-size);
+  height: var(--swatch-size);
+  overflow: hidden;
+  background: var(--swatch);
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  border-radius: 50%;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease-out,
+    box-shadow 140ms ease-out;
+}
+
+/* As big as lets all seven stand in one row on most phones. */
+.fits-phone .colour-swatch {
+  --swatch-size: 2.5rem;
+}
+
+@media (hover: hover) {
+  .colour-swatch:hover {
+    border-color: color-mix(in srgb, var(--text) 70%, transparent);
+  }
+}
+
+.colour-field .colour-swatch > input[type] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+}
+
+/* Where the custom colour is not the Project's, the swatch is a blank to add one: not a preset. */
+.colour-swatch[data-custom]:not([data-selected]) {
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted);
+}
+
+/* The check shows on the chosen swatch only, in the ink that shows better on its colour. */
+.colour-swatch > .icon {
+  display: none;
+}
+
+.colour-swatch[data-selected] > .icon,
+.colour-swatch[data-custom]:not([data-selected]) > .icon {
+  display: block;
+}
+
+.colour-swatch[data-selected][data-ink='dark'] {
+  color: var(--bg);
+}
+
+.colour-swatch[data-selected][data-ink='light'] {
+  color: var(--text);
+}
+
+/* Chosen: ringed outside the swatch. Where the keys are on it, the accent's ring, which is
+   another, so that the two can be told apart. */
+.colour-swatch[data-selected] {
+  overflow: visible;
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.colour-swatch:has(> input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* A Card in the colour, in miniature: the look of .card, its Project's name over its title. */
+.colour-sample {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+  max-width: 16rem;
+  padding: 0.5rem calc(0.5rem + 1px);
+  background: var(--raised-bg);
+  border: 1px solid var(--raised-border);
+  border-left: 4px solid var(--sample);
+  border-radius: 10px;
+  box-shadow: var(--raised-shadow);
+  transition: border-color 140ms ease-out;
+}
+
+.colour-sample > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.colour-sample-project {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--sample);
+}
+
+/* The way out of a warning, on a line of its own under it. */
+.colour-field .callout button {
+  display: block;
+  margin-top: 0.5rem;
+}
+
+.colour-sample-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .number-field {

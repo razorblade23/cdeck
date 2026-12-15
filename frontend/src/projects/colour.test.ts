@@ -1,16 +1,29 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { projectColour, projectColourStyle } from './colour.ts'
+import {
+  CARD_BACKGROUND,
+  PRESETS,
+  STATE_COLOURS,
+  contrast,
+  isLegible,
+  lighterShade,
+  projectColour,
+  projectColourStyle,
+  stateLike,
+} from './colour.ts'
+
+const automatic = (id: number) => projectColour({ id, colour: null })
 
 const coloursFrom = (firstId: number, count: number) =>
-  Array.from({ length: count }, (_, i) => projectColour(firstId + i))
+  Array.from({ length: count }, (_, i) => automatic(firstId + i))
 
 test('gives a Project the same colour every time, whatever was asked before', () => {
-  const first = projectColour(8)
+  const first = automatic(8)
   coloursFrom(1, 20)
 
-  assert.equal(projectColour(8), first)
-  assert.equal(first, 'var(--project-colour-2)')
+  assert.equal(automatic(8), first)
+  assert.equal(first, PRESETS[1].value)
 })
 
 test('gives any 6 Projects with consecutive ids all different colours', () => {
@@ -19,19 +32,65 @@ test('gives any 6 Projects with consecutive ids all different colours', () => {
   }
 })
 
-test('uses only the 6 Project colours', () => {
+test('uses only the 6 presets when no colour was chosen', () => {
   assert.deepEqual(
     [...new Set(coloursFrom(1, 100))],
-    [1, 2, 3, 4, 5, 6].map((n) => `var(--project-colour-${n})`),
+    PRESETS.map((p) => p.value),
   )
 })
 
 test('repeats the colours beyond 6', () => {
   for (let id = 1; id <= 100; id++) {
-    assert.equal(projectColour(id + 6), projectColour(id))
+    assert.equal(automatic(id + 6), automatic(id))
   }
 })
 
+test('a chosen colour wins over the automatic one', () => {
+  assert.equal(projectColour({ id: 1, colour: '#123456' }), '#123456')
+})
+
 test('hands the colour to the styles as --project-colour', () => {
-  assert.deepEqual(projectColourStyle(3), { '--project-colour': 'var(--project-colour-3)' })
+  assert.deepEqual(projectColourStyle({ id: 3, colour: null }), {
+    '--project-colour': PRESETS[2].value,
+  })
+  assert.deepEqual(projectColourStyle({ id: 3, colour: '#123456' }), {
+    '--project-colour': '#123456',
+  })
+})
+
+test('measures contrast as WCAG does', () => {
+  assert.equal(contrast('#000000', '#ffffff'), 21)
+  assert.equal(contrast('#ffffff', '#000000'), 21)
+  assert.equal(contrast('#777777', '#777777'), 1)
+  assert.ok(Math.abs(contrast('#777777', '#ffffff') - 4.48) < 0.01)
+})
+
+test('every preset is legible on a Card and none is like a state colour', () => {
+  for (const { name, value } of PRESETS) {
+    assert.ok(isLegible(value), `${name} is legible`)
+    assert.equal(stateLike(value), null, `${name} is like no state`)
+  }
+})
+
+test('a lighter shade is legible, and a legible colour is left as it is', () => {
+  assert.equal(isLegible('#1e3a8a'), false)
+  assert.ok(isLegible(lighterShade('#1e3a8a')))
+  for (const { value } of PRESETS) assert.equal(lighterShade(value), value)
+})
+
+test('knows the state colour a colour is close to', () => {
+  assert.equal(stateLike('#f59e0b')?.hue, 'amber')
+  assert.equal(stateLike('#3b82f6')?.hue, 'blue')
+  assert.equal(stateLike('#22c55e')?.hue, 'green')
+  assert.equal(stateLike('#f472b6')?.hue, 'red')
+})
+
+test('the colours it assumes are the ones in index.css', () => {
+  const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
+  const variable = (name: string) => css.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`))?.[1]
+
+  assert.equal(variable('--raised-bg'), CARD_BACKGROUND)
+  for (const [name, { value }] of Object.entries(STATE_COLOURS)) {
+    assert.equal(variable(name), value, name)
+  }
 })

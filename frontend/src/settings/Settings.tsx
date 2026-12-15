@@ -205,7 +205,7 @@ function ProjectSkills({ agent, project }: { agent: string; project: Project }) 
     <details className="disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <Icon name="chevronRight" className="disclosure-chevron" />
-        <span className="desk-project" style={projectColourStyle(project.id) as CSSProperties}>
+        <span className="desk-project" style={projectColourStyle(project) as CSSProperties}>
           {project.name}
         </span>
       </summary>
