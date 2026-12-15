@@ -25,10 +25,13 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         if task["project_id"] != project["id"]:
             raise CliError(f"{task_name(task)} is not a Task of the Project {args.project!r}.")
     comments, comments_error = _comments(ctx, task)
+    notes = ctx.api.get(f"/tasks/{task['id']}/notes")
     if args.json:
-        ctx.say_json({**task, "comments": comments, "comments_error": comments_error})
+        ctx.say_json(
+            {**task, "comments": comments, "comments_error": comments_error, "notes": notes}
+        )
     else:
-        ctx.say(_text(task, comments, comments_error))
+        ctx.say(_text(task, comments, comments_error, notes))
 
 
 def _comments(ctx: Context, task: dict[str, Any]) -> tuple[dict | None, str | None]:
@@ -41,7 +44,12 @@ def _comments(ctx: Context, task: dict[str, Any]) -> tuple[dict | None, str | No
         return None, error.message
 
 
-def _text(task: dict[str, Any], comments: dict | None, comments_error: str | None) -> str:
+def _text(
+    task: dict[str, Any],
+    comments: dict | None,
+    comments_error: str | None,
+    notes: list[dict[str, Any]],
+) -> str:
     names = [label["name"] for label in task["labels"]]
     names += [name for name in task["issue_labels"] or [] if name not in names]
     issue = "none (a Local Task)"
@@ -59,7 +67,19 @@ def _text(task: dict[str, Any], comments: dict | None, comments_error: str | Non
         lines += ["", f"Comments: could not be read ({comments_error})"]
     elif comments is not None:
         lines += ["", *_comment_lines(comments)]
+    lines += ["", *_note_lines(notes)]
     return "\n".join(lines)
+
+
+def _note_lines(notes: list[dict[str, Any]]) -> list[str]:
+    if not notes:
+        return ["Notes: none"]
+    lines = [f"Notes ({len(notes)}):"]
+    for note in notes:
+        who = "an Agent" if note["author"] == "agent" else "you"
+        edited = ", edited" if note["edited_at"] else ""
+        lines += ["", f"{who}, {note['created_at']}{edited}:", *_indented(note["text"])]
+    return lines
 
 
 def _comment_lines(comments: dict) -> list[str]:

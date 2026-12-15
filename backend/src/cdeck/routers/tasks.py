@@ -9,6 +9,7 @@ from sqlmodel import Session
 
 from cdeck.board import (
     comments,
+    finishing,
     ideas,
     labels,
     linking,
@@ -20,8 +21,10 @@ from cdeck.board import (
     worktrees,
 )
 from cdeck.board.authors import Author, RequestAuthor
+from cdeck.board.caller_session import CallerSession
 from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
 from cdeck.board.sessions import SessionStates
+from cdeck.routers.agent_rules import agent_may, refuse_agent, user_only
 from cdeck.routers.deps import (
     AgentsDep,
     ChangedDep,
@@ -334,7 +337,12 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     }
 
 
-@router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
+@router.post(
+    "/projects/{project_id}/tasks",
+    response_model=TaskRead,
+    status_code=201,
+    dependencies=[agent_may("it may create Tasks, though not in Now")],
+)
 def create_task(
     project_id: int,
     body: TaskCreate,
@@ -343,7 +351,10 @@ def create_task(
     launcher: LauncherDep,
     git: GitDep,
     changed: ChangedDep,
+    author: RequestAuthor,
 ):
+    if body.column == "now":
+        refuse_agent(author, "create a Task in Now")
     task = tasks.create_task(
         session,
         host,
@@ -383,23 +394,38 @@ def get_notes(task_id: int, session: SessionDep):
     return notes.list_notes(session, task_id)
 
 
-@router.post("/tasks/{task_id}/notes", response_model=NoteRead, status_code=201)
+@router.post(
+    "/tasks/{task_id}/notes",
+    response_model=NoteRead,
+    status_code=201,
+    dependencies=[agent_may("it may add Notes")],
+)
 def add_note(task_id: int, body: NoteWrite, session: SessionDep, author: RequestAuthor):
     return notes.add_note(session, task_id, body.text, author)
 
 
-@router.patch("/notes/{note_id}", response_model=NoteRead)
+@router.patch(
+    "/notes/{note_id}",
+    response_model=NoteRead,
+    dependencies=[agent_may("the rule for Notes refuses it")],
+)
 def edit_note(note_id: int, body: NoteWrite, session: SessionDep, author: RequestAuthor):
     return notes.edit_note(session, note_id, body.text, author)
 
 
-@router.delete("/notes/{note_id}", status_code=204)
+@router.delete(
+    "/notes/{note_id}", status_code=204, dependencies=[agent_may("the rule for Notes refuses it")]
+)
 def delete_note(note_id: int, session: SessionDep, author: RequestAuthor):
     notes.delete_note(session, note_id, author)
     return Response(status_code=204)
 
 
-@router.patch("/tasks/{task_id}", response_model=TaskRead)
+@router.patch(
+    "/tasks/{task_id}",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may edit a Local Task's text")],
+)
 def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: SessionHostDep):
     changes = body.model_dump(exclude_unset=True)
     # title is required; an explicit null only means something for body.
@@ -407,22 +433,32 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
     return _read_task(tasks.update_task(session, task_id, changes), host)
 
 
-@router.put("/tasks/{task_id}/parent", response_model=TaskRead)
+@router.put(
+    "/tasks/{task_id}/parent",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may set parents")],
+)
 def set_parent(task_id: int, body: ParentSet, session: SessionDep, host: SessionHostDep):
     return _read_task(tasks.set_parent(session, task_id, body.parent_id), host)
 
 
-@router.put("/tasks/{task_id}/handoff-note", response_model=TaskRead)
+@router.put(
+    "/tasks/{task_id}/handoff-note",
+    response_model=TaskRead,
+    dependencies=[user_only("write a Handoff note")],
+)
 def set_handoff_note(task_id: int, body: HandoffNoteSet, session: SessionDep, host: SessionHostDep):
     return _read_task(tasks.set_handoff_note(session, task_id, body.text), host)
 
 
-@router.put("/tasks/{task_id}/track", response_model=TaskRead)
+@router.put(
+    "/tasks/{task_id}/track", response_model=TaskRead, dependencies=[user_only("set a Track")]
+)
 def set_track(task_id: int, body: TrackSet, session: SessionDep, host: SessionHostDep):
     return _read_task(tasks.set_track(session, task_id, body.track, body.reason), host)
 
 
-@router.delete("/tasks/{task_id}", status_code=204)
+@router.delete("/tasks/{task_id}", status_code=204, dependencies=[user_only("delete a Task")])
 def delete_task(
     task_id: int,
     session: SessionDep,
@@ -435,7 +471,11 @@ def delete_task(
     return Response(status_code=204)
 
 
-@router.delete("/tasks/{task_id}/worktree", response_model=TaskRead)
+@router.delete(
+    "/tasks/{task_id}/worktree",
+    response_model=TaskRead,
+    dependencies=[user_only("remove a Worktree")],
+)
 def remove_worktree(
     task_id: int,
     session: SessionDep,
@@ -447,7 +487,11 @@ def remove_worktree(
     return _read_task(tasks.get_task(session, task_id), host)
 
 
-@router.post("/tasks/{task_id}/link", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/link",
+    response_model=TaskRead,
+    dependencies=[user_only("Link a Task to an Issue")],
+)
 def link_task(
     task_id: int, body: TaskLink, session: SessionDep, github: GitHubDep, host: SessionHostDep
 ):
@@ -455,7 +499,11 @@ def link_task(
     return _read_task(task, host)
 
 
-@router.post("/tasks/{task_id}/move", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/move",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may move between Later and Next, which the route checks")],
+)
 def move_task(
     task_id: int,
     body: TaskMove,
@@ -464,7 +512,12 @@ def move_task(
     launcher: LauncherDep,
     git: GitDep,
     changed: ChangedDep,
+    author: RequestAuthor,
 ):
+    if body.column == "now":
+        refuse_agent(author, "move a Task into Now")
+    if body.column == "done":
+        refuse_agent(author, "move a Task to Done by moving it; finish it with `cdeck task finish`")
     task = tasks.move_task(
         session,
         host,
@@ -481,7 +534,41 @@ def move_task(
     return _read_task(task, host)
 
 
-@router.post("/tasks/{task_id}/stop", response_model=TaskRead)
+class TaskFinish(BaseModel):
+    wontfix: bool = False
+
+
+@router.post(
+    "/tasks/{task_id}/finish",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may finish a Task")],
+)
+def finish_task(
+    task_id: int,
+    body: TaskFinish,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+    changed: ChangedDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
+    task = finishing.finish_task(
+        session,
+        host,
+        git,
+        changed,
+        task_id,
+        wontfix=body.wontfix,
+        author=author,
+        caller_session=caller_session,
+    )
+    return _read_task(task, host)
+
+
+@router.post(
+    "/tasks/{task_id}/stop", response_model=TaskRead, dependencies=[user_only("stop a Session")]
+)
 def stop_session(
     task_id: int, session: SessionDep, host: SessionHostDep, git: GitDep, changed: ChangedDep
 ):
@@ -489,7 +576,11 @@ def stop_session(
     return _read_task(task, host)
 
 
-@router.post("/tasks/{task_id}/start", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/start",
+    response_model=TaskRead,
+    dependencies=[user_only("move a Task into Now by starting a Session")],
+)
 def start_session(
     task_id: int,
     body: TaskStart,
@@ -517,7 +608,12 @@ def start_session(
     return _read_task(task, host)
 
 
-@router.post("/projects/{project_id}/new-session", response_model=TaskRead, status_code=201)
+@router.post(
+    "/projects/{project_id}/new-session",
+    response_model=TaskRead,
+    status_code=201,
+    dependencies=[user_only("move a Task into Now with a new Session")],
+)
 def new_session(
     project_id: int,
     body: NewSession,
@@ -534,7 +630,11 @@ def new_session(
     return _read_task(task, host)
 
 
-@router.post("/tasks/{task_id}/resume", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/resume",
+    response_model=TaskRead,
+    dependencies=[user_only("move a Task into Now by resuming a Session")],
+)
 def resume_session(
     task_id: int,
     body: TaskOpenSession,

@@ -6,6 +6,7 @@ from cdeck.agents.skill_lister import SkillLister
 from cdeck.board import starter_skills
 from cdeck.board.errors import InvalidInput
 from cdeck.changes import publishes_itself
+from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import AgentsDep, SessionDep
 
 router = APIRouter(tags=["skills"])
@@ -41,7 +42,11 @@ def _lister(agents: AgentsDep, key: str) -> SkillLister:
 
 # The listings are POSTs: they run the Agent and can remove Starter skills, so no other website
 # may ask for one. Most remove nothing, so they publish a change only when they do.
-@router.post("/skills", response_model=list[SkillRead], dependencies=[Depends(publishes_itself)])
+@router.post(
+    "/skills",
+    response_model=list[SkillRead],
+    dependencies=[Depends(publishes_itself), agent_may("it only reads")],
+)
 def list_global_skills(
     request: Request, session: SessionDep, agents: AgentsDep, agent: str = CLAUDE_CODE
 ):
@@ -58,7 +63,7 @@ def list_global_skills(
 @router.post(
     "/projects/{project_id}/skills",
     response_model=list[SkillRead],
-    dependencies=[Depends(publishes_itself)],
+    dependencies=[Depends(publishes_itself), agent_may("it only reads")],
 )
 def list_project_skills(
     project_id: int,
@@ -81,6 +86,6 @@ def list_starter_skills(session: SessionDep):
     return starter_skills.list_starter_skills(session)
 
 
-@router.put("/starter-skills", status_code=204)
+@router.put("/starter-skills", status_code=204, dependencies=[user_only("choose a starter skill")])
 def set_starter_skill(body: StarterSkillSet, session: SessionDep) -> None:
     starter_skills.set_starter_skill(session, body.project_id, body.name, body.on, body.agent)

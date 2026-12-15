@@ -2,6 +2,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cdeck.board import pull_requests
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import GitDep, GitHubDep, SessionDep
 
 router = APIRouter(tags=["pull-requests"])
@@ -30,7 +31,11 @@ def read_pull_request(task_id: int, session: SessionDep, git: GitDep, github: Gi
     return PullRequestRead(**state.__dict__)
 
 
-@router.post("/tasks/{task_id}/pull-request", response_model=PullRequestRead)
+@router.post(
+    "/tasks/{task_id}/pull-request",
+    response_model=PullRequestRead,
+    dependencies=[user_only("open a Pull request")],
+)
 def open_pull_request(
     task_id: int, body: PullRequestOpen, session: SessionDep, git: GitDep, github: GitHubDep
 ):

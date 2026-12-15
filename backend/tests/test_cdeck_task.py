@@ -121,6 +121,8 @@ def test_show_prints_what_an_agent_needs_of_a_local_task(
         "Labels: bug\n"
         "\n"
         "It breaks\non Tuesdays.\n"
+        "\n"
+        "Notes: none\n"
     )
 
 
@@ -451,4 +453,5 @@ def test_a_session_has_the_command_first_on_its_path_and_cdecks_address(
     assert environment["PATH"].split(os.pathsep)[0] == str(commands)
     assert (commands / "cdeck").exists()
     assert environment["CDECK_URL"] == "http://127.0.0.1:9123"
+    assert environment["CDECK_SESSION_TASK"] == "1"
     assert ".venv" not in environment["PATH"].split(os.pathsep)[0]
