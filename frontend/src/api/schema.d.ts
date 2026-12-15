@@ -281,6 +281,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/blocker-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Blocker Choices
+         * @description Every Task of the Task's Project that may be its blocker: not itself, one above or below
+         *     it, one it is Blocked by already, nor one that would make them Blocked by each other.
+         */
+        get: operations["get_blocker_choices_api_tasks__task_id__blocker_choices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/parent": {
         parameters: {
             query?: never;
@@ -1855,6 +1876,8 @@ export interface components {
              * @enum {string}
              */
             column: "now" | "next" | "later" | "done";
+            /** Parent Id */
+            parent_id?: number | null;
             /** Wontfix */
             wontfix: boolean;
         };
@@ -1884,7 +1907,7 @@ export interface components {
         };
         /**
          * ChildRead
-         * @description A Child Task as its Parent Task lists it.
+         * @description A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from.
          */
         ChildRead: {
             /** Id */
@@ -2563,18 +2586,6 @@ export interface components {
             available: boolean;
             /** Unavailable Reason */
             unavailable_reason: string | null;
-        };
-        /** ParentChoiceRead */
-        ParentChoiceRead: {
-            /** Id */
-            id: number;
-            /** Title */
-            title: string;
-            /**
-             * Column
-             * @enum {string}
-             */
-            column: "now" | "next" | "later" | "done";
         };
         /** ParentSet */
         ParentSet: {
@@ -4194,7 +4205,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ParentChoiceRead"][];
+                    "application/json": components["schemas"]["ChildRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_blocker_choices_api_tasks__task_id__blocker_choices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildRead"][];
                 };
             };
             /** @description Validation Error */

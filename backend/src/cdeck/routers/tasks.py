@@ -587,7 +587,7 @@ def get_parent_choices(task_id: int, session: SessionDep):
 @router.get("/tasks/{task_id}/blocker-choices", response_model=list[ChildRead])
 def get_blocker_choices(task_id: int, session: SessionDep):
     """Every Task of the Task's Project that may be its blocker: not itself, one above or below
-    it, one it is Blocked by already, nor one that would make them wait on each other.
+    it, one it is Blocked by already, nor one that would make them Blocked by each other.
     """
     return [
         ChildRead(id=c.id, title=c.title, column=c.column)
