@@ -88,6 +88,8 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   // Counts what has been asked for here, so that a Start that waited, for a read or a refusal, can
   // tell whether it still is.
   const asked = useRef(0)
+  // The Task the last Start or Resume was asked for, as it stood: what a Start fresh warns about.
+  const lastTask = useRef<Parameters<Opening['onOpenSession']>[0] | null>(null)
   // Nothing is, once the caller has been unmounted.
   useEffect(() => () => void asked.current++, [])
   const starterSkills = useStarterSkills()
@@ -190,6 +192,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       setPendingStop(null)
       setPendingChildren(null)
       setUnread(null)
+      lastTask.current = task
       const request = sessionRequest(task, resume, model, agent)
       const blockers = openBlockers({ blocked_by: task.blocked_by ?? [] })
       if (resume) openSession(request)
@@ -214,7 +217,9 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     ? (model: string | null) => {
         const { taskId, projectId } = unresumed
         if (taskId === null) return
-        opening.onOpenSession({ id: taskId, project_id: projectId }, false, model)
+        const asked = lastTask.current?.id === taskId ? lastTask.current : null
+        // With what the Resume was asked for, so that a Blocked or Claimed Task warns as at Start.
+        opening.onOpenSession(asked ?? { id: taskId, project_id: projectId }, false, model)
       }
     : undefined
   // A failed read of the Starter skills takes the place of an earlier refusal, and keeps the Start
