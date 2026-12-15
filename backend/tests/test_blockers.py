@@ -1,0 +1,302 @@
+"""Blockers: setting them, the rules, what is Blocked and when, and what a Blocked Task refuses
+(ADR-0036).
+"""
+
+from pathlib import Path
+
+from fake_github import FakeGitHub
+from fastapi.testclient import TestClient
+from helpers import moved
+from run_helpers import dispatch
+from test_projects import make_project
+from test_sync import sync
+from test_tasks import board, make_task
+from test_triggers import label, notes_of, runs_of, synced_project, task_of, triggered
+from workflow_helpers import write_workflow
+
+AGENT = {"X-Cdeck-Author": "agent"}
+
+
+def block(client: TestClient, task_id: int, blocker_id: int, **kwargs):
+    return client.post(f"/api/tasks/{task_id}/blockers", json={"blocker_id": blocker_id}, **kwargs)
+
+
+def unblock(client: TestClient, task_id: int, blocker_id: int, **kwargs):
+    return client.delete(f"/api/tasks/{task_id}/blockers/{blocker_id}", **kwargs)
+
+
+def read(client: TestClient, task_id: int) -> dict:
+    return client.get(f"/api/tasks/{task_id}").json()
+
+
+def project(client: TestClient, tmp_path: Path, name: str = "p") -> int:
+    return make_project(client, tmp_path, name=name)["id"]
+
+
+def pair(client: TestClient, tmp_path: Path) -> tuple[int, int, int]:
+    """A Project with a blocker and a Task it blocks."""
+    pid = project(client, tmp_path)
+    blocker, task = make_task(client, pid, "first"), make_task(client, pid, "second")
+    assert block(client, task["id"], blocker["id"]).status_code == 200
+    return pid, task["id"], blocker["id"]
+
+
+def test_a_task_has_no_blockers_at_first(client: TestClient, tmp_path: Path) -> None:
+    task = make_task(client, project(client, tmp_path))
+
+    assert task["blocked_by"] == [] and task["blocks"] == []
+    assert task["blocked"] is False
+
+
+def test_a_blocker_blocks_until_it_is_in_done(client: TestClient, tmp_path: Path) -> None:
+    _, task_id, blocker_id = pair(client, tmp_path)
+
+    shown = read(client, task_id)
+    assert shown["blocked"] is True
+    assert shown["blocked_by"] == [
+        {"id": blocker_id, "title": "first", "column": "later", "wontfix": False}
+    ]
+    assert [b["id"] for b in read(client, blocker_id)["blocks"]] == [task_id]
+
+    moved(client, blocker_id, "done")
+    assert read(client, task_id)["blocked"] is False
+    assert [b["id"] for b in read(client, task_id)["blocked_by"]] == [blocker_id]  # kept, not gone
+
+
+def test_a_blocker_that_leaves_done_blocks_again(client: TestClient, tmp_path: Path) -> None:
+    _, task_id, blocker_id = pair(client, tmp_path)
+    moved(client, blocker_id, "done")
+
+    moved(client, blocker_id, "next")
+
+    assert read(client, task_id)["blocked"] is True
+
+
+def test_every_blocker_must_be_in_done(client: TestClient, tmp_path: Path) -> None:
+    pid, task_id, first = pair(client, tmp_path)
+    second = make_task(client, pid, "third")["id"]
+    block(client, task_id, second)
+
+    moved(client, first, "done")
+    assert read(client, task_id)["blocked"] is True
+    moved(client, second, "done")
+    assert read(client, task_id)["blocked"] is False
+
+
+def test_a_blocker_is_removed(client: TestClient, tmp_path: Path) -> None:
+    _, task_id, blocker_id = pair(client, tmp_path)
+
+    shown = unblock(client, task_id, blocker_id).json()
+
+    assert shown["blocked_by"] == [] and shown["blocked"] is False
+    assert read(client, blocker_id)["blocks"] == []
+    assert unblock(client, task_id, blocker_id).status_code == 200  # nothing to remove
+
+
+def test_adding_a_blocker_twice_keeps_one(client: TestClient, tmp_path: Path) -> None:
+    _, task_id, blocker_id = pair(client, tmp_path)
+
+    assert block(client, task_id, blocker_id).status_code == 200
+
+    assert len(read(client, task_id)["blocked_by"]) == 1
+
+
+def test_an_agent_may_set_and_remove_blockers(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    one, two = make_task(client, pid), make_task(client, pid)
+
+    assert block(client, two["id"], one["id"], headers=AGENT).status_code == 200
+    assert read(client, two["id"])["blocked"] is True
+    assert unblock(client, two["id"], one["id"], headers=AGENT).status_code == 200
+    assert read(client, two["id"])["blocked"] is False
+
+
+def test_a_task_cannot_block_itself(client: TestClient, tmp_path: Path) -> None:
+    task = make_task(client, project(client, tmp_path))
+
+    response = block(client, task["id"], task["id"])
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "blocker_self"
+
+
+def test_a_blocker_from_another_project_is_refused(client: TestClient, tmp_path: Path) -> None:
+    one = make_task(client, project(client, tmp_path, "one"))
+    two = make_task(client, project(client, tmp_path, "two"))
+
+    response = block(client, one["id"], two["id"])
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "blocker_other_project"
+
+
+def test_a_missing_blocker_is_refused(client: TestClient, tmp_path: Path) -> None:
+    task = make_task(client, project(client, tmp_path))
+
+    assert block(client, task["id"], 9999).status_code == 404
+
+
+def test_a_loop_is_refused_directly_and_through_others(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    a, b, c = (make_task(client, pid, name)["id"] for name in "abc")
+    assert block(client, b, a).status_code == 200  # b waits on a
+    assert block(client, c, b).status_code == 200  # c waits on b
+
+    direct = block(client, a, b)
+    through = block(client, a, c)
+
+    assert direct.status_code == through.status_code == 422
+    assert direct.json()["reason"] == "blocker_loop"
+    assert through.json()["reason"] == "blocker_loop"
+
+
+def test_a_parent_sibling_or_any_other_task_may_block(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid, "parent")
+    one = make_task(client, pid, "one", parent_id=parent["id"])
+    two = make_task(client, pid, "two", parent_id=parent["id"])
+    elsewhere = make_task(client, pid, "elsewhere")
+    uncle_child = make_task(client, pid, "nephew", parent_id=elsewhere["id"])
+
+    assert block(client, two["id"], one["id"]).status_code == 200
+    assert block(client, two["id"], elsewhere["id"]).status_code == 200
+    assert block(client, two["id"], uncle_child["id"]).status_code == 200
+
+
+def test_an_ancestor_or_descendant_may_not_block(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    top = make_task(client, pid, "top")
+    middle = make_task(client, pid, "middle", parent_id=top["id"])
+    bottom = make_task(client, pid, "bottom", parent_id=middle["id"])
+
+    for task, blocker in [
+        (bottom, top),
+        (bottom, middle),
+        (top, bottom),
+        (middle, top),
+        (top, middle),
+    ]:
+        response = block(client, task["id"], blocker["id"])
+        assert response.status_code == 422, (task["title"], blocker["title"])
+        assert response.json()["reason"] == "blocker_in_tree"
+
+
+def test_a_parent_that_would_put_a_blocker_above_or_below_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent, task, blocker = (make_task(client, pid, n) for n in ("parent", "task", "blocker"))
+    block(client, task["id"], blocker["id"])
+
+    under_blocker = client.put(f"/api/tasks/{task['id']}/parent", json={"parent_id": blocker["id"]})
+    blocker_under = client.put(f"/api/tasks/{blocker['id']}/parent", json={"parent_id": task["id"]})
+
+    assert under_blocker.status_code == blocker_under.status_code == 422
+    assert under_blocker.json()["reason"] == "parent_blocker"
+    assert read(client, task["id"])["parent_id"] is None
+    # Beside it, or under another Task, is fine.
+    ok = client.put(f"/api/tasks/{task['id']}/parent", json={"parent_id": parent["id"]})
+    assert ok.status_code == 200
+
+
+def test_a_parent_that_makes_a_blocker_of_a_descendant_an_ancestor_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    task, child, blocker = (make_task(client, pid, n) for n in ("task", "child", "blocker"))
+    client.put(f"/api/tasks/{child['id']}/parent", json={"parent_id": task["id"]})
+    block(client, child["id"], blocker["id"])
+
+    response = client.put(f"/api/tasks/{task['id']}/parent", json={"parent_id": blocker["id"]})
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "parent_blocker"
+
+
+def test_the_board_shows_what_is_blocked_and_blocked_child_tasks(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid, "spec")
+    free = make_task(client, pid, "free", parent_id=parent["id"])
+    first = make_task(client, pid, "first", parent_id=parent["id"])
+    waiting = make_task(client, pid, "waiting", parent_id=parent["id"])
+    block(client, waiting["id"], first["id"])
+
+    cards = {t["id"]: t for t in board(client, pid)["later"]}
+
+    assert cards[waiting["id"]]["blocked"] is True
+    assert cards[free["id"]]["blocked"] is False
+    assert cards[parent["id"]]["blocked_child_ids"] == [waiting["id"]]
+
+
+def test_a_blocker_in_done_as_wontfix_frees_the_task_and_says_so(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid, task_id, blocker_id = pair(client, tmp_path)
+    client.post(f"/api/tasks/{blocker_id}/labels", json={"name": "wontfix"})
+    assert read(client, task_id)["freed_by_wontfix"] == []  # not in Done yet
+
+    moved(client, blocker_id, "done")
+
+    shown = read(client, task_id)
+    assert shown["blocked"] is False
+    assert shown["freed_by_wontfix"] == [blocker_id]
+    assert shown["blocked_by"][0]["wontfix"] is True
+
+
+def test_a_deleted_blocker_no_longer_blocks_and_a_deleted_task_leaves_no_rows(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid, task_id, blocker_id = pair(client, tmp_path)
+    other = make_task(client, pid, "third")["id"]
+    block(client, other, task_id)
+
+    assert client.delete(f"/api/tasks/{blocker_id}").status_code == 204
+    assert read(client, task_id)["blocked_by"] == []
+    assert read(client, task_id)["blocked"] is False
+
+    assert client.delete(f"/api/tasks/{task_id}").status_code == 204
+    assert read(client, other)["blocked_by"] == []
+
+
+# --- what a Blocked Task refuses ------------------------------------------------------------
+
+
+def test_dispatch_is_refused_naming_the_open_blockers(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, task_id, blocker_id = pair(client, tmp_path)
+    write_workflow(
+        workflows,
+        "go",
+        "version: 1\nprojects: [p]\nsteps:\n  - id: ask\n    type: gate\n    message: Go?\n"
+        "    answers: [go, no]\n",
+    )
+
+    response = dispatch(client, task_id, "go")
+    assert response.status_code == 409, response.text
+    assert response.json()["reason"] == "task_blocked"
+    assert f"T-{blocker_id}" in response.json()["message"]
+    assert client.get(f"/api/tasks/{task_id}/runs").json() == []
+
+    moved(client, blocker_id, "done")
+    assert dispatch(client, task_id, "go").status_code == 201
+
+
+def test_a_triggers_firing_on_a_blocked_task_is_dropped_with_a_note(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    task = task_of(client, project, 1)
+    blocker = make_task(client, project["id"], "first")
+    block(client, task["id"], blocker["id"])
+    label(github, 1, "needs-triage")
+
+    sync(client, project["id"])
+
+    assert runs_of(client, project) == []
+    [note] = notes_of(client, task["id"])
+    assert note["reason"] == "task_blocked"
+    assert f"T-{blocker['id']}" in note["message"]

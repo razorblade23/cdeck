@@ -7,6 +7,7 @@ from sqlmodel import Session
 
 from cdeck.board import ideas, sessions
 from cdeck.board.models import ColumnName, Idea, Project
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import LauncherDep, SessionDep, SessionHostDep
 from cdeck.routers.tasks import TaskRead, read_tasks
 
@@ -53,12 +54,12 @@ def list_inbox(session: SessionDep, project_id: int | None = None, no_project: b
     return [_read(i, p) for i, p in ideas.list_inbox(session, project_id, no_project)]
 
 
-@router.post("", response_model=IdeaRead, status_code=201)
+@router.post("", response_model=IdeaRead, status_code=201, dependencies=[user_only("change Ideas")])
 def capture_idea(body: IdeaCreate, session: SessionDep):
     return _read_by_id(session, ideas.capture_idea(session, body.text, body.project_id))
 
 
-@router.patch("/{idea_id}", response_model=IdeaRead)
+@router.patch("/{idea_id}", response_model=IdeaRead, dependencies=[user_only("change Ideas")])
 def update_idea(idea_id: int, body: IdeaUpdate, session: SessionDep):
     changes = body.model_dump(exclude_unset=True)
     # text is required; an explicit null only means something for project_id.
@@ -66,7 +67,7 @@ def update_idea(idea_id: int, body: IdeaUpdate, session: SessionDep):
     return _read_by_id(session, ideas.update_idea(session, idea_id, changes))
 
 
-@router.post("/{idea_id}/drop", response_model=IdeaRead)
+@router.post("/{idea_id}/drop", response_model=IdeaRead, dependencies=[user_only("change Ideas")])
 def drop_idea(idea_id: int, session: SessionDep):
     return _read_by_id(session, ideas.drop_idea(session, idea_id))
 
@@ -88,7 +89,9 @@ class PromoteResult(BaseModel):
     tasks: list[TaskRead]
 
 
-@router.post("/{idea_id}/promote", response_model=PromoteResult)
+@router.post(
+    "/{idea_id}/promote", response_model=PromoteResult, dependencies=[user_only("change Ideas")]
+)
 def promote_idea(
     idea_id: int,
     body: IdeaPromote,

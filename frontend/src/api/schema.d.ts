@@ -355,6 +355,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish Task */
+        post: operations["finish_task_api_tasks__task_id__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/stop": {
         parameters: {
             query?: never;
@@ -1245,6 +1262,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/blockers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Blocker
+         * @description Refused with the reason for a blocker that is the Task, of another Project, above or below
+         *     it in the tree, or that already waits on it.
+         */
+        post: operations["add_blocker_api_tasks__task_id__blockers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/blockers/{blocker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Blocker */
+        delete: operations["remove_blocker_api_tasks__task_id__blockers__blocker_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/labels": {
         parameters: {
             query?: never;
@@ -1727,6 +1782,28 @@ export interface components {
         /** BackupStatusRead */
         BackupStatusRead: {
             failure: components["schemas"]["BackupFailureRead"] | null;
+        };
+        /** BlockerAdd */
+        BlockerAdd: {
+            /** Blocker Id */
+            blocker_id: number;
+        };
+        /**
+         * BlockerRead
+         * @description A Task as the blocker of another, or as what another waits on it for.
+         */
+        BlockerRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+            /** Wontfix */
+            wontfix: boolean;
         };
         /** BoardRead */
         BoardRead: {
@@ -2287,6 +2364,31 @@ export interface components {
             children: components["schemas"]["ChildRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             /**
+             * Blocked Child Ids
+             * @default []
+             */
+            blocked_child_ids: number[];
+            /**
+             * Blocked By
+             * @default []
+             */
+            blocked_by: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocks
+             * @default []
+             */
+            blocks: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocked
+             * @default false
+             */
+            blocked: boolean;
+            /**
+             * Freed By Wontfix
+             * @default []
+             */
+            freed_by_wontfix: number[];
+            /**
              * Created At
              * Format: date-time
              */
@@ -2827,6 +2929,14 @@ export interface components {
             /** Parent Id */
             parent_id?: number | null;
         };
+        /** TaskFinish */
+        TaskFinish: {
+            /**
+             * Wontfix
+             * @default false
+             */
+            wontfix: boolean;
+        };
         /** TaskLink */
         TaskLink: {
             /** Issue Number */
@@ -2911,6 +3021,31 @@ export interface components {
              */
             children: components["schemas"]["ChildRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
+            /**
+             * Blocked Child Ids
+             * @default []
+             */
+            blocked_child_ids: number[];
+            /**
+             * Blocked By
+             * @default []
+             */
+            blocked_by: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocks
+             * @default []
+             */
+            blocks: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocked
+             * @default false
+             */
+            blocked: boolean;
+            /**
+             * Freed By Wontfix
+             * @default []
+             */
+            freed_by_wontfix: number[];
             /**
              * Created At
              * Format: date-time
@@ -3307,7 +3442,9 @@ export interface operations {
     create_project_api_projects_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3340,7 +3477,9 @@ export interface operations {
     update_project_api_projects__project_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3437,7 +3576,9 @@ export interface operations {
     archive_project_api_projects__project_id__archive_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3468,7 +3609,9 @@ export interface operations {
     unarchive_project_api_projects__project_id__unarchive_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3499,7 +3642,9 @@ export interface operations {
     sync_project_api_projects__project_id__sync_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3563,7 +3708,9 @@ export interface operations {
     create_task_api_projects__project_id__tasks_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3632,7 +3779,9 @@ export interface operations {
                 stop_session?: boolean;
                 discard_unfinished?: boolean;
             };
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3898,7 +4047,9 @@ export interface operations {
     set_handoff_note_api_tasks__task_id__handoff_note_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3933,7 +4084,9 @@ export interface operations {
     set_track_api_tasks__task_id__track_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3970,7 +4123,9 @@ export interface operations {
             query?: {
                 discard_unfinished?: boolean;
             };
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4001,7 +4156,9 @@ export interface operations {
     link_task_api_tasks__task_id__link_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4036,7 +4193,9 @@ export interface operations {
     move_task_api_tasks__task_id__move_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4068,10 +4227,50 @@ export interface operations {
             };
         };
     };
+    finish_task_api_tasks__task_id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskFinish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     stop_session_api_tasks__task_id__stop_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4102,7 +4301,9 @@ export interface operations {
     start_session_api_tasks__task_id__start_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4137,7 +4338,9 @@ export interface operations {
     new_session_api_projects__project_id__new_session_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -4172,7 +4375,9 @@ export interface operations {
     resume_session_api_tasks__task_id__resume_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4239,7 +4444,9 @@ export interface operations {
     capture_idea_api_ideas_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4272,7 +4479,9 @@ export interface operations {
     update_idea_api_ideas__idea_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 idea_id: number;
             };
@@ -4307,7 +4516,9 @@ export interface operations {
     drop_idea_api_ideas__idea_id__drop_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 idea_id: number;
             };
@@ -4338,7 +4549,9 @@ export interface operations {
     promote_idea_api_ideas__idea_id__promote_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 idea_id: number;
             };
@@ -4497,7 +4710,9 @@ export interface operations {
     set_starter_skill_api_starter_skills_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4531,7 +4746,9 @@ export interface operations {
                 connection: string;
                 name?: string;
             };
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4584,7 +4801,9 @@ export interface operations {
     register_subscription_api_web_push_subscriptions_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4615,7 +4834,9 @@ export interface operations {
     remove_subscription_api_web_push_subscriptions_delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4646,7 +4867,9 @@ export interface operations {
     send_test_notification_api_web_push_test_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4750,7 +4973,9 @@ export interface operations {
     create_workflow_file_api_workflow_files_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4814,7 +5039,9 @@ export interface operations {
     save_workflow_file_api_workflow_files__file_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 file_id: string;
             };
@@ -4849,7 +5076,9 @@ export interface operations {
     delete_workflow_file_api_workflow_files__file_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 file_id: string;
             };
@@ -4882,7 +5111,9 @@ export interface operations {
     rename_workflow_file_api_workflow_files__file_id__rename_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 file_id: string;
             };
@@ -4917,7 +5148,9 @@ export interface operations {
     duplicate_workflow_file_api_workflow_files__file_id__duplicate_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 file_id: string;
             };
@@ -5018,7 +5251,9 @@ export interface operations {
     dispatch_run_api_tasks__task_id__runs_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -5053,7 +5288,9 @@ export interface operations {
     run_on_track_api_tasks__task_id__track_run_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -5150,7 +5387,9 @@ export interface operations {
     cancel_run_api_runs__run_id__cancel_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -5181,7 +5420,9 @@ export interface operations {
     steer_run_api_runs__run_id__steer_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -5248,7 +5489,9 @@ export interface operations {
     resume_attempt_api_runs__run_id__attempts__attempt_id__resume_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
                 attempt_id: number;
@@ -5284,7 +5527,9 @@ export interface operations {
     retry_run_api_runs__run_id__retry_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -5319,7 +5564,9 @@ export interface operations {
     accept_run_api_runs__run_id__accept_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -5354,7 +5601,9 @@ export interface operations {
     answer_gate_api_runs__run_id__answer_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -5389,7 +5638,9 @@ export interface operations {
     reply_to_asking_api_runs__run_id__asking_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -5517,7 +5768,9 @@ export interface operations {
     open_pull_request_api_tasks__task_id__pull_request_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -5650,6 +5903,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_blocker_api_tasks__task_id__blockers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockerAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_blocker_api_tasks__task_id__blockers__blocker_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+                blocker_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
                 };
             };
             /** @description Validation Error */
@@ -5798,7 +6118,9 @@ export interface operations {
     dismiss_trigger_note_api_trigger_notes__note_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 note_id: number;
             };
@@ -5847,7 +6169,9 @@ export interface operations {
     set_default_agent_api_default_agent_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5898,7 +6222,9 @@ export interface operations {
     set_default_model_api_default_model_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5949,7 +6275,9 @@ export interface operations {
     add_backend_api_backends_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5982,7 +6310,9 @@ export interface operations {
     set_local_cap_api_backends_local_cap_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -6013,7 +6343,9 @@ export interface operations {
     set_activity_backend_api_backends_activity_lines_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -6044,7 +6376,9 @@ export interface operations {
     edit_backend_api_backends__name__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 name: string;
             };
@@ -6079,7 +6413,9 @@ export interface operations {
     remove_backend_api_backends__name__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 name: string;
             };

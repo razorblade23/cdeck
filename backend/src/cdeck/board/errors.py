@@ -35,3 +35,9 @@ class UpstreamFailure(DomainError):
     """An outside service the operation depends on could not be read."""
 
     status_code = 502
+
+
+class Forbidden(DomainError):
+    """An Agent asked for what only you may do (ADR-0036)."""
+
+    status_code = 403

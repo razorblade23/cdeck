@@ -6,6 +6,11 @@ An Agent in a Session works with cdeck's Tasks through the `cdeck` command, whic
 cdeck task create TITLE [--body TEXT|-] [--label NAME]...
 cdeck task show T-42            # or '#42'
 cdeck task list [--column COLUMN]... [--label NAME]...
+cdeck task edit T-42 [--title TEXT] [--body TEXT|-]
+cdeck task label T-42 [NAME]... [--remove NAME]...
+cdeck task note T-42 [TEXT|-]
+cdeck task move T-42 later|next
+cdeck task finish T-42 [--wontfix]
 ```
 
 Every subcommand takes `--project NAME` and `--json`.
@@ -13,6 +18,12 @@ Every subcommand takes `--project NAME` and `--json`.
 - **create** makes a Local Task in Later and prints its number, such as `T-42`. `--body -` reads the text from standard input. `--label` may be repeated. If a Label can't be set, the Task still exists and the message says so.
 - **show** prints the title and number, the Issue (or that it is a Local Task), the Column, the Labels, the text and, for a Linked Task, the Issue's Comments (without those hidden on GitHub, which it counts). If GitHub can't be reached it says so in place of the Comments.
 - **list** prints one line per Task: number, Column, Issue and title, then Labels. Without `--column` it leaves out Done. `--label` and `--column` may be repeated; a Task must have every Label given.
+
+- **edit** changes a Local Task's title and text (`--body -` reads standard input). A Linked Task's come from its Issue, so it is refused and says so.
+- **label** adds the Labels named and, with `--remove`, takes Labels off. Setting one of the five Triage labels takes any other off. An Agent's Label never begins a Run through a Trigger.
+- **note** adds a Note, with the text given or read from standard input. **show** prints the Task's Notes after its text, each with whether an Agent or you wrote it.
+- **move** puts the Task at the bottom of Later or Next, and nothing else: Now and Done are not offered.
+- **finish** moves the Task to Done; `--wontfix` also sets the `wontfix` Label. It is refused while another Session is live on the Task, and it never ends a Session. A Session may finish its own Task, and goes on running.
 
 A Task is named `T-42`, or `#42` for the Linked Task of the Project whose Issue that is (quote it in a shell, which may take `#` for a comment).
 
@@ -22,14 +33,18 @@ A Task is named `T-42`, or `#42` for the Linked Task of the Project whose Issue 
 
 ## Authorship
 
-Every request says it is an Agent's (`X-Cdeck-Author: agent`), even when you type it. Labels set through the command are recorded as an Agent's.
+Every request says it is an Agent's (`X-Cdeck-Author: agent`), even when you type it. Labels and Notes set through the command are recorded as an Agent's.
+
+## What the API refuses an Agent
+
+The refusal is the API's own, so it holds for any caller that sends the header, not only the command. An Agent is refused, with status 403, the reason `agent_forbidden` and a message beginning "An Agent may not", for: moving a Task into Now (by a move, creating a Task there, Start, Resume or New session) or to Done by a plain move (it finishes instead), stopping a Session, deleting a Task, setting a Track, writing a Handoff note, removing a Worktree, Linking, opening a Pull request, every way to Dispatch, retry or resume a Run, answering a Gate, accepting, cancelling or steering a Run, answering an Agent that is asking, Dismissing a note, and all of Ideas, Project settings, syncing, Workflow files, Starter skills, backends, the default Agent and model, notifications and pasting into a Terminal. Editing or deleting a Note is refused by the Notes' own rule. It may create Tasks (not in Now), edit a Local Task's text, set parents, add and remove Labels, add Notes, move between Later and Next, and finish. A test walks every writing route and fails for one that neither allows nor refuses an Agent.
 
 ## Output and errors
 
-Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. A command line it doesn't understand exits with 2.
+Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. When the connection is refused by a sandbox rather than by nobody listening, it says that the sandbox blocks it and gives the rule that allows it. For Codex, put this in `.codex/rules/cdeck.rules` of a trusted project (it matches `cdeck task` only, not the server): `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`. For Claude Code, the rule is `Bash(cdeck task *)`. A command line it doesn't understand exits with 2.
 
 ## How a Session finds it
 
-cdeck keeps a `bin` directory in its data directory (`~/.local/share/cdeck/bin`) holding only a `cdeck` launcher that runs this installation's Python on the command. It is put at the front of a Session's `PATH`, and works from any directory and with any other virtualenv active. cdeck's own virtualenv is never added to the `PATH`. The Session also gets `CDECK_URL`, the address of cdeck, as the port is configurable. Without it the command uses `CDECK_PORT` or 8420 on `127.0.0.1`.
+cdeck keeps a `bin` directory in its data directory (`~/.local/share/cdeck/bin`) holding only a `cdeck` launcher that runs this installation's Python on the command. It is put at the front of a Session's `PATH`, and works from any directory and with any other virtualenv active. cdeck's own virtualenv is never added to the `PATH`. The Session also gets `CDECK_URL`, the address of cdeck, as the port is configurable. It also gets `CDECK_SESSION_TASK`, the number of its Task, which the command sends as `X-Cdeck-Session` so that cdeck knows which Session finishes a Task. Without `CDECK_URL` the command uses `CDECK_PORT` or 8420 on `127.0.0.1`.
 
 Agent steps of Runs get neither, and cannot use the command (ADR-0036).

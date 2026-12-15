@@ -1,3 +1,4 @@
+import { CardBlocked } from './BlockersSection'
 import { CardLabels } from './LabelsSection'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
@@ -482,6 +483,7 @@ function SortableCard({
         )}
         {moving && <MoveButton task={task} moving={moving} icon />}
       </div>
+      <CardBlocked task={task} />
       <CardLabels task={task} />
       {task.issue_url && (
         <div className="card-part card-issue">

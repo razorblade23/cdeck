@@ -2,6 +2,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from cdeck.board import backends
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import SessionDep
 
 router = APIRouter(prefix="/backends", tags=["backends"])
@@ -50,29 +51,31 @@ def list_backends(session: SessionDep) -> BackendsRead:
     )
 
 
-@router.post("", response_model=BackendRead, status_code=201)
+@router.post(
+    "", response_model=BackendRead, status_code=201, dependencies=[user_only("change backends")]
+)
 def add_backend(body: BackendWrite, session: SessionDep) -> BackendRead:
     return _read(backends.add_backend(session, backends.Backend(**body.model_dump())))
 
 
 # Before `/{name}`, which would take `local-cap` and `activity-lines` for a name.
-@router.put("/local-cap", status_code=204)
+@router.put("/local-cap", status_code=204, dependencies=[user_only("change backends")])
 def set_local_cap(body: LocalCapSet, session: SessionDep) -> None:
     backends.set_local_cap(session, body.cap)
 
 
-@router.put("/activity-lines", status_code=204)
+@router.put("/activity-lines", status_code=204, dependencies=[user_only("change backends")])
 def set_activity_backend(body: ActivityBackendSet, session: SessionDep) -> None:
     """Make Activity lines on a Backend, or turn them Off with null."""
     backends.set_activity_backend(session, body.backend)
 
 
-@router.put("/{name}", response_model=BackendRead)
+@router.put("/{name}", response_model=BackendRead, dependencies=[user_only("change backends")])
 def edit_backend(name: str, body: BackendWrite, session: SessionDep) -> BackendRead:
     """Replace the Backend, which may be renamed: Workflows naming the old name become invalid."""
     return _read(backends.edit_backend(session, name, backends.Backend(**body.model_dump())))
 
 
-@router.delete("/{name}", status_code=204)
+@router.delete("/{name}", status_code=204, dependencies=[user_only("change backends")])
 def remove_backend(name: str, session: SessionDep) -> None:
     backends.remove_backend(session, name)

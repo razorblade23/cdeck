@@ -493,3 +493,19 @@ export function useTaskWhen(taskId: number | null) {
     retry: false,
   })
 }
+
+/** Add and remove the blockers of a Task, as your own act. The server refuses a loop and the like. */
+export function useTaskBlockers(taskId: number) {
+  const queryClient = useQueryClient()
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: allBoards })
+  const add = useMutation({
+    mutationFn: (blockerId: number) =>
+      apiPost<Task>(`/tasks/${taskId}/blockers`, { blocker_id: blockerId }),
+    onSuccess,
+  })
+  const remove = useMutation({
+    mutationFn: (blockerId: number) => apiDelete(`/tasks/${taskId}/blockers/${blockerId}`),
+    onSuccess,
+  })
+  return { add, remove }
+}

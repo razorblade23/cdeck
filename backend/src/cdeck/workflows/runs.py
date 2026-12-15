@@ -26,7 +26,7 @@ from cdeck.agents.launcher import Launcher
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import backends, default_model, track_workflow
+from cdeck.board import backends, blockers, default_model, track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project, require_repo
@@ -531,6 +531,7 @@ class Runs:
         if task.issue_number != (issue.number if issue else None):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
+        blockers.check_free(db, task_id)
         assert workflow.document is not None
         run = Run(
             task_id=task_id,
@@ -601,6 +602,13 @@ class Runs:
             return task, None, ("task_done", "The Task is in Done.")
         if task.id in unfinished_task_ids(db):
             return task, None, ("already_has_a_run", "The Task has an unfinished Run.")
+        held = blockers.open_blockers(db, task.id)
+        if held:
+            return (
+                task,
+                None,
+                ("task_blocked", f"The Task is Blocked by {blockers.describe(held)}."),
+            )
         try:
             workflow = self._read_workflow(db, task, firing.workflow_id)
         except DomainError as error:
