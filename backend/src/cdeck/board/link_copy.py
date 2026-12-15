@@ -20,7 +20,6 @@ from cdeck.board import blockers, pending_links, task_tree
 from cdeck.board.errors import DomainError
 from cdeck.board.models import Task
 from cdeck.board.pending_links import PendingLink
-from cdeck.board.tasks import place_task
 from cdeck.board.unlinking import linked_tasks
 from cdeck.db import lock_out_other_changes
 from cdeck.github import IssueLinks
@@ -99,6 +98,9 @@ def _copy_parent(session: Session, task: Task, parent: Task) -> None:
         logger.warning("Sync did not copy the parent of T-%s: %s", task.id, refusal.message)
         return
     if task.column in ("next", "later"):
+        # Here, as `tasks` leads to the Workflow runs, which the Breakdown step lets import this.
+        from cdeck.board.tasks import place_task
+
         place_task(session, task, "later")  # a Child Task has no Card outside Now
 
 
