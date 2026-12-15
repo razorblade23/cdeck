@@ -359,3 +359,38 @@ def test_a_triggers_firing_on_a_blocked_task_is_dropped_with_a_note(
     [note] = notes_of(client, task["id"])
     assert note["reason"] == "task_blocked"
     assert f"T-{blocker['id']}" in note["message"]
+
+
+def choices_of(client: TestClient, task_id: int) -> list[int]:
+    response = client.get(f"/api/tasks/{task_id}/blocker-choices")
+    assert response.status_code == 200, response.text
+    return [c["id"] for c in response.json()]
+
+
+def test_the_choices_of_blockers_are_what_the_rules_accept_child_tasks_included(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid, "parent")
+    one = make_task(client, pid, "one", parent_id=parent["id"])
+    two = make_task(client, pid, "two", parent_id=parent["id"])
+    held = make_task(client, pid, "held")
+    elsewhere = make_task(client, pid, "elsewhere")
+    other_project = make_task(client, project(client, tmp_path, "other"), "theirs")
+    block(client, two["id"], held["id"])
+
+    assert choices_of(client, two["id"]) == [one["id"], elsewhere["id"]]
+    assert other_project["id"] not in choices_of(client, one["id"])
+    assert parent["id"] not in choices_of(client, one["id"])  # above it
+
+
+def test_the_choices_of_blockers_leave_out_those_that_would_loop(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid, parent, child, outside = waiting_through_the_tree(client, tmp_path)
+    blocked_by_child = make_task(client, pid, "later")
+    block(client, blocked_by_child["id"], child["id"])
+
+    assert outside["id"] not in choices_of(client, child["id"])  # through the tree
+    assert blocked_by_child["id"] not in choices_of(client, child["id"])  # directly
+    assert choices_of(client, outside["id"]) == [child["id"], blocked_by_child["id"]]

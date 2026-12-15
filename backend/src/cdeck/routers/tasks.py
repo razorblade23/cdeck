@@ -25,6 +25,7 @@ from cdeck.board import (
     worktrees,
 )
 from cdeck.board.authors import Author, RequestAuthor
+from cdeck.board.blocker_choices import blocker_choices
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.models import ColumnName, HandoffNote, IssueState, Task, Track, TrackSource
 from cdeck.board.parent_choices import parent_choices
@@ -61,7 +62,7 @@ class LabelRead(BaseModel):
 
 
 class ChildRead(BaseModel):
-    """A Child Task as its Parent Task lists it."""
+    """A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from."""
 
     id: int
     title: str
@@ -567,20 +568,25 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
     return _read_task(tasks.update_task(session, task_id, changes), host)
 
 
-class ParentChoiceRead(BaseModel):
-    id: int
-    title: str
-    column: ColumnName
-
-
-@router.get("/tasks/{task_id}/parent-choices", response_model=list[ParentChoiceRead])
+@router.get("/tasks/{task_id}/parent-choices", response_model=list[ChildRead])
 def get_parent_choices(task_id: int, session: SessionDep):
     """Every open Task of the Task's Project that may be its parent: not one under it, nor one
     that the rule for blockers refuses.
     """
     return [
-        ParentChoiceRead(id=c.id, title=c.title, column=c.column)
+        ChildRead(id=c.id, title=c.title, column=c.column)
         for c in parent_choices(session, tasks.read_task(session, task_id))
+    ]
+
+
+@router.get("/tasks/{task_id}/blocker-choices", response_model=list[ChildRead])
+def get_blocker_choices(task_id: int, session: SessionDep):
+    """Every Task of the Task's Project that may be its blocker: not itself, one above or below
+    it, one it is Blocked by already, nor one that would make them wait on each other.
+    """
+    return [
+        ChildRead(id=c.id, title=c.title, column=c.column)
+        for c in blocker_choices(session, tasks.read_task(session, task_id))
     ]
 
 

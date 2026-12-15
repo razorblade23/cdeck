@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blockedLine, blockerChoices, blockerNames, openBlockers, unblockedFirst } from './blockers.ts'
+import { blockedLine, blockerNames, openBlockers, unblockedFirst } from './blockers.ts'
 
 const blocker = (id: number, column: 'later' | 'done', wontfix = false) => ({
   id,
@@ -16,27 +16,6 @@ test('only blockers outside Done are open', () => {
     [1],
   )
   assert.equal(blockerNames(openBlockers(task)), 'T-1 t1')
-})
-
-test('a Task is offered no blocker that is itself, above or below it, taken or of another Project', () => {
-  const task = {
-    id: 5,
-    project_id: 1,
-    ancestor_ids: [2],
-    blocked_by: [blocker(3, 'later')],
-    blocks: [blocker(4, 'later')],
-  }
-  const board = [
-    { id: 1, project_id: 1, ancestor_ids: [] },
-    { id: 2, project_id: 1, ancestor_ids: [] }, // its parent
-    { id: 3, project_id: 1, ancestor_ids: [] }, // already a blocker
-    { id: 4, project_id: 1, ancestor_ids: [] }, // waits on it
-    { id: 5, project_id: 1, ancestor_ids: [2] },
-    { id: 6, project_id: 1, ancestor_ids: [2, 5] }, // below it
-    { id: 7, project_id: 2, ancestor_ids: [] },
-    { id: 8, project_id: 1, ancestor_ids: [2] }, // a sibling
-  ]
-  assert.deepEqual(blockerChoices(task, board), [1, 8])
 })
 
 test('unblocked Child Tasks come first, each group keeping its order', () => {

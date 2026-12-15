@@ -319,7 +319,6 @@ export function Board(props: {
             opening={opening}
             moving={moving}
             noteDrafts={noteDrafts}
-            boardTasks={listedTasks.filter((t) => t.project_id === projectId)}
             onOpenTask={showPanel}
             alerts={alertsInPanel && alerts}
           />

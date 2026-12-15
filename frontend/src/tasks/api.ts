@@ -500,7 +500,7 @@ export function useSetParent(taskId: number) {
   })
 }
 
-export type ParentChoice = { id: number; title: string; column: ColumnName }
+export type TaskChoice = components['schemas']['ChildRead']
 
 /**
  * Every open Task of the Task's Project that it may be put under, with Child Tasks that have no
@@ -510,7 +510,18 @@ export function useParentChoices(taskId: number) {
   return useQuery({
     // Under the boards' key, so that whatever refetches the boards refetches this too.
     queryKey: [...allBoards, 'parent-choices', taskId],
-    queryFn: () => apiGet<ParentChoice[]>(`/tasks/${taskId}/parent-choices`),
+    queryFn: () => apiGet<TaskChoice[]>(`/tasks/${taskId}/parent-choices`),
+  })
+}
+
+/**
+ * Every Task of the Task's Project that may be its blocker, with Child Tasks that have no Card
+ * among them: not itself, nor above or below it, nor one that would make them wait on each other.
+ */
+export function useBlockerChoices(taskId: number) {
+  return useQuery({
+    queryKey: [...allBoards, 'blocker-choices', taskId],
+    queryFn: () => apiGet<TaskChoice[]>(`/tasks/${taskId}/blocker-choices`),
   })
 }
 
