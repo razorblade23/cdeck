@@ -170,3 +170,63 @@ def test_deleting_a_parent_passes_its_children_to_its_own_parent(
 
     assert read(client, leaf["id"])["parent_id"] == parent["id"]
     assert [c["id"] for c in read(client, parent["id"])["children"]] == [leaf["id"]]
+
+
+def under_a_task_in_done(client: TestClient, pid: int) -> tuple[dict, dict]:
+    """A Parent Task in Done and a Child Task of it, finished before it, that is open again."""
+    parent = make_task(client, pid, "parent")
+    child = make_task(client, pid, "child", parent_id=parent["id"])
+    for task, column in ((child, "done"), (parent, "done"), (child, "now"), (child, "later")):
+        move = {"column": column, "position": 0}
+        assert client.post(f"/api/tasks/{task['id']}/move", json=move).status_code == 200
+    return parent, child
+
+
+def test_an_open_task_is_not_created_or_moved_under_a_parent_in_done(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid, "parent")
+    open_task = make_task(client, pid, "open")
+    finished = make_task(client, pid, "finished")
+    for task in (parent, finished):
+        client.post(f"/api/tasks/{task['id']}/move", json={"column": "done", "position": 0})
+
+    for headers in ({}, AGENT):
+        created = client.post(
+            f"/api/projects/{pid}/tasks",
+            json={"title": "new", "parent_id": parent["id"]},
+            headers=headers,
+        )
+        moved = set_parent(client, open_task["id"], parent["id"], headers=headers)
+        assert (created.status_code, moved.status_code) == (422, 422)
+        assert created.json()["reason"] == moved.json()["reason"] == "parent_in_done"
+    assert read(client, open_task["id"])["parent_id"] is None
+    assert len(client.get(f"/api/projects/{pid}/tasks").json()) == 3
+    # One in Done may go under it.
+    assert set_parent(client, finished["id"], parent["id"]).status_code == 200
+
+
+def test_the_parents_in_done_are_not_offered(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid, "parent")
+    open_task = make_task(client, pid, "open")
+    client.post(f"/api/tasks/{parent['id']}/move", json={"column": "done", "position": 0})
+
+    offered = client.get(f"/api/tasks/{open_task['id']}/parent-choices").json()
+
+    assert parent["id"] not in [c["id"] for c in offered]
+
+
+def test_an_open_child_task_of_a_parent_in_done_has_a_card_in_later(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent, child = under_a_task_in_done(client, pid)
+
+    shown = board(client, pid)
+
+    assert [t["id"] for t in shown["later"]] == [child["id"]]
+    assert shown["later"][0]["parent_id"] == parent["id"]
+    assert shown["later"][0]["parent_title"] == "parent"
+    assert [t["id"] for t in shown["done"]] == [parent["id"]]

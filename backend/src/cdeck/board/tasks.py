@@ -106,7 +106,7 @@ def read_board(
         .where(
             Task.project_id == project_id,
             col(Task.column).in_(("next", "later")),
-            True if with_children else col(Task.parent_id).is_(None),
+            True if with_children else _has_card_outside_now(),
         )
         .order_by(col(Task.position), col(Task.id))
     )
@@ -132,14 +132,23 @@ def read_board(
     return board
 
 
+def _has_card_outside_now() -> Any:
+    """What a Task needs, to have a Card in Next or Later: no parent, or a parent in Done. A Child
+    Task has a Card only in Now, unless its Parent Task is in Done, which would hide it for good.
+    """
+    in_done = select(Task.id).where(Task.column == "done")
+    return col(Task.parent_id).is_(None) | col(Task.parent_id).in_(in_done)
+
+
 def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
     """A Column's Cards in position order; Now spans all Projects, the others are per Project.
 
-    A Child Task has a Card only in Now, so the others leave it out: it has no place among them.
+    A Child Task has a Card only in Now, so the others leave it out: it has no place among them,
+    unless its Parent Task is in Done.
     """
     query = select(Task).where(Task.column == column)
     if column != "now":
-        query = query.where(Task.project_id == project_id, col(Task.parent_id).is_(None))
+        query = query.where(Task.project_id == project_id, _has_card_outside_now())
     return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
 
 
@@ -436,7 +445,7 @@ def create_task(
     """
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
     if parent_id is not None:
-        task_tree.check_parent(session, project_id, None, parent_id)
+        task_tree.check_parent(session, project_id, None, parent_id, open_task=column != "done")
         if column == "next":
             raise _child_not_in_next()
     blocker_ids = blockers.check_new_blockers(session, project_id, parent_id, blocked_by)
@@ -807,6 +816,11 @@ def move_into_now(
     return swap
 
 
+def _parent_is_in_done(session: Session, task: Task) -> bool:
+    parent = None if task.parent_id is None else session.get(Task, task.parent_id)
+    return parent is not None and parent.column == "done"
+
+
 def place_task(
     session: Session,
     task: Task,
@@ -822,9 +836,11 @@ def place_task(
     """
     source = task.column
     # A Child Task has a Card only in Now; out of it, it is Open, which is stored as Later.
-    hidden = task.parent_id is not None and column != "now"
-    if hidden and column in ("next", "later"):
+    inside = task.parent_id is not None and column != "now"
+    if inside and column in ("next", "later"):
         column = "later"
+    # Unless its Parent Task is in Done: then it is not inside it, and has a Card in Later.
+    hidden = inside and not (column == "later" and _parent_is_in_done(session, task))
     if source != column:
         task.worktree_unfinished = False  # what was found before says nothing any more
         now_holds.note_leaving(session, task.id)
