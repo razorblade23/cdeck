@@ -20,7 +20,7 @@ from cdeck.board import default_agent, default_model, now_holds
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
-from cdeck.board.parent_rules import ChildrenAnswer, Finishing
+from cdeck.board.parent_rules import ChildrenAnswer, ParentFinish
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
     ReportedConversation,
@@ -793,7 +793,7 @@ def _open_session(
                     options.swap_out_task_id,
                     options.swap_destination,
                     agent_name=launcher.display_name,
-                    finishing=Finishing(host, options.finish_children),
+                    parent_finish=ParentFinish(host, options.finish_children),
                 )
             db.flush()
             # Asked once a round, as a directory can disappear between two askings.
@@ -854,7 +854,7 @@ def _open_session(
                         hold.swap_out_task_id,
                         options.swap_destination,
                         agent_name=launcher.display_name,
-                        finishing=Finishing(host, options.finish_children),
+                        parent_finish=ParentFinish(host, options.finish_children),
                     )
                 # An Agent that makes its own ids reports it once it is known, and until then the
                 # Task has no conversation of that Agent to Resume.

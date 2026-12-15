@@ -17,7 +17,7 @@ from cdeck.board import claims, labels, parent_rules
 from cdeck.board.authors import Author
 from cdeck.board.errors import Forbidden, RuleViolation
 from cdeck.board.models import Task
-from cdeck.board.parent_rules import ChildrenAnswer, Finishing
+from cdeck.board.parent_rules import ChildrenAnswer, ParentFinish
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_task
@@ -66,13 +66,13 @@ def finish_task(
         finished = parent_rules.settle_children(
             session,
             task,
-            Finishing(host, children),
+            ParentFinish(host, children),
             lambda db, child: place_task(db, child, "done"),
             author=author,
         )
         place_task(session, task, "done")
     if wontfix:
-        labels.put_label(session, task_id, "wontfix", author.value)
+        labels.put_label(session, task_id, labels.WONTFIX, author.value)
     session.commit()
     if moved:
         for done_id in (task_id, *finished):

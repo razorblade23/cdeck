@@ -19,7 +19,7 @@ from cdeck.board import (
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
-from cdeck.board.parent_rules import ChildrenAnswer, Finishing, OnDeleting
+from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, ParentFinish
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
     end_session,
@@ -183,7 +183,7 @@ def _make_room_in_now(
     swap_out_task_id: int | None,
     swap_destination: str | None,
     agent_name: str,
-    finishing: Finishing | None = None,
+    parent_finish: ParentFinish | None = None,
 ) -> Swap | None:
     """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
     A Task sent to Done by it is finished like any other: see `parent_rules.settle_children`.
@@ -228,7 +228,7 @@ def _make_room_in_now(
     destination = swap_destination or "next"
     finished: list[int] = []
     if destination == "done":
-        finished = parent_rules.settle_children(session, outgoing, finishing, _place_done)
+        finished = parent_rules.settle_children(session, outgoing, parent_finish, _place_done)
     place_task(session, outgoing, destination, position=0)
     return Swap(outgoing.id, destination, tuple(finished))
 
@@ -262,7 +262,14 @@ def add_task(
     transaction, so several Tasks can be added all-or-nothing.
     """
     task, _ = _add_task(
-        session, project_id, title, body, column, None, None, position, source_idea_id, agent_name
+        session,
+        project_id,
+        title,
+        body,
+        column,
+        position=position,
+        source_idea_id=source_idea_id,
+        agent_name=agent_name,
     )
     return task
 
@@ -273,13 +280,14 @@ def _add_task(
     title: str,
     body: str | None,
     column: str,
-    swap_out_task_id: int | None,
-    swap_destination: str | None,
-    position: int | None,
-    source_idea_id: int | None,
+    *,
+    swap_out_task_id: int | None = None,
+    swap_destination: str | None = None,
+    position: int | None = None,
+    source_idea_id: int | None = None,
     agent_name: str,
     parent_id: int | None = None,
-    finishing: Finishing | None = None,
+    parent_finish: ParentFinish | None = None,
 ) -> tuple[Task, Swap | None]:
     """`add_task`, with a Swap if Now is full and one is given. Returns the Task and the Swap
     made, if one was.
@@ -293,7 +301,7 @@ def _add_task(
     swap = None
     if column == "now":
         swap = _make_room_in_now(
-            session, None, swap_out_task_id, swap_destination, agent_name, finishing
+            session, None, swap_out_task_id, swap_destination, agent_name, parent_finish
         )
     task = Task(
         project_id=project_id,
@@ -463,13 +471,11 @@ def create_task(
         title,
         body,
         column,
-        swap_out_task_id,
-        swap_destination,
-        None,
-        None,
-        agent_name,
-        parent_id,
-        Finishing(host, finish_children),
+        swap_out_task_id=swap_out_task_id,
+        swap_destination=swap_destination,
+        agent_name=agent_name,
+        parent_id=parent_id,
+        parent_finish=ParentFinish(host, finish_children),
     )
     task_graph.add_new_blockers(session, task.id, blocker_ids)
     session.commit()
@@ -758,15 +764,15 @@ def move_task(
     source = task.column
     if task.parent_id is not None and column in ("next", "later") and source not in ("now", "done"):
         raise _child_not_in_next()  # out of Now it goes back into its parent, and nowhere else
-    finishing = Finishing(host, finish_children)
+    parent_finish = ParentFinish(host, finish_children)
     swap = None
     if column == "now" and source != "now":
         swap = _make_room_in_now(
-            session, task, swap_out_task_id, swap_destination, agent_name, finishing
+            session, task, swap_out_task_id, swap_destination, agent_name, parent_finish
         )
     finished: list[int] = []
     if column == "done" and source != "done":
-        finished = parent_rules.settle_children(session, task, finishing, _place_done)
+        finished = parent_rules.settle_children(session, task, parent_finish, _place_done)
     place_task(session, task, column, position)
     stopping = stop_session and column == "done"
     if stopping:
@@ -800,7 +806,7 @@ def move_into_now(
     swap_destination: str | None,
     *,
     agent_name: str,
-    finishing: Finishing | None = None,
+    parent_finish: ParentFinish | None = None,
 ) -> Swap | None:
     """Move a Task to the bottom of Now, with a Swap if Now is full and one is given.
 
@@ -810,7 +816,7 @@ def move_into_now(
     if task.column == "now":
         return None
     swap = _make_room_in_now(
-        session, task, swap_out_task_id, swap_destination, agent_name, finishing
+        session, task, swap_out_task_id, swap_destination, agent_name, parent_finish
     )
     place_task(session, task, "now")
     return swap

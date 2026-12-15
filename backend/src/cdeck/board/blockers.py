@@ -19,13 +19,11 @@ from sqlalchemy import Index
 from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.labels import TaskLabel
+from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
 from cdeck.board.task_lookup import get_task
 from cdeck.board.task_tree import TaskTree
 from cdeck.db import lock_out_other_changes
-
-WONTFIX = "wontfix"
 
 
 class TaskBlocker(SQLModel, table=True):
