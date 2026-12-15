@@ -10,6 +10,9 @@ from fastapi.staticfiles import StaticFiles
 from cdeck.access import AccessMiddleware
 from cdeck.agents.registry import CLAUDE_CODE, CODEX, Agent, claude_code_agent, codex_agent
 from cdeck.board import (
+    backups as database_backups,
+)
+from cdeck.board import (
     file_cleanup,
     handoff_pickup,
     session_notifications,
@@ -27,6 +30,7 @@ from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
     agents,
     backends,
+    backups,
     desk,
     dispatch_sheet,
     events,
@@ -54,6 +58,8 @@ from cdeck.workflows.runs import Runs
 api = APIRouter(prefix="/api")
 
 THREAD_STOP_TIMEOUT_SECONDS = 5
+# How often the backups look whether the last is more than a day old.
+BACKUP_LOOK_SECONDS = 600
 
 
 @api.get("/health")
@@ -81,6 +87,7 @@ api.include_router(trigger_notes.router)
 api.include_router(agents.router)
 api.include_router(models.router)
 api.include_router(backends.router)
+api.include_router(backups.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -135,6 +142,24 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
     )
     run = partial(sync.run_timer, background, settings.sync_interval_seconds)
     return background_thread("sync-timer", run)
+
+
+def daily_backups(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
+    """Back up the database while the app runs, unless that is turned off or the database is not a
+    file: at startup if the last backup is over a day old, and then as such a day passes.
+    """
+    file = database_file(app.state.engine)
+    if not settings.backup_enabled or file is None:
+        return nullcontext()
+    run = partial(
+        database_backups.run_backups,
+        file,
+        settings.backup_dir or database_backups.default_folder(file),
+        app.state.backup_status,
+        app.state.changes.publish,
+        BACKUP_LOOK_SECONDS,
+    )
+    return background_thread("database-backups", run)
 
 
 def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
@@ -249,6 +274,7 @@ def create_app(
         app.state.stopping.clear()
         with (
             closed_on_shutdown(app.state.changes, app.state.stopping),
+            daily_backups(app, settings),
             sync_timer(app, settings),
             session_watch(app, settings),
             pickup_of_exchanges(app, settings),
@@ -259,6 +285,7 @@ def create_app(
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.stopping = stopping
+    app.state.backup_status = database_backups.BackupStatus()
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.agents = (

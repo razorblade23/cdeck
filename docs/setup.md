@@ -49,6 +49,8 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_ALLOWED_HOSTS` | empty | Host names separated by commas, without scheme or port | Host names cdeck answers for besides `localhost`, `127.0.0.1` and `::1`. See [Allowed hosts](#allowed-hosts). |
 | `CDECK_DATABASE_URL` | `sqlite:///./cdeck.db` | A SQLAlchemy URL of an SQLite database | Where cdeck keeps its data. A relative path is taken from the directory cdeck is started in. |
 | `CDECK_FRONTEND_DIST` | `frontend/dist` of this checkout | A directory | The built frontend served at `/`. If it has no `index.html`, cdeck serves only the API. |
+| `CDECK_BACKUP_ENABLED` | `true` | `true` or `false` | Whether the database is [backed up](#backups) once a day. |
+| `CDECK_BACKUP_DIR` | `backups` beside the database file | A directory | The folder the backups go in. It is made if it is missing. |
 
 ### Sync, Sessions and Notifications
 
@@ -103,6 +105,23 @@ Nice=10
 ```
 
 Keep the cap at `1`: a second local Attempt at once only halves the speed of each. Do not change anything else about the service for cdeck's sake; cdeck only needs the address and the model of the Backend. The reference [`triage-local.yaml`](workflows/README.md#triage-localyaml) expects a Backend named `local`, such as `gemma4:e4b`, with the default context size. The experiment behind it is in [Local models for triage](research/local-triage.md).
+
+## Backups
+
+The database holds specs, Notes and everything else you wrote in cdeck, so cdeck backs it up itself. When it starts, and then every ten minutes, it looks at its newest backup, and makes a new one if that is more than a day old or there is none. So a day cdeck was off, or a month, costs one backup at the next start, not a backlog. It keeps the newest 14 and removes the older ones.
+
+A backup is a complete copy made with SQLite's online backup, so one taken while cdeck is writing opens and is whole. It is written under a temporary name and renamed when finished, so a half-written file is never taken for a backup, and a leftover one is removed at the next backup. The files are named `cdeck-backup-YYYYMMDDTHHMMSSZ.db` (UTC) and go in `backups`, beside the database file, or in `CDECK_BACKUP_DIR`. Only files of that name are ever removed; anything else you keep in the folder is left alone. A database that is not a file, such as one in memory, is not backed up.
+
+A backup that fails, for a full disk or a folder that can't be written, shows as a banner at the top of cdeck's pages with the reason, until a later backup succeeds. cdeck goes on working and tries again at the next look. After a restart the banner comes back only if a backup fails again.
+
+### Restoring a backup
+
+1. Stop cdeck. Running Sessions keep going in tmux.
+2. Move the current database file (the one `CDECK_DATABASE_URL` names) and its `-wal` and `-shm` files, if any, out of the way.
+3. Copy the backup to where the database was, under its name (`cdeck.db` unless you set another).
+4. Start cdeck. It brings an older database up to date when it starts.
+
+Changes made after the backup was taken are lost.
 
 ## Under systemd
 
