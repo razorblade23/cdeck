@@ -130,7 +130,11 @@ class HandoffNote(BaseModel):
 
 
 class Task(SQLModel, table=True):
-    __table_args__ = (Index("ix_task_project_issue", "project_id", "issue_number", unique=True),)
+    __table_args__ = (
+        Index("ix_task_project_issue", "project_id", "issue_number", unique=True),
+        # A Task's id is its number, `T-42`, and is never given to another Task once deleted.
+        {"sqlite_autoincrement": True},
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(foreign_key="project.id", index=True)

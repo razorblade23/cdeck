@@ -746,7 +746,9 @@ def _open_session(
     left = left or _Left()
     asked_for = get_task(db, task_id)
     project_id = asked_for.project_id
-    identity = identity_of(asked_for)  # a deleted Task's id is given out again
+    identity = identity_of(
+        asked_for
+    )  # kept though ids are not given out again: a restored database may
     prepared = prepare(asked_for)
     db.rollback()  # no transaction stays open while waiting for a turn
     # The turn comes second, so that it is given up before any Worktree is removed: that needs

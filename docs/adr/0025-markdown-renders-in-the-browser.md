@@ -34,3 +34,7 @@ Mermaid's `sandbox` level is not used. It puts each diagram in an iframe, and if
 `#123` does not open its Task in cdeck. The renderer would need the board's data and a route to a Task panel, which cdeck doesn't have, and an Issue that is closed or Dismissed has no Task on the board, so the same text would link to two kinds of place. That can be added on its own later.
 
 Nothing inside code, an existing link or an email address is linked.
+
+## Addendum: `T-42` task numbers
+
+`T-42` is a Task's number (ADR-0036), and it does open its Task in cdeck, which `#123` does not: the number is cdeck's own, never given to another Task, so one text means one Task. The renderer marks each `T-42` outside code, `<pre>` and links as a link of its own scheme, after the sanitizer, so that nothing an author writes can make one. The component that draws it asks the API for the Task, and shows a link only if it exists. A number of no Task is plain text, which also holds while the answer is awaited.

@@ -4,7 +4,13 @@ import rehypeStringify from 'rehype-stringify'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
-import { flattenMarkdown, rehypePlugins, remarkPlugins, remarkRehypeOptions } from './markdown.ts'
+import {
+  flattenMarkdown,
+  rehypePlugins,
+  remarkPlugins,
+  remarkRehypeOptions,
+  taskNumberOfHref,
+} from './markdown.ts'
 
 function html(text: string, idPrefix = 'a', baseUrl?: string, repo?: string): string {
   return String(
@@ -357,4 +363,31 @@ test('references are not linked in code, links or emails', () => {
   assert.ok(!refs('<code>#1 @u</code>').includes('github.com'))
   assert.ok(!refs('mail a@b.com or <a@b.com>').includes('github.com'))
   assert.ok(!refs('https://e.com/#1 and abc#1 and a/b/c#1').includes('github.com'))
+})
+
+test('a T-number becomes a Task link, which a number inside code or a link does not', () => {
+  assert.match(html('See T-42.'), /See <a href="cdeck-task:42">T-42<\/a>\./)
+  assert.doesNotMatch(html('`T-42`'), /cdeck-task/)
+  assert.doesNotMatch(html('```\nT-42\n```'), /cdeck-task/)
+  assert.doesNotMatch(html('[T-42](http://x.y)'), /cdeck-task/)
+  assert.doesNotMatch(html('<a href="http://x.y">T-42</a>'), /cdeck-task/)
+})
+
+test('a T-number glued to a word, a path or more characters is not a reference', () => {
+  for (const text of ['NOT-42', 'a/T-42', 'T-42x', 'T-42-1', 'T-', 'T-0', '#T-42', 'x.T-42']) {
+    assert.doesNotMatch(html(text), /cdeck-task/, text)
+  }
+})
+
+test('a link written with the T-number scheme is not kept, and a T-number link opens in place', () => {
+  assert.doesNotMatch(html('[x](cdeck-task:5)'), /cdeck-task/)
+  assert.doesNotMatch(html('T-42'), /target=/)
+  assert.match(html('#42 and T-42', 'a', undefined, 'o/r'), /issues\/42[^>]*>#42<\/a> and <a href="cdeck-task:42">/)
+})
+
+test('taskNumberOfHref reads only the link a T-number becomes', () => {
+  assert.equal(taskNumberOfHref('cdeck-task:42'), 42)
+  assert.equal(taskNumberOfHref('cdeck-task:0'), null)
+  assert.equal(taskNumberOfHref('cdeck-task:x'), null)
+  assert.equal(taskNumberOfHref('https://x.y/42'), null)
 })

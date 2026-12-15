@@ -36,6 +36,7 @@ import { useNoteDrafts } from './noteDrafts'
 import { NewSession } from './NewSession'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
+import { TaskNumber } from './TaskNumber'
 import { TaskPanel } from './TaskPanel'
 import { TrackControl } from './TrackControl'
 import { useSessionOpening, type PendingSwap } from './useSessionOpening'
@@ -444,6 +445,7 @@ function SortableCard({
         onClick={() => onOpen(task)}
       >
         {task.project_name && <small className="card-project">{task.project_name}</small>}
+        <TaskNumber taskId={task.id} />
         {task.title}
         {/* Only in Now and Next, and only while no Session is known to be live: a live one's
             state shows instead, and an older note must never stand in for it. */}
