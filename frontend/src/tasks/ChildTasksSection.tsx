@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useCreateTask, useParentChoices, useSetParent, type Task } from './api'
 import { unblockedFirst } from './blockers'
-import { progressText } from './childTasks'
 import { parentNotes, placeName } from './parentCard'
+import { BlockedMarker } from './StateMarkers'
 import { taskNumber } from './taskNumber'
 
 type Props = {
@@ -12,15 +12,14 @@ type Props = {
 }
 
 /**
- * The Task panel's place in the tree: the path of Tasks above it, each of which opens, a choice of
- * parent, and the Task's Child Tasks with their Column and how many are in Done, with a field to
- * add one. The same in the phone layout, where it wraps.
+ * The Task panel's place in the tree: a choice of parent, and the Task's Child Tasks with their
+ * Column, those that are Blocked marked, with a field to add one. The path above the Task is `TaskPath`.
+ * The same in the phone layout, where it wraps.
  */
 export function ChildTasksSection({ task, onOpen }: Props) {
   const setParent = useSetParent(task.id)
   const create = useCreateTask(task.project_id)
   const [title, setTitle] = useState('')
-  const progress = progressText(task)
   // Every open Task of the Project it may go under, the Child Tasks that have no Card included.
   const choices = useParentChoices(task.id).data ?? []
   const parentId = task.parent_id ?? null
@@ -39,26 +38,8 @@ export function ChildTasksSection({ task, onOpen }: Props) {
 
   return (
     <section aria-label="Child Tasks" style={{ display: 'grid', gap: '0.4rem' }}>
-      {task.ancestor_ids.length > 0 && (
-        <nav aria-label="Path" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
-          {task.ancestors.map(({ id, title }) => (
-            <span key={id}>
-              <button
-                type="button"
-                className="task-number"
-                title={title}
-                onClick={() => onOpen(id)}
-              >
-                {taskNumber(id)}
-              </button>{' '}
-              ›
-            </span>
-          ))}
-          <span className="task-number">{taskNumber(task.id)}</span>
-        </nav>
-      )}
       <label style={{ display: 'grid', gap: '0.2rem' }}>
-        <strong>Parent Task</strong>
+        <span className="panel-heading">Parent Task</span>
         <select
           aria-label="Parent Task"
           value={task.parent_id ?? ''}
@@ -80,7 +61,7 @@ export function ChildTasksSection({ task, onOpen }: Props) {
           ))}
         </select>
       </label>
-      <strong>Child Tasks{progress && ` · ${progress} in Done`}</strong>
+      <h3 className="panel-heading">Child Tasks</h3>
       {notes.map((note) => (
         <small key={note.kind} role="status">
           {note.text}
@@ -107,8 +88,8 @@ export function ChildTasksSection({ task, onOpen }: Props) {
                 {taskNumber(child.id)}
               </button>
               <span style={{ flex: 1 }}>{child.title}</span>
-              <small>
-                {task.blocked_child_ids.includes(child.id) && 'Blocked · '}
+              <small className="child-place">
+                {task.blocked_child_ids.includes(child.id) && <BlockedMarker />}
                 {placeName({ column: child.column, parent_id: task.id })}
               </small>
             </li>

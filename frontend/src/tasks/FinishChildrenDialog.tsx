@@ -22,7 +22,12 @@ export function FinishChildrenDialog({ refusal, onConfirm, onCancel }: Props) {
   const { children } = refusal
 
   return (
-    <dialog open aria-label="Open Child Tasks" {...dialogProps}>
+    <dialog
+      open
+      aria-label="Open Child Tasks"
+      {...dialogProps}
+      className={`${dialogProps.className ?? ''} parent-dialog`.trim()}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()

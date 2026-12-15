@@ -36,9 +36,15 @@ A Card keeps to its title and one row of controls under it, each shown as an ico
 
 What a control opens, such as the pickers, the Track form or the list of Workflows, opens under the whole row. **Move** is the exception: its Columns open in a small menu over the Cards below, so the Card keeps its height. The Task panel and the Focus view keep their controls in words.
 
+## The Task panel
+
+The panel reads top to bottom, in both layouts: **Start** or **Resume** (and **Move**, in the phone layout); the path to the Task, such as `T-40 › T-41`, ending in its own number; the **state markers** (see below); its **Title** and **Body** with **Save**, **Close** and **Delete**; then **Parent Task** with the **Child Tasks**, **Blocked by** (and **Blocks**), **Labels**, its Worktree if it has one, and its **Handoff note**; and last the timeline of Notes and Comments. All its headings are the same size. Each part of the path opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card.
+
+The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label), how many of its Child Tasks are done, as `3/8 done` with a small bar, and what is going on below it. Each marker says what it means in its tooltip.
+
 ## Labels
 
-Every Task, Linked or Local, carries its own **Labels**, shown as chips on its Card and listed in the Task panel, each saying whether you or an Agent set it and when. Add one in the panel's field and take one off with its **Remove** button. Labels are free-form, and are told apart without regard to case, so adding `Bug` where `bug` is already there changes nothing, including who set it.
+Every Task, Linked or Local, carries its own **Labels**, shown as chips on its Card and listed in the Task panel, each saying in a few words, muted and on one line, whether you or an Agent set it and the day, such as `You, Dec 15`; the full time is in its tooltip. Add one in the panel's field and take one off with its **Remove** button. Labels are free-form, and are told apart without regard to case, so adding `Bug` where `bug` is already there changes nothing, including who set it.
 
 The five Triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) exclude each other: setting one takes any other off, and other Labels stay. You may remove the last one. Choosing the `human` Track sets `ready-for-human` as yours; setting that Label does not change the Track.
 
@@ -50,15 +56,15 @@ These are cdeck's own Labels, apart from the labels of a Linked Task's Issue, wh
 
 A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, **Parent Task** offers every open Task of the Project, Child Tasks that have no Card included, so a tree can have three levels and more, and puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason, and is not offered. Nor is a Task in Done, or one that the rule for [blockers](#blockers) refuses.
 
-The panel lists the Child Tasks with where each is, and how many of them are in Done, such as `3/8`; only the Task's own Child Tasks are counted, not theirs. A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. Above the list a path shows every level above the Task, such as `T-40 › T-41`, and each part opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card. It is the same in the phone layout.
+The panel lists the Child Tasks with where each is, a Blocked one marked as Blocked, and its state markers say how many of them are in Done, such as `3/8 done`; only the Task's own Child Tasks are counted, not theirs. A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. The path at the top of the panel shows every level above the Task. It is the same in the phone layout.
 
 ### One Card per Parent Task
 
-A Parent Task is one Card, and its Child Tasks have none of their own, except while they are in Now. Open and Done Child Tasks are not on the board and are not in a Column's count; the Parent Task's Card shows how many are in Done, such as `3/8`. The Parent Task's place on the board decides where its Open Child Tasks are. Open one from its Parent Task's panel.
+A Parent Task is one Card, and its Child Tasks have none of their own, except while they are in Now. Open and Done Child Tasks are not on the board and are not in a Column's count; the Parent Task's Card shows how many are in Done, such as `3/8 done`, with a small bar. The Parent Task's place on the board decides where its Open Child Tasks are. Open one from its Parent Task's panel.
 
-The Card of a Parent Task also shows what is going on anywhere below it, at any level: how many Tasks have a Session or a Run that needs you, how many have a live Session, and how many have a Run that is Queued, Running or At a Join. Each marker says what it means in its tooltip, and only those with something to count show.
+The Card of a Parent Task also shows what is going on anywhere below it, at any level: how many Tasks have a Session or a Run that needs you, how many have a live Session, and how many have a Run that is Queued, Running or At a Join. These share one row with the Card's other state markers, and each says what it means in its tooltip. Only those with something to count show.
 
-A Child Task in Now is a Card like any other: it names its Parent Task, counts towards the WIP limit, and, if it has Child Tasks of its own, is a Parent Card as well. **Start** brings an Open Child Task into Now under the usual WIP limit and Swap rules. Moving it out of Now to Next or Later, or Swapping it out, puts it back inside its Parent Task as Open; moving it to Done leaves it there.
+A Child Task in Now is a Card like any other: it has a line `Under T-40` and the Parent Task's title, which opens the Parent Task in the panel, counts towards the WIP limit, and, if it has Child Tasks of its own, is a Parent Card as well. **Start** brings an Open Child Task into Now under the usual WIP limit and Swap rules. Moving it out of Now to Next or Later, or Swapping it out, puts it back inside its Parent Task as Open; moving it to Done leaves it there.
 
 A Child Task cannot be put in Next or Later by itself, whether by dragging, **Move**, a new Task made there or an Agent: the API refuses with the reason. Its Parent Task's place decides. Where a Task's parent changes, it moves off or onto the board at a defined place:
 
@@ -96,7 +102,7 @@ A Task may have any number of **blockers**, other Tasks of its Project. It is **
 
 A blocker may be any Task of the Project, a sibling under the same parent included, but not the Task itself, one of another Project, one above or below it in the tree (that could never be finished first), or one that already waits on it, directly or through others. Setting a parent that would put a Task above or below one it blocks or waits on is refused too. Each refusal says why.
 
-A Blocked Task's Card says **Blocked**, and a parent's list of Child Tasks marks them and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done.
+A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** lists the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done.
 
 A Blocked Task is not shut out:
 

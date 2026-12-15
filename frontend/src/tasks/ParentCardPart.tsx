@@ -1,47 +1,45 @@
-import { Icon } from '../icons'
 import type { Task } from './api'
-import { progressText } from './childTasks'
-import { insideMarkers, parentNotes, underParent } from './parentCard'
+import { noDrag } from './cardDrag'
+import { parentNotes, underParent } from './parentCard'
+import { StateMarkers } from './StateMarkers'
 
 /**
- * What a Card adds for the tree: on a Parent Task, how many of its Child Tasks are in Done and
- * what is going on anywhere below it, each marker saying what it means in its tooltip; on a Child
- * Task in Now, the Parent Task it is under. Nothing for a Task outside the tree. The same in the
- * phone layout, where it wraps.
+ * What a Card adds for the tree and for blocking: on a Child Task in Now, a button naming the
+ * Parent Task it is under, which opens it; the row of state markers (Blocked, Child Tasks done,
+ * what is going on below); and, on a Parent Task, what it says about where it stands. Nothing for
+ * a Task outside the tree and not Blocked. The same in the phone layout, where it wraps.
  */
-export function ParentCardPart({ task }: { task: Task }) {
-  const progress = progressText(task)
+export function ParentCardPart({
+  task,
+  onOpenParent,
+}: {
+  task: Task
+  /** Open the Parent Task in the panel. */
+  onOpenParent: () => void
+}) {
   const under = underParent(task)
-  const markers = insideMarkers(task)
   const notes = parentNotes(task)
-  if (!progress && !under) return null
   return (
     <div className="card-part parent-card-part">
-      {under && <small className="card-under">{under}</small>}
-      {progress && (
-        <>
-          <small className="card-progress" title={`${progress} Child Tasks are in Done`}>
-            {progress}
-          </small>
-          {markers.map((marker) => (
-            <small
-              key={marker.kind}
-              className="card-inside"
-              data-kind={marker.kind}
-              title={marker.meaning}
-            >
-              <Icon name={marker.icon} />
-              {marker.count}
-              <span className="sr-only">{marker.meaning}</span>
-            </small>
-          ))}
-          {notes.map((note) => (
-            <small key={note.kind} className="card-parent-note" data-kind={note.kind}>
-              {note.text}
-            </small>
-          ))}
-        </>
+      {under && (
+        <button
+          type="button"
+          {...noDrag}
+          className="card-under"
+          title={`Open ${under.number} ${under.title}`}
+          onClick={onOpenParent}
+        >
+          <span className="card-under-prefix">Under</span>
+          <span className="task-number">{under.number}</span>
+          <span className="card-under-title">{under.title}</span>
+        </button>
       )}
+      <StateMarkers task={task} />
+      {notes.map((note) => (
+        <small key={note.kind} className="card-parent-note" data-kind={note.kind}>
+          {note.text}
+        </small>
+      ))}
     </div>
   )
 }

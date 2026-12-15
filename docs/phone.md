@@ -59,7 +59,7 @@ A move made this way is like any other: moving into a full Now offers a Swap, an
 
 ## Task panel and dialogs
 
-In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume, [**Move**](#move) and the Handoff note to **Close**, **Delete** and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
+In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume, [**Move**](#move) and the title and body with **Close** and **Delete**, through the Child Tasks, blockers, Labels and the Handoff note (see [the Task panel](board.md#the-task-panel)), to the timeline and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
 
 The dialogs, which ask for a [Starter skill](sessions.md#starter-skills-at-start), for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
 

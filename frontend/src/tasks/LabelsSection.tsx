@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { hasLabel, labelOriginText } from './labels'
+import { hasLabel, labelOriginShort, labelOriginText } from './labels'
 import { useTaskLabels, type Task } from './api'
 
 /** A Card's own Labels, as small chips under it. Its Issue's labels are shown apart. */
@@ -32,7 +32,7 @@ export function LabelsSection({ task }: { task: Task }) {
 
   return (
     <section aria-label="Labels" style={{ display: 'grid', gap: '0.4rem' }}>
-      <strong>Labels</strong>
+      <h3 className="panel-heading">Labels</h3>
       {task.labels.length > 0 && (
         <ul
           style={{
@@ -44,9 +44,11 @@ export function LabelsSection({ task }: { task: Task }) {
           }}
         >
           {task.labels.map((label) => (
-            <li key={label.name} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            <li key={label.name} className="label-row">
               <span className="issue-label">{label.name}</span>
-              <small style={{ flex: 1 }}>{labelOriginText(label)}</small>
+              <small className="label-origin muted" title={labelOriginText(label)}>
+                {labelOriginShort(label)}
+              </small>
               <button
                 type="button"
                 aria-label={`Remove label ${label.name}`}
