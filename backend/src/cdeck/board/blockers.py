@@ -1,4 +1,4 @@
-"""Blockers: the Tasks of its Project that a Task waits on (ADR-0036).
+"""Blockers: the Tasks of its Project that a Task is Blocked by (ADR-0036).
 
 A Task is Blocked while any blocker is outside Done. That is worked out here on every read and
 never stored, so nobody removes a blocker when work is finished, a blocker that leaves Done blocks
@@ -46,6 +46,7 @@ class Blocker:
     id: int
     title: str
     column: str
+    parent_id: int | None  # with it, whether the blocker is Open: a Child Task stored in Later
     wontfix: bool  # it carries the `wontfix` Label, so in Done it was dropped, not carried out
 
     @property
@@ -95,7 +96,7 @@ class Blockers:
         node = self._tree.node(task_id)
         if node is None:
             return None
-        return Blocker(node.id, node.title, node.column, node.id in self._wontfix)
+        return Blocker(node.id, node.title, node.column, node.parent_id, node.id in self._wontfix)
 
     def blockers_of(self, task_id: int) -> list[Blocker]:
         """Every blocker of the Task, in Done or not, in the order they were made."""
@@ -221,7 +222,7 @@ def check_free(session: Session, task_id: int) -> None:
 def _check_blocker_task(session: Session, project_id: int, blocker_id: int) -> None:
     blocker = session.get(Task, blocker_id)
     if blocker is None:
-        raise NotFound("blocker_not_found", f"There is no Task {blocker_id} to wait on.")
+        raise NotFound("blocker_not_found", f"There is no Task {blocker_id} to be Blocked by.")
     if blocker.project_id != project_id:
         raise InvalidInput(
             "blocker_other_project", "A Task can only be Blocked by a Task of its own Project."

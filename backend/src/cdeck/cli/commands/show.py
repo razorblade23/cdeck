@@ -5,7 +5,7 @@ from typing import Any
 
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
-from cdeck.cli.project_tasks import label_names
+from cdeck.cli.project_tasks import label_names, place_name
 from cdeck.cli.projects import resolve_project
 from cdeck.cli.references import find_task_id, parse_reference, task_name
 
@@ -58,7 +58,7 @@ def _text(
     lines = [
         f"{task_name(task)}: {task['title']}",
         f"Issue: {issue}",
-        f"Column: {task['column']}",
+        f"Column: {place_name(task)}",
         f"Labels: {', '.join(names) if names else 'none'}",
         *_graph_lines(task),
         "",

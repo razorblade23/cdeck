@@ -21,7 +21,7 @@ from cdeck.workflows.runs import unfinished_task_ids
 
 
 def add_new_blockers(session: Session, task_id: int, blocker_ids: Iterable[int]) -> None:
-    """Make a Task just made wait on these Tasks, without committing."""
+    """Make a Task just made Blocked by these Tasks, without committing."""
     for blocker_id in blocker_ids:
         session.add(TaskBlocker(task_id=task_id, blocker_id=blocker_id))
 

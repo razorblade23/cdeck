@@ -4,6 +4,7 @@ import argparse
 
 from cdeck.cli.commands.names import task_id_of
 from cdeck.cli.context import Context
+from cdeck.cli.project_tasks import place_name
 from cdeck.cli.references import task_name
 
 NAME = "move"
@@ -22,4 +23,4 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
     if args.json:
         ctx.say_json(task)
     else:
-        ctx.say(f"{task_name(task)}: {task['column']}")
+        ctx.say(f"{task_name(task)}: {place_name(task)}")

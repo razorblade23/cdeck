@@ -516,7 +516,7 @@ export function useParentChoices(taskId: number) {
 
 /**
  * Every Task of the Task's Project that may be its blocker, with Child Tasks that have no Card
- * among them: not itself, nor above or below it, nor one that would make them wait on each other.
+ * among them: not itself, nor above or below it, nor one that would make them Blocked by each other.
  */
 export function useBlockerChoices(taskId: number) {
   return useQuery({

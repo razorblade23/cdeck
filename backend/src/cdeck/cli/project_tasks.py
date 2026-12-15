@@ -1,5 +1,5 @@
-"""What the command reads of a Project's Tasks, in one place: the board spans every Project in
-Now, so a Task is the Project's only if it says so.
+"""What the command reads of Tasks, in one place: a Project's Tasks (the board spans every Project
+in Now, so a Task is the Project's only if it says so), their Labels and where they are.
 """
 
 from typing import Any
@@ -26,3 +26,10 @@ def has_labels(task: dict[str, Any], wanted: list[str]) -> bool:
     """Whether the Task has all of these Labels, told apart without regard to case."""
     have = {name.lower() for name in label_names(task)}
     return all(name.lower() in have for name in wanted)
+
+
+def place_name(task: dict[str, Any]) -> str:
+    """Where the Task is: its Column, but a Child Task stored in Later is `open`, inside its
+    Parent Task.
+    """
+    return "open" if task.get("parent_id") and task["column"] == "later" else task["column"]

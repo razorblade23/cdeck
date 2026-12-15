@@ -88,6 +88,7 @@ class BlockerRead(BaseModel):
     id: int
     title: str
     column: ColumnName
+    parent_id: int | None = None  # a Child Task in Later is Open, whichever Column it is stored in
     wontfix: bool  # it has the `wontfix` Label: in Done it was dropped, not carried out
 
 
@@ -410,6 +411,7 @@ def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
         id=blocker.id,
         title=blocker.title,
         column=blocker.column,  # type: ignore[arg-type]
+        parent_id=blocker.parent_id,
         wontfix=blocker.wontfix,
     )
 

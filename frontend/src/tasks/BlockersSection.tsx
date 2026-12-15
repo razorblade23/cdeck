@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { COLUMNS, useBlockerChoices, useTaskBlockers, type Task } from './api'
+import { useBlockerChoices, useTaskBlockers, type Task } from './api'
+import { placeName } from './parentCard'
 import { taskNumber } from './taskNumber'
-
-const columnName = (name: Task['column']) => COLUMNS.find((c) => c.name === name)?.label ?? name
 
 /**
  * The Task panel's blockers: what blocks the Task and what it blocks, each opening in the panel
@@ -36,7 +35,7 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
               {open(b.id, b.title)}
               <span style={{ flex: 1 }}>{b.title}</span>
               <small>
-                {columnName(b.column)}
+                {placeName(b)}
                 {b.column === 'done' && b.wontfix && ' · wontfix'}
               </small>
               <button
@@ -84,7 +83,7 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
               <li key={b.id} style={{ display: 'flex', gap: '0.5rem', alignItems: 'baseline' }}>
                 {open(b.id, b.title)}
                 <span style={{ flex: 1 }}>{b.title}</span>
-                <small>{columnName(b.column)}</small>
+                <small>{placeName(b)}</small>
               </li>
             ))}
           </ul>
