@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0058"]
+    assert _version(engine) == ["0059"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -875,4 +875,17 @@ def test_the_copied_links_migration_leaves_existing_tasks_unread_and_downgrades(
     _migrate(engine, "0054", down=True)
     assert "pendinglink" not in inspect(engine).get_table_names()
     assert "links_read" not in _columns(engine, "task")
+    engine.dispose()
+
+
+def test_the_created_tasks_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0058")
+    assert "createdtask" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0059")
+    assert "createdtask" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0058", down=True)
+    assert "createdtask" not in inspect(engine).get_table_names()
     engine.dispose()

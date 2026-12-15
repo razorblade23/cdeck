@@ -271,13 +271,43 @@
         "type": true,
         "add": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Labels to put on the Task. They are literal, and never fire a Trigger. A Triage label takes the other Triage label off." },
         "remove": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Labels to take off the Task." },
-        "note": { "type": "string", "minLength": 1, "description": "A Note to add to the Task, which may name values of earlier steps. Added once, however often the step is carried out." }
+        "note": { "type": "string", "minLength": 1, "description": "A Note to add to the Task, which may name values of earlier steps. Added once, however often the step is carried out." },
+        "create": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from"],
+          "properties": {
+            "from": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+              "description": "An array field, `<agent step>.<field>`, that an earlier Agent step requires in its `output`. Each item is {title, body, blocked_by?}, where blocked_by is the index of one earlier item or a list of such indexes."
+            },
+            "add": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Labels cdeck puts on every Task it creates. They are literal, and never fire a Trigger."
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The most items the list may hold, 8 unless said. A longer list fails the step before anything is created."
+            }
+          },
+          "description": "Creates each item of an approved list as a Child Task of the Run's Task. A Gate must lie on every path from the Agent step to this one."
+        }
       },
       "anyOf": [
         { "required": ["add"] },
         { "required": ["remove"] },
-        { "required": ["note"] }
-      ]
+        { "required": ["note"] },
+        { "required": ["create"] }
+      ],
+      "if": { "required": ["create"] },
+      "then": {
+        "properties": { "add": false, "remove": false, "note": false },
+        "description": "A creating step does nothing else."
+      }
     },
     "notify": {
       "type": "object",

@@ -1,11 +1,11 @@
 ---
 name: breakdown-spec
-description: Turn the Issue and the decisions from the grilling into a spec, for cdeck's breakdown Workflow. No interview, no publishing: returns the spec.
+description: Turn the Task and the decisions from the grilling into a spec, for cdeck's breakdown Workflow. No interview, no publishing: returns the spec.
 ---
 
 Adapted from `to-spec` in [mattpocock-skills](https://github.com/mattpocock/skills) (MIT, see `LICENSE` beside the skills in cdeck's `docs/workflows/skills/`).
 
-This skill takes the Issue and the decisions given below, and the codebase understanding you gather, and produces a spec. Do NOT interview the user; just synthesize. You are READ-ONLY and run unattended inside a cdeck Workflow: you return the spec as output and the Workflow posts it.
+This skill takes the Task and the decisions given below, and the codebase understanding you gather, and produces a spec. Do NOT interview the user; just synthesize. You are READ-ONLY and run unattended inside a cdeck Workflow: you return the spec as output and the Workflow posts it.
 
 ## Process
 
@@ -59,7 +59,7 @@ Do NOT include specific file paths or code snippets. They may end up being outda
 
 ## Glossary and ADRs
 
-The glossary terms and ADRs the decisions settled, for the Sub-issues to write: each term with its definition and words to avoid, each ADR with its title and 1-3 sentences of context, decision and why.
+The glossary terms and ADRs the decisions settled, for the Child Tasks to write: each term with its definition and words to avoid, each ADR with its title and 1-3 sentences of context, decision and why.
 
 ## Testing Decisions
 

@@ -65,3 +65,19 @@ def hold_text(run: Run, text: approval.IssueText | None) -> None:
     """Have the Run hold this text instead, as a Retry or an Accept that was approved does."""
     for name, value in held_text(text).items() if text is not None else ():
         setattr(run, name, value)
+
+
+def approved_fields(title: str, body: str, number: int | None, url: str | None) -> dict[str, Any]:
+    """The fields of a Child Run that hold the title and body cdeck approved for its Task: for a
+    Linked Task they are the Issue's, for a Local Task the Task's own, and no Comments are held.
+    """
+    if number is None:
+        return {"task_title": title, "task_body": body}
+    return {
+        "task_title": title,
+        "issue_number": number,
+        "issue_url": url,
+        "issue_title": title,
+        "issue_body": body,
+        "issue_comments": [],
+    }

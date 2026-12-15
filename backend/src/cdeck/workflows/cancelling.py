@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlmodel import Session, col, delete, select
 
 from cdeck.board.models import Task, utcnow
-from cdeck.workflows import occupancy, records
+from cdeck.workflows import created_tasks, occupancy, records
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Attempt,
@@ -119,6 +119,7 @@ def delete_runs(db: Session, task_id: int) -> None:
     ).all():
         child.parent_run_id = None
         db.add(child)
+    created_tasks.forget_runs(db, [run.id for run in runs])
     for run in runs:
         steps = db.exec(select(Step.id).where(Step.run_id == run.id)).all()
         attempts = db.exec(select(Attempt).where(col(Attempt.step_id).in_(steps))).all()

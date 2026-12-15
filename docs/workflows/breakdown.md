@@ -1,32 +1,32 @@
-# Breaking down big Issues
+# Breaking down big Tasks
 
-How a Breakdown takes one big Issue to one reviewed, combined branch, with you answering rounds of questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. Creating the Sub-issues is decided in [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md), and the Child Runs in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
+How a Breakdown takes one big Task, a Linked Task or a Local one, to one reviewed, combined branch, with you answering rounds of questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. The Child Tasks are made by a Task step with `create` ([ADR-0036](../adr/0036-cdeck-owns-the-work-and-github-is-an-intake.md); the Issue step that makes Sub-issues on GitHub is [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md)), and the Child Runs are in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
 
-Once the Sub-issues are made, the next Sync copies their links (see [Links copied from GitHub](../board.md#links-copied-from-github)): each becomes a Child Task of the Issue's Task, with the blockers the plan gave it, and so has no Card of its own on the board.
+The plan is left in cdeck, not in the repository's Issues: each item becomes a Local Task under the Task the Run is on, with the blockers the plan gave it, and so has no Card of its own on the board while it is in Later. The spec is added as a Note on the Task, which stays in cdeck. Nothing is written to GitHub.
 
 ## The idea
 
-A large Issue goes in, already routed here by [Triage](README.md#triageyaml). It is first grilled: an Agent asks you rounds of questions, each with a recommended answer, until the design is settled, much as `/grill-with-docs` does in a conversation. A spec is written from your answers, then the sub-issues from the spec, mirroring `/to-spec`, `/to-tickets` and `/implement-spec`. What comes out is one branch that holds the work of every sub-issue, ready for you to review and open as one Pull request. Each sub-issue is built on its own branch first, and a Combine step merges them. If the grilling shows the Issue isn't large after all, the Agent escalates to another Track instead.
+A large Task goes in, already routed here by [Triage](README.md#triageyaml). It is first grilled: an Agent asks you rounds of questions, each with a recommended answer, until the design is settled, much as `/grill-with-docs` does in a conversation. A spec is written from your answers, then the sub-issues from the spec, mirroring `/to-spec`, `/to-tickets` and `/implement-spec`. What comes out is one branch that holds the work of every sub-issue, ready for you to review and open as one Pull request. Each sub-issue is built on its own branch first, and a Combine step merges them. If the grilling shows the Issue isn't large after all, the Agent escalates to another Track instead.
 
 Your attention goes to three places only:
 
 1. **Questions.** The grilling is where most of them come: round after round, each question with a recommended answer (ADR-0021), and one press on "Go with recommended" is the usual reply. The spec and decompose steps ask only if something can't be decided. Carry on without answering and the step goes on with the decisions it has.
 2. **The spec Gate.** You read what will be built before anything is planned on it.
-3. **The plan Gate.** You read the list of Sub-issues before any of them is created or worked on. Your `go` here is the Approval for every Child Run (ADR-0024).
+3. **The plan Gate.** You read the list of Child Tasks before any of them is created or worked on. Your `go` here is the Approval for every Child Run (ADR-0024).
 
-Everything else, including labelling, posting, creating Issues, running the children in order and waiting for them, happens without you. What doesn't change is the safety model. Agent steps stay sandboxed with no GitHub access (ADR-0013), only Issue steps write to GitHub (ADR-0010, widened by ADR-0023), only you open Pull requests (ADR-0020), and the Plan limits cap the volume (ADR-0017).
+Everything else, including labelling, noting the spec, creating Child Tasks, running the children in order and waiting for them, happens without you. What doesn't change is the safety model. Agent steps stay sandboxed with no GitHub access (ADR-0013), a Task step writes to cdeck only, and only Issue steps write to GitHub (ADR-0010, widened by ADR-0023), only you open Pull requests (ADR-0020), and the Plan limits cap the volume (ADR-0017).
 
 ## The stages
 
 | Stage | Step kind | In `breakdown.yaml`? |
 | --- | --- | --- |
 | Grill: rounds of questions that settle the design, the terms and the ADR-worthy decisions | Agent, read-only, `ask:` | Yes |
-| Spec: the Issue and the decisions as a spec | Agent, read-only, `ask:` | Yes |
-| Spec Gate, then post the spec on the Issue | Gate, Issue | Yes |
-| Decompose: the spec as small, testable sub-issues with blockers | Agent, read-only, `ask:` | Yes |
+| Spec: the Task and the decisions as a spec | Agent, read-only, `ask:` | Yes |
+| Spec Gate, then note the spec on the Task | Gate, Task | Yes |
+| Decompose: the spec as small, testable Child Tasks with blockers | Agent, read-only, `ask:` | Yes |
 | Plan Gate | Gate | Yes |
-| Create the sub-issues | Issue with `create:` | Yes |
-| Implement each sub-issue in its own Worktree | Delegate | Yes |
+| Create the Child Tasks | Task with `create:` | Yes |
+| Implement each Child Task in its own Worktree | Delegate | Yes |
 | Wait for all of them | Join | Yes |
 | Combine the children's branches onto the Parent Task's branch | Combine | Yes |
 | Review the combined branch against the spec | Agent, read-only | Yes |
@@ -50,11 +50,11 @@ steps:
     skill: breakdown-grill
     changes_files: false
     prompt: |
-      Grill the Issue until its design is settled. Nobody can answer you while you work:
+      Grill the Task until its design is settled. Nobody can answer you while you work:
       return needs_info with the round of questions, a recommended answer with each, and you
       are run again with the answers. `decisions` holds every decision settled so far.
-      If the Issue is not large after all, return escalate with the Track it needs.
-      {{ issue }}
+      If the Task is not large after all, return escalate with the Track it needs.
+      {{ task }}
     output: { ... outcome: [done, needs_info, escalate], required: [outcome, decisions, questions, track, reason] ... }
     ask: { when: { outcome: [needs_info] }, questions: questions }
     track: { when: { outcome: [escalate] }, value: track, reason: reason }
@@ -64,8 +64,8 @@ steps:
     skill: breakdown-spec
     changes_files: false
     prompt: |
-      Write the spec for the Issue from the decisions: ...
-      {{ issue }}
+      Write the spec for the Task from the decisions: ...
+      {{ task }}
       {{ grill.decisions }}
     output: { ... outcome: [done, needs_info], required: [outcome, spec, questions] ... }
     ask: { when: { outcome: [needs_info] }, questions: questions }
@@ -80,16 +80,16 @@ steps:
     value: spec-gate.answer
     cases:
       go:
-        - { id: post-spec, type: issue, comment: "{{ spec.spec }}" }
+        - { id: post-spec, type: task, note: "{{ spec.spec }}" }
 
         - id: decompose
           type: agent
           skill: breakdown-tickets
           changes_files: false
           prompt: |
-            Split the spec into sub-issues an Agent can each finish and test alone.
+            Split the spec into Child Tasks an Agent can each finish and test alone.
             Give each a title, a body with its acceptance criteria, and `blocked_by`
-            (the index of one earlier item it builds on, if any).
+            (the indexes of the earlier items it builds on, if any).
             Each body must stand alone: its acceptance criteria and the context it needs.
             {{ spec.spec }}
           output: { ... outcome: [done, needs_info], required: [outcome, subtasks, questions] ... }
@@ -97,7 +97,7 @@ steps:
 
         - id: plan-gate
           type: gate
-          message: "{{ task.title }}: the Sub-issues are listed above. Create and run them?"
+          message: "{{ task.title }}: the Child Tasks are listed above. Create and run them?"
           answers: [go, no]
 
         - id: plan-decided
@@ -106,7 +106,7 @@ steps:
           cases:
             go:
               - id: create-subtasks
-                type: issue
+                type: task
                 create: { from: decompose.subtasks, add: [ready-for-agent], max: 8 }
               - id: build
                 type: delegate
@@ -136,7 +136,7 @@ steps:
                   some_cancelled:
                     - id: tell-left-out
                       type: notify
-                      message: "... these Sub-issues were cancelled and are not in it:\n{{ combine.left_out }} ..."
+                      message: "... these Child Tasks were cancelled and are not in it:\n{{ combine.left_out }} ..."
                 otherwise:
                   - id: tell-done
                     type: notify
@@ -147,22 +147,22 @@ steps:
     otherwise: []
 ```
 
-A list of Sub-issue entries, as `combine.combined` and `combine.left_out` are, is written one `#<issue number> <title>` to a line. Templates have no filters or `if`, so the Notify message that names the left-out Sub-issues sits behind a Condition on the Join's `outcome`: only a Cancelled child is left out, and `some_cancelled` is how the Join says so. Likewise the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. `wait.summaries` is the Join's `summaries` (see the [spec](spec.md#joining-adr-0024)).
+A list of entries, as `combine.combined` and `combine.left_out` are, is written one `#<issue number> <title>` to a line for a Sub-issue and one `T-<number> <title>` for a Child Task. Templates have no filters or `if`, so the Notify message that names the left-out Child Tasks sits behind a Condition on the Join's `outcome`: only a Cancelled child is left out, and `some_cancelled` is how the Join says so. Likewise the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. `wait.summaries` is the Join's `summaries` (see the [spec](spec.md#joining-adr-0024)).
 
 ## What is built, and what is not
 
-All of the stages above are built: one `go` at the plan Gate creates the Sub-issues, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, and the Notify message names those Sub-issues. The review then reads that one combined branch read-only against the spec, and you open one Pull request for the whole Breakdown. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
+All of the stages above are built: one `go` at the plan Gate creates the Child Tasks, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, and the Notify message names those Child Tasks. The review then reads that one combined branch read-only against the spec, and you open one Pull request for the whole Breakdown. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
 
 Each is its own decision, for later:
 
 - A plan Gate answer that reruns decompose with your note.
-- Children with several blockers. ADR-0029 merges branches, but the creating Issue step still refuses them.
+- Child Runs that start from several blockers ([#540](https://github.com/razorblade23/cdeck/issues/540)). The creating Task step makes Child Tasks with any number, but until then a Delegate step refuses a list where an item has more than one, and the plan Gate says so beside `go`.
 - Letting an Agent resolve a conflict that fails the Combine step.
 - Running children side by side, which needs lifting ADR-0012's cap of one Agent step.
 - A review step allowed to fix what it finds.
 
 ## Decisions on the open questions
 
-- **The spec stays a Comment only.** It lives as a Comment on the Issue and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch until the Combine step gives it one, and each Sub-issue body stands alone, so a Child Run never needs the spec.
-- **One blocker per item for now.** An item names at most one earlier item it builds on. Splits that need a graph wait for the creating Issue step to accept several blockers.
+- **The spec stays a Note only.** It lives as a Note on the Task and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch until the Combine step gives it one, and each Child Task body stands alone, so a Child Run never needs the spec.
+- **Any number of blockers per item, up to the Delegate step.** An item names the earlier items it builds on, one index or a list, and the Task step makes them all blockers. The Delegate step can begin Child Runs on a one-blocker-per-item list only, for now.
 - **The Join waits on an Asking child.** The child's own Notification is how you are asked. Only a Failed child holds the Join, and any Cancelled child counts toward `some_cancelled`.

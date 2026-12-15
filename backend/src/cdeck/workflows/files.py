@@ -568,7 +568,7 @@ def _gate_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None
     if "open" not in arrivals:
         return None
     return _Problem(
-        f"Step {step['id']!r} creates Issues from {step['create']['from']!r}, but a path from "
+        f"Step {step['id']!r} creates from {step['create']['from']!r}, but a path from "
         f"Step {source!r} reaches it with no Gate in between. A Gate must lie on every path, so "
         "that the list is seen before it is written.",
         (*path, "create", "from"),
@@ -584,8 +584,8 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
     creating = by_id.get(step["tasks"])
     if creating is None or "create" not in creating or creating["id"] not in certain:
         return _Problem(
-            f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which must be an Issue step "
-            "with `create` that comes before it.",
+            f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which must be an Issue step or "
+            "a Task step with `create` that comes before it.",
             (*path, "tasks"),
         )
     gate = by_id.get(step["approved_by"])
