@@ -12,7 +12,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Board](board.md): project colours, layout and live updates.
 - [Phone](phone.md): the phone layout, touch and installing.
 - [Focus view](focus-view.md)
-- [Comments](comments.md): the comments of a task's GitHub Issue.
+- [Comments](comments.md): the timeline of a Task: its Notes, kept in cdeck, and its GitHub Issue's Comments.
 - [Handoff notes](handoff-notes.md)
 - [Markdown](markdown.md): where task bodies, comments and notes are rendered, and what is kept raw.
 - [Notifications](notifications.md)

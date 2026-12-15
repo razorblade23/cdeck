@@ -5,7 +5,7 @@ cdeck renders GitHub-flavoured markdown wherever you read text written in it. Th
 ## Where it is rendered
 
 - **Task body**, in the Task panel and under **Show details** in the [Focus view](focus-view.md#focus-view). A Linked Task's body is read-only. A Local Task's body shows rendered, with **Edit**, which swaps in the markdown text with **Save** and **Cancel**.
-- **[Comments](comments.md)** of a Linked Task's Issue.
+- **[Comments](comments.md)** of a Linked Task's Issue, and **[Notes](comments.md#notes)** on any Task.
 - **[Handoff notes](handoff-notes.md)** in the Task panel and the Focus view. A Card's two-line preview shows the note as plain text, with the markdown markers dropped.
 
 Ideas in the Inbox stay plain text.

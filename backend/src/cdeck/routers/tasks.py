@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import object_session
 from sqlmodel import Session
 
-from cdeck.board import comments, ideas, linking, sessions, sync, tasks, worktrees
+from cdeck.board import comments, ideas, linking, notes, sessions, sync, tasks, worktrees
+from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
 from cdeck.board.sessions import SessionStates
 from cdeck.routers.deps import (
@@ -104,6 +105,19 @@ class CommentRead(BaseModel):
 class CommentsRead(BaseModel):
     comments: list[CommentRead]  # those not hidden on GitHub, oldest first
     hidden_count: int
+
+
+class NoteRead(BaseModel):
+    id: int
+    task_id: int
+    author: Author
+    text: str
+    created_at: datetime
+    edited_at: datetime | None  # None until it is edited
+
+
+class NoteWrite(BaseModel):
+    text: str
 
 
 class TaskCreate(BaseModel):
@@ -272,6 +286,27 @@ def get_comments(task_id: int, session: SessionDep, github: GitHubDep):
         ],
         hidden_count=found.hidden_count,
     )
+
+
+@router.get("/tasks/{task_id}/notes", response_model=list[NoteRead])
+def get_notes(task_id: int, session: SessionDep):
+    return notes.list_notes(session, task_id)
+
+
+@router.post("/tasks/{task_id}/notes", response_model=NoteRead, status_code=201)
+def add_note(task_id: int, body: NoteWrite, session: SessionDep, author: RequestAuthor):
+    return notes.add_note(session, task_id, body.text, author)
+
+
+@router.patch("/notes/{note_id}", response_model=NoteRead)
+def edit_note(note_id: int, body: NoteWrite, session: SessionDep, author: RequestAuthor):
+    return notes.edit_note(session, note_id, body.text, author)
+
+
+@router.delete("/notes/{note_id}", status_code=204)
+def delete_note(note_id: int, session: SessionDep, author: RequestAuthor):
+    notes.delete_note(session, note_id, author)
+    return Response(status_code=204)
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskRead)
