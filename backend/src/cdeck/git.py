@@ -319,8 +319,8 @@ class _Refused(GitError):
     """git ran to its end and failed."""
 
 
-# For asking where a directory stands, which is done under the database's write lock: two of these
-# in a row, and a tmux command after them, must give up before SQLite's 5 s busy timeout.
+# For asking where a directory stands, which is done under the database's write lock, followed there
+# by several tmux commands: db.BUSY_TIMEOUT_SECONDS is sized for the whole run.
 LOCKED_TIMEOUT_SECONDS = 1.0
 # For the other commands that only ask or change a ref.
 QUERY_TIMEOUT_SECONDS = 10.0

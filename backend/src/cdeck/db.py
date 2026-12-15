@@ -6,11 +6,16 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from alembic import command
 from alembic.config import Config
 from fastapi import Request
-from sqlalchemy import Engine
+from sqlalchemy import Engine, make_url
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+
+# How long a write waits for the database's write lock before failing with "database is locked".
+# Opening a Session under the lock runs git and tmux commands, up to about 14 s in all when each
+# is as slow as its own timeout allows, so the wait must outlast that.
+BUSY_TIMEOUT_SECONDS = 15
 
 
 def make_engine(database_url: str) -> Engine:
@@ -21,8 +26,15 @@ def make_engine(database_url: str) -> Engine:
 
     The values of a failed statement are left out of its error, and so of the log: some are
     secrets, such as push addresses.
+
+    Every SQLite connection waits up to `BUSY_TIMEOUT_SECONDS` for the write lock, unless the URL
+    sets its own `timeout`.
     """
     kwargs: dict = {"connect_args": {"check_same_thread": False}, "hide_parameters": True}
+    if make_url(database_url).get_backend_name() == "sqlite" and (
+        "timeout" not in make_url(database_url).query
+    ):
+        kwargs["connect_args"]["timeout"] = BUSY_TIMEOUT_SECONDS
     if database_url in ("sqlite://", "sqlite:///:memory:"):
         kwargs["poolclass"] = StaticPool
     return create_engine(database_url, **kwargs)

@@ -262,7 +262,8 @@ class SessionHost(Protocol):
 
 
 # Per tmux command: a stopped tmux server would otherwise hang the request. Some are run under the
-# database's write lock, so even two in a row must give up before SQLite's 5 s busy timeout.
+# database's write lock, where opening a Session may run several of them, one after another. That
+# is why db.BUSY_TIMEOUT_SECONDS is well above this.
 TIMEOUT_SECONDS = 2
 SERVER_EXIT_RETRIES = 3
 WATCH_SECONDS = 3.0  # the Agent exiting this soon after its launch makes it a failed one
