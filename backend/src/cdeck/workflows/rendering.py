@@ -1,8 +1,8 @@
 """Filling the `{{ ... }}` references of a Step's text (docs/workflows/spec.md).
 
-A reference is plain: `issue`, `task.title`, one of the local context names (`open_issues`,
-`files`, `commits`, `glossary`) or `<step>.<field>`, with no filters or logic. The Issue's text
-appears only where `{{ issue }}` is written.
+A reference is plain: `task` (or `issue`, another name for it), `task.title`, one of the local
+context names (`open_issues`, `files`, `commits`, `glossary`) or `<step>.<field>`, with no
+filters or logic. The Task's text appears only where `{{ task }}` or `{{ issue }}` is written.
 """
 
 import re
@@ -20,18 +20,23 @@ class RenderError(Exception):
     """A reference names a value there is none of. The message is meant for the user."""
 
 
-def issue_text(
-    number: int | None,
+def task_text(
+    heading: str,
     title: str | None,
     body: str | None,
+    notes: list[dict[str, Any]] | None,
     comments: list[dict[str, Any]] | None,
 ) -> str:
-    """The approved Issue as a Step is given it: its title, body and the visible Comments, with
-    each Comment's author kept and every HTML comment, which GitHub doesn't show, left out.
+    """The approved Task as a Step is given it: its title, body, Notes and the visible Comments of
+    its Issue, each with its author kept and every HTML comment, which GitHub doesn't show, left
+    out. A Note is text an Agent may have written, so it is set out as a Comment is.
     """
-    parts = [f"Issue #{number}: {_visible(title)}"]
+    parts = [f"{heading}: {_visible(title)}"]
     if _visible(body):
         parts.append(_visible(body))
+    for note in notes or []:
+        who = "an Agent" if note.get("author") == "agent" else "the user"
+        parts.append(f"Note by {who}:\n{_visible(note.get('text'))}")
     for comment in comments or []:
         author = comment.get("author") or "a deleted account"
         parts.append(f"Comment by {author}:\n{_visible(comment.get('text'))}")
@@ -120,7 +125,7 @@ class Values(dict[str, Any]):
 def render(text: str, values: Mapping[str, Any]) -> str:
     """The text with each reference replaced by its value, a list one item to a line.
 
-    `values` maps `issue`, `task.title`, the context names and each `<step>.<field>` to what
+    `values` maps `task`, `issue`, `task.title`, the context names and each `<step>.<field>` to what
     they stand for.
     """
 

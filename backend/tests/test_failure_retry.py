@@ -390,7 +390,7 @@ def test_the_issue_text_is_refused_where_it_cannot_be_read_and_says_why(
     assert refusal() == (409, "task_changed")
 
 
-def test_the_issue_text_is_not_read_for_a_local_task_or_an_unknown_run(
+def test_the_text_to_retry_a_local_task_with_is_its_own_and_an_unknown_run_has_none(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     done = failed_run(client, tmp_path, workflows, claude)
@@ -398,7 +398,8 @@ def test_the_issue_text_is_not_read_for_a_local_task_or_an_unknown_run(
     local = issue_text(client, done["id"])
     unknown = issue_text(client, done["id"] + 1)
 
-    assert (local.status_code, local.json()["reason"]) == (409, "run_without_issue")
+    assert local.status_code == 200
+    assert local.json()["comments"] == [] and local.json()["notes"] == []
     assert (unknown.status_code, unknown.json()["reason"]) == (404, "run_not_found")
 
 

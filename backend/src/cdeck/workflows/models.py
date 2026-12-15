@@ -66,6 +66,12 @@ class Run(SQLModel, table=True):
     issue_comments: list[dict[str, Any]] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
+    # What a Local Task was approved with, as `{{ task }}` shows it: its body, and for any Task its
+    # Notes as {author, text} each, oldest first. Notes added after the Approval are not in it.
+    task_body: str | None = None
+    task_notes: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when Sync saw it.
     trigger_label: str | None = None
     trigger_detected_at: datetime | None = None

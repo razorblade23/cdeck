@@ -454,7 +454,8 @@ def test_dispatch_refuses_an_unusable_or_unknown_workflow(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     project = make_project(client, tmp_path, "mine")
-    write_workflow(workflows, "triage", TRIAGE, projects="mine")  # names the Issue; Task is Local
+    issue_step = "version: 1\nprojects: [mine]\nsteps:\n  - {id: say, type: issue, comment: hi}\n"
+    write_workflow(workflows, "triage", issue_step)  # an Issue step; the Task is Local
     task = make_task(client, project["id"])
 
     assert dispatch(client, task["id"], "triage").json()["reason"] == "workflow_unusable"

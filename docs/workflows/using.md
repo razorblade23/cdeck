@@ -13,14 +13,14 @@ A Card has a **▷ Run** button, except in Done or while its Task has an unfinis
 **Run another Workflow…** beside it Dispatches any Workflow by hand. It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read. One that can't be used stays in the list, disabled, with its reason:
 
 - the file is invalid;
-- it reads or writes an Issue, and the Task is a Local Task;
+- it has an Issue step, which needs an Issue, and the Task is a Local Task. Naming `{{ task }}` or `{{ issue }}` in a Step's text does not count: both give a Local Task's own text;
 - it has a Step that changes files, and [Parallel Sessions](../worktrees.md) are off for the Project.
 
-Picking one opens a sheet with the outline of its Steps and, for a Linked Task, the **text you approve**: the Issue's title, body and visible Comments. Anyone may have written that text, so read it. It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden. **Dispatch** begins the Run with exactly that text and opens its [page](#the-run-page). If the Issue has changed since the sheet read it, or is no longer open, nothing starts.
+Picking one opens a sheet with the outline of its Steps and the **text you approve**: the Task's title, body, [Notes](../comments.md) with who wrote each and, for a Linked Task, the Issue's visible Comments. Anyone, an Agent included, may have written that text, so read it. It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden. **Dispatch** begins the Run with exactly that text and opens its [page](#the-run-page). If the text has changed since the sheet read it (a Note added, an edit, a new Comment), or a Linked Task's Issue is no longer open, nothing starts. A Local Task is held to this like a Linked one, and nothing is read from GitHub for it.
 
 The sheet also has a **Model** picker, Default first. It starts at Default each time the sheet opens, as nothing remembers the last choice. The picker offers the models of each Agent the Workflow's Agent steps use (a step or file with no `agent:` is Claude Code), each group under the Agent's name, or just that Agent's models where it uses one. One model is chosen in all, and it is used by the Agent steps of its Agent, over their own `model:`; the steps of another Agent keep their own `model:`, or else their Agent's Default model. A [Retry](#a-run-that-failed) keeps it, and the [child Runs](breakdown.md) and the [follow-on Run](tracks.md#what-approves-the-next-run) of a Run inherit it, with its Agent. `▷ Run` on a Card opens this sheet too. With Default, each Agent step uses its own `model:`, or else its Agent's [Default model](../sessions.md#default-model), or else the Agent's own.
 
-A Run keeps its own copy of the Workflow file and of the Issue text, so editing either doesn't change a Run already begun. Only a [Retry or an Accept](#a-run-that-failed) takes in the Issue's text again.
+A Run keeps its own copy of the Workflow file and of the Task's text, so editing either, or adding a Note, doesn't change a Run already begun. Only a [Retry or an Accept](#a-run-that-failed) takes in the Task's text again.
 
 ## Following a Run
 
@@ -207,7 +207,7 @@ The bottom of the page shows which Step failed and why.
   - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
 - **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing. If the Step's result also [asks](#asking), the Run is Asking instead. Commits that another Task of the Project, busy meanwhile with a step, a Combine step or a Session, added to its own branch are not counted, so parallel steps do not fail each other. A Session that began and ended during the step is not known, so its commits still fail the step, and you may Accept them.
 
-For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue as it is now, and they are refused if it changes again or is closed. Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy. If the Issue's text can't be read, the dock says why and neither button works.
+For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue and the Notes as they are now, and they are refused if they change again or the Issue is closed. A Local Task's Run keeps its copy. Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy. If the Issue's text can't be read, the dock says why and neither button works.
 
 Both are refused for a Task in Done or with another unfinished Run. Nothing is retried by itself. A Cancelled Run [can't be retried yet](https://github.com/razorblade23/cdeck/issues/272): Dispatch the Workflow again.
 
