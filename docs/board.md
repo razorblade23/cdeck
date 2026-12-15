@@ -90,6 +90,14 @@ A Sync that closes the Issue of a Parent Task with open Child Tasks, whatever th
 
 Sync never deletes a Task. An Issue closed as not planned or as a duplicate moves its Task to Done with the `wontfix` Label as cdeck's, keeping its Notes, Labels, blockers and Child Tasks, and a Task it blocked says that its blocker was dropped, not done. Reopening the Issue takes that `wontfix` off again (see [When Sync closes a Task](worktrees.md#when-sync-closes-a-task)). The other way round, a Linked Task you finished in cdeck while its Issue is open says so, on its Card and in its panel, with a link to the Issue: Sync writes nothing to GitHub.
 
+## Done when the Pull request was merged
+
+A Sync moves a Task to Done when a Pull request from its branch was merged, Linked or Local, and finishes it as any other finish does: its Claim ends, the Tasks it blocked are freed, its unfinished Runs are cancelled and its Worktree is removed as for any Done Task (see [Worktrees](worktrees.md#removal-on-done)). A Session still live does not hold the move back, as for an Issue closed as completed. A Pull request closed without merging changes nothing.
+
+Only Tasks that are not in Done and have a Worktree branch are asked about, all of them in as few `gh` calls as possible (fifty branches to a call). A Pull request counts only if it is from the Project's own repo, not a fork, and was opened after the Task was made, so a merged Pull request on a branch name that an earlier Task used does not finish the wrong Task. It must also have been merged after the Task last left Done, by any path, so a merge finishes its Task once: a Task you finished by hand, or that a merge finished, and then reopened stays where you put it, until a newer Pull request from its branch is merged. Sync keeps the Pull request it acted on, which the Card's note uses.
+
+A Parent Task with a Child Task still open is not moved, whatever merged: its Card says that its Pull request was merged but Child Tasks are still open, and you finish it yourself, as above. Where a Parent Task and its open Child Tasks were all merged in the same Sync, all go to Done together. If GitHub can't be asked about the Pull requests, the rest of the Sync goes on, no error is shown for it, and the next Sync asks again.
+
 ## Publishing a Local Task as an Issue
 
 A Local Task in a Project with a GitHub repo has **Publish as Issue** at the bottom of its panel, above **Link to issue**. It opens a preview of what will be sent: the repository, the exact title and the exact body. Nothing else about the Task is sent, and nothing is sent until you confirm.

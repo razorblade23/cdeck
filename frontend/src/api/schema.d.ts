@@ -2493,6 +2493,8 @@ export interface components {
             issue_url: string | null;
             /** Issue State */
             issue_state?: ("open" | "closed") | null;
+            /** Merged Pull Request Url */
+            merged_pull_request_url?: string | null;
             /** Issue Labels */
             issue_labels: string[] | null;
             /**
@@ -3194,6 +3196,8 @@ export interface components {
             issue_url: string | null;
             /** Issue State */
             issue_state?: ("open" | "closed") | null;
+            /** Merged Pull Request Url */
+            merged_pull_request_url?: string | null;
             /** Issue Labels */
             issue_labels: string[] | null;
             /**

@@ -192,6 +192,12 @@ class Task(SQLModel, table=True):
     # The Pull request last known for the Worktree's branch, only a cache of what GitHub shows
     # (ADR-0020): None until one was opened or found.
     pull_request_url: str | None = None
+    # The merged Pull request that Sync last acted on for this Task (`board.merged_pull_requests`):
+    # a merge is acted on once, so a Task you move out of Done stays put. It says that the Pull
+    # request was merged even where the Task was not moved, as a Parent Task with Child Tasks open.
+    merged_pull_request_url: str | None = None
+    # When the Task last left Done, by any path; Sync counts only a Pull request merged after it.
+    left_done_at: datetime | None = None
     # The Track (ADR-0026); None means untriaged. Where it came from is the Run that set it and
     # its reason, or the user and their optional reason; all empty while untriaged.
     track: Track | None = Field(default=None, sa_type=AutoString)

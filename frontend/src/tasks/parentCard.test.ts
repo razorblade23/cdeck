@@ -66,6 +66,19 @@ test('a Parent Task whose Issue closed with Child Tasks open says it was not mov
   )
 })
 
+test('a Parent Task whose Pull request was merged with Child Tasks open says it was not moved', () => {
+  const notes = parentNotes({
+    column: 'later',
+    child_progress: { done: 1, total: 3 },
+    issue_state: null,
+    merged_pull_request_url: 'https://github.com/o/r/pull/9',
+  })
+  assert.deepEqual(
+    notes.map((n) => n.kind),
+    ['pull_request_merged'],
+  )
+})
+
 test('no note for a Task in Done, with no Child Tasks, or with some still open', () => {
   assert.deepEqual(
     parentNotes({ column: 'done', child_progress: { done: 3, total: 3 }, issue_state: 'closed' }),

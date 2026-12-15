@@ -113,6 +113,7 @@ class TaskRead(BaseModel):
     issue_url: str | None
     issue_state: IssueState | None = None  # as Sync last saw it; "closed" here and not in Done
     #   means a Parent Task's Issue closed with Child Tasks still open
+    merged_pull_request_url: str | None = None  # the Pull request Sync saw merged for its branch
     issue_labels: list[str] | None  # names only: the Issue's labels as copied, which Triggers read
     labels: list[LabelRead] = []  # cdeck's own Labels, oldest first; not those of the Issue
     parent_id: int | None = None  # its Parent Task, in the same Project
