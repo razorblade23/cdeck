@@ -7,7 +7,7 @@ import pytest
 import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from run_helpers import approved_text, dispatched, finished
+from run_helpers import approved_text, dispatched, finished, retry_run
 from sqlmodel import Session, col, select
 from test_gate_steps import answer
 from test_link_copy import read as read_task
@@ -341,7 +341,7 @@ def blocked_flow_items(*blockers: object) -> list[dict]:
 
 def retry(client: TestClient, run: dict) -> dict:
     body = {"approved": approved_text("the big one")}
-    response = client.post(f"/api/runs/{run['id']}/retry", json=body)
+    response = retry_run(client, run["id"], body)
     assert response.status_code == 200, response.text
     return finished(client, run["id"])
 
