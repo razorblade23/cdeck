@@ -1870,7 +1870,7 @@ export interface components {
             /** Children */
             children: components["schemas"]["ChildRunItem"][];
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Activity Line */
@@ -2215,7 +2215,7 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Queue Position */
@@ -2435,7 +2435,7 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Cancelled By */
@@ -2481,7 +2481,7 @@ export interface components {
             /** Step Key */
             step_key: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
             /** Queued Reset */
             queued_reset: string | null;
             /** Finished At */

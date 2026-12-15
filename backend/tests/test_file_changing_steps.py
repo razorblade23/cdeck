@@ -181,27 +181,22 @@ def test_only_one_agent_step_runs_at_a_time_and_the_other_run_stays_queued(
     assert len(stand_in_claude.calls(claude)) == 2
 
 
-def test_the_cap_counts_read_only_steps_too_and_the_oldest_queued_run_goes_first(
+def test_a_read_only_step_runs_while_a_file_changing_one_does_and_the_oldest_waiting_goes_first(
     client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
 ) -> None:
+    """The Agent step limit counts only the steps that change files (ADR-0035)."""
     write_workflow(workflows, "build", BUILD, projects=parallel["name"])
     write_workflow(workflows, "look", LOOK, projects=parallel["name"])
     tasks = [make_task(client, parallel["id"], f"task {n}") for n in range(3)]
     gate = script(claude, tmp_path, held=True)
-    first = dispatched(client, tasks[0]["id"], "look")
+    first = dispatched(client, tasks[0]["id"], "build")
     wait_until_called(claude)
-    second = dispatched(client, tasks[1]["id"], "build")
-    third = dispatched(client, tasks[2]["id"], "look")
-    assert [first["state"], second["state"], third["state"]] == ["running", "queued", "queued"]
+    second = dispatched(client, tasks[1]["id"], "look")
+    third = dispatched(client, tasks[2]["id"], "build")
+    assert [first["state"], second["state"], third["state"]] == ["running", "running", "queued"]
+    assert third["queued_for"] == "cap"
 
     gate.touch()
-    wait_until_called(claude, 1)
-    while state(client, first["id"]) == "running":
-        looked(client)
-        time.sleep(0.02)
-
-    # The place the first freed went to the older of the two waiting.
-    assert state(client, third["id"]) == "queued"
     assert [finished(client, r["id"])["state"] for r in (first, second, third)] == ["completed"] * 3
     assert len(stand_in_claude.calls(claude)) == 3
 

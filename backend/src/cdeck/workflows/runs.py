@@ -411,6 +411,7 @@ class Runs:
         plan_hold_percent: int | None = None,
         agent_step_ceiling: int | None = None,
         *,
+        read_only_step_limit: int = 3,
         read_paths: ReadPathPolicy,
         local_adapter: LocalModelStepAdapter | None = None,
         agent_adapters: Mapping[str, StepAdapter] | None = None,
@@ -422,8 +423,10 @@ class Runs:
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
 
         `session_host` tells which Tasks have a Session, which an Agent step waits for;
-        `agent_step_limit` is how many Agent steps may run at once in each Project, and
-        `agent_step_ceiling` how many across all of them, None for no ceiling (ADR-0012). Without a
+        `agent_step_limit` is how many Agent steps that change files may run at once in each
+        Project, `read_only_step_limit` how many read-only steps (Agent steps that don't change
+        files, Model steps on Claude), and `agent_step_ceiling` how many of both across all
+        Projects, None for no ceiling (ADR-0012, ADR-0035). Without a
         host, no Task has a Session. `plan_hold_percent` holds a step while a Plan limit is at or
         above it (ADR-0017); None holds nothing. `read_paths` is what the read paths of a Grant are
         held to, when its file is read and again when a step is about to start (ADR-0013).
@@ -450,6 +453,7 @@ class Runs:
         self._notifier = notifier
         self._session_host = session_host
         self._agent_step_limit = agent_step_limit
+        self._read_only_step_limit = read_only_step_limit
         self._agent_step_ceiling = agent_step_ceiling
         self._plan_hold_percent = plan_hold_percent
         self._read_paths = read_paths
@@ -1001,7 +1005,7 @@ class Runs:
             if not local_steps.names_backend(definition):
                 continue
             held = self._held_up_by(db, run, get_task(db, run.task_id), definition)
-            if held is None or held[0] == "cap":
+            if held is None or held[0] == "cap":  # local steps never wait for read_only_cap
                 return False  # it would take the slot now, or waits for it
         return True
 
@@ -1300,8 +1304,8 @@ class Runs:
     ) -> tuple[WaitingFor, str | None] | None:
         """What the Run's step (an Agent step or a Model step) waits for before it takes a place, as
         `_held_up_by` gives it; None if it may take one now. A free place that an older Queued Run
-        could use is that Run's, so this one waits for the cap too, unless it is `continuing`
-        straight on from its last step.
+        could use is that Run's, so this one waits for the limit of its own kind too, unless it is
+        `continuing` straight on from its last step.
         """
         waiting = self._held_up_by(db, run, task, definition)
         if (
@@ -1309,15 +1313,15 @@ class Runs:
             and not continuing
             and self._older_run_could_start(db, run, task, definition)
         ):
-            return "cap", None
+            return ("read_only_cap" if _limit_of(definition) == "read_only" else "cap"), None
         return waiting
 
     def _older_run_could_start(
         self, db: Session, run: Run, task: Task, definition: dict[str, Any]
     ) -> bool:
         """Whether a Queued Run ahead of this one could use a free place that this one would
-        otherwise take: it competes for it, in their shared Project or under the ceiling, or on
-        local Backends.
+        otherwise take: it competes for it, under the same limit in their shared Project, under
+        the ceiling, or on local Backends.
         """
         query = select(Run).where(Run.state == "queued", col(Run.id) < run.id)
         for older in db.exec(in_start_order(query)):
@@ -1331,22 +1335,42 @@ class Runs:
         """
         older_task = get_task(db, older.task_id)
         step = self._waiting_step(db, older)
-        if local_steps.names_backend(definition) or (
-            step is not None
-            and local_steps.names_backend(
-                local_steps.carried_out_by(_definition(older, step.key), step)
+        older_definition = (
+            local_steps.carried_out_by(_definition(older, step.key), step) if step else None
+        )
+        limit = _limit_of(definition)
+        older_limit = _limit_of(older_definition) if older_definition else None
+        if limit == "local" or older_limit == "local":
+            return limit == older_limit  # the local cap is one for all Projects, and its own
+        if older_limit is None:
+            return False
+        if (
+            older_limit == limit
+            and older_task.project_id == task.project_id
+            and (
+                occupancy.running_step_count(
+                    db, changing=limit == "changing", project_id=task.project_id
+                )
+                + 1
+                >= self._limit_of_kind(limit)
             )
-        ):
-            return True  # the local cap is one for all Projects
-        if older_task.project_id == task.project_id and (
-            occupancy.running_step_count(db, project_id=task.project_id) + 1
-            >= self._agent_step_limit
         ):
             return True
         return (
             self._agent_step_ceiling is not None
             and occupancy.running_step_count(db) + 1 >= self._agent_step_ceiling
         )
+
+    def at_a_time(self) -> int:
+        """How many steps that change files may run at once in a Project, so how many Child Runs
+        go side by side: the Agent step limit, or the ceiling if that is lower.
+        """
+        if self._agent_step_ceiling is None:
+            return self._agent_step_limit
+        return min(self._agent_step_limit, self._agent_step_ceiling)
+
+    def _limit_of_kind(self, limit: str) -> int:
+        return self._read_only_step_limit if limit == "read_only" else self._agent_step_limit
 
     def _could_start(self, db: Session, run: Run) -> bool:
         """Whether nothing of its own keeps the Queued Run's step from starting."""
@@ -1378,14 +1402,15 @@ class Runs:
         self, db: Session, run: Run, task: Task, definition: dict[str, Any]
     ) -> tuple[WaitingFor, str | None] | None:
         """What an Agent step or Model step of the Run waits for, `blocker` (the Child Run it
-        builds on has not Completed), `stopping`, `cap` (the Project's Agent step limit), `ceiling`
-        (the Agent step ceiling across Projects), `session` or `plan_limit`, and for the last when
-        the limit resets (UTC text); None if nothing holds it. A Run held up by its blocker
-        takes no place and holds up no other. A Model step on a local Backend is held by the cap on
-        local Attempts, not the Agent step limit or ceiling, and never by the Plan limits
-        (ADR-0028).
+        builds on has not Completed), `stopping`, `cap` (the Project's Agent step limit, for steps
+        that change files), `read_only_cap` (the Project's Read-only step limit), `ceiling` (the
+        Agent step ceiling across Projects), `session` or `plan_limit`, and for the last when the
+        limit resets (UTC text); None if nothing holds it. A Run held up by its blocker takes no
+        place and holds up no other. A Model step on a local Backend is held by the cap on local
+        Attempts, not the Agent step limit or ceiling, and never by the Plan limits (ADR-0028).
         """
-        local = local_steps.names_backend(definition)
+        limit = _limit_of(definition)
+        local = limit == "local"
         if run.blocked_by_run_id is not None:
             blocker = db.get(Run, run.blocked_by_run_id)
             if blocker is None or blocker.state != "completed":
@@ -1398,11 +1423,11 @@ class Runs:
             if taken >= backends.get_local_cap(db):
                 return "cap", None
         else:
-            if (
-                occupancy.running_step_count(db, project_id=task.project_id)
-                >= self._agent_step_limit
-            ):
-                return "cap", None
+            taken = occupancy.running_step_count(
+                db, changing=limit == "changing", project_id=task.project_id
+            )
+            if taken >= self._limit_of_kind(limit):
+                return ("read_only_cap" if limit == "read_only" else "cap"), None
             if (
                 self._agent_step_ceiling is not None
                 and occupancy.running_step_count(db) >= self._agent_step_ceiling
@@ -1543,6 +1568,9 @@ class Runs:
                 run, step, "agent_not_available", f"There is no step adapter for {agent}."
             )
             return
+        # A Run going straight on passes older Queued Runs only to a step under the limit of the
+        # one it just finished; any other step queues by age (ADR-0035).
+        continuing = continuing and self._same_limit_as_before(db, run, steps, step, definition)
         waiting = self._waits_for(db, run, task, definition, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):
             waiting = ("worktree", None)
@@ -1627,6 +1655,24 @@ class Runs:
             attempt.state, attempt.reason = "failed", "error_result"
             attempt.finished_at = utcnow()
             self._fail_step(run, step, "error_result", f"The step could not be started: {error}")
+
+    def _same_limit_as_before(
+        self, db: Session, run: Run, steps: list[Step], step: Step, definition: dict[str, Any]
+    ) -> bool:
+        """Whether the Attempt step before `step` (Condition, Notify and the like don't count)
+        counted under the limit that `definition` does.
+        """
+        for before in reversed(steps[: steps.index(step)]):
+            if before.type in ATTEMPT_STEP_TYPES:
+                done = step_definition(run, before)
+                if local_steps.any_ran_locally(
+                    sorted(self._attempts_of(db, before.id), key=lambda a: a.number)[-1:]
+                ):
+                    done = {**done, "backend": True}  # it ran on a local Backend
+                else:
+                    done = {k: v for k, v in done.items() if k != "backend"}  # or fell back
+                return _limit_of(done) == _limit_of(definition)
+        return False
 
     def _after_output(self, db: Session, run: Run, step: Step, *, continuing: bool = False) -> None:
         """Carry the Run on once the output of its Step is final, however it came to be (it
@@ -3123,13 +3169,14 @@ def _plural(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
 
-def _delegation_effect(delegation: Delegation) -> str:
+def _delegation_effect(delegation: Delegation, at_a_time: int) -> str:
     if delegation.problem is not None:
         return f"Creates nothing and begins no Child Run: {delegation.problem}"
     count = len(delegation.items)
+    pace = "one at a time" if at_a_time == 1 else f"up to {at_a_time} at a time"
     effect = (
         f"Creates {_plural(count, 'Sub-issue', 'Sub-issues')} and begins a Child Run of "
-        f"{delegation.workflow_name} on each, one at a time."
+        f"{delegation.workflow_name} on each, {pace}."
     )
     if delegation.stacked == 0:
         return f"{effect} None build on an earlier one."
@@ -3154,11 +3201,12 @@ def _delegating_answers(run: Run, gate_key: str, delegate_id: str) -> set[str] |
 
 
 def answer_effects(
-    run: Run, steps: list[Step], gate_key: str, definition: dict[str, Any]
+    run: Run, steps: list[Step], gate_key: str, definition: dict[str, Any], at_a_time: int
 ) -> list[tuple[str, str | None]]:
     """What each Answer of the Gate will do, in the order of its `answers`: what cdeck derives at
     a Delegate step's `approved_by` Gate and at the Gate it adds for a Track change, else what the
-    file says it does, else None.
+    file says it does, else None. `at_a_time` is how many Child Runs of Agent steps that change
+    files may go side by side (`Runs.at_a_time`).
     """
     names = files.answer_names(definition)
     says = files.answer_does(definition)
@@ -3191,7 +3239,7 @@ def answer_effects(
             continue
         for name in names:
             if limited is None or name in limited:
-                effects[name] = _delegation_effect(delegation)
+                effects[name] = _delegation_effect(delegation, at_a_time)
     return list(effects.items())
 
 
@@ -3283,7 +3331,17 @@ def _changes_files(definition: dict[str, Any]) -> bool:
     """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
     which has no tools, never does.
     """
-    return definition["type"] == "agent" and definition.get("changes_files", True)
+    return occupancy.changes_files(definition)
+
+
+def _limit_of(definition: dict[str, Any]) -> str:
+    """The limit a step counts under, `local` (the cap on local Attempts), `changing` (the Agent
+    step limit) or `read_only` (the Read-only step limit). `definition` is as the step is carried
+    out, so that a Model step falling back to Claude counts there.
+    """
+    if local_steps.names_backend(definition):
+        return "local"
+    return "changing" if _changes_files(definition) else "read_only"
 
 
 def _definition(run: Run, key: str) -> dict[str, Any]:

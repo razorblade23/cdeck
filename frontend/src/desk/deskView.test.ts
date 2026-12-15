@@ -196,6 +196,8 @@ test('an In progress row names its Task, Project, state, Track and Step and open
 test('a Queued row says what it waits for on a line of its own, and a Running one says nothing of waiting', () => {
   const [queued] = inProgressRows([progress(1, { state: 'queued', queued_for: 'cap' })])
   assert.equal(queued.waiting, 'waiting for a free place')
+  const [readOnly] = inProgressRows([progress(3, { state: 'queued', queued_for: 'read_only_cap' })])
+  assert.equal(readOnly.waiting, 'waiting for a free place for read-only steps')
   assert.ok(!queued.details.some((d) => d.startsWith('waiting')))
   const [running] = inProgressRows([progress(2, { queued_for: 'cap' })])
   assert.equal(running.waiting, null)

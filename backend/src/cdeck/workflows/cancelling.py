@@ -47,6 +47,7 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
     ).all()
     for step in steps:
         step.state, step.finished_at = "cancelled", now
+        step_changes_files = occupancy.step_changes_files(step, run)
         step.waiting_limits = None  # a step waiting to start has no Attempt, and now none will
         step.clear_waiting()
         db.add(step)
@@ -54,7 +55,7 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
             select(Attempt).where(Attempt.step_id == step.id, Attempt.state == "running")
         ):
             _tell_to_stop(attempt, by)
-            _note_stopping(db, run.task_id, attempt)
+            _note_stopping(db, run.task_id, attempt, step_changes_files)
             attempt.state, attempt.finished_at = "cancelled", now
             db.add(attempt)
     run.state, run.finished_at, run.cancelled_by = "cancelled", now, by
@@ -172,7 +173,7 @@ def _record_from_outcome(db: Session, agent: StoppingAgent) -> None:
     db.add(attempt)
 
 
-def _note_stopping(db: Session, task_id: int, attempt: Attempt) -> None:
+def _note_stopping(db: Session, task_id: int, attempt: Attempt, changes_files: bool) -> None:
     if attempt.supervisor_pid is None:
         return  # no supervisor was started, so nothing goes on
     task = db.get(Task, task_id)
@@ -184,6 +185,7 @@ def _note_stopping(db: Session, task_id: int, attempt: Attempt) -> None:
             supervisor_pid=attempt.supervisor_pid,
             directory=attempt.directory,
             backend=attempt.backend,
+            changes_files=changes_files,
         )
     )
 

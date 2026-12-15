@@ -296,6 +296,7 @@ def create_app(
         github=app.state.github,
         session_host=app.state.session_host,
         agent_step_limit=settings.agent_step_limit,
+        read_only_step_limit=settings.read_only_step_limit,
         agent_adapters=step_adapters,
         skill_listers={k: a.skill_lister for k, a in app.state.agents.items() if a.skill_lister},
         launchers={k: a.launcher for k, a in app.state.agents.items() if a.launcher},

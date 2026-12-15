@@ -7,9 +7,11 @@ That is looked into at each asking, so what it held up is free as soon as it has
 or not the observer has looked since.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
-from sqlmodel import Session, col, func, select
+from sqlmodel import Session, col, select
 
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Task
@@ -26,28 +28,67 @@ def _any_stopping(db: Session, *where) -> bool:
     return any(is_stopping(agent) for agent in db.exec(select(StoppingAgent).where(*where)))
 
 
-def running_step_count(db: Session, *, local: bool = False, project_id: int | None = None) -> int:
+def changes_files(definition: dict[str, Any]) -> bool:
+    """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
+    which has no tools, never does.
+    """
+    return definition["type"] == "agent" and definition.get("changes_files", True)
+
+
+def step_changes_files(step: Step, run: Run) -> bool:
+    if step.definition is not None:
+        return changes_files(step.definition)
+    # A Step recorded with no definition: the one in the Run's copy of the Workflow.
+    return any(
+        changes_files(found) for found in _walk(run.workflow["steps"]) if found["id"] == step.key
+    )
+
+
+def _walk(steps: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    for step in steps:
+        yield step
+        if step["type"] == "condition":
+            for branch in (*step["cases"].values(), step["otherwise"]):
+                yield from _walk(branch)
+
+
+def running_step_count(
+    db: Session,
+    *,
+    local: bool = False,
+    changing: bool | None = None,
+    project_id: int | None = None,
+) -> int:
     """How many steps are running, those still stopping among them: Agent steps and Model steps
-    on Claude, which share the Agent step limit and ceiling, or with `local`, Attempts on local
-    Backends, which have a cap of their own (ADR-0028). With `project_id`, only those of Tasks in
-    that Project; without, across all Projects.
+    on Claude, or with `local`, Attempts on local Backends, which have a cap of their own
+    (ADR-0028). Of those on Claude, `changing` counts only the steps that change files, which the
+    Agent step limit is for, if True, and only the read-only ones, which have a limit of their
+    own, if False; None counts both, as the ceiling does (ADR-0035). With `project_id`, only those
+    of Tasks in that Project; without, across all Projects.
     """
     on_backend = col(Attempt.backend).is_not(None) if local else col(Attempt.backend).is_(None)
-    query = select(func.count()).select_from(Attempt).where(Attempt.state == "running", on_backend)
+    query = (
+        select(Step, Run)
+        .select_from(Attempt)
+        .join(Step, col(Step.id) == Attempt.step_id)
+        .join(Run, col(Run.id) == Step.run_id)
+        .where(Attempt.state == "running", on_backend)
+    )
     if project_id is not None:
-        query = (
-            query.join(Step, col(Step.id) == Attempt.step_id)
-            .join(Run, col(Run.id) == Step.run_id)
-            .join(Task, col(Task.id) == Run.task_id)
-            .where(Task.project_id == project_id)
-        )
+        query = query.join(Task, col(Task.id) == Run.task_id).where(Task.project_id == project_id)
+    running = sum(
+        1
+        for step, run in db.exec(query)
+        if local or changing is None or step_changes_files(step, run) == changing
+    )
     stopping = sum(
         is_stopping(agent)
         for agent in db.exec(select(StoppingAgent))
         if (agent.backend is not None) == local
+        and (local or changing is None or agent.changes_files == changing)
         and (project_id is None or agent.project_id == project_id)
     )
-    return db.exec(query).one() + stopping
+    return running + stopping
 
 
 def has_stopping_step(db: Session, task_id: int) -> bool:

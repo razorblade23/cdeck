@@ -31,6 +31,7 @@ from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import activity, approval, files, records
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
+    Runs,
     answer_effects,
     asking_attempt,
     can_steer,
@@ -379,7 +380,7 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> 
     return read
 
 
-def read_run(db: Session, run: Run) -> RunRead:
+def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     reads = []
     activity_on = backends.get_activity_backend(db) is not None
@@ -402,7 +403,9 @@ def read_run(db: Session, run: Run) -> RunRead:
             answers=files.answer_names(definition),
             effects=[
                 AnswerEffectRead(answer=name, effect=effect)
-                for name, effect in answer_effects(run, steps, step.key, definition)
+                for name, effect in answer_effects(
+                    run, steps, step.key, definition, runs.at_a_time()
+                )
             ],
             track=get_task(db, run.task_id).track,
             workflow_name=run.workflow_name,
@@ -503,7 +506,7 @@ def dispatch_run(
     run_id = runs.dispatch(
         session, github, task_id, body.workflow_id, approved, body.model, model_agent
     )
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.post("/tasks/{task_id}/track-run", response_model=RunRead, status_code=201)
@@ -525,20 +528,20 @@ def run_on_track(
     workflow_id = track_workflow.read_for(session, task, read_paths).require()
     approved = approval.Approved.from_issue(body.approved)
     run_id = runs.dispatch(session, github, task_id, workflow_id, approved, body.model, model_agent)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.get("/tasks/{task_id}/runs", response_model=list[RunRead])
-def list_runs(task_id: int, session: SessionDep):
+def list_runs(task_id: int, session: SessionDep, runs: RunsDep):
     """The Task's Runs, the newest first."""
     get_task(session, task_id)
     found = session.exec(select(Run).where(Run.task_id == task_id).order_by(col(Run.id).desc()))
-    return [read_run(session, run) for run in found]
+    return [read_run(session, run, runs) for run in found]
 
 
 @router.get("/runs/{run_id}", response_model=RunRead)
-def get_run(run_id: int, session: SessionDep):
-    return read_run(session, _get_run(session, run_id))
+def get_run(run_id: int, session: SessionDep, runs: RunsDep):
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 class FileChangeRead(BaseModel):
@@ -594,7 +597,7 @@ def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDe
 def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
     """Cancel an unfinished Run, which stops its Agent step. It is the user's doing."""
     runs.cancel(session, run_id)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 class SteeringMessage(BaseModel):
@@ -608,7 +611,7 @@ def steer_run(run_id: int, body: SteeringMessage, session: SessionDep, runs: Run
     call finishes. Nothing is stored but a file in the Attempt's directory.
     """
     runs.steer(session, run_id, body.attempt_id, body.text)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.get("/runs/{run_id}/attempts/{attempt_id}/log", response_model=EventsRead)
@@ -648,7 +651,7 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
         body.limits.model_dump(exclude_none=True),
         approval.Approved.from_issue(body.approved),
     )
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 class RunAccept(BaseModel):
@@ -662,14 +665,14 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
     Approval. Only for a Step that failed solely because branches or tags changed.
     """
     runs.accept(session, github, run_id, approval.Approved.from_issue(body.approved))
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.post("/runs/{run_id}/answer", response_model=RunRead)
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
     runs.answer(session, run_id, body.answer, body.note)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.post("/runs/{run_id}/asking", response_model=RunRead)
@@ -681,7 +684,7 @@ def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: R
         runs.carry_on(session, run_id, body.attempt_id)
     else:
         runs.answer_questions(session, run_id, body.attempt_id, answer)
-    return read_run(session, _get_run(session, run_id))
+    return read_run(session, _get_run(session, run_id), runs)
 
 
 @router.get("/runs/{run_id}/issue-change", response_model=IssueChangeRead)

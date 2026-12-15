@@ -5,7 +5,7 @@ an Agent step. The event log of an Attempt is a file, in the directory the Attem
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import JSON, Column, Index, text
+from sqlalchemy import JSON, Column, Index, text, true
 from sqlmodel import AutoString, Field, SQLModel, col
 
 from cdeck.board.models import Track, TrackSource, utcnow
@@ -15,7 +15,9 @@ RunState = Literal[
 ]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
-WaitingFor = Literal["stopping", "cap", "ceiling", "session", "worktree", "plan_limit", "blocker"]
+WaitingFor = Literal[
+    "stopping", "cap", "read_only_cap", "ceiling", "session", "worktree", "plan_limit", "blocker"
+]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # The kinds of Step that put a model to work as an Attempt: an Agent step and a Model step.
@@ -263,6 +265,9 @@ class StoppingAgent(SQLModel, table=True):
     supervisor_pid: int
     directory: str  # of the Attempt's record, by which its supervisor is told from other processes
     backend: str | None = None  # the local Backend it ran on, which has its own cap
+    # Whether the step changed files, so which limit it counts under. Rows from before it was
+    # kept count as file-changing.
+    changes_files: bool = Field(default=True, sa_column_kwargs={"server_default": true()})
 
 
 class OwnLabel(SQLModel, table=True):
