@@ -1670,6 +1670,22 @@ export interface components {
             /** Hidden Count */
             hidden_count: number;
         };
+        /**
+         * ConflictRead
+         * @description Another Task whose branch conflicts with the Run's Task branch, and the files that clash.
+         */
+        ConflictRead: {
+            /** Task Id */
+            task_id: number;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Title */
+            title: string;
+            /** Files */
+            files: string[];
+            /** Run Id */
+            run_id: number | null;
+        };
         /** DefaultAgentSet */
         DefaultAgentSet: {
             /** Agent */
@@ -1728,8 +1744,9 @@ export interface components {
         };
         /**
          * EvidenceRead
-         * @description What the Run page shows besides the Run itself: what the Task's branch changes, and its
-         *     Pull request. Empty for a Task with no Worktree branch.
+         * @description What the Run page shows besides the Run itself: what the Task's branch changes, its
+         *     Pull request, and the other Tasks whose branch conflicts with it (ADR-0035). Empty for a Task
+         *     with no Worktree branch.
          */
         EvidenceRead: {
             /** Files */
@@ -1740,6 +1757,10 @@ export interface components {
             removed: number;
             /** Pull Request Url */
             pull_request_url: string | null;
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
+            /** Conflicts Unchecked */
+            conflicts_unchecked: string | null;
         };
         /** FileChangeRead */
         FileChangeRead: {

@@ -47,6 +47,10 @@ class BranchNotRestored(GitError):
         self.start = start  # the commit the branch began at
 
 
+class GitTooOld(GitError):
+    """The git on cdeck's `PATH` is older than a command it was asked to run needs."""
+
+
 @dataclass(frozen=True)
 class NewWorktree:
     """A Worktree just made, with what it takes to undo that."""
@@ -85,6 +89,16 @@ class FileDiff:
     path: str
     added: int
     removed: int
+
+
+@dataclass(frozen=True)
+class BranchConflicts:
+    """What a trial merge of one branch with others found."""
+
+    # The files each other branch and the branch both change and clash in, by the other branch's
+    # name. A branch that merges cleanly, or that was skipped, is left out.
+    files: dict[str, list[str]]
+    unreadable: list[str]  # the other branches that could not be compared
 
 
 class Git(Protocol):
@@ -243,6 +257,21 @@ class Git(Protocol):
         """
         ...
 
+    def conflicting_files(
+        self, directory: str, branch: str, others: Sequence[str]
+    ) -> BranchConflicts:
+        """The files in which the branch would conflict with each of the other branches, by a
+        trial merge of their committed work that touches no branch, index or checkout. The
+        directory is in the repository all of them are in. A branch that is gone is skipped, as is
+        one that holds or is held by the branch, and only files that both change against the
+        default branch are named. The default branch is looked up once, however many others there
+        are.
+
+        Raises GitTooOld if git is older than 2.38, and GitError if the branch or the default
+        branch can't be read. Another branch that can't be read is named in `unreadable`.
+        """
+        ...
+
     def push_branch(self, worktree: str, branch: str) -> None:
         """Push the branch to the remote `origin` as it is, under its own name, never forcing:
         a remote branch that has diverged refuses it. Raises GitError, saying why, if it fails.
@@ -297,6 +326,7 @@ LOCKED_TIMEOUT_SECONDS = 1.0
 QUERY_TIMEOUT_SECONDS = 10.0
 # For making or removing a Worktree, which writes out or deletes every file of a checkout.
 WORKTREE_TIMEOUT_SECONDS = 120.0
+MERGE_TREE_VERSION = (2, 38)  # of the first git with `merge-tree --write-tree`
 NETWORK_TIMEOUT_SECONDS = 60.0  # for each command that talks to a remote
 RESCUE_PREFIX = "cdeck/"  # of a branch made to keep a commit of a deleted Worktree
 REMOTE = "origin"  # the one whose default branch a new branch starts from
@@ -516,6 +546,48 @@ class GitCli:
                 )
             )
         return found
+
+    def conflicting_files(
+        self, directory: str, branch: str, others: Sequence[str]
+    ) -> BranchConflicts:
+        version = _git_version(directory)
+        if version < MERGE_TREE_VERSION:
+            raise GitTooOld(
+                f"git {'.'.join(map(str, version))} is older than "
+                f"{'.'.join(map(str, MERGE_TREE_VERSION))}."
+            )
+        tips = self.refs(directory)
+        ref = f"refs/heads/{branch}"
+        if ref not in tips:
+            raise GitError(f"The branch {branch} is gone.")
+        base = self._default_branch_ref(directory)  # asks the remote: once, not per branch
+        own = _changes(directory, base, ref)
+        found: dict[str, list[str]] = {}
+        unreadable: list[str] = []
+        for other in others:
+            other_ref = f"refs/heads/{other}"
+            if other_ref not in tips:
+                continue
+            try:
+                if self.commit_contains(directory, tips[ref], tips[other_ref]) or (
+                    self.commit_contains(directory, tips[other_ref], tips[ref])
+                ):
+                    continue  # stacked or combined: one holds the other
+                theirs = _changes(directory, base, other_ref)
+                same = _Files(own, theirs)
+                if not same.any_in_both:
+                    continue
+                clashing = {
+                    path
+                    for path in _clashing_files(directory, ref, other_ref)
+                    if same.is_in_both(path)
+                }
+            except GitError:
+                unreadable.append(other)
+                continue
+            if clashing:
+                found[other] = sorted(clashing)
+        return BranchConflicts(found, unreadable)
 
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
         start = _query(worktree, "rev-parse", "HEAD").strip()
@@ -1270,10 +1342,126 @@ def _query(directory: str, *args: str) -> str:
     return _run(directory, *args, timeout_seconds=QUERY_TIMEOUT_SECONDS)
 
 
+def _git_version(directory: str) -> tuple[int, int]:
+    """The major and minor version of the git on the `PATH`, as it says."""
+    said = _query(directory, "version")
+    found = re.match(r"git version (\d+)\.(\d+)", said)
+    if found is None:
+        raise GitError(f"Could not tell git's version from: {said.strip()[:100]}")
+    return int(found[1]), int(found[2])
+
+
+@dataclass(frozen=True)
+class _Changes:
+    """What a ref changes against the base: the paths it touches, and the pairs of paths it
+    renamed or copied, as (old, new).
+    """
+
+    paths: set[str]
+    renames: list[tuple[str, str]]
+
+
+class _Files:
+    """The files two refs change, a renamed file being one file under both its names."""
+
+    def __init__(self, own: _Changes, other: _Changes) -> None:
+        self._parent: dict[str, str] = {}
+        for old, new in [*own.renames, *other.renames]:
+            self._join(old, new)
+        self._own = {self._root(path) for path in own.paths}
+        self._other = {self._root(path) for path in other.paths}
+
+    @property
+    def any_in_both(self) -> bool:
+        return bool(self._own & self._other)
+
+    def is_in_both(self, path: str) -> bool:
+        return self._root(path) in self._own & self._other
+
+    def _root(self, path: str) -> str:
+        while (parent := self._parent.get(path, path)) != path:
+            path = parent
+        return path
+
+    def _join(self, one: str, other: str) -> None:
+        self._parent[self._root(one)] = self._root(other)
+
+
+def _changes(directory: str, base: str, ref: str) -> _Changes:
+    """What the ref changes against the base, from where it left it, renames found."""
+    listed = _query(
+        directory, "diff", "--name-status", "--find-renames", "-z", f"{base}...{ref}"
+    ).split("\0")
+    paths: set[str] = set()
+    renames: list[tuple[str, str]] = []
+    i = 0
+    while i < len(listed) and listed[i]:
+        status = listed[i][0]
+        if status in "RC":  # the status, then the old path and the new one
+            old, new = listed[i + 1], listed[i + 2]
+            paths |= {old, new}
+            renames.append((old, new))
+            i += 3
+        else:
+            paths.add(listed[i + 1])
+            i += 2
+    return _Changes(paths, renames)
+
+
+def _clashing_files(directory: str, ref: str, other: str) -> set[str]:
+    """The files in which a trial merge of the two refs conflicts, none if it merges cleanly.
+
+    `git merge-tree` exits 1 for a conflict and above 1 for an error.
+    """
+    status, printed = _run_to_status(
+        directory,
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        "-z",
+        ref,
+        other,
+        timeout_seconds=QUERY_TIMEOUT_SECONDS,
+    )
+    if status == 0:
+        return set()
+    if status != 1:
+        raise GitError(f"git merge-tree failed with status {status}.")
+    # The tree's id, then each path, each ended by a NUL; messages, if any came, after an empty
+    # field.
+    fields = printed.split("\0")[1:]
+    return set(fields[: fields.index("")] if "" in fields else fields)
+
+
 def _run(directory: str, *args: str, timeout_seconds: float) -> str:
     """What `git` prints when run in the directory with these arguments.
 
     Raises GitError if it can't be run, fails, or takes longer than this.
+    """
+    status, printed, why = _run_to_end(directory, *args, timeout_seconds=timeout_seconds)
+    if status != 0:
+        # A negative status is that of a git ended by a signal, before it was through.
+        failure = _Refused if status > 0 else GitError
+        raise failure(why or f"git exited with status {status}.")
+    return printed
+
+
+def _run_to_status(directory: str, *args: str, timeout_seconds: float) -> tuple[int, str]:
+    """The exit status of `git` run in the directory with these arguments, and what it printed.
+
+    Raises GitError if it can't be run, is ended by a signal, or takes longer than this.
+    """
+    status, printed, why = _run_to_end(directory, *args, timeout_seconds=timeout_seconds)
+    if status < 0:
+        raise GitError(why or f"git exited with status {status}.")
+    return status, printed
+
+
+def _run_to_end(directory: str, *args: str, timeout_seconds: float) -> tuple[int, str, str]:
+    """The exit status of `git`, what it printed and, if it failed, why.
+
+    Raises GitError if it can't be run or takes longer than this.
     """
     if not os.path.isdir(directory):
         raise GitError(f"The directory {directory} does not exist.")
@@ -1303,13 +1491,9 @@ def _run(directory: str, *args: str, timeout_seconds: float) -> str:
             if process.returncode is None:
                 _end(process)
         out.seek(0)
-        if status != 0:
-            err.seek(0)
-            why = " ".join(os.fsdecode(err.read()).split())[-MAX_ERROR_CHARACTERS:]
-            # A negative status is that of a git ended by a signal, before it was through.
-            failure = _Refused if status > 0 else GitError
-            raise failure(why or f"git exited with status {status}.")
-        return os.fsdecode(out.read())
+        err.seek(0)
+        why = " ".join(os.fsdecode(err.read()).split())[-MAX_ERROR_CHARACTERS:] if status else ""
+        return status, os.fsdecode(out.read()), why
 
 
 def _end(process: subprocess.Popen[bytes]) -> None:

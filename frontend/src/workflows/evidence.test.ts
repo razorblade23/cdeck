@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { diffRows, evidenceSections, type EvidenceRun } from './evidence.ts'
+import { conflictRows, diffRows, evidenceSections, type EvidenceRun } from './evidence.ts'
 
 const base: EvidenceRun = {
   state: 'succeeded',
@@ -156,6 +156,8 @@ test('the diff rows give each file with its lines, and the totals', () => {
       added: 3,
       removed: 5,
       pull_request_url: null,
+      conflicts: [],
+      conflicts_unchecked: null,
     }),
     {
       files: [
@@ -169,7 +171,47 @@ test('the diff rows give each file with its lines, and the totals', () => {
 
 test('no files means nothing changed', () => {
   assert.deepEqual(
-    diffRows({ files: [], added: 0, removed: 0, pull_request_url: null }),
+    diffRows({
+      files: [],
+      added: 0,
+      removed: 0,
+      pull_request_url: null,
+      conflicts: [],
+      conflicts_unchecked: null,
+    }),
     { files: [], total: 'No files changed.' },
+  )
+})
+
+test('each conflicting Task is a line with its files, linked to its latest Run if it has one', () => {
+  assert.deepEqual(
+    conflictRows({
+      conflicts: [
+        { task_id: 4, issue_number: 356, title: 'Records', files: ['a.py', 'b/c.py'], run_id: 9 },
+        { task_id: 5, issue_number: null, title: 'Local', files: ['a.py'], run_id: null },
+      ],
+      conflicts_unchecked: null,
+    }),
+    {
+      lines: [
+        { taskId: 4, runId: 9, text: 'Conflicts with #356 Records', files: ['a.py', 'b/c.py'] },
+        { taskId: 5, runId: null, text: 'Conflicts with Local', files: ['a.py'] },
+      ],
+      unchecked: null,
+    },
+  )
+})
+
+test('no conflicts and no sentence leave nothing to show', () => {
+  assert.deepEqual(conflictRows({ conflicts: [], conflicts_unchecked: null }), {
+    lines: [],
+    unchecked: null,
+  })
+})
+
+test('the sentence that the check could not be made is kept', () => {
+  assert.equal(
+    conflictRows({ conflicts: [], conflicts_unchecked: 'Cannot check.' }).unchecked,
+    'Cannot check.',
   )
 })

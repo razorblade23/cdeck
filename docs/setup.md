@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](worktrees.md#parallel-sessions) needs git 2.31 or newer. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](sessions.md#codex) (`codex`, logged in). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
+Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](worktrees.md#parallel-sessions) needs git 2.31 or newer, and the Run page's check for [conflicts between Tasks](workflows/using.md#evidence) needs 2.38 or newer. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](sessions.md#codex) (`codex`, logged in). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
 
 ## Running it for real
 

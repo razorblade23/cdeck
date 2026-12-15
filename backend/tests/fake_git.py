@@ -7,10 +7,12 @@ from itertools import count
 from pathlib import Path
 
 from cdeck.git import (
+    BranchConflicts,
     BranchNotRestored,
     FileDiff,
     GitCli,
     GitError,
+    GitTooOld,
     MergeConflict,
     NewWorktree,
     deleted_by_hand,
@@ -81,6 +83,16 @@ class FakeGit:
         self.diffs: dict[tuple[Path, str], list[FileDiff]] = {}
         # Set to make every diff-stat read fail with this message.
         self.diff_failure: str | None = None
+        # The files two branches of a repository clash in, by the repository and the two branches'
+        # names, in either order.
+        self.clashes: dict[tuple[Path, str, str], list[str]] = {}
+        # Set to have the check for conflicting branches find git too old, or fail with a message.
+        self.git_is_old = False
+        self.conflict_check_failure: str | None = None
+        # The branches the check for conflicts can't read.
+        self.unreadable_branches: set[str] = set()
+        # Every call of that check, as (the directory, the branch, the others).
+        self.conflict_checks: list[tuple[str, str, list[str]]] = []
         # Set to make every push fail with this message.
         self.push_failure: str | None = None
         # Set to have every new Worktree's branch get a commit as the Worktree is made, as the
@@ -431,6 +443,36 @@ class FakeGit:
         if self.diff_failure is not None:
             raise GitError(self.diff_failure)
         return list(self.diffs.get((self._shared(worktree), branch), []))
+
+    def conflicting_files(
+        self, directory: str, branch: str, others: Sequence[str]
+    ) -> BranchConflicts:
+        self.conflict_checks.append((directory, branch, list(others)))
+        if self.git_is_old:
+            raise GitTooOld("git 2.30 is older than 2.38.")
+        if self.conflict_check_failure is not None:
+            raise GitError(self.conflict_check_failure)
+        repository = self._shared(directory)
+        if (repository, branch) not in self.branches:
+            raise GitError(f"The branch {branch} is gone.")
+        tip = self.branches[repository, branch]
+        found: dict[str, list[str]] = {}
+        unreadable = []
+        for other in others:
+            other_tip = self.branches.get((repository, other))
+            if other_tip is None:
+                continue
+            if other in self.unreadable_branches:
+                unreadable.append(other)
+                continue
+            if other_tip in self._history(tip) or tip in self._history(other_tip):
+                continue
+            files = self.clashes.get((repository, branch, other)) or self.clashes.get(
+                (repository, other, branch)
+            )
+            if files:
+                found[other] = list(files)
+        return BranchConflicts(found, unreadable)
 
     def push_branch(self, worktree: str, branch: str) -> None:
         if self.push_failure is not None:
