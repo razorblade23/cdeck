@@ -3,7 +3,6 @@ import { useSyncExternalStore } from 'react'
 import {
   ONE_PANE_MAX_WIDTH,
   PANEL_OVER_BOARD_MAX_WIDTH,
-  panelPlacementForWidth,
   panesForWidth,
   type PanelPlacement,
   type Panes,
