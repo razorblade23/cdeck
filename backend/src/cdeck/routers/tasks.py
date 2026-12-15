@@ -9,6 +9,7 @@ from sqlalchemy.orm import object_session
 from sqlmodel import Session, col, select
 
 from cdeck.board import (
+    blockers,
     comments,
     ideas,
     labels,
@@ -73,6 +74,15 @@ class InsideRead(BaseModel):
     runs_in_progress: int  # Tasks whose latest Run is Queued, Running or At a Join
 
 
+class BlockerRead(BaseModel):
+    """A Task as the blocker of another, or as what another waits on it for."""
+
+    id: int
+    title: str
+    column: ColumnName
+    wontfix: bool  # it has the `wontfix` Label: in Done it was dropped, not carried out
+
+
 class TaskRead(BaseModel):
     id: int
     project_id: int
@@ -92,6 +102,11 @@ class TaskRead(BaseModel):
     children: list[ChildRead] = []  # its Child Tasks, oldest first
     child_progress: ChildProgress | None = None  # None for a Task with no Child Tasks
     inside: InsideRead | None = None  # None for a Task with no Child Tasks
+    blocked_child_ids: list[int] = []  # of its Child Tasks, those that are Blocked
+    blocked_by: list[BlockerRead] = []  # every blocker, in Done or not, in the order they were made
+    blocks: list[BlockerRead] = []  # the Tasks it is a blocker of
+    blocked: bool = False  # some blocker is not in Done
+    freed_by_wontfix: list[int] = []  # blockers in Done as `wontfix`, once nothing else blocks it
     created_at: datetime
     updated_at: datetime
     has_conversation: bool  # whether there is an earlier conversation to Resume
@@ -294,7 +309,9 @@ def _tree_fields(
     db = object_session(found[0]) if found else None
     if not isinstance(db, Session):
         return {task_id: {} for task_id, _ in ids}
-    tree = task_tree.TaskTree.load(db, {project_id for _, project_id in ids})
+    projects = {project_id for _, project_id in ids}
+    tree = task_tree.TaskTree.load(db, projects)
+    waits = blockers.Blockers.load(db, projects, tree)
     below = {d for task_id, _ in ids for d in tree.descendants(task_id)}
     needs_you, in_progress = _runs_below(db, below)
     needs_you |= {
@@ -313,6 +330,11 @@ def _tree_fields(
             ],
             "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
             "inside": inside and InsideRead(**asdict(inside)),
+            "blocked_child_ids": [c.id for c in tree.children(task_id) if waits.is_blocked(c.id)],
+            "blocked_by": [_blocker_read(b) for b in waits.blockers_of(task_id)],
+            "blocks": [_blocker_read(b) for b in waits.blocks(task_id)],
+            "blocked": waits.is_blocked(task_id),
+            "freed_by_wontfix": [b.id for b in waits.freed_by_wontfix(task_id)],
         }
     return fields
 
@@ -333,6 +355,15 @@ def _runs_below(db: Session, task_ids: set[int]) -> tuple[set[int], set[int]]:
     return (
         {task_id for task_id, (run, task) in latest.items() if desk.needs_you(run, task)},
         {task_id for task_id, (run, _) in latest.items() if run.state in IN_PROGRESS},
+    )
+
+
+def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
+    return BlockerRead(
+        id=blocker.id,
+        title=blocker.title,
+        column=blocker.column,  # type: ignore[arg-type]
+        wontfix=blocker.wontfix,
     )
 
 

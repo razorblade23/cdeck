@@ -11,6 +11,8 @@ import {
   type NowTask,
   type OpenSessionRequest,
 } from './api'
+import { BlockedStartDialog } from './BlockedStartDialog'
+import { openBlockers } from './blockers'
 import type { Opening } from './SessionControls'
 import {
   newSessionRequest,
@@ -31,6 +33,12 @@ export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
  * holding it.
  */
 type PendingStop = { holdingTasks: HoldingTask[]; confirm: () => void }
+/** A Start on a Blocked Task, waiting to hear whether to go on. */
+type PendingBlocked = {
+  title: string
+  blockers: { id: number; title: string }[]
+  confirm: () => void
+}
 /**
  * A Start waiting to hear which of these Starter skills, if any, is to open it. `turn` tells one
  * asking from the next.
@@ -58,6 +66,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
   const [pendingChoice, setPendingChoice] = useState<PendingChoice | null>(null)
+  const [pendingBlocked, setPendingBlocked] = useState<PendingBlocked | null>(null)
   // A Start that came before the Starter skills had been read, waiting for them.
   const [reading, setReading] = useState<OpenSessionRequest | null>(null)
   // Why that read failed, and for which Task.
@@ -124,6 +133,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     asked.current++
     setReading(null)
     setPendingChoice(null)
+    setPendingBlocked(null)
   }
 
   function askForSwap(swap: PendingSwap) {
@@ -150,8 +160,16 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       setPendingStop(null)
       setUnread(null)
       const request = sessionRequest(task, resume, model, agent)
+      const blockers = openBlockers({ blocked_by: task.blocked_by ?? [] })
       if (resume) openSession(request)
-      else void start(request)
+      else if (blockers.length > 0) {
+        // A warning only: going on is the Start as it was asked for.
+        setPendingBlocked({
+          title: task.title ?? `T-${task.id}`,
+          blockers,
+          confirm: () => void start(request),
+        })
+      } else void start(request)
     },
   }
 
@@ -191,6 +209,17 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
           onChoose={(skill) => {
             openSession(withStarterSkill(pendingChoice.request, skill))
             setPendingChoice(null)
+          }}
+        />
+      )}
+      {pendingBlocked && (
+        <BlockedStartDialog
+          title={pendingBlocked.title}
+          blockers={pendingBlocked.blockers}
+          onCancel={() => setPendingBlocked(null)}
+          onConfirm={() => {
+            pendingBlocked.confirm()
+            setPendingBlocked(null)
           }}
         />
       )}

@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0053"]
+    assert _version(engine) == ["0054"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -745,9 +745,22 @@ def test_the_child_tasks_migration_adds_and_drops_the_parent_column(tmp_path: Pa
     engine.dispose()
 
 
-def test_the_open_child_tasks_migration_moves_child_tasks_out_of_next(tmp_path: Path) -> None:
+def test_the_blockers_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
     engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
     _migrate(engine, "0052")
+    assert "taskblocker" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0053")
+    assert "taskblocker" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0052", down=True)
+    assert "taskblocker" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_open_child_tasks_migration_moves_child_tasks_out_of_next(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0053")
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -773,7 +786,7 @@ def test_the_open_child_tasks_migration_moves_child_tasks_out_of_next(tmp_path: 
                 {"title": title, "column": column, "parent": parent},
             )
 
-    _migrate(engine, "0053")
+    _migrate(engine, "0054")
 
     with engine.connect() as conn:
         columns = dict(conn.execute(text('select title, "column" from task')).all())

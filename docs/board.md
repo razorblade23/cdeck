@@ -72,6 +72,20 @@ The Desk and the Focus view still show a Child Task directly, as a Session or a 
 
 Deleting or Dismissing a Parent Task keeps its Child Tasks and takes them out of it, so none names a Task that is gone. A Task never changes Project, so a Task and its parent stay in one.
 
+## Blockers
+
+A Task may have any number of **blockers**, other Tasks of its Project. It is **Blocked** until every one of them is in Done, which cdeck works out by itself on every read, so nobody removes a blocker when the work is finished: a blocker that leaves Done blocks again, and a deleted Task no longer blocks anything. In the Task panel, **Blocked by** lists what blocks the Task, with the Column of each, and a field adds another or removes one; **Blocks** lists the Tasks waiting on it. An Agent may set and remove blockers too.
+
+A blocker may be any Task of the Project, a sibling under the same parent included, but not the Task itself, one of another Project, one above or below it in the tree (that could never be finished first), or one that already waits on it, directly or through others. Setting a parent that would put a Task above or below one it blocks or waits on is refused too. Each refusal says why.
+
+A Blocked Task's Card says **Blocked**, and a parent's list of Child Tasks marks them and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done.
+
+A Blocked Task is not shut out:
+
+- **Start** (not Resume) asks first, naming the blockers not in Done, and goes on if you confirm.
+- **Dispatch**, on the Card or the page, is refused with the reason for anybody, and so is **▷ Run**. A [Trigger](workflows/using.md#triggers) whose label is added to a Blocked Task begins no Run: the firing is dropped, with a note on the Card as for a Task in Done.
+- A Child Run of a [Breakdown](workflows/breakdown.md) keeps its own rules: it waits for the Child Runs of its blockers.
+
 ## Live updates
 
 An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](sessions.md#session-state), and a Session that appears or ends, however it ends, show within about a second.

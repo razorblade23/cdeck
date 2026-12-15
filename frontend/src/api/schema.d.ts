@@ -1245,6 +1245,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/blockers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Blocker
+         * @description Refused with the reason for a blocker that is the Task, of another Project, above or below
+         *     it in the tree, or that already waits on it.
+         */
+        post: operations["add_blocker_api_tasks__task_id__blockers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/blockers/{blocker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Blocker */
+        delete: operations["remove_blocker_api_tasks__task_id__blockers__blocker_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/labels": {
         parameters: {
             query?: never;
@@ -1727,6 +1765,28 @@ export interface components {
         /** BackupStatusRead */
         BackupStatusRead: {
             failure: components["schemas"]["BackupFailureRead"] | null;
+        };
+        /** BlockerAdd */
+        BlockerAdd: {
+            /** Blocker Id */
+            blocker_id: number;
+        };
+        /**
+         * BlockerRead
+         * @description A Task as the blocker of another, or as what another waits on it for.
+         */
+        BlockerRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+            /** Wontfix */
+            wontfix: boolean;
         };
         /** BoardRead */
         BoardRead: {
@@ -2307,6 +2367,31 @@ export interface components {
             children: components["schemas"]["ChildRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             inside?: components["schemas"]["InsideRead"] | null;
+            /**
+             * Blocked Child Ids
+             * @default []
+             */
+            blocked_child_ids: number[];
+            /**
+             * Blocked By
+             * @default []
+             */
+            blocked_by: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocks
+             * @default []
+             */
+            blocks: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocked
+             * @default false
+             */
+            blocked: boolean;
+            /**
+             * Freed By Wontfix
+             * @default []
+             */
+            freed_by_wontfix: number[];
             /**
              * Created At
              * Format: date-time
@@ -2935,6 +3020,31 @@ export interface components {
             children: components["schemas"]["ChildRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             inside?: components["schemas"]["InsideRead"] | null;
+            /**
+             * Blocked Child Ids
+             * @default []
+             */
+            blocked_child_ids: number[];
+            /**
+             * Blocked By
+             * @default []
+             */
+            blocked_by: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocks
+             * @default []
+             */
+            blocks: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocked
+             * @default false
+             */
+            blocked: boolean;
+            /**
+             * Freed By Wontfix
+             * @default []
+             */
+            freed_by_wontfix: number[];
             /**
              * Created At
              * Format: date-time
@@ -5676,6 +5786,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_blocker_api_tasks__task_id__blockers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockerAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_blocker_api_tasks__task_id__blockers__blocker_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+                blocker_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
                 };
             };
             /** @description Validation Error */

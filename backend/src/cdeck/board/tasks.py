@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import labels, notes, now_holds, task_tree
+from cdeck.board import blockers, labels, notes, now_holds, task_tree
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
@@ -369,6 +369,7 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     labels.delete_for(session, task.id)
     notes.delete_notes_of(session, task.id)
     _release_children(session, task)
+    blockers.delete_for(session, task.id)
     session.delete(task)
     _renumber(session, others)
 
@@ -436,6 +437,8 @@ def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
     lock_out_other_changes(session)  # the Task must not be deleted before the change is saved
     task = get_task(session, task_id)
     former = task.parent_id
+    if parent_id is not None and parent_id != task.parent_id:
+        blockers.check_parent(session, task, parent_id)
     task_tree.set_parent(session, task, parent_id)
     if task.parent_id is not None and task.column in ("next", "later"):
         place_task(session, task, "later")
@@ -612,6 +615,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     labels.delete_for(session, task_id)
     notes.delete_notes_of(session, task_id)
     _release_children(session, task)
+    blockers.delete_for(session, task_id)
     session.delete(task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped
