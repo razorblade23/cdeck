@@ -10,7 +10,7 @@ A skill such as `/to-tickets` leaves a Parent Task with `ready-for-agent` Child 
 
 **A blocker that has Completed lets the next one begin.** Within the Run, a Child Run waits until the Child Runs of all its blockers are Completed, not until you have merged them. A Failed blocker holds back those that depend on it until you Retry it, and a Cancelled one cancels them, as in ADR-0024. Children that don't depend on each other may run side by side, under the Agent step limit.
 
-**A Child Task builds on all its blockers.** With one blocker its branch starts from that blocker's, as before. With several, cdeck starts from the first and merges the others in with git. A blocker whose work is already in the default branch adds nothing. On a conflict the Child Run Fails, naming the branches and files, and nothing is left half merged. You resolve it in a Session and Retry. This lifts the limit of one blocker in ADR-0023 and ADR-0024, for a Breakdown as well (#478).
+**A Child Task builds on all its blockers.** With one blocker its branch starts from that blocker's, as before. With several, cdeck starts from the first and merges the others in with git. A blocker whose work the branch already holds adds nothing. On a conflict the Child Run Fails, naming the branches and files, and nothing is left half merged. You resolve it in a Session and Retry. This lifts the limit of one blocker in ADR-0023 and ADR-0024, for a Breakdown as well (#478).
 
 ## Considered Options
 

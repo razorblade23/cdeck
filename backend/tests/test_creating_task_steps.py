@@ -16,6 +16,7 @@ from workflow_helpers import listed, write_workflow
 from worktree_helpers import updated
 
 from cdeck.board import tasks as board_tasks
+from cdeck.workflows import run_blockers
 from cdeck.workflows.created_tasks import CreatedTask
 from cdeck.workflows.models import Run, Step
 
@@ -421,22 +422,25 @@ def test_a_delegate_step_begins_a_child_run_on_each_child_task_as_approved(
     assert children[0]["approval"]["answer"] == "go"
 
 
-def test_a_delegate_step_refuses_an_item_with_several_blockers_before_beginning_any_run(
+def test_a_delegate_step_begins_a_child_run_on_an_item_with_several_blockers(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path, git: FakeGit
 ) -> None:
     task, run = delegating(client, tmp_path, workflows, claude, ITEMS, git)
 
     parent = approve(client, run)
 
-    assert parent["state"] == "failed"
-    failed = parent["steps"][-1]
-    assert (failed["key"], failed["failure_reason"]) == ("hand", "blockers_unsupported")
-    assert "Item 3 has 2 blockers" in failed["failure_message"]
-    assert get_run(client, run["id"])["children"] == []
-    assert len(children_of(client, task)) == 3  # the Tasks were created fine
+    assert parent["state"] == "completed"
+    runs = [get_run(client, c["run_id"]) for c in parent["children"]]
+    assert [r["task_title"] for r in runs] == ["First piece", "Second piece", "Third piece"]
+    with Session(client.app.state.engine) as db:
+        assert run_blockers.blockers_of(db, db.get(Run, runs[2]["id"])) == [
+            runs[0]["id"],
+            runs[1]["id"],
+        ]
+    assert len(children_of(client, task)) == 3
 
 
-def test_the_gate_warns_that_an_item_with_several_blockers_will_stop_the_delegate_step(
+def test_the_gate_does_not_warn_of_an_item_with_several_blockers(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path, git: FakeGit
 ) -> None:
     _, run = delegating(client, tmp_path, workflows, claude, ITEMS, git)
@@ -444,5 +448,6 @@ def test_the_gate_warns_that_an_item_with_several_blockers_will_stop_the_delegat
     effects = get_run(client, run["id"])["gate"]["effects"]
 
     [go] = [e["effect"] for e in effects if e["answer"] == "go"]
-    assert go.startswith("Creates 3 Child Tasks, then fails the Delegate step")
-    assert "Item 3 has 2 blockers" in go
+    assert go.startswith("Creates 3 Child Tasks and begins a Child Run of Child flow on each")
+    assert "fails the Delegate step" not in go
+    assert "2 build on an earlier one" in go

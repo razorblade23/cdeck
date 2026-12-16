@@ -56,6 +56,8 @@ from cdeck.workflows import (
     plan_hold,
     records,
     rendering,
+    run_blockers,
+    stacking,
     task_creating,
     task_steps,
     task_text,
@@ -131,8 +133,8 @@ FAILURE_TEXT = {
     "list_invalid": "The list the step creates Tasks from is not a list of titles and bodies.",
     "list_too_long": "The list is longer than the step allows, so nothing was created.",
     "children_not_listed": "The step it hands over has no list of Tasks that were created.",
-    "blockers_unsupported": (
-        "A Child Run can start from one blocker only, and an item of the list has more."
+    "blockers_conflict": (
+        "The Child Runs this one builds on do not merge: its Worktree is as it was."
     ),
     "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
@@ -1214,9 +1216,9 @@ class Runs:
                 task.worktree_branch,
                 task.worktree_path,
             )
-            blocker = self._blocker_branch(db, run_id)
+            first = self._first_blocker(db, run_id)
             db.rollback()  # git is slow, so no write lock is held for it
-            base = self._stacked_base(project.working_dir, *blocker) if blocker else None
+            base = stacking.start_commit(self._git, project.working_dir, first) if first else None
             made = add_worktree(self._git, task_id, *wanted, base)
             try:
                 lock_out_other_changes(db)
@@ -1225,7 +1227,7 @@ class Runs:
                     raise RuleViolation("task_changed", "The Task's Worktree changed meanwhile.")
                 task.worktree_path, task.worktree_branch = made.path, made.branch
                 db.add(task)
-                if blocker and (stacked := db.get(Run, run_id)) is not None:
+                if first and (stacked := db.get(Run, run_id)) is not None:
                     stacked.base = made.base  # None where the Task's own branch was restored
                     db.add(stacked)
                 db.commit()
@@ -1234,38 +1236,57 @@ class Runs:
                 self._git.discard_worktree(made)
                 raise
 
-    def _blocker_branch(self, db: Session, run_id: int) -> tuple[str | None, str | None] | None:
-        """For a Run that builds on another Child Run, the branch of that Run's Task and the tip
-        of it when that Run Completed; None for any other Run.
+    def _first_blocker(self, db: Session, run_id: int) -> stacking.BlockerTip | None:
+        """For a Run that builds on other Child Runs, the first of them, whose branch's tip the
+        Worktree starts at; None for any other Run.
         """
         run = db.get(Run, run_id)
-        if run is None or run.blocked_by_run_id is None:
-            return None
-        blocker = db.get(Run, run.blocked_by_run_id)
-        task = db.get(Task, blocker.task_id) if blocker is not None else None
-        return (task.worktree_branch if task else None), (blocker.end_commit if blocker else None)
+        tips = self._blocker_tips(db, run) if run is not None else []
+        return tips[0] if tips else None
 
-    def _stacked_base(self, directory: str, branch: str | None, tip: str | None) -> str:
-        """The commit a Worktree that builds on the branch starts at: its tip now. Raises
-        RuleViolation `base_unavailable` if that branch is gone or no longer holds `tip`, the
-        tip of the Run that Completed on it.
+    def _blocker_tips(self, db: Session, run: Run) -> list[stacking.BlockerTip]:
+        """The Child Runs the Run builds on, in order, each with the branch of its Task and the
+        commit it Completed with.
         """
+        tips = []
+        for blocker_id in run_blockers.blockers_of(db, run):
+            blocker = db.get(Run, blocker_id)
+            task = db.get(Task, blocker.task_id) if blocker is not None else None
+            tips.append(
+                stacking.BlockerTip(
+                    task.worktree_branch if task else None,
+                    blocker.end_commit if blocker else None,
+                    _named(blocker) if blocker else f"Run {blocker_id}",
+                )
+            )
+        return tips
+
+    def _stack_blockers(self, db: Session, run: Run, task: Task, step: Step) -> bool:
+        """Before a step that changes files, make the Worktree of a Child Run that builds on
+        several Child Runs hold them all, and set its `base` after them. False, the step failed,
+        if they do not merge. Merges while the caller holds the write lock, as a Combine step
+        does, so a Cancel never meets half a merge.
+        """
+        if len(run_blockers.blockers_of(db, run)) < 2:
+            return True
+        if task.worktree_path is None or task.worktree_branch is None:
+            return True
+        directory = get_project(db, task.project_id).working_dir
         try:
-            current = self._git.refs(directory).get(f"refs/heads/{branch}") if branch else None
-            if current is None:
-                raise RuleViolation(
-                    "base_unavailable", f"The branch {branch or '(none)'} it builds on is gone."
-                )
-            if tip is None or not self._git.branch_contains(directory, branch or "", tip):
-                raise RuleViolation(
-                    "base_unavailable",
-                    f"The branch {branch} no longer holds the commit its Run Completed with.",
-                )
-        except GitError as error:
-            raise RuleViolation(
-                "base_unavailable", f"The branch {branch} could not be read: {error}"
-            ) from error
-        return current
+            base = stacking.settle(
+                self._git,
+                directory,
+                task.worktree_path,
+                task.worktree_branch,
+                run.base,
+                self._blocker_tips(db, run),
+            )
+        except stacking.StackingFailed as error:
+            self._fail_step(run, step, error.reason, error.message)
+            return False
+        if base is not None:
+            run.base = base
+        return True
 
     @contextmanager
     def _making_worktree(self, project_id: int) -> Iterator[None]:
@@ -1387,10 +1408,8 @@ class Runs:
         """
         limit = _limit_of(definition)
         local = limit == "local"
-        if run.blocked_by_run_id is not None:
-            blocker = db.get(Run, run.blocked_by_run_id)
-            if blocker is None or blocker.state != "completed":
-                return "blocker", None
+        if run_blockers.is_held_back(db, run):
+            return "blocker", None
         if occupancy.has_stopping_step(db, task.id):  # first: the cap may well have room
             return "stopping", None
         if local:
@@ -1550,6 +1569,8 @@ class Runs:
         waiting = self._waits_for(db, run, task, definition, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):
             waiting = ("worktree", None)
+        if waiting is None and changes_files and not self._stack_blockers(db, run, task, step):
+            return
         if waiting is not None:
             # Waits for a cancelled step of the Task to stop, for a place under the cap, for the
             # Task's Session to end, for the Plan limits to fall or for its Worktree to be made,
@@ -2727,9 +2748,10 @@ class Runs:
         if (moved := moved_issue_keys.explanation(creating_definition)) is not None:
             raise _BadDelegation("issue_step_moved", moved)
         try:
-            items = task_creating.single_blockers(
-                task_creating.plan(creating_definition["create"], values_of(run, steps))
-            )
+            items = [
+                (item.title, item.body, item.blocked_by)
+                for item in task_creating.plan(creating_definition["create"], values_of(run, steps))
+            ]
         except task_creating.BadItems as error:
             raise _BadDelegation(error.reason, str(error)) from error
         task = get_task(db, run.task_id)
@@ -2780,11 +2802,11 @@ class Runs:
                 )
             if (reason := unusable_reason(workflow, child_task, project)) is not None:
                 raise _BadDelegation("child_workflow_unusable", f"For {name}: {reason}")
-            title, body, _ = items[index]
-            children.append(_ChildPlan(index, child_task.id, title, body, items[index][2]))
+            title, body, blocked_by = items[index]
+            children.append(_ChildPlan(index, child_task.id, title, body, _as_blockers(blocked_by)))
         placed = {child.index for child in children}
         for child in children:
-            if child.blocker is not None and child.blocker not in placed:
+            if any(blocker not in placed for blocker in child.blockers):
                 raise _BadDelegation(
                     "child_task_unavailable",
                     f"T-{child.task_id} builds on an item that was not made.",
@@ -2815,7 +2837,6 @@ class Runs:
                 model=run.model,  # a Child Run runs with the model its parent was given
                 model_agent=run.model_agent,
                 **track_workflow.run_fields(task),
-                blocked_by_run_id=None if child.blocker is None else begun[child.blocker],
                 approved_by_gate=plan.gate.key,
                 approved_answer=answer,
                 approved_at=plan.gate.finished_at,
@@ -2823,6 +2844,7 @@ class Runs:
             db.add(started)
             db.flush()
             assert started.id is not None
+            run_blockers.set_blockers(db, started, [begun[place] for place in child.blockers])
             ids.append(started.id)
             begun[child.index] = started.id
             self._begin_next(db, started, task)
@@ -2945,7 +2967,7 @@ class _ChildPlan:
     task_id: int
     title: str  # as cdeck wrote it
     body: str
-    blocker: int | None  # the place in the list of the one it builds on
+    blockers: tuple[int, ...]  # the places in the list of those it builds on
 
 
 @dataclass(frozen=True)
@@ -2953,6 +2975,15 @@ class _Delegation:
     workflow: files.WorkflowFile
     gate: Step  # the Gate whose Answer approves each Child Run
     children: list[_ChildPlan]
+
+
+def _as_blockers(given: int | tuple[int, ...] | None) -> tuple[int, ...]:
+    """The places in the list of the items an item builds on, as a list gives them: one place or
+    none, or all.
+    """
+    if given is None:
+        return ()
+    return given if isinstance(given, tuple) else (given,)
 
 
 @dataclass(frozen=True)
@@ -2966,7 +2997,6 @@ class Delegation:
     items: list[tuple[str, str]]  # title and body of each Child Task, as they will be made
     problem: str | None
     stacked: int = 0  # how many items build on an earlier one
-    refusal: str | None = None  # why the Delegate step will create them and begin no Child Run
 
 
 def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
@@ -2980,7 +3010,7 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
         creating = _definition(run, definition["tasks"])
         items: list[tuple[str, str]] = []
         stacked = 0
-        problem = refusal = None
+        problem = None
         if (moved := moved_issue_keys.explanation(creating)) is not None:
             problem = moved
         else:
@@ -2988,10 +3018,6 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
                 made = task_creating.plan(creating["create"], values_of(run, steps))
                 items = [(item.title, item.body) for item in made]
                 stacked = sum(1 for item in made if item.blocked_by)
-                try:
-                    task_creating.single_blockers(made)
-                except task_creating.BadItems as error:
-                    refusal = str(error)
             except task_creating.BadItems as error:
                 problem = str(error)
         found.append(
@@ -3001,7 +3027,6 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
                 items=items,
                 problem=problem,
                 stacked=stacked,
-                refusal=refusal,
             )
         )
     return found
@@ -3020,11 +3045,6 @@ def _delegation_effect(delegation: Delegation, at_a_time: int) -> str:
         f"Creates {_plural(count, 'Child Task', 'Child Tasks')} and begins a Child Run of "
         f"{delegation.workflow_name} on each, {pace}."
     )
-    if delegation.refusal is not None:
-        return (
-            f"Creates {_plural(count, 'Child Task', 'Child Tasks')}, then fails the Delegate step "
-            f"and begins no Child Run: {delegation.refusal}"
-        )
     if delegation.stacked == 0:
         return f"{effect} None build on an earlier one."
     return f"{effect} {delegation.stacked} build on an earlier one, as a stack."
@@ -3131,6 +3151,11 @@ def _limit_of(definition: dict[str, Any]) -> str:
     if local_steps.names_backend(definition):
         return "local"
     return "changing" if _changes_files(definition) else "read_only"
+
+
+def _named(run: Run) -> str:
+    """How a message names the Task of a Child Run: `T-<id>`, or `Issue #<number>`."""
+    return f"T-{run.task_id}" if run.issue_number is None else f"Issue #{run.issue_number}"
 
 
 def _definition(run: Run, key: str) -> dict[str, Any]:
