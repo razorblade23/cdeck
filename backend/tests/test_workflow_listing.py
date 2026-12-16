@@ -7,6 +7,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import link
+from run_helpers import dispatch
 from test_projects import make_project
 from test_sync import REPO
 from test_tasks import make_task
@@ -145,7 +146,7 @@ def test_a_file_naming_an_unknown_project_is_unusable_where_it_names_a_known_one
     assert "ghost" in entry["unusable_reason"]
 
 
-def test_a_file_with_an_issue_step_or_an_issue_reference_is_disabled_on_a_local_task(
+def test_a_file_with_an_issue_step_is_disabled_on_a_local_task_and_an_issue_reference_is_not(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
     project = make_project(client, tmp_path, "mine", github_repo=REPO)
@@ -156,10 +157,10 @@ def test_a_file_with_an_issue_step_or_an_issue_reference_is_disabled_on_a_local_
 
     by_id = {w["id"]: w for w in listed(client, task["id"])}
 
-    assert by_id["plain"]["usable"] is True
-    for file_id in ("writes", "reads"):
-        assert by_id[file_id]["usable"] is False
-        assert "Local" in by_id[file_id]["unusable_reason"]
+    for file_id in ("plain", "reads"):  # `{{ issue }}` is the Task's text
+        assert by_id[file_id]["usable"] is True
+    assert by_id["writes"]["usable"] is False
+    assert "Local" in by_id["writes"]["unusable_reason"]
 
     github.open_issue(REPO, 7, "A bug")
     assert link(client, task["id"], 7).status_code == 200
@@ -277,7 +278,7 @@ def test_a_dot_underscore_or_hyphen_after_the_first_character_leaves_a_file_usab
     [entry] = listed(client, task["id"])
 
     assert entry["usable"] is True
-    response = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": entry["id"]})
+    response = dispatch(client, task["id"], entry["id"])
     assert response.status_code == 201, response.text
 
 
