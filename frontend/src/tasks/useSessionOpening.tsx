@@ -4,18 +4,25 @@ import { useStarterSkills } from '../settings/api'
 import { CLAUDE_CODE_KEY, offeredSkills } from '../settings/starterSkills'
 import {
   busyRefusal,
+  childrenOpenRefusal,
   launchFailed,
   useOpenSession,
   wipRefusal,
+  type ChildrenOpen,
   type HoldingTask,
   type NowTask,
   type OpenSessionRequest,
+  type Task,
 } from './api'
+import { BlockedStartDialog } from './BlockedStartDialog'
+import { FinishChildrenDialog } from './FinishChildrenDialog'
+import { openBlockers } from './blockers'
 import type { Opening } from './SessionControls'
 import {
   newSessionRequest,
   sessionRequest,
   withStarterSkill,
+  withFinishChildren,
   withStop,
   withSwap,
   type Swap,
@@ -27,10 +34,25 @@ import { SwapDialog } from './SwapDialog'
 /** A refused request, waiting for the user to pick a Task to swap out. */
 export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
 /**
+ * A request that would send a Parent Task to Done, refused for its open Child Tasks, waiting to
+ * hear whether to finish them as `wontfix`; `confirm` repeats the request with that answer.
+ */
+export type PendingChildren = { refusal: ChildrenOpen; confirm: () => void }
+/** What a request refused for a full Now or for open Child Tasks is repeated with. */
+export type Retry = Swap | { finish_children: 'wontfix' }
+
+/**
  * A Start or Resume refused for a busy Project, waiting to hear whether to Stop the Sessions
  * holding it.
  */
 type PendingStop = { holdingTasks: HoldingTask[]; confirm: () => void }
+/** A Start on a Blocked Task, waiting to hear whether to go on. */
+type PendingBlocked = {
+  title: string
+  blockers: { id: number; title: string }[]
+  claim: Task['claim']
+  confirm: () => void
+}
 /**
  * A Start waiting to hear which of these Starter skills, if any, is to open it. `turn` tells one
  * asking from the next.
@@ -42,22 +64,27 @@ type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: numb
  * first asks which to use, if any; a New session offers none, as a skill is itself a prompt. Then a
  * full Now asks for a Swap, and a busy Project whether to stop its Sessions and continue.
  *
- * `dialogs` is to be rendered, and asks those questions; `askForSwap` has it ask for a Swap on
- * behalf of another request too, which gives up a Start still to be asked about its skill, and
- * what was waiting to hear whether to stop Sessions and continue.
+ * `dialogs` is to be rendered, and asks those questions. `handleRefusal` has it ask on behalf of
+ * another request too, as the Swap for a full Now or the question about open Child Tasks, and
+ * repeat that request with the answer through `retry`; it gives up a Start still to be asked about
+ * its skill, and what was waiting to hear whether to stop Sessions and continue. `isAsked` says
+ * whether an error is one of those two, which is then no error to show.
  * `refusal` is why the last Start or Resume was otherwise refused,
  * with `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
  * Session is open, unless the caller has been unmounted meanwhile.
  */
 export function useSessionOpening(onOpened?: (taskId: number) => void): {
   opening: Opening
-  askForSwap: (swap: PendingSwap) => void
+  handleRefusal: (error: unknown, retry: (more: Retry) => void) => void
+  isAsked: (error: unknown) => boolean
   dialogs: ReactNode
   refusal: { error: Error; onStartFresh?: (model: string | null) => void } | null
 } {
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
   const [pendingChoice, setPendingChoice] = useState<PendingChoice | null>(null)
+  const [pendingChildren, setPendingChildren] = useState<PendingChildren | null>(null)
+  const [pendingBlocked, setPendingBlocked] = useState<PendingBlocked | null>(null)
   // A Start that came before the Starter skills had been read, waiting for them.
   const [reading, setReading] = useState<OpenSessionRequest | null>(null)
   // Why that read failed, and for which Task.
@@ -65,6 +92,8 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   // Counts what has been asked for here, so that a Start that waited, for a read or a refusal, can
   // tell whether it still is.
   const asked = useRef(0)
+  // The Task the last Start or Resume was asked for, as it stood: what a Start fresh warns about.
+  const lastTask = useRef<Parameters<Opening['onOpenSession']>[0] | null>(null)
   // Nothing is, once the caller has been unmounted.
   useEffect(() => () => void asked.current++, [])
   const starterSkills = useStarterSkills()
@@ -77,10 +106,11 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     session.mutate(request, {
       onSuccess: (task) => onOpened?.(task.id),
       onError: (error) => {
-        const nowTasks = wipRefusal(error)
-        if (nowTasks) {
-          setPendingSwap({ nowTasks, retry: (swap) => openSession(withSwap(request, swap)) })
-        }
+        handleRefusal(error, (more) =>
+          openSession(
+            'finish_children' in more ? withFinishChildren(request) : withSwap(request, more),
+          ),
+        )
         const holdingTasks = busyRefusal(error)
         // Not if something has been asked for since, such as a Swap by `askForSwap`.
         if (holdingTasks && turn === asked.current) {
@@ -124,13 +154,39 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     asked.current++
     setReading(null)
     setPendingChoice(null)
+    setPendingBlocked(null)
+  }
+
+  /** Asks about a full Now or open Child Tasks, if that is why `error` is one; `retry` repeats it. */
+  function handleRefusal(error: unknown, retry: (more: Retry) => void) {
+    const nowTasks = wipRefusal(error)
+    if (nowTasks) askForSwap({ nowTasks, retry })
+    const children = childrenOpenRefusal(error)
+    if (children) {
+      askAboutChildren({
+        refusal: children,
+        confirm: () => retry({ finish_children: 'wontfix' }),
+      })
+    }
+  }
+
+  function isAsked(error: unknown) {
+    return wipRefusal(error) !== null || childrenOpenRefusal(error) !== null
   }
 
   function askForSwap(swap: PendingSwap) {
     // So that one question is asked at a time.
     abandonStart()
     setPendingStop(null)
+    setPendingChildren(null)
     setPendingSwap(swap)
+  }
+
+  function askAboutChildren(children: PendingChildren) {
+    abandonStart()
+    setPendingStop(null)
+    setPendingSwap(null)
+    setPendingChildren(children)
   }
 
   const opening: Opening = {
@@ -139,6 +195,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       abandonStart()
       setPendingSwap(null)
       setPendingStop(null)
+      setPendingChildren(null)
       setUnread(null)
       // Each retry after a question sends this same request, which makes its Task afresh.
       openSession(newSessionRequest(projectId, model, agent))
@@ -148,10 +205,21 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       abandonStart()
       setPendingSwap(null)
       setPendingStop(null)
+      setPendingChildren(null)
       setUnread(null)
+      lastTask.current = task
       const request = sessionRequest(task, resume, model, agent)
+      const blockers = openBlockers({ blocked_by: task.blocked_by ?? [] })
       if (resume) openSession(request)
-      else void start(request)
+      else if (blockers.length > 0 || task.claim) {
+        // A warning only: going on is the Start as it was asked for.
+        setPendingBlocked({
+          title: task.title ?? `T-${task.id}`,
+          blockers,
+          claim: task.claim ?? null,
+          confirm: () => void start(request),
+        })
+      } else void start(request)
     },
   }
 
@@ -164,7 +232,9 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     ? (model: string | null) => {
         const { taskId, projectId } = unresumed
         if (taskId === null) return
-        opening.onOpenSession({ id: taskId, project_id: projectId }, false, model)
+        const earlier = lastTask.current?.id === taskId ? lastTask.current : null
+        // With what the Resume was asked for, so that a Blocked or Claimed Task warns as at Start.
+        opening.onOpenSession(earlier ?? { id: taskId, project_id: projectId }, false, model)
       }
     : undefined
   // A failed read of the Starter skills takes the place of an earlier refusal, and keeps the Start
@@ -177,7 +247,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
         ),
         onStartFresh: unread.taskId === unresumed?.taskId ? startFresh : undefined,
       }
-    : session.isError && !wipRefusal(session.error) && !busyRefusal(session.error)
+    : session.isError && !isAsked(session.error) && !busyRefusal(session.error)
       ? { error: session.error, onStartFresh: startFresh }
       : null
 
@@ -194,6 +264,18 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
           }}
         />
       )}
+      {pendingBlocked && (
+        <BlockedStartDialog
+          title={pendingBlocked.title}
+          blockers={pendingBlocked.blockers}
+          claim={pendingBlocked.claim}
+          onCancel={() => setPendingBlocked(null)}
+          onConfirm={() => {
+            pendingBlocked.confirm()
+            setPendingBlocked(null)
+          }}
+        />
+      )}
       {pendingSwap && (
         <SwapDialog
           nowTasks={pendingSwap.nowTasks}
@@ -201,6 +283,16 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
           onConfirm={(swap) => {
             pendingSwap.retry(swap)
             setPendingSwap(null)
+          }}
+        />
+      )}
+      {pendingChildren && (
+        <FinishChildrenDialog
+          refusal={pendingChildren.refusal}
+          onCancel={() => setPendingChildren(null)}
+          onConfirm={() => {
+            pendingChildren.confirm()
+            setPendingChildren(null)
           }}
         />
       )}
@@ -217,5 +309,5 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     </>
   )
 
-  return { opening, askForSwap, dialogs, refusal }
+  return { opening, handleRefusal, isAsked, dialogs, refusal }
 }

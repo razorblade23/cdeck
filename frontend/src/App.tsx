@@ -20,6 +20,7 @@ import { pickProject, readLastProjectId, rememberProject } from './projects/last
 import { ProjectForm } from './projects/ProjectForm'
 import { Board } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
+import { LabelFilter } from './tasks/LabelFilter'
 import { SessionsMenu } from './tasks/SessionsMenu'
 import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
@@ -37,6 +38,8 @@ import { Desk } from './desk/Desk'
 import { EvidencePane, RunPane } from './workflows/RunPage'
 import { useDesk } from './desk/api'
 import { deskNavCount } from './desk/deskView'
+import { onTaskOpening } from './tasks/taskOpening'
+import { BackupBanner } from './backups/BackupBanner'
 import { NotificationsMenu } from './webPush/NotificationsMenu'
 
 type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
@@ -49,6 +52,10 @@ export default function App() {
   const [mode, setMode] = useState<Mode>(picksTarget === null ? 'board' : 'edit')
   useEffect(closeProjectTrackPicks, [])
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
+  // How many Tasks were asked to be opened, so that the board shows a new one even in its Project.
+  const [openings, setOpenings] = useState(0)
+  // Per Project, until cleared or the page is reloaded.
+  const [labelFilters, setLabelFilters] = useState<Record<number, string[]>>({})
   const narrow = useNarrowScreen()
   const touch = useTouchInput()
   const panes = usePanes()
@@ -89,7 +96,16 @@ export default function App() {
   function openTaskIn(projectId: number, taskId: number) {
     select(projectId)
     setOpenTaskId(taskId)
+    setOpenings((count) => count + 1)
   }
+
+  // A Task asked for from elsewhere, such as a `T-42` in markdown.
+  useEffect(
+    () => onTaskOpening((request) => openTaskIn(request.projectId, request.taskId)),
+    // openTaskIn only sets state and navigates, so the first one stays right.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
 
   if (projects.isPending) return <main style={{ padding: '2rem' }}>Loading…</main>
   // A failed refetch, as while cdeck restarts, keeps what was last loaded, and any open drafts.
@@ -207,6 +223,7 @@ export default function App() {
         style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
         className={narrow ? 'has-bottom-tabs' : undefined}
       >
+        <BackupBanner />
         {mode === 'inbox' ? (
           // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
           <Inbox projects={list} />
@@ -257,6 +274,13 @@ export default function App() {
                   <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
                 </h1>
                 <div className="board-actions">
+                  <LabelFilter
+                    projectId={current.id}
+                    chosen={labelFilters[current.id] ?? []}
+                    onChange={(chosen) =>
+                      setLabelFilters((all) => ({ ...all, [current.id]: chosen }))
+                    }
+                  />
                   {current.github_repo && (
                     <SyncNow key={`sync-${current.id}`} projectId={current.id} />
                   )}
@@ -264,10 +288,14 @@ export default function App() {
                 </div>
               </div>
               <Board
-                key={current.id}
+                key={`${current.id}-${openings}`}
                 projectId={current.id}
                 initialOpenTaskId={openTaskId}
                 onOpenInProject={openTaskIn}
+                labelFilter={labelFilters[current.id] ?? []}
+                onClearLabelFilter={() =>
+                  setLabelFilters((all) => ({ ...all, [current.id]: [] }))
+                }
               />
             </>
           )

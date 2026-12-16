@@ -1,5 +1,7 @@
 # Agent steps are sandboxed, and only you approve a Run
 
+Amended by ADR-0036 for Triggers: a Trigger's Approval is a Label you add in cdeck, not a label GitHub shows your `gh` login added, and the Run gets the title and body as cdeck held them when you added the Label, never Comments or Notes written or edited after. The Run is not begun if the Issue's title or body then differ. The rest holds.
+
 A Run reads Issue text that strangers may have written, with nobody watching, so cdeck assumes that text can fully steer the Agent. An instruction to the Agent never counts as a barrier, and a Dispatched Run is held to the same rules as a triggered one.
 
 Only your Approval lets a Run begin: your Dispatch, or, for a Trigger, a label that GitHub shows your `gh` login added and that cdeck didn't add itself. The Run gets the Issue's title, body and visible Comments, each Comment with its author and invisible HTML comments removed. It is refused if any of that text was edited between your label and cdeck reading it, and keeps that copy once begun.

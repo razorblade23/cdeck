@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 import stand_in_claude
+from creating_helpers import blocked_flow_items
 from fake_git import FakeGit
-from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import approved_text, dispatched, get_run
-from test_creating_issue_steps import answer, blocked_flow_items
-from test_creating_issue_validation import CREATE, GATE, HEAD, PLAN
+from run_helpers import approved_text, dispatched, get_run, retry_run
+from sqlmodel import Session
+from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_steps import (
     SUMMARY,
     children_commit,  # noqa: F401  (an autouse fixture)
@@ -22,16 +22,17 @@ from test_delegate_steps import (
     hang,
 )
 from test_delegate_validation import DELEGATE, entry_of
+from test_gate_steps import answer
 from test_join_steps import settle
 from test_run_cancelling import wait_for_supervisor_to_end
 from test_start import started
 from test_start_concurrency import Meanwhile
-from test_sync import REPO
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.board.turns import turn_to_open
+from cdeck.workflows.models import Run
 
 LINK = "  - {id: wait, type: join, delegate: hand}\n"
 COMBINE = "  - {id: combine, type: combine, join: wait}\n"
@@ -124,7 +125,6 @@ steps:
 
 def combining(
     client: TestClient,
-    github: FakeGitHub,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
@@ -133,7 +133,7 @@ def combining(
 ) -> dict:
     """The Parent Run that delegates and joins and then combines, At its first Gate."""
     _, run = delegating(
-        client, github, tmp_path, workflows, claude, *children, after=LINK + COMBINE, plan=plan
+        client, tmp_path, workflows, claude, *children, after=LINK + COMBINE, plan=plan
     )
     return run
 
@@ -168,6 +168,11 @@ def branch_of_task(client: TestClient, task_id: int) -> str:
     return client.get(f"/api/tasks/{task_id}").json()["worktree_branch"]
 
 
+def end_commit_of(client: TestClient, run_id: int) -> str | None:
+    with Session(client.app.state.engine) as db:
+        return db.get(Run, run_id).end_commit
+
+
 def listed_as_combined(client: TestClient, run: dict, *indexes: int) -> list[dict]:
     """What the step lists of the children at these places in the list."""
     children = children_of(client, run)
@@ -178,6 +183,7 @@ def listed_as_combined(client: TestClient, run: dict, *indexes: int) -> list[dic
             "run_id": children[n]["id"],
             "issue_number": children[n]["issue_number"],
             "title": children[n]["task_title"],
+            "commit": end_commit_of(client, children[n]["id"]),
         }
         for n in indexes
     ]
@@ -185,15 +191,12 @@ def listed_as_combined(client: TestClient, run: dict, *indexes: int) -> list[dic
 
 def test_a_chain_of_children_is_combined_by_fast_forwarding_the_parents_branch_to_the_last_tip(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(
-        client, github, tmp_path, workflows, claude, plan=blocked_flow_items(None, 0, 1)
-    )
+    run = combining(client, tmp_path, workflows, claude, plan=blocked_flow_items(None, 0, 1))
     go(client, run)
 
     done = ended(client, run["id"])
@@ -219,16 +222,13 @@ def test_a_chain_of_children_is_combined_by_fast_forwarding_the_parents_branch_t
 
 def test_an_unstacked_set_is_combined_in_list_order_merging_only_tips_no_other_tip_holds(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
     # The first piece is built on by the third, so the third's tip holds it.
-    run = combining(
-        client, github, tmp_path, workflows, claude, plan=blocked_flow_items(None, None, 0)
-    )
+    run = combining(client, tmp_path, workflows, claude, plan=blocked_flow_items(None, None, 0))
     go(client, run)
 
     done = ended(client, run["id"])
@@ -245,7 +245,6 @@ def test_an_unstacked_set_is_combined_in_list_order_merging_only_tips_no_other_t
 
 def test_the_step_takes_no_place_under_the_cap_of_one_agent_step(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
@@ -254,7 +253,6 @@ def test_the_step_takes_no_place_under_the_cap_of_one_agent_step(
 ) -> None:
     project, run = delegating(
         client,
-        github,
         tmp_path,
         workflows,
         claude,
@@ -286,13 +284,12 @@ def test_the_step_takes_no_place_under_the_cap_of_one_agent_step(
 
 def test_a_parent_task_without_a_worktree_gets_one_made_for_the_step(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     assert client.get(f"/api/tasks/{run['task_id']}").json()["worktree_path"] is None
     go(client, run)
 
@@ -310,14 +307,13 @@ def test_a_parent_task_without_a_worktree_gets_one_made_for_the_step(
 
 def test_a_parent_task_with_a_worktree_keeps_the_commits_already_on_its_branch(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     path = Path(started(client, run["task_id"])["worktree_path"])
     session_host.end(run["task_id"])
     git.commit(path)  # the user's own commit
@@ -337,14 +333,13 @@ def test_a_parent_task_with_a_worktree_keeps_the_commits_already_on_its_branch(
 @pytest.mark.parametrize("holder", ["session", "worktree"])
 def test_the_step_waits_like_a_file_changing_agent_step_until_nothing_holds_it(
     client: TestClient,
-    github: FakeGitHub,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
     holder: str,
 ) -> None:
-    project, run = delegating(client, github, tmp_path, workflows, claude, after=LINK + COMBINE)
+    project, run = delegating(client, tmp_path, workflows, claude, after=LINK + COMBINE)
     session_host.open(run["task_id"])  # holds the step back until the children are done
     go(client, run)
     waiting = settle(client, run["id"], "queued")
@@ -375,13 +370,12 @@ def test_the_step_waits_like_a_file_changing_agent_step_until_nothing_holds_it(
 
 def test_with_parallel_sessions_off_the_step_fails(
     client: TestClient,
-    github: FakeGitHub,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    project, run = delegating(client, github, tmp_path, workflows, claude, after=LINK + COMBINE)
+    project, run = delegating(client, tmp_path, workflows, claude, after=LINK + COMBINE)
     session_host.open(run["task_id"])
     go(client, run)
     settle(client, run["id"], "queued")
@@ -397,14 +391,13 @@ def test_with_parallel_sessions_off_the_step_fails(
 
 def test_when_the_branch_already_holds_every_tip_the_step_completes_with_nothing_merged(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     path = Path(started(client, run["task_id"])["worktree_path"])  # a Session holds the step
     go(client, run)
     waiting = settle(client, run["id"], "queued")
@@ -433,14 +426,13 @@ def hold_by_a_session(
 
 def test_a_conflict_fails_the_step_naming_both_branches_and_the_files_and_changes_nothing(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     path, waiting = hold_by_a_session(client, session_host, run)
     parent_branch = git.branch_of(path)
     tips = tips_of_children(client, git, tmp_path, waiting)
@@ -462,14 +454,13 @@ def test_a_conflict_fails_the_step_naming_both_branches_and_the_files_and_change
 
 def test_unfinished_work_in_the_worktree_fails_the_step_before_anything_is_merged(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     path, _ = hold_by_a_session(client, session_host, run)
     (path / "notes.txt").write_text("not yet committed")
     before = git.branches_of(tmp_path)
@@ -486,14 +477,13 @@ def test_unfinished_work_in_the_worktree_fails_the_step_before_anything_is_merge
 
 def test_a_retry_after_the_conflict_is_resolved_by_hand_completes_with_nothing_to_merge(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     path, waiting = hold_by_a_session(client, session_host, run)
     tips = tips_of_children(client, git, tmp_path, waiting)
     git.conflicts[tips[1]] = ["a.txt"]
@@ -504,9 +494,9 @@ def test_a_retry_after_the_conflict_is_resolved_by_hand_completes_with_nothing_t
     git.conflicts.clear()
     git.merge_commits(str(path), tips)  # resolved by hand on the Parent Task's branch
     merged_by_hand = list(git.merged)
-    number = run["issue_number"]
-    body = {"approved": approved_text(github.title_of(REPO, number), github.body_of(REPO, number))}
-    retried = client.post(f"/api/runs/{run['id']}/retry", json=body)
+    task = client.get(f"/api/tasks/{run['task_id']}").json()
+    body = {"approved": approved_text(task["title"], task["body"])}
+    retried = retry_run(client, run["id"], body)
     assert retried.status_code == 200, retried.text
     done = ended(client, run["id"])
 
@@ -516,14 +506,13 @@ def test_a_retry_after_the_conflict_is_resolved_by_hand_completes_with_nothing_t
 
 def test_a_cancel_during_the_merge_waits_and_leaves_the_branch_merged_or_as_before(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     path, waiting = hold_by_a_session(client, session_host, run)
     tips = tips_of_children(client, git, tmp_path, waiting)
     before = git.head_of(path)
@@ -547,7 +536,6 @@ REPORT = (
 
 def combining_with_a_cancelled_first_child(
     client: TestClient,
-    github: FakeGitHub,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
@@ -555,7 +543,6 @@ def combining_with_a_cancelled_first_child(
 ) -> dict:
     _, run = delegating(
         client,
-        github,
         tmp_path,
         workflows,
         claude,
@@ -573,34 +560,31 @@ def combining_with_a_cancelled_first_child(
 
 def test_a_cancelled_child_is_left_out_and_listed_in_the_shape_of_a_combined_one(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining_with_a_cancelled_first_child(client, github, tmp_path, workflows, claude)
+    run = combining_with_a_cancelled_first_child(client, tmp_path, workflows, claude)
 
     done = ended(client, run["id"])
 
     assert done["state"] == "completed", done
     output = step_of(done, "combine")["output"]
     assert output["combined"] == listed_as_combined(client, done, 1, 2)
-    assert output["left_out"] == listed_as_combined(client, done, 0)
+    [left_out] = listed_as_combined(client, done, 0)
+    assert output["left_out"] == [{k: v for k, v in left_out.items() if k != "commit"}]
     tips = tips_of_children(client, git, tmp_path, done)
     assert [commit for _, commit in git.merged] == tips[1:]
 
 
 def test_a_later_step_can_use_what_was_combined_and_what_was_left_out(
     client: TestClient,
-    github: FakeGitHub,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining_with_a_cancelled_first_child(
-        client, github, tmp_path, workflows, claude, after=REPORT
-    )
+    run = combining_with_a_cancelled_first_child(client, tmp_path, workflows, claude, after=REPORT)
 
     at_report = settle(client, run["id"], "at_gate")
 
@@ -614,14 +598,13 @@ def test_a_later_step_can_use_what_was_combined_and_what_was_left_out(
 
 def test_a_child_whose_branch_moved_on_is_combined_at_the_commit_it_completed_with(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     hold_by_a_session(client, session_host, run)
     completed_with = tips_of_children(client, git, tmp_path, run)
     last = Path(
@@ -643,14 +626,13 @@ def test_a_child_whose_branch_moved_on_is_combined_at_the_commit_it_completed_wi
 
 def test_a_tip_is_dropped_only_if_another_completed_tip_holds_it_not_a_branch_that_moved_on(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     hold_by_a_session(client, session_host, run)
     completed_with = tips_of_children(client, git, tmp_path, run)
     first, second, _ = children_of(client, run)
@@ -670,14 +652,13 @@ def test_a_tip_is_dropped_only_if_another_completed_tip_holds_it_not_a_branch_th
 
 def test_a_child_whose_run_is_gone_is_left_out_with_only_its_place(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     hold_by_a_session(client, session_host, run)
     tips = tips_of_children(client, git, tmp_path, run)
     first = children_of(client, run)[0]
@@ -697,14 +678,13 @@ def test_a_child_whose_run_is_gone_is_left_out_with_only_its_place(
 
 def test_a_failed_rollback_fails_the_step_as_not_restored_not_as_a_conflict(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     hold_by_a_session(client, session_host, run)
     git.merge_failure_leaves_branch_unrestored = "abc123"
     session_host.end(run["task_id"])
@@ -718,14 +698,13 @@ def test_a_failed_rollback_fails_the_step_as_not_restored_not_as_a_conflict(
 
 def test_a_child_whose_completed_commit_is_no_longer_on_its_branch_fails_the_step(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    run = combining(client, github, tmp_path, workflows, claude)
+    run = combining(client, tmp_path, workflows, claude)
     hold_by_a_session(client, session_host, run)
     git.make_branch(tmp_path, branch_of_task(client, children_of(client, run)[1]["task_id"]))
     session_host.end(run["task_id"])

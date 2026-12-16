@@ -5,7 +5,7 @@ cdeck renders GitHub-flavoured markdown wherever you read text written in it. Th
 ## Where it is rendered
 
 - **Task body**, in the Task panel and under **Show details** in the [Focus view](focus-view.md#focus-view). A Linked Task's body is read-only. A Local Task's body shows rendered, with **Edit**, which swaps in the markdown text with **Save** and **Cancel**.
-- **[Comments](comments.md)** of a Linked Task's Issue.
+- **[Comments](comments.md)** of a Linked Task's Issue, and **[Notes](comments.md#notes)** on any Task.
 - **[Handoff notes](handoff-notes.md)** in the Task panel and the Focus view. A Card's two-line preview shows the note as plain text, with the markdown markers dropped.
 
 Ideas in the Inbox stay plain text.
@@ -28,6 +28,10 @@ In-page links scroll to their target: footnotes, links to headings, such as a ta
 
 **Images are never loaded.** Each shows as a link labelled with its alt text, or its address if it has none. That way, someone who files an Issue on a public repo can't tell when you read it. Images attached to an Issue in a private repo need a GitHub login, so they couldn't load anyway. Open the link, or the Issue on GitHub, to see them.
 
-Fenced code blocks in common languages, such as TypeScript, Python, shell, JSON and SQL, are syntax highlighted by the name after the opening fence; a block with no language, or another one, shows as plain text. `#123`, `owner/repo#123` and `@user` become links to GitHub, as on GitHub: `#123` to that issue in the Project's GitHub repo (GitHub redirects it to the Pull request when the number is one), `@user` to `https://github.com/user`. They are linked on every surface, for Linked and Local Tasks alike, and open in a new tab. In a Project with no GitHub repo none of them is linked. Nothing inside code, an existing link or an email address is linked, and `#123` does not open its Task in cdeck.
+Fenced code blocks in common languages, such as TypeScript, Python, shell, JSON and SQL, are syntax highlighted by the name after the opening fence; a block with no language, or another one, shows as plain text. `#123`, `owner/repo#123` and `@user` become links to GitHub, as on GitHub: `#123` to that issue in the Project's GitHub repo (GitHub redirects it to the Pull request when the number is one), `@user` to `https://github.com/user`. They are linked on every surface, for Linked and Local Tasks alike, and open in a new tab. In a Project with no GitHub repo none of them is linked. Nothing inside code, an existing link or an email address is linked, and `#123` does not open a Task in cdeck: `T-42` does, below.
+
+## Task numbers
+
+`T-42` opens that Task in cdeck: its Project's board with its panel open, from any page. It looks like a link and its tooltip is the Task's title. A number of no Task stays plain text, and so does one inside code or a link, or glued to a word or a path (`NOT-42`, `a/T-42`). It is the same in every Project, and on every surface that renders markdown, for Linked and Local Tasks alike. See [ADR-0025](adr/0025-markdown-renders-in-the-browser.md#addendum-t-42-task-numbers).
 
 A fenced `mermaid` block shows as a diagram, in Mermaid's dark theme. Mermaid is loaded the first time a page has a diagram, from cdeck itself, not the network; until it is, the block shows as code. A diagram that Mermaid can't parse or draw stays as that code block, with no error message. A diagram wider than the column scrolls within its own box. Diagrams are drawn under Mermaid's `strict` security level, whatever the diagram's own `%%{init}%%` says: `click` links and callbacks do nothing, and labels can't hold scripts or load anything. A Card's preview shows a diagram's source as plain text.

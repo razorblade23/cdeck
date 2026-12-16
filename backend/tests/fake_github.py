@@ -1,4 +1,4 @@
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection
 from dataclasses import asdict, fields, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -8,10 +8,10 @@ from cdeck.github import (
     Comment,
     Comments,
     GitHubError,
-    GitHubFeatureUnavailable,
     Issue,
+    IssueLinks,
+    MergedPullRequest,
     Snapshot,
-    SubIssue,
 )
 
 
@@ -51,28 +51,36 @@ class FakeGitHub:
         # Runs once, when the text of an open Issue in the next answer is first read, which a
         # Sync or link does while writing it to a Task.
         self.during_write: Callable[[], object] | None = None
-        # Labels a repo has beyond those on its Issues.
-        self._labels: dict[str, set[str]] = {}
-        # Every write made, in order: ("add_labels" | "remove_labels", repo, number, labels),
-        # ("post_comment", repo, number, body), ("create_issue", repo, number, title, body) or
-        # ("add_sub_issue", repo, parent, child) or ("add_blocked_by", repo, number, blocker).
+        # Every write made, in order: ("post_comment", repo, number, body),
+        # ("create_issue", repo, number, title, body) or ("create_draft_pull_request", ...).
         self.writes: list[tuple] = []
         # The Sub-issues of each Issue, as the numbers in the order they were added.
         self._sub_issues: dict[tuple[str, int], list[int]] = {}
-        # Set to make creating the Issue after this many have been created fail.
-        self.creation_failure_after: int | None = None
-        self._created = 0
         # The Issues that block each Issue, as the numbers in the order they were added.
         self._blockers: dict[tuple[str, int], list[int]] = {}
-        # Set to make adding the blocking link after this many have been added fail.
-        self.blocking_failure_after: int | None = None
-        self._blocked = 0
         # Features the repos lack: "sub-issues" and "dependencies".
         self.unavailable: set[str] = set()
         # The open Pull requests, as the URL of each by (repo, branch).
         self._pull_requests: dict[tuple[str, str], str] = {}
+        # The Issues whose links were asked for, one list for each call, as (repo, numbers).
+        self.link_reads: list[tuple[str, tuple[int, ...]]] = []
+        # Set to make reading links, and nothing else, fail with this message.
+        self.links_failure: str | None = None
+        # The merged Pull requests by (repo, branch), in the order they were merged.
+        self._merged: dict[tuple[str, str], list[MergedPullRequest]] = {}
+        # Each read of merged Pull requests, as (repo, branches), one for each call.
+        self.merged_reads: list[tuple[str, tuple[str, ...]]] = []
+        # Set to make reading merged Pull requests, and nothing else, fail with this message.
+        self.merged_failure: str | None = None
+        # Set to make creating the Issue after this many have been created fail.
+        self.creation_failure_after: int | None = None
+        self._created = 0
         # Set to make creating a Pull request fail with this message.
         self.pull_request_failure: str | None = None
+
+    def add_repo(self, repo: str) -> None:
+        """Have the repo exist, with no Issues yet."""
+        self._open.setdefault(repo, {})
 
     def open_issue(
         self,
@@ -84,7 +92,6 @@ class FakeGitHub:
     ) -> None:
         url = f"https://github.com/{repo}/issues/{number}"
         self._open.setdefault(repo, {})[number] = Issue(number, title, body, labels, url)
-        self._labels.setdefault(repo, set()).update(labels)  # a label outlives its use
 
     def edit_issue(self, repo: str, number: int, **changes: Any) -> None:
         """Edit an Issue, open or closed."""
@@ -131,11 +138,12 @@ class FakeGitHub:
         author: str | None = "octocat",
         created_at: datetime | None = None,
         hidden: bool = False,
+        edited_at: datetime | None = None,
     ) -> None:
         """Add a Comment to an Issue; unless given a time, an hour after the one before."""
         comments = self._comments.setdefault((repo, number), [])
         created_at = created_at or datetime(2026, 1, 1, tzinfo=UTC) + timedelta(hours=len(comments))
-        comments.append((Comment(author, created_at, body), hidden))
+        comments.append((Comment(author, created_at, body, edited_at), hidden))
 
     def comments(self, repo: str, number: int, time_limit: float | None = None) -> Comments:
         self.comment_reads.append((repo, number))
@@ -177,6 +185,38 @@ class FakeGitHub:
             raise GitHubError(failure)
         return self._watched(snapshot)
 
+    def issue_links(self, repo: str, numbers: Collection[int]) -> dict[int, IssueLinks]:
+        self.link_reads.append((repo, tuple(sorted(numbers))))
+        self._fail_if_asked(repo)
+        if self.links_failure is not None:
+            raise GitHubError(self.links_failure)
+        found: dict[int, IssueLinks] = {}
+        for number in numbers:
+            if number not in self._open.get(repo, {}) and number not in self._closed.get(repo, {}):
+                continue
+            parent = next(
+                (
+                    p
+                    for (r, p), children in self._sub_issues.items()
+                    if r == repo and number in children
+                ),
+                None,
+            )
+            blockers = self._blockers.get((repo, number), [])
+            found[number] = IssueLinks(
+                None if "sub-issues" in self.unavailable else parent,
+                () if "dependencies" in self.unavailable else tuple(blockers),
+            )
+        return found
+
+    def link_sub_issue(self, repo: str, parent: int, child: int) -> None:
+        """Make `child` a Sub-issue of `parent` on GitHub, as a person does there."""
+        self._sub_issues.setdefault((repo, parent), []).append(child)
+
+    def link_blocker(self, repo: str, number: int, blocker: int) -> None:
+        """Make `blocker` block `number` on GitHub, as a person does there."""
+        self._blockers.setdefault((repo, number), []).append(blocker)
+
     def _watched(self, snapshot: Snapshot) -> Snapshot:
         """The answer, set up to run `during_write` if a test asked for that."""
         hook, self.during_write = self.during_write, None
@@ -191,33 +231,7 @@ class FakeGitHub:
         issues = tuple(_WatchedIssue(issue, on_read) for issue in snapshot.open_issues)
         return replace(snapshot, open_issues=issues)
 
-    # --- writes, which only an Issue step makes ---------------------------------------------
-
-    def define_labels(self, repo: str, *names: str) -> None:
-        """Give the repo labels that no Issue need carry."""
-        self._labels.setdefault(repo, set()).update(names)
-
-    def repo_labels(self, repo: str) -> frozenset[str]:
-        self._fail_if_asked(repo)
-        on_issues = {
-            label
-            for issues in (self._open.get(repo, {}), self._closed.get(repo, {}))
-            for issue in issues.values()
-            for label in issue.labels
-        }
-        return frozenset(on_issues | self._labels.get(repo, set()))
-
-    def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        self._fail_if_asked(repo)
-        self.writes.append(("add_labels", repo, number, tuple(labels)))
-        current = self._issue(repo, number).labels
-        self.edit_issue(repo, number, labels=(*current, *(x for x in labels if x not in current)))
-
-    def remove_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        self._fail_if_asked(repo)
-        self.writes.append(("remove_labels", repo, number, tuple(labels)))
-        kept = tuple(x for x in self._issue(repo, number).labels if x not in labels)
-        self.edit_issue(repo, number, labels=kept)
+    # --- writes ---------------------------------------------
 
     def post_comment(self, repo: str, number: int, body: str) -> None:
         self._fail_if_asked(repo)
@@ -236,41 +250,6 @@ class FakeGitHub:
         self.writes.append(("create_issue", repo, number, title, body))
         return number
 
-    def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
-        self._fail_if_asked(repo)
-        self._issue(repo, parent)
-        self._issue(repo, child)
-        self.writes.append(("add_sub_issue", repo, parent, child))
-        self._sub_issues.setdefault((repo, parent), []).append(child)
-
-    def sub_issues(self, repo: str, parent: int) -> list[SubIssue]:
-        self._fail_if_asked(repo)
-        if "sub-issues" in self.unavailable:
-            raise GitHubFeatureUnavailable("sub-issues", "The repo does not support sub-issues.")
-        self._issue(repo, parent)
-        return [SubIssue(n, self._issue(repo, n).body) for n in self.sub_issues_of(repo, parent)]
-
-    def blocked_by(self, repo: str, number: int) -> list[int]:
-        self._fail_if_asked(repo)
-        if "dependencies" in self.unavailable:
-            raise GitHubFeatureUnavailable(
-                "issue dependencies", "The repo does not support issue dependencies."
-            )
-        self._issue(repo, number)
-        return list(self._blockers.get((repo, number), []))
-
-    def add_blocked_by(self, repo: str, number: int, blocker: int) -> None:
-        self._fail_if_asked(repo)
-        self._issue(repo, number)
-        self._issue(repo, blocker)
-        if self.blocking_failure_after is not None and (
-            self._blocked >= self.blocking_failure_after
-        ):
-            raise GitHubError("GitHub could not add the blocking link.")
-        self._blocked += 1
-        self.writes.append(("add_blocked_by", repo, number, blocker))
-        self._blockers.setdefault((repo, number), []).append(blocker)
-
     def sub_issues_of(self, repo: str, parent: int) -> list[int]:
         return list(self._sub_issues.get((repo, parent), []))
 
@@ -285,6 +264,44 @@ class FakeGitHub:
         url = f"https://github.com/{repo}/pull/{number}"
         self._pull_requests[repo, branch] = url
         return url
+
+    def merge_pull_request(
+        self,
+        repo: str,
+        branch: str,
+        number: int,
+        created_at: datetime | None = None,
+        merged_at: datetime | None = None,
+        head_repo: str | None = ...,  # type: ignore[assignment]
+        head_commit: str | None = None,
+    ) -> str:
+        """Have a Pull request from the branch be merged: opened `created_at`, merged `merged_at`
+        (when opened), from `head_repo` (the repo itself unless given, None for a fork gone), with
+        the branch at `head_commit` if given.
+        """
+        opened = created_at or datetime.now(UTC)
+        pull = MergedPullRequest(
+            f"https://github.com/{repo}/pull/{number}",
+            opened,
+            merged_at or opened,
+            repo if head_repo is ... else head_repo,
+            head_commit,
+        )
+        self._merged.setdefault((repo, branch), []).append(pull)
+        return pull.url
+
+    def merged_pull_requests(
+        self, repo: str, branches: Collection[str]
+    ) -> dict[str, tuple[MergedPullRequest, ...]]:
+        self.merged_reads.append((repo, tuple(sorted(branches))))
+        self._fail_if_asked(repo)
+        if self.merged_failure is not None:
+            raise GitHubError(self.merged_failure)
+        found = {}
+        for branch in branches:
+            if pulls := self._merged.get((repo, branch)):
+                found[branch] = tuple(reversed(pulls))
+        return found
 
     def close_pull_request(self, repo: str, branch: str) -> None:
         del self._pull_requests[repo, branch]

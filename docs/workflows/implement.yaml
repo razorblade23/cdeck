@@ -1,13 +1,13 @@
-# The implement Workflow: what each Child Run of breakdown.yaml carries out on its Sub-issue. Copy it
+# The implement Workflow: what each Child Run of breakdown.yaml carries out on its Child Task. Copy it
 # to ~/.config/cdeck/workflows/implement.yaml (the file name is its id). It has no Delegate step.
 #
 # The Agent step must commit its work: a Child Run whose Agent commits nothing Fails with
-# nothing_committed, and a later Sub-issue builds on the branch this one ends with.
+# nothing_committed, and a later Child Task builds on the branch this one ends with.
 version: 1
 name: implement
 description: >-
-  Implement one Sub-issue with /implement and commit it. Run by the Breakdown Workflow, one Child
-  Run per Sub-issue.
+  Implement one Child Task with /implement and commit it. Run by the Breakdown Workflow, one Child
+  Run per Child Task.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
@@ -30,14 +30,14 @@ steps:
     grants: [python, node, tests]
     limits: { minutes: 60, usd: 10 }
     prompt: |
-      Implement "{{ task.title }}", the Issue below. Its body has the acceptance criteria.
+      Implement "{{ task.title }}", the Task below. Its body has the acceptance criteria.
       Commit your work to the branch you are on when it is done: a run that commits nothing
       counts as failed. Run one `cd` per command and do not override UV_CACHE_DIR.
       Nobody can answer you while you work. If you need a decision from the user, return
       needs_info with your questions in `summary`, and give a recommended answer with every
       question.
 
-      {{ issue }}
+      {{ task }}
     output:
       type: object
       required: [outcome, summary]

@@ -1,12 +1,11 @@
-"""The GitHub adapter: the only code that talks to GitHub. It reads, and writes only what an Issue
-step does (ADR-0010): labels and a comment on an Issue, creating Issues as Sub-issues (ADR-0023),
-and what the user does by hand: opening a draft Pull request (ADR-0020)."""
+"""The GitHub adapter: the only code that talks to GitHub. It reads, and writes only a comment on
+an Issue, which a Workflow's Issue step does (ADR-0010, ADR-0036), and what the user does by hand:
+publishing a Task as an Issue and opening a draft Pull request (ADR-0020)."""
 
 import json
 import os
 import subprocess
 import time
-import urllib.parse
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -15,20 +14,6 @@ from typing import Any, Protocol
 
 class GitHubError(Exception):
     """GitHub could not give a complete answer. The message is meant for the user."""
-
-
-class GitHubFeatureUnavailable(GitHubError):
-    """The repo does not have a GitHub feature cdeck needs; `feature` names it."""
-
-    def __init__(self, feature: str, message: str) -> None:
-        super().__init__(message)
-        self.feature = feature
-
-
-@dataclass(frozen=True)
-class SubIssue:
-    number: int
-    body: str
 
 
 @dataclass(frozen=True)
@@ -44,6 +29,27 @@ class Issue:
 class ClosedIssue(Issue):
     reason: str | None  # "completed", "not_planned", "duplicate", another GitHub value or none
     closed_at: datetime  # UTC
+
+
+@dataclass(frozen=True)
+class IssueLinks:
+    """What GitHub holds of one Issue's own links: the Issue it is a Sub-issue of, and the Issues
+    that block it. A repo without those features has none.
+    """
+
+    parent: int | None = None
+    blocked_by: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class MergedPullRequest:
+    """A Pull request that was merged, as far as matching it to a Task needs."""
+
+    url: str
+    created_at: datetime  # UTC
+    merged_at: datetime  # UTC
+    head_repo: str | None  # `owner/name` the branch was in; None once that fork was deleted
+    head_commit: str | None = None  # the branch's tip when it was merged, if GitHub still says
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,7 @@ class Comment:
     author: str | None  # the login; None once the account has been deleted
     created_at: datetime  # UTC
     body: str
+    edited_at: datetime | None = None  # UTC; when its text was last edited, None if never
 
 
 @dataclass(frozen=True)
@@ -82,31 +89,18 @@ class GitHub(Protocol):
         """
         ...
 
+    def issue_links(self, repo: str, numbers: Collection[int]) -> dict[int, IssueLinks]:
+        """Read the parent and blockers of each of these Issues of the `owner/name` repo, a
+        hundred to a request. A number that names no Issue is left out. Raises GitHubError unless
+        every other number was read.
+        """
+        ...
+
     def comments(self, repo: str, number: int, time_limit: float | None = None) -> Comments:
         """Read the Comments of the Issue `number`, open or closed, in the `owner/name` repo.
 
         Raises GitHubError unless all of them were read. A number that names no Issue is such a
         failure too, and so is not having read them all within `time_limit` seconds, if given.
-        """
-        ...
-
-    def repo_labels(self, repo: str) -> frozenset[str]:
-        """The names of every label the `owner/name` repo has. Raises GitHubError unless all were
-        read.
-        """
-        ...
-
-    def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        """Put the labels, which must exist, on the Issue; one it has already is left as it is.
-
-        Raises GitHubError if GitHub refuses.
-        """
-        ...
-
-    def remove_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        """Take the labels off the Issue; one it doesn't have is left alone.
-
-        Raises GitHubError if GitHub refuses.
         """
         ...
 
@@ -122,35 +116,18 @@ class GitHub(Protocol):
         """
         ...
 
-    def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
-        """Make the Issue `child` a Sub-issue of the Issue `parent`, both of the `owner/name` repo.
-        Raises GitHubError if GitHub refuses.
-        """
-        ...
-
-    def sub_issues(self, repo: str, parent: int) -> list[SubIssue]:
-        """The Sub-issues of the Issue `parent` of the `owner/name` repo, with their bodies, up to
-        100. Raises GitHubFeatureUnavailable if the repo has no Sub-issues, else GitHubError if
-        GitHub refuses.
-        """
-        ...
-
-    def blocked_by(self, repo: str, number: int) -> list[int]:
-        """The numbers of the Issues that block the Issue, up to 100. Raises
-        GitHubFeatureUnavailable if the repo has no Issue dependencies, else GitHubError if GitHub
-        refuses.
-        """
-        ...
-
-    def add_blocked_by(self, repo: str, number: int, blocker: int) -> None:
-        """Make the Issue `blocker` block the Issue `number`, both of the `owner/name` repo.
-        Raises GitHubError if GitHub refuses.
-        """
-        ...
-
     def open_pull_request(self, repo: str, branch: str) -> str | None:
         """The URL of the open Pull request from the branch in the `owner/name` repo, or None if
         there is none. Raises GitHubError unless GitHub answered.
+        """
+        ...
+
+    def merged_pull_requests(
+        self, repo: str, branches: Collection[str]
+    ) -> dict[str, tuple[MergedPullRequest, ...]]:
+        """The Pull requests merged into the `owner/name` repo from each of these branch names,
+        newest first and at most a few for each; a branch with none is left out. Reads only.
+        Raises GitHubError unless every branch was read.
         """
         ...
 
@@ -197,6 +174,43 @@ query($owner: String!, $name: String!) {{
 """
 
 
+def _links_query(aliases: dict[str, int]) -> str:
+    lookups = "\n".join(
+        f"{alias}: issue(number: {number:d}) {{ parent {{ number }} "
+        f"blockedBy(first: 100) {{ totalCount nodes {{ number }} }} }}"
+        for alias, number in aliases.items()
+    )
+    return f"""
+query($owner: String!, $name: String!) {{
+  repository(owner: $owner, name: $name) {{
+    hasIssuesEnabled
+    {lookups}
+  }}
+}}
+"""
+
+
+MERGED_PER_BRANCH = 5
+BRANCHES_PER_CALL = 50
+
+
+def _merged_query(aliases: dict[str, str]) -> str:
+    lookups = "\n".join(
+        f"{alias}: pullRequests(headRefName: {json.dumps(branch)}, states: MERGED, "
+        f"first: {MERGED_PER_BRANCH}, orderBy: {{field: CREATED_AT, direction: DESC}}) "
+        "{ nodes { url createdAt mergedAt headRefOid headRepository { nameWithOwner } } }"
+        for alias, branch in aliases.items()
+    )
+    return f"""
+query($owner: String!, $name: String!) {{
+  repository(owner: $owner, name: $name) {{
+    hasIssuesEnabled
+    {lookups}
+  }}
+}}
+"""
+
+
 def _comments_query(number: int) -> str:
     return f"""
 query($owner: String!, $name: String!, $cursor: String) {{
@@ -206,7 +220,7 @@ query($owner: String!, $name: String!, $cursor: String) {{
       comments(first: 100, after: $cursor) {{
         totalCount
         pageInfo {{ hasNextPage endCursor }}
-        nodes {{ author {{ login }} createdAt body isMinimized }}
+        nodes {{ author {{ login }} createdAt lastEditedAt body isMinimized }}
       }}
     }}
   }}
@@ -250,6 +264,20 @@ class GhCli:
             raise GitHubError(NOT_UNDERSTOOD) from error
         return Snapshot(tuple(issues.values()), tuple(closed), frozenset(gone))
 
+    def issue_links(self, repo: str, numbers: Collection[int]) -> dict[int, IssueLinks]:
+        found: dict[int, IssueLinks] = {}
+        ordered = sorted(set(numbers))
+        try:
+            for start in range(0, len(ordered), BATCH_SIZE):
+                batch = {f"i{number}": number for number in ordered[start : start + BATCH_SIZE]}
+                repository = self._query_repository(repo, _links_query(batch), batch.keys())
+                for alias, number in batch.items():
+                    if repository[alias] is not None:
+                        found[number] = _parse_links(number, repository[alias])
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+        return found
+
     def comments(self, repo: str, number: int, time_limit: float | None = None) -> Comments:
         deadline = None
         if time_limit is not None:
@@ -275,35 +303,6 @@ class GhCli:
         visible.sort(key=lambda comment: comment.created_at)
         return Comments(tuple(visible), len(nodes) - len(visible))
 
-    def repo_labels(self, repo: str) -> frozenset[str]:
-        # --slurp is too new for older gh. With --paginate, --jq runs on each page, and `tojson`
-        # turns that page's names into one line holding a JSON array, safe for any label name.
-        output = self._gh_api(
-            "GET",
-            f"repos/{repo}/labels?per_page=100",
-            ["--paginate", "--jq", "[.[].name] | tojson"],
-        )
-        try:
-            names: set[str] = set()
-            for line in output.splitlines():
-                if line.strip():
-                    page = json.loads(line)
-                    if not isinstance(page, list) or not all(isinstance(n, str) for n in page):
-                        raise TypeError(line)
-                    names.update(page)
-            return frozenset(names)
-        except (ValueError, TypeError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-
-    def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        fields = [arg for label in labels for arg in ("-f", f"labels[]={label}")]
-        self._rest("POST", f"repos/{repo}/issues/{number:d}/labels", fields)
-
-    def remove_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        for label in labels:
-            name = urllib.parse.quote(label, safe="")
-            self._rest("DELETE", f"repos/{repo}/issues/{number:d}/labels/{name}", ignore="404")
-
     def post_comment(self, repo: str, number: int, body: str) -> None:
         self._rest("POST", f"repos/{repo}/issues/{number:d}/comments", ["-f", f"body={body}"])
 
@@ -316,60 +315,6 @@ class GhCli:
         except (KeyError, TypeError, ValueError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
 
-    def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
-        # GitHub takes the child by its id, which is not its number.
-        found = self._rest("GET", f"repos/{repo}/issues/{child:d}")
-        try:
-            child_id = int(found["id"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-        self._rest(
-            "POST", f"repos/{repo}/issues/{parent:d}/sub_issues", ["-F", f"sub_issue_id={child_id}"]
-        )
-
-    def sub_issues(self, repo: str, parent: int) -> list[SubIssue]:
-        found = self._rest(
-            "GET",
-            f"repos/{repo}/issues/{parent:d}/sub_issues",
-            ["-F", "per_page=100"],
-            ignore="404",
-        )
-        if found is None:
-            raise GitHubFeatureUnavailable("sub-issues", "The repo does not support sub-issues.")
-        try:
-            return [SubIssue(int(i["number"]), str(i.get("body") or "")) for i in found]
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-
-    def blocked_by(self, repo: str, number: int) -> list[int]:
-        found = self._rest(
-            "GET",
-            f"repos/{repo}/issues/{number:d}/dependencies/blocked_by",
-            ["-F", "per_page=100"],
-            ignore="404",
-        )
-        if found is None:
-            raise GitHubFeatureUnavailable(
-                "issue dependencies", "The repo does not support issue dependencies."
-            )
-        try:
-            return [int(i["number"]) for i in found]
-        except (KeyError, TypeError, ValueError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-
-    def add_blocked_by(self, repo: str, number: int, blocker: int) -> None:
-        # GitHub takes the blocker by its id, which is not its number.
-        found = self._rest("GET", f"repos/{repo}/issues/{blocker:d}")
-        try:
-            blocker_id = int(found["id"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-        self._rest(
-            "POST",
-            f"repos/{repo}/issues/{number:d}/dependencies/blocked_by",
-            ["-F", f"issue_id={blocker_id}"],
-        )
-
     def open_pull_request(self, repo: str, branch: str) -> str | None:
         output = self._gh(
             ["pr", "list", "--repo", repo, "--head", branch, "--state", "open"]
@@ -380,6 +325,26 @@ class GhCli:
             return found[0]["url"] if found else None
         except (ValueError, TypeError, KeyError, IndexError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def merged_pull_requests(
+        self, repo: str, branches: Collection[str]
+    ) -> dict[str, tuple[MergedPullRequest, ...]]:
+        found: dict[str, tuple[MergedPullRequest, ...]] = {}
+        ordered = sorted(set(branches))
+        try:
+            for start in range(0, len(ordered), BRANCHES_PER_CALL):
+                batch = {
+                    f"b{start + i}": branch
+                    for i, branch in enumerate(ordered[start : start + BRANCHES_PER_CALL])
+                }
+                repository = self._query_repository(repo, _merged_query(batch))
+                for alias, branch in batch.items():
+                    merged = tuple(_parse_merged(node) for node in repository[alias]["nodes"])
+                    if merged:
+                        found[branch] = merged
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+        return found
 
     def create_draft_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
         default = self._gh(
@@ -566,6 +531,15 @@ def _parse_issue(node: dict[str, Any]) -> Issue:
     return Issue(node["number"], node["title"], node["body"], names, node["url"])
 
 
+def _parse_links(number: int, node: dict[str, Any]) -> IssueLinks:
+    blockers = node["blockedBy"]
+    numbers = tuple(int(blocker["number"]) for blocker in blockers["nodes"])
+    if blockers["totalCount"] > len(numbers):
+        raise GitHubError(f"Issue #{number} has too many blockers to read.")
+    parent = node["parent"]
+    return IssueLinks(int(parent["number"]) if parent else None, numbers)
+
+
 def _parse_closed_issue(node: dict[str, Any]) -> ClosedIssue:
     reason = node["stateReason"]
     closed_at = datetime.fromisoformat(node["closedAt"]).astimezone(UTC)
@@ -576,7 +550,24 @@ def _parse_closed_issue(node: dict[str, Any]) -> ClosedIssue:
     )
 
 
+def _parse_time(text: str) -> datetime:
+    return datetime.fromisoformat(text).astimezone(UTC)
+
+
+def _parse_merged(node: dict[str, Any]) -> MergedPullRequest:
+    head = node["headRepository"]
+    return MergedPullRequest(
+        node["url"],
+        _parse_time(node["createdAt"]),
+        _parse_time(node["mergedAt"]),
+        None if head is None else head["nameWithOwner"],
+        node.get("headRefOid") or None,
+    )
+
+
 def _parse_comment(node: dict[str, Any]) -> Comment:
     author = node["author"]
-    created_at = datetime.fromisoformat(node["createdAt"]).astimezone(UTC)
-    return Comment(author["login"] if author else None, created_at, node["body"])
+    created_at = _parse_time(node["createdAt"])
+    edited = node.get("lastEditedAt")
+    edited_at = _parse_time(edited) if edited else None
+    return Comment(author["login"] if author else None, created_at, node["body"], edited_at)

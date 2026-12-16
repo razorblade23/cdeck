@@ -1,15 +1,38 @@
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import datetime
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import object_session
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
-from cdeck.board import comments, ideas, linking, sessions, sync, tasks, worktrees
-from cdeck.board.models import ColumnName, HandoffNote, Task, Track, TrackSource
+from cdeck.board import (
+    blockers,
+    claims,
+    comments,
+    finishing,
+    ideas,
+    labels,
+    linking,
+    notes,
+    sessions,
+    sync,
+    task_graph,
+    task_tree,
+    tasks,
+    worktrees,
+)
+from cdeck.board.authors import Author, RequestAuthor
+from cdeck.board.blocker_choices import blocker_choices
+from cdeck.board.caller_session import CallerSession
+from cdeck.board.models import ColumnName, HandoffNote, IssueState, Task, Track, TrackSource
+from cdeck.board.parent_choices import parent_choices
+from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting
 from cdeck.board.sessions import SessionStates
+from cdeck.routers import desk
+from cdeck.routers.agent_rules import agent_may, refuse_agent, user_only
 from cdeck.routers.deps import (
     AgentsDep,
     ChangedDep,
@@ -21,9 +44,60 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows.models import Run
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 router = APIRouter(tags=["tasks"])
+
+WAITING = desk.WAITING_SESSION_STATES
+IN_PROGRESS = ("queued", "running", "at_join")
+
+
+class LabelRead(BaseModel):
+    """One of cdeck's own Labels on a Task, as opposed to a label of its Issue."""
+
+    name: str
+    origin: labels.LabelOrigin  # who set it: you, an Agent, its Issue, or cdeck for a Run
+    created_at: datetime
+    run_id: int | None = None  # the Run that set it, for origin `cdeck`
+
+
+class TaskChoiceRead(BaseModel):
+    """A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from."""
+
+    id: int
+    title: str
+    column: ColumnName
+
+
+class ChildProgress(BaseModel):
+    done: int  # of the Parent Task's own Child Tasks, those in Done
+    total: int
+
+
+class InsideRead(BaseModel):
+    """What a Parent Task's Card reveals of every Task below it, at any depth."""
+
+    needs_you: int  # Tasks whose Session or latest Run waits on you
+    live_sessions: int  # Tasks with a live Session
+    runs_in_progress: int  # Tasks whose latest Run is Queued, Running or At a Join
+
+
+class BlockerRead(BaseModel):
+    """A Task as the blocker of another, or as what another waits on it for."""
+
+    id: int
+    title: str
+    column: ColumnName
+    parent_id: int | None = None  # a Child Task in Later is Open, whichever Column it is stored in
+    wontfix: bool  # it has the `wontfix` Label: in Done it was dropped, not carried out
+
+
+class ClaimRead(BaseModel):
+    """Whose Claim a Task is under: the Session on another (or its own) Task."""
+
+    holder_task_id: int  # the Task whose Session holds it
+    holder_title: str | None  # None if that Task is gone
 
 
 class TaskRead(BaseModel):
@@ -37,7 +111,23 @@ class TaskRead(BaseModel):
     source_idea_id: int | None
     issue_number: int | None  # None for a Local Task
     issue_url: str | None
-    issue_labels: list[str] | None  # names only
+    issue_state: IssueState | None = None  # as Sync last saw it; "closed" here and not in Done
+    #   means a Parent Task's Issue closed with Child Tasks still open
+    merged_pull_request_url: str | None = None  # the Pull request Sync saw merged for its branch
+    labels: list[LabelRead] = []  # cdeck's own Labels, oldest first
+    parent_id: int | None = None  # its Parent Task, in the same Project
+    parent_title: str | None = None  # the title of its Parent Task
+    ancestor_ids: list[int] = []  # every Task above it, the top one first
+    ancestors: list[TaskChoiceRead] = []  # the same Tasks with their titles and Columns
+    children: list[TaskChoiceRead] = []  # its Child Tasks, oldest first
+    child_progress: ChildProgress | None = None  # None for a Task with no Child Tasks
+    inside: InsideRead | None = None  # None for a Task with no Child Tasks
+    blocked_child_ids: list[int] = []  # of its Child Tasks, those that are Blocked
+    blocked_by: list[BlockerRead] = []  # every blocker, in Done or not, in the order they were made
+    blocks: list[BlockerRead] = []  # the Tasks it is a blocker of
+    blocked: bool = False  # some blocker is not in Done
+    freed_by_wontfix: list[int] = []  # blockers in Done as `wontfix`, once nothing else blocks it
+    claim: ClaimRead | None = None  # the Claim on it that counts; none once its Session has ended
     created_at: datetime
     updated_at: datetime
     has_conversation: bool  # whether there is an earlier conversation to Resume
@@ -106,12 +196,36 @@ class CommentsRead(BaseModel):
     hidden_count: int
 
 
+class NoteRead(BaseModel):
+    id: int
+    task_id: int
+    author: notes.NoteAuthor
+    text: str
+    created_at: datetime
+    edited_at: datetime | None  # None until it is edited
+    run_id: int | None = None  # the Run whose Task step wrote it, for cdeck's own
+
+
+class NoteWrite(BaseModel):
+    text: str
+
+
 class TaskCreate(BaseModel):
     title: str
     body: str | None = None
     column: ColumnName = "later"
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
+    parent_id: int | None = None  # the Parent Task to create it under, of the same Project
+    # What to do with the open Child Tasks of a Task the Swap sends to Done; the answer to the
+    # refusal `children_open`.
+    finish_children: ChildrenAnswer | None = None
+    # Tasks of the same Project it waits on; any one refused refuses all.
+    blocked_by: list[int] | None = None
+
+
+class ParentSet(BaseModel):
+    parent_id: int | None  # None takes the Task out of its parent
 
 
 class TaskMove(BaseModel):
@@ -120,6 +234,9 @@ class TaskMove(BaseModel):
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
     stop_session: bool = False  # with a move to Done, also stop the Task's Session
+    # What to do with the open Child Tasks of the Task sent to Done, by this move or by its Swap;
+    # the answer to the refusal `children_open`.
+    finish_children: ChildrenAnswer | None = None
 
 
 class TaskOpenSession(BaseModel):
@@ -127,6 +244,7 @@ class TaskOpenSession(BaseModel):
 
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
+    finish_children: ChildrenAnswer | None = None  # as for a move that makes a Swap
     # The Tasks whose Sessions the user confirmed stopping, should the Project be busy.
     stop_session_task_ids: list[int] = []
 
@@ -190,15 +308,118 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
     unfinished Run.
     """
     with_runs = _with_unfinished_runs(found)
+    own_labels = _own_labels([task.id for task in found], found)
+    in_tree = _tree_fields([(task.id, task.project_id) for task in found], found, states)
+    held = _claims_on(found, states)
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
+            labels=own_labels[task.id],
+            **in_tree[task.id],
+            claim=held.get(task.id),
             handoff_note=task.handoff_note,
             **_derived_fields(task.id, task.conversation_id, states, task.id in with_runs),
         )
         for task in found
     ]
+
+
+def _claims_on(found: Sequence[Task], states: SessionStates) -> dict[int, ClaimRead]:
+    db = object_session(found[0]) if found else None
+    if not isinstance(db, Session):
+        return {}
+    # Claims are held while the Sessions can't be queried.
+    keys = None if states.error is not None else dict(states.keys)
+    return {
+        task_id: ClaimRead(holder_task_id=c.holder_task_id, holder_title=c.holder_title)
+        for task_id, c in claims.read_claims(db, [t.id for t in found], keys).items()
+    }
+
+
+def _own_labels(task_ids: Sequence[int], found: Sequence[Task]) -> dict[int, list[LabelRead]]:
+    db = object_session(found[0]) if found else None
+    if not isinstance(db, Session):
+        return {task_id: [] for task_id in task_ids}
+    return {
+        task_id: [
+            LabelRead(name=x.name, origin=x.origin, created_at=x.created_at, run_id=x.run_id)
+            for x in rows
+        ]
+        for task_id, rows in labels.read_labels(db, task_ids).items()
+    }
+
+
+def _tree_fields(
+    ids: Sequence[tuple[int, int]], found: Sequence[Task], states: SessionStates
+) -> dict[int, dict[str, Any]]:
+    """Where each of the Tasks (id, project id) stands in its tree: one read for the whole lot."""
+    db = object_session(found[0]) if found else None
+    if not isinstance(db, Session):
+        return {task_id: {} for task_id, _ in ids}
+    projects = {project_id for _, project_id in ids}
+    tree = task_tree.TaskTree.load(db, projects)
+    waits = blockers.Blockers.load(db, projects, tree)
+    below = {d for task_id, _ in ids for d in tree.descendants(task_id)}
+    needs_you, in_progress = _runs_below(db, below)
+    needs_you |= {
+        task_id for task_id, reported in states.reported.items() if reported.state in WAITING
+    }
+    fields: dict[int, dict[str, Any]] = {}
+    for task_id, _ in ids:
+        progress = tree.progress(task_id)
+        inside = tree.inside(task_id, needs_you, states.live_task_ids, in_progress)
+        parent = tree.parent(task_id)
+        fields[task_id] = {
+            "parent_title": parent and parent.title,
+            "ancestor_ids": tree.ancestors(task_id),
+            "ancestors": [
+                TaskChoiceRead(id=a.id, title=a.title, column=a.column)
+                for a in (tree.node(i) for i in tree.ancestors(task_id))
+                if a
+            ],
+            "children": [
+                TaskChoiceRead(id=c.id, title=c.title, column=c.column)
+                for c in tree.children(task_id)
+            ],
+            "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
+            "inside": inside and InsideRead(**asdict(inside)),
+            "blocked_child_ids": [c.id for c in tree.children(task_id) if waits.is_blocked(c.id)],
+            "blocked_by": [_blocker_read(b) for b in waits.blockers_of(task_id)],
+            "blocks": [_blocker_read(b) for b in waits.blocks(task_id)],
+            "blocked": waits.is_blocked(task_id),
+            "freed_by_wontfix": [b.id for b in waits.freed_by_wontfix(task_id)],
+        }
+    return fields
+
+
+def _runs_below(db: Session, task_ids: set[int]) -> tuple[set[int], set[int]]:
+    """Of these Tasks, those whose latest Run needs you and those whose latest Run is in progress,
+    in one read.
+    """
+    if not task_ids:
+        return set(), set()
+    rows = db.exec(
+        select(Run, Task)
+        .join(Task, col(Task.id) == col(Run.task_id))
+        .where(col(Run.task_id).in_(task_ids))
+        .order_by(col(Run.id))
+    )
+    latest = {run.task_id: (run, task) for run, task in rows}
+    return (
+        {task_id for task_id, (run, task) in latest.items() if desk.needs_you(run, task)},
+        {task_id for task_id, (run, _) in latest.items() if run.state in IN_PROGRESS},
+    )
+
+
+def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
+    return BlockerRead(
+        id=blocker.id,
+        title=blocker.title,
+        column=blocker.column,  # type: ignore[arg-type]
+        parent_id=blocker.parent_id,
+        wontfix=blocker.wontfix,
+    )
 
 
 def _with_unfinished_runs(found: Sequence[Task]) -> set[int]:
@@ -210,18 +431,29 @@ def _read_task(task: Task, host: SessionHost) -> TaskRead:
     return read_tasks([task], sessions.read_states(host))[0]
 
 
+def read_task_by_id(session: Session, host: SessionHost, task_id: int) -> TaskRead:
+    """The Task as a response shows it, for a route that changed it and answers with it."""
+    return _read_task(tasks.get_task(session, task_id), host)
+
+
 @router.get("/projects/{project_id}/board", response_model=BoardRead)
-def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_done: bool = False):
-    columns = tasks.read_board(session, project_id, all_done)
+def read_board(
+    project_id: int,
+    session: SessionDep,
+    host: SessionHostDep,
+    all_done: bool = False,
+    with_children: bool = False,  # also the Child Tasks that have no Card, as `cdeck task` needs
+):
+    columns = tasks.read_board(session, project_id, all_done, with_children)
     open_idea_count = ideas.count_open(session, project_id)
     sync_status = sync.read_status(session, project_id)
     states = sessions.read_states(host)
     for column in ("next", "later", "done"):
         columns[column] = read_tasks(columns[column], states)
-    with_runs = unfinished_task_ids(session)
+    in_now = read_tasks([session.get(Task, t["id"]) for t in columns["now"]], states)
     columns["now"] = [
-        {**t, **_derived_fields(t["id"], t["conversation_id"], states, t["id"] in with_runs)}
-        for t in columns["now"]
+        {**task.model_dump(), "project_name": entry["project_name"]}
+        for task, entry in zip(in_now, columns["now"], strict=True)
     ]
     return {
         **columns,
@@ -231,7 +463,12 @@ def read_board(project_id: int, session: SessionDep, host: SessionHostDep, all_d
     }
 
 
-@router.post("/projects/{project_id}/tasks", response_model=TaskRead, status_code=201)
+@router.post(
+    "/projects/{project_id}/tasks",
+    response_model=TaskRead,
+    status_code=201,
+    dependencies=[agent_may("it may create Tasks, though not in Now")],
+)
 def create_task(
     project_id: int,
     body: TaskCreate,
@@ -240,7 +477,10 @@ def create_task(
     launcher: LauncherDep,
     git: GitDep,
     changed: ChangedDep,
+    author: RequestAuthor,
 ):
+    if body.column in ("now", "done"):
+        refuse_agent(author, f"create a Task in {body.column.capitalize()}")
     task = tasks.create_task(
         session,
         host,
@@ -253,8 +493,31 @@ def create_task(
         body.swap_out_task_id,
         body.swap_destination,
         agent_name=launcher.display_name,
+        parent_id=body.parent_id,
+        finish_children=body.finish_children,
+        blocked_by=body.blocked_by or (),
     )
     return _read_task(task, host)
+
+
+@router.get("/projects/{project_id}/tasks", response_model=list[TaskRead])
+def list_tasks(
+    project_id: int,
+    session: SessionDep,
+    host: SessionHostDep,
+    parent_id: int | None = None,
+    ready: bool = False,
+    column: Annotated[list[ColumnName] | None, Query()] = None,
+):
+    """The Project's Tasks in the order they were made, Child Tasks included. `parent_id` keeps
+    the direct Child Tasks of that Task. `ready` keeps those that can be picked up: not in Done,
+    not Blocked, not a Parent Task with open Child Tasks, and not Claimed, with a live Session
+    or with an unfinished Run.
+    """
+    found = task_graph.list_tasks(
+        session, project_id, parent_id=parent_id, ready=ready, columns=column, host=host
+    )
+    return read_tasks(found, sessions.read_states(host))
 
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)
@@ -274,7 +537,41 @@ def get_comments(task_id: int, session: SessionDep, github: GitHubDep):
     )
 
 
-@router.patch("/tasks/{task_id}", response_model=TaskRead)
+@router.get("/tasks/{task_id}/notes", response_model=list[NoteRead])
+def get_notes(task_id: int, session: SessionDep):
+    return notes.list_notes(session, task_id)
+
+
+@router.post(
+    "/tasks/{task_id}/notes",
+    response_model=NoteRead,
+    status_code=201,
+    dependencies=[agent_may("it may add Notes")],
+)
+def add_note(task_id: int, body: NoteWrite, session: SessionDep, author: RequestAuthor):
+    return notes.add_note(session, task_id, body.text, author)
+
+
+@router.patch(
+    "/notes/{note_id}",
+    response_model=NoteRead,
+    dependencies=[user_only("edit a Note")],
+)
+def edit_note(note_id: int, body: NoteWrite, session: SessionDep):
+    return notes.edit_note(session, note_id, body.text)
+
+
+@router.delete("/notes/{note_id}", status_code=204, dependencies=[user_only("delete a Note")])
+def delete_note(note_id: int, session: SessionDep):
+    notes.delete_note(session, note_id)
+    return Response(status_code=204)
+
+
+@router.patch(
+    "/tasks/{task_id}",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may edit a Local Task's text")],
+)
 def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: SessionHostDep):
     changes = body.model_dump(exclude_unset=True)
     # title is required; an explicit null only means something for body.
@@ -282,17 +579,54 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
     return _read_task(tasks.update_task(session, task_id, changes), host)
 
 
-@router.put("/tasks/{task_id}/handoff-note", response_model=TaskRead)
+@router.get("/tasks/{task_id}/parent-choices", response_model=list[TaskChoiceRead])
+def get_parent_choices(task_id: int, session: SessionDep):
+    """Every open Task of the Task's Project that may be its parent: not one under it, nor one
+    that the rule for blockers refuses.
+    """
+    return [
+        TaskChoiceRead(id=c.id, title=c.title, column=c.column)
+        for c in parent_choices(session, tasks.read_task(session, task_id))
+    ]
+
+
+@router.get("/tasks/{task_id}/blocker-choices", response_model=list[TaskChoiceRead])
+def get_blocker_choices(task_id: int, session: SessionDep):
+    """Every Task of the Task's Project that may be its blocker: not itself, one above or below
+    it, one it is Blocked by already, nor one that would make them Blocked by each other.
+    """
+    return [
+        TaskChoiceRead(id=c.id, title=c.title, column=c.column)
+        for c in blocker_choices(session, tasks.read_task(session, task_id))
+    ]
+
+
+@router.put(
+    "/tasks/{task_id}/parent",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may set parents")],
+)
+def set_parent(task_id: int, body: ParentSet, session: SessionDep, host: SessionHostDep):
+    return _read_task(tasks.set_parent(session, task_id, body.parent_id), host)
+
+
+@router.put(
+    "/tasks/{task_id}/handoff-note",
+    response_model=TaskRead,
+    dependencies=[user_only("write a Handoff note")],
+)
 def set_handoff_note(task_id: int, body: HandoffNoteSet, session: SessionDep, host: SessionHostDep):
     return _read_task(tasks.set_handoff_note(session, task_id, body.text), host)
 
 
-@router.put("/tasks/{task_id}/track", response_model=TaskRead)
+@router.put(
+    "/tasks/{task_id}/track", response_model=TaskRead, dependencies=[user_only("set a Track")]
+)
 def set_track(task_id: int, body: TrackSet, session: SessionDep, host: SessionHostDep):
     return _read_task(tasks.set_track(session, task_id, body.track, body.reason), host)
 
 
-@router.delete("/tasks/{task_id}", status_code=204)
+@router.delete("/tasks/{task_id}", status_code=204, dependencies=[user_only("delete a Task")])
 def delete_task(
     task_id: int,
     session: SessionDep,
@@ -300,12 +634,17 @@ def delete_task(
     git: GitDep,
     stop_session: bool = False,
     discard_unfinished: bool = False,  # delete it even if its Worktree holds unfinished work
+    children: OnDeleting = "keep",  # "delete" deletes the Tasks below it too
 ):
-    tasks.delete_task(session, host, git, task_id, stop_session, discard_unfinished)
+    tasks.delete_task(session, host, git, task_id, stop_session, discard_unfinished, children)
     return Response(status_code=204)
 
 
-@router.delete("/tasks/{task_id}/worktree", response_model=TaskRead)
+@router.delete(
+    "/tasks/{task_id}/worktree",
+    response_model=TaskRead,
+    dependencies=[user_only("remove a Worktree")],
+)
 def remove_worktree(
     task_id: int,
     session: SessionDep,
@@ -317,7 +656,11 @@ def remove_worktree(
     return _read_task(tasks.get_task(session, task_id), host)
 
 
-@router.post("/tasks/{task_id}/link", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/link",
+    response_model=TaskRead,
+    dependencies=[user_only("Link a Task to an Issue")],
+)
 def link_task(
     task_id: int, body: TaskLink, session: SessionDep, github: GitHubDep, host: SessionHostDep
 ):
@@ -325,7 +668,11 @@ def link_task(
     return _read_task(task, host)
 
 
-@router.post("/tasks/{task_id}/move", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/move",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may move between Later and Next, which the route checks")],
+)
 def move_task(
     task_id: int,
     body: TaskMove,
@@ -334,7 +681,20 @@ def move_task(
     launcher: LauncherDep,
     git: GitDep,
     changed: ChangedDep,
+    author: RequestAuthor,
 ):
+    if body.column == "now":
+        refuse_agent(author, "move a Task into Now")
+    if author is Author.AGENT:
+        in_column = tasks.read_task(session, task_id).column
+        if in_column in ("now", "done"):
+            refuse_agent(
+                author,
+                f"move a Task that is in {in_column.capitalize()}; "
+                "it moves between Later and Next only",
+            )
+    if body.column == "done":
+        refuse_agent(author, "move a Task to Done by moving it; finish it with `cdeck task finish`")
     task = tasks.move_task(
         session,
         host,
@@ -346,12 +706,50 @@ def move_task(
         body.swap_out_task_id,
         body.swap_destination,
         body.stop_session,
+        body.finish_children,
         agent_name=launcher.display_name,
     )
     return _read_task(task, host)
 
 
-@router.post("/tasks/{task_id}/stop", response_model=TaskRead)
+class TaskFinish(BaseModel):
+    wontfix: bool = False
+    # What to do with open Child Tasks, which only you may say; an Agent is refused instead.
+    children: ChildrenAnswer | None = None
+
+
+@router.post(
+    "/tasks/{task_id}/finish",
+    response_model=TaskRead,
+    dependencies=[agent_may("it may finish a Task")],
+)
+def finish_task(
+    task_id: int,
+    body: TaskFinish,
+    session: SessionDep,
+    host: SessionHostDep,
+    git: GitDep,
+    changed: ChangedDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
+    task = finishing.finish_task(
+        session,
+        host,
+        git,
+        changed,
+        task_id,
+        wontfix=body.wontfix,
+        children=body.children,
+        author=author,
+        caller_session=caller_session,
+    )
+    return _read_task(task, host)
+
+
+@router.post(
+    "/tasks/{task_id}/stop", response_model=TaskRead, dependencies=[user_only("stop a Session")]
+)
 def stop_session(
     task_id: int, session: SessionDep, host: SessionHostDep, git: GitDep, changed: ChangedDep
 ):
@@ -359,7 +757,11 @@ def stop_session(
     return _read_task(task, host)
 
 
-@router.post("/tasks/{task_id}/start", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/start",
+    response_model=TaskRead,
+    dependencies=[user_only("move a Task into Now by starting a Session")],
+)
 def start_session(
     task_id: int,
     body: TaskStart,
@@ -387,7 +789,12 @@ def start_session(
     return _read_task(task, host)
 
 
-@router.post("/projects/{project_id}/new-session", response_model=TaskRead, status_code=201)
+@router.post(
+    "/projects/{project_id}/new-session",
+    response_model=TaskRead,
+    status_code=201,
+    dependencies=[user_only("move a Task into Now with a new Session")],
+)
 def new_session(
     project_id: int,
     body: NewSession,
@@ -404,7 +811,11 @@ def new_session(
     return _read_task(task, host)
 
 
-@router.post("/tasks/{task_id}/resume", response_model=TaskRead)
+@router.post(
+    "/tasks/{task_id}/resume",
+    response_model=TaskRead,
+    dependencies=[user_only("move a Task into Now by resuming a Session")],
+)
 def resume_session(
     task_id: int,
     body: TaskOpenSession,

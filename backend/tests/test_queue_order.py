@@ -13,16 +13,15 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import GOOD_OUTPUT, dispatched, finished, get_run
+from run_helpers import GOOD_OUTPUT, dispatched, finished, get_run, retry_run
 from test_asking import ASKS, answered
 from test_file_changing_steps import BUILD, LOOK, script, wait_until_called
 from test_project_runs import project_runs
 from test_projects import make_project
 from test_start import started
 from test_stopping_steps import TRIAGE_LOCAL, cancel
-from test_sync import sync
 from test_tasks import make_task
-from test_triggers import label, runs_of, synced_project
+from test_triggers import add, runs_of, synced_project, task_of
 from workflow_helpers import write_workflow
 from worktree_helpers import switched_on
 
@@ -151,9 +150,8 @@ def test_a_run_a_trigger_begins_does_not_pass_an_older_queued_one(
     write_workflow(workflows, "go", triggered_look, projects="mine")
     script(claude, tmp_path, held=True)
     older = queued_behind_no_place(client, make_task(client, project["id"])["id"])
-    label(github, 1, "go")
 
-    sync(client, project["id"])
+    add(client, task_of(client, project, 1)["id"], "go")
 
     [newer] = [r for r in runs_of(client, project) if r["id"] != older["id"]]
     assert newer["trigger_label"] == "go"
@@ -231,7 +229,7 @@ def test_a_retried_run_does_not_pass_an_older_queued_one(
     session_host.end(blocked["id"])
     script(claude, tmp_path, held=True)
 
-    response = client.post(f"/api/runs/{newer['id']}/retry", json={})
+    response = retry_run(client, newer["id"], {})
 
     assert response.status_code == 200, response.text
     assert_waits_behind(client, newer, older, then="ceiling")

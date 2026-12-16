@@ -15,6 +15,7 @@ from fake_condenser import FakeCondenser
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
+from task_ids import forget_the_task_sequence
 from test_conversation_tracking import watching_app
 from test_events import QUIET_SECONDS, api, event_stream, make_settings, served
 from test_handoff_notes import noted, read_note
@@ -335,6 +336,7 @@ def test_an_exchange_is_not_applied_to_a_later_task_given_the_same_id(
         session_host.finish_turn(gone["id"], "of the deleted Task")
         session_host.end(gone["id"])
         assert client.delete(f"/api/tasks/{gone['id']}").status_code == 204
+        forget_the_task_sequence(client)
         later = make_task(client, pid, "later")
         assert later["id"] == gone["id"]
 

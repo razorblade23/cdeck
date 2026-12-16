@@ -10,7 +10,8 @@ from cdeck.board.errors import NotFound
 from cdeck.board.models import Task
 
 # A Task's Project and time of creation, which tell it apart from a later Task given its id once
-# it was deleted.
+# it was deleted. A Task's number is never given out again, so this only guards a database that was
+# restored from before a deletion; it is kept for that, as the guard is cheap.
 TaskIdentity = tuple[int, datetime]
 
 

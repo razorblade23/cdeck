@@ -6,8 +6,9 @@ from alembic.config import Config
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, inspect, text
-from test_triggers import triggered
+from sqlalchemy import Engine, event, inspect, text
+from test_projects import make_project
+from test_tasks import make_task
 
 from cdeck.config import Settings
 from cdeck.db import MIGRATIONS_DIR, make_engine
@@ -25,6 +26,7 @@ TABLES = {
     "step",
     "attempt",
     "appsetting",
+    "note",
 }
 
 
@@ -128,7 +130,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0047"]
+    assert _version(engine) == ["0063"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -236,9 +238,10 @@ def test_tasks_already_recorded_as_closed_move_only_on_a_later_reclose(tmp_path:
         client.post("/api/projects/1/sync")
 
         after = places()
-        assert after.keys() == {2}
-        assert after[2][:2] == ("done", 0)
-        assert after[2][2].startswith("2026-04-05T00:00:00")
+        assert after.keys() == {1, 2}  # closed as not planned, a Task goes to Done too
+        for column, _, finished_at in after.values():
+            assert column == "done"
+            assert finished_at.startswith("2026-04-05T00:00:00")
 
 
 def _database_with_a_label_cdeck_wrote(url: str, working_dir: Path) -> None:
@@ -275,31 +278,6 @@ def _database_with_a_label_cdeck_wrote(url: str, working_dir: Path) -> None:
             )
         )
     engine.dispose()
-
-
-def test_a_label_recorded_before_write_times_were_kept_is_dropped_only_once_seen_on_the_issue(
-    tmp_path: Path, workflows: Path
-) -> None:
-    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
-    _database_with_a_label_cdeck_wrote(url, tmp_path)
-    triggered(workflows, "triage")
-    github = FakeGitHub()
-    github.open_issue("octo/p", 1, "issue 1")
-
-    with TestClient(
-        create_app(Settings(database_url=url), github=github, session_host=FakeSessionHost())
-    ) as client:
-
-        def runs_after_a_sync_seeing(*labels: str) -> int:
-            github.edit_issue("octo/p", 1, labels=labels)
-            assert client.post("/api/projects/1/sync").json()["last_error"] is None
-            [task] = client.get("/api/projects/1/board").json()["later"]
-            return len(client.get(f"/api/tasks/{task['id']}/runs").json())
-
-        assert runs_after_a_sync_seeing() == 0  # without the label: the record stays
-        assert runs_after_a_sync_seeing("needs-triage") == 0  # taken for cdeck's write
-        assert runs_after_a_sync_seeing() == 0
-        assert runs_after_a_sync_seeing("needs-triage") == 1
 
 
 def test_tasks_from_before_tracks_are_untriaged(tmp_path: Path) -> None:
@@ -540,4 +518,473 @@ def test_the_stopping_agent_migration_adds_and_drops_the_column_and_old_rows_cha
 
     _migrate(engine, "0046", down=True)
     assert "changes_files" not in _columns(engine, "stoppingagent")
+    engine.dispose()
+
+
+def _insert(conn, table: str, **given: object) -> None:  # noqa: ANN001
+    """Insert a row, filling the other required columns with placeholders."""
+    required = [
+        row
+        for row in conn.execute(text(f"pragma table_info({table})")).all()
+        if row.notnull and row.dflt_value is None and not row.pk and row.name not in given
+    ]
+    values = {
+        **given,
+        **{r.name: 1 if r.type in ("INTEGER", "BOOLEAN") else "2026-01-01" for r in required},
+    }
+    names = ", ".join(f'"{name}"' for name in values)
+    marks = ", ".join(f":{name}" for name in values)
+    conn.execute(text(f"insert into {table} ({names}) values ({marks})"), values)
+
+
+def _database_before_task_numbers(engine: Engine) -> None:
+    """Revision 0047 with a Project, Tasks 1 and 2, an Idea, and Runs, a stopping Agent, a Trigger
+    note and an Attempt that name Tasks 3 to 6, which were deleted before.
+    """
+    _migrate(engine, "0047")
+    with engine.begin() as conn:
+        _insert(conn, "project", id=1, name="p", working_dir="/x")
+        _insert(conn, "idea", id=1, text="an idea", project_id=1)
+        _insert(conn, "task", id=1, project_id=1, title="first", source_idea_id=1, issue_number=9)
+        _insert(conn, "task", id=2, project_id=1, title="second", handoff_text="note")
+        _insert(conn, "run", id=1, task_id=2)
+        _insert(conn, "run", id=2, task_id=2)
+        conn.execute(text("update run set task_id = 2"))
+        _insert(conn, "stoppingagent", id=1, project_id=1, task_id=3, supervisor_pid=7)
+        _insert(conn, "triggernote", id=1, task_id=4)
+        _insert(conn, "step", id=1, run_id=1, position=0)
+        _insert(conn, "attempt", id=1, step_id=1, busy_tasks_before="[5, 6]")
+
+
+def _foreign_keys_enforced(dbapi_connection, _record) -> None:  # noqa: ANN001
+    dbapi_connection.execute("pragma foreign_keys=ON")
+
+
+def _task_numbers_upgrade(tmp_path: Path, *, enforced: bool) -> Engine:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    if enforced:
+        event.listen(engine, "connect", _foreign_keys_enforced)
+    _database_before_task_numbers(engine)
+    _migrate(engine, "0048")
+    return engine
+
+
+def test_the_task_numbers_migration_keeps_every_row_and_index(tmp_path: Path) -> None:
+    engine = _task_numbers_upgrade(tmp_path, enforced=False)
+
+    assert _version(engine) == ["0048"]
+    with engine.connect() as conn:
+        tasks = conn.execute(
+            text(
+                "select id, title, source_idea_id, issue_number, handoff_text from task order by id"
+            )
+        ).all()
+        assert tasks == [(1, "first", 1, 9, None), (2, "second", None, None, "note")]
+        assert conn.execute(text("select count(*) from run where task_id = 2")).scalar() == 2
+        assert conn.execute(text("select count(*) from idea")).scalar() == 1
+        assert conn.execute(text("select count(*) from attempt")).scalar() == 1
+        assert conn.execute(text("select count(*) from stoppingagent")).scalar() == 1
+        sql = conn.execute(text("select sql from sqlite_master where name = 'task'")).scalar()
+    assert "AUTOINCREMENT" in sql
+    assert "FOREIGN KEY(project_id) REFERENCES project (id)" in sql
+    assert "FOREIGN KEY(source_idea_id) REFERENCES idea (id)" in sql
+    indexes = {i["name"]: i["unique"] for i in inspect(engine).get_indexes("task")}
+    assert indexes == {"ix_task_project_id": 0, "ix_task_project_issue": 1}
+    # The tables that name Tasks still do, not a renamed or dropped copy.
+    run_sql = _table_sql(engine, "run")
+    assert "REFERENCES task (id)" in run_sql
+    engine.dispose()
+
+
+def _table_sql(engine: Engine, table: str) -> str:
+    with engine.connect() as conn:
+        return conn.execute(
+            text("select sql from sqlite_master where name = :t"), {"t": table}
+        ).scalar_one()
+
+
+def test_the_task_numbers_migration_leaves_other_rows_alone_where_foreign_keys_are_enforced(
+    tmp_path: Path,
+) -> None:
+    engine = _task_numbers_upgrade(tmp_path, enforced=True)
+
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from task")).scalar() == 2
+        assert conn.execute(text("select count(*) from run")).scalar() == 2
+        assert conn.execute(text("pragma foreign_key_check")).all() == []
+    engine.dispose()
+
+
+def test_a_task_number_in_leftover_rows_is_never_given_to_a_new_task(tmp_path: Path) -> None:
+    engine = _task_numbers_upgrade(tmp_path, enforced=False)
+
+    with engine.begin() as conn:
+        _insert(conn, "task", project_id=1, title="new")
+        # Tasks 5 and 6 were named only in an Attempt's busy Tasks.
+        assert conn.execute(text("select max(id) from task")).scalar() == 7
+        conn.execute(text("delete from task where id = 7"))
+        _insert(conn, "task", project_id=1, title="newer")
+        assert conn.execute(text("select max(id) from task")).scalar() == 8
+    engine.dispose()
+
+
+def test_a_deleted_tasks_number_is_not_reused_after_a_restart(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+
+    def app() -> TestClient:
+        return TestClient(
+            create_app(
+                Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost()
+            )
+        )
+
+    with app() as client:
+        project = make_project(client, tmp_path)
+        first = make_task(client, project["id"], "a")
+        assert client.delete(f"/api/tasks/{first['id']}").status_code == 204
+        right_away = make_task(client, project["id"], "b")
+    with app() as client:
+        after_restart = make_task(client, project["id"], "c")
+
+    assert right_away["id"] == first["id"] + 1
+    assert after_restart["id"] == first["id"] + 2
+
+
+def test_the_task_numbers_migration_downgrades(tmp_path: Path) -> None:
+    engine = _task_numbers_upgrade(tmp_path, enforced=False)
+
+    _migrate(engine, "0047", down=True)
+    assert "AUTOINCREMENT" not in _table_sql(engine, "task")
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from task")).scalar() == 2
+    assert {i["name"] for i in inspect(engine).get_indexes("task")} == {
+        "ix_task_project_id",
+        "ix_task_project_issue",
+    }
+    engine.dispose()
+
+
+def test_the_task_label_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0048")
+    assert "tasklabel" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0049")
+    assert {"id", "task_id", "name", "key", "origin", "created_at"} == set(
+        _columns(engine, "tasklabel")
+    )
+
+    _migrate(engine, "0048", down=True)
+    assert "tasklabel" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_notes_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0049")
+    assert "note" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0050")
+    assert {"id", "task_id", "author", "text", "created_at", "edited_at"} == set(
+        _columns(engine, "note")
+    )
+
+    _migrate(engine, "0049", down=True)
+    assert "note" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_labels_copied_migration_adds_and_drops_the_column(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0050")
+    assert "labels_copied" not in _columns(engine, "task")
+
+    _migrate(engine, "0051")
+    assert "labels_copied" in _columns(engine, "task")
+
+    _migrate(engine, "0050", down=True)
+    assert "labels_copied" not in _columns(engine, "task")
+    engine.dispose()
+
+
+def test_the_child_tasks_migration_adds_and_drops_the_parent_column(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0051")
+    assert "parent_id" not in _columns(engine, "task")
+
+    _migrate(engine, "0052")
+    assert "parent_id" in _columns(engine, "task")
+
+    _migrate(engine, "0051", down=True)
+    assert "parent_id" not in _columns(engine, "task")
+    engine.dispose()
+
+
+def test_the_claims_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0055")
+    assert "taskclaim" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0056")
+    assert "taskclaim" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0055", down=True)
+    assert "taskclaim" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_run_task_text_migration_adds_and_drops_the_columns(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0056")
+    assert not {"task_body", "task_notes"} & set(_columns(engine, "run"))
+
+    _migrate(engine, "0057")
+    assert {"task_body", "task_notes"} <= set(_columns(engine, "run"))
+
+    _migrate(engine, "0056", down=True)
+    assert not {"task_body", "task_notes"} & set(_columns(engine, "run"))
+    engine.dispose()
+
+
+def test_the_run_written_notes_migration_adds_and_drops_the_columns(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0057")
+    assert not {"run_id", "step_key"} & set(_columns(engine, "note"))
+    assert "run_id" not in _columns(engine, "tasklabel")
+
+    _migrate(engine, "0058")
+    assert {"run_id", "step_key"} <= set(_columns(engine, "note"))
+    assert "run_id" in _columns(engine, "tasklabel")
+
+    _migrate(engine, "0057", down=True)
+    assert not {"run_id", "step_key"} & set(_columns(engine, "note"))
+    assert "run_id" not in _columns(engine, "tasklabel")
+    engine.dispose()
+
+
+def test_the_merged_pull_request_migration_adds_and_drops_the_column(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0058")
+    assert "merged_pull_request_url" not in _columns(engine, "task")
+
+    _migrate(engine, "0059")
+    assert {"merged_pull_request_url", "left_done_at"} <= set(_columns(engine, "task"))
+
+    _migrate(engine, "0058", down=True)
+    assert not {"merged_pull_request_url", "left_done_at"} & set(_columns(engine, "task"))
+    engine.dispose()
+
+
+def test_the_blockers_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0052")
+    assert "taskblocker" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0053")
+    assert "taskblocker" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0052", down=True)
+    assert "taskblocker" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_open_child_tasks_migration_moves_child_tasks_out_of_next(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0053")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into project (id, name, working_dir, github_repo, archived, "
+                "parallel_sessions, last_synced_at, created_at, updated_at) "
+                "values (1, 'mine', :dir, null, 0, 0, null, '2026-01-01', '2026-01-01')"
+            ),
+            {"dir": str(tmp_path)},
+        )
+        for title, column, parent in (
+            ("spec", "next", None),
+            ("ticket in next", "next", 1),
+            ("ticket in now", "now", 1),
+            ("ticket in later", "later", 1),
+            ("lone task in next", "next", None),
+        ):
+            conn.execute(
+                text(
+                    'insert into task (project_id, title, "column", position, parent_id, '
+                    "created_at, updated_at) values (1, :title, :column, 0, :parent, "
+                    "'2026-01-01', '2026-01-01')"
+                ),
+                {"title": title, "column": column, "parent": parent},
+            )
+
+    _migrate(engine, "0054")
+
+    with engine.connect() as conn:
+        columns = dict(conn.execute(text('select title, "column" from task')).all())
+    assert columns == {
+        "spec": "next",
+        "ticket in next": "later",
+        "ticket in now": "now",
+        "ticket in later": "later",
+        "lone task in next": "next",
+    }
+    engine.dispose()
+
+
+def test_the_copied_links_migration_leaves_existing_tasks_unread_and_downgrades(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0054")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into project (id, name, working_dir, github_repo, archived, "
+                "parallel_sessions, last_synced_at, created_at, updated_at) "
+                "values (1, 'mine', :dir, 'o/r', 0, 0, null, '2026-01-01', '2026-01-01')"
+            ),
+            {"dir": str(tmp_path)},
+        )
+        conn.execute(
+            text(
+                'insert into task (project_id, title, "column", position, issue_number, '
+                "created_at, updated_at) values (1, 't', 'later', 0, 5, '2026-01-01', '2026-01-01')"
+            )
+        )
+
+    _migrate(engine, "0055")
+
+    with engine.connect() as conn:
+        flags = conn.execute(
+            text("select links_read, parent_touched, blockers_touched from task")
+        ).one()
+    assert tuple(flags) == (0, 0, 0)
+    assert "pendinglink" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0054", down=True)
+    assert "pendinglink" not in inspect(engine).get_table_names()
+    assert "links_read" not in _columns(engine, "task")
+    engine.dispose()
+
+
+def test_the_created_tasks_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0059")
+    assert "createdtask" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0060")
+    assert "createdtask" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0059", down=True)
+    assert "createdtask" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_run_blockers_migration_keeps_the_one_blocker_a_run_had_as_its_first(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0060")
+    assert "runblocker" not in inspect(engine).get_table_names()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into run (id, task_id, workflow_id, workflow_name, workflow, state, "
+                "task_title, blocked_by_run_id, created_at) values "
+                "(7, 1, 'w', 'w', '{}', 'queued', 't', 5, '2026-01-01'), "
+                "(8, 2, 'w', 'w', '{}', 'queued', 't', NULL, '2026-01-01')"
+            )
+        )
+
+    _migrate(engine, "0061")
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("select run_id, blocked_by_run_id, position from runblocker")
+        ).all()
+    assert [tuple(r) for r in rows] == [(7, 5, 0)]
+
+    _migrate(engine, "0060", down=True)
+    assert "runblocker" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_trigger_migration_drops_the_label_copies_and_pending_firings_and_keeps_numbers(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0062")
+    assert "issue_labels" in _columns(engine, "task")
+    with engine.begin() as conn:
+        _insert(conn, "project", id=1, name="p", working_dir="/x")
+        _insert(
+            conn,
+            "task",
+            id=5,
+            project_id=1,
+            title="t",
+            issue_number=3,
+            issue_labels='["bug"]',
+            labels_copied=0,
+        )
+        _insert(conn, "ownlabel", project_id=1, issue_number=3, label="bug")
+        _insert(
+            conn,
+            "triggerfiring",
+            project_id=1,
+            task_id=5,
+            issue_number=3,
+            label="bug",
+            workflow_id="w",
+            title="t",
+            body="",
+        )
+
+    _migrate(engine, "0063")
+
+    tables = inspect(engine).get_table_names()
+    assert "ownlabel" not in tables
+    assert "issue_labels" not in _columns(engine, "task")
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from triggerfiring")).scalar() == 0
+        assert conn.execute(text("select count(*) from task")).scalar() == 1
+        sql = conn.execute(text("select sql from sqlite_master where name = 'task'")).scalar()
+    assert "AUTOINCREMENT" in sql.upper()
+    with engine.begin() as conn:  # a firing on a Local Task has no Issue number
+        _insert(
+            conn,
+            "triggerfiring",
+            project_id=1,
+            task_id=5,
+            issue_number=None,
+            label="bug",
+            workflow_id="w",
+            title="t",
+            body="",
+        )
+        _insert(conn, "task", project_id=1, title="new")
+        conn.execute(text("delete from task where id = 6"))
+        _insert(conn, "task", project_id=1, title="newer")
+        assert conn.execute(text("select max(id) from task")).scalar() == 7  # 6 not reused
+
+    _migrate(engine, "0062", down=True)
+    assert "ownlabel" in inspect(engine).get_table_names()
+    assert "issue_labels" in _columns(engine, "task")
+    engine.dispose()
+
+
+def test_the_run_children_migration_adds_and_drops_the_projects_last_choice(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0061")
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" not in columns
+
+    _migrate(engine, "0062")
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" in columns
+
+    _migrate(engine, "0061", down=True)
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" not in columns
     engine.dispose()

@@ -6,9 +6,13 @@ import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import move
+from sqlmodel import Session, delete, select
 from test_projects import make_project
 from test_sync import REPO, make_synced_project, sync
 from test_tasks import board, make_task, titles
+
+from cdeck.board.labels import TaskLabel
+from cdeck.board.models import Task
 
 
 def test_sync_updates_a_linked_tasks_title_and_body_from_its_issue(
@@ -39,26 +43,44 @@ def test_emptying_the_issue_body_leaves_the_task_without_a_body(
     assert board(client, project["id"])["later"][0]["body"] is None
 
 
-def test_labels_follow_the_issue_as_they_are_added_and_removed(
+def test_an_issues_labels_are_copied_once_and_later_changes_on_github_are_ignored(
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, labels=("bug", "ui"))
     sync(client, project["id"])
     [added] = board(client, project["id"])["later"]
-    assert added["issue_labels"] == ["bug", "ui"]
+    assert [(x["name"], x["origin"]) for x in added["labels"]] == [
+        ("bug", "copied"),
+        ("ui", "copied"),
+    ]
+    assert "issue_labels" not in added
 
     github.edit_issue(REPO, 1, labels=("ui", "urgent"))
     sync(client, project["id"])
 
     [task] = board(client, project["id"])["later"]
-    assert task["issue_labels"] == ["ui", "urgent"]
-    assert client.get(f"/api/tasks/{task['id']}").json()["issue_labels"] == ["ui", "urgent"]
+    assert [x["name"] for x in task["labels"]] == ["bug", "ui"]
 
-    github.edit_issue(REPO, 1, labels=())
+
+def test_a_task_not_yet_copied_gets_the_issues_labels_at_its_next_sync(
+    client: TestClient, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.open_issue(REPO, 1, labels=("bug",))
+    sync(client, project["id"])
+    with Session(client.app.state.engine) as db:  # as a Task linked before the copy existed
+        task = db.exec(select(Task)).one()
+        task.labels_copied = False
+        db.exec(delete(TaskLabel))
+        db.add(task)
+        db.commit()
+    github.edit_issue(REPO, 1, labels=("bug", "ui"))
+
     sync(client, project["id"])
 
-    assert board(client, project["id"])["later"][0]["issue_labels"] == []
+    [task] = board(client, project["id"])["later"]
+    assert [x["name"] for x in task["labels"]] == ["bug", "ui"]
 
 
 def test_a_linked_tasks_labels_show_in_the_shared_now_strip(
@@ -73,15 +95,15 @@ def test_a_linked_tasks_labels_show_in_the_shared_now_strip(
 
     [card] = board(client, other["id"])["now"]
 
-    assert card["issue_labels"] == ["bug"]
+    assert [x["name"] for x in card["labels"]] == ["bug"]
 
 
 def test_a_local_task_has_no_labels(client: TestClient, tmp_path: Path) -> None:
     project = make_project(client, tmp_path)
     task = make_task(client, project["id"], "mine")
 
-    assert task["issue_labels"] is None
-    assert board(client, project["id"])["later"][0]["issue_labels"] is None
+    assert task["labels"] == []
+    assert board(client, project["id"])["later"][0]["labels"] == []
 
 
 def test_local_moves_and_order_survive_a_sync_that_changes_the_issues(

@@ -28,7 +28,7 @@ A wider window has no tabs: see [panes](desk.md#panes).
 In the phone layout the board is one Column wide, with nothing to scroll sideways:
 
 - **Now** is pinned above the other Columns: it stays there whichever of them you view, with its WIP limit status, such as **1 of 1**.
-- **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project.
+- **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project. While the [Label filter](board.md#filtering-by-label) is on, a tab reads such as `Next (2 of 9)`.
 - **New session** in **Now**'s heading makes a Task in Now and opens a [Session on it with no prompt](sessions.md#new-session); its chevron shows the Agent and model pickers.
 - **+** adds a Task to Now or to the Column you are viewing. In **Done**, **Show all** brings in the Tasks finished more than 14 days ago, which the tab's count leaves out until then.
 
@@ -59,7 +59,7 @@ A move made this way is like any other: moving into a full Now offers a Swap, an
 
 ## Task panel and dialogs
 
-In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume, [**Move**](#move) and the Handoff note to **Close**, **Delete** and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
+In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. Scroll it to reach everything in it, from Start or Resume, [**Move**](#move) and the title and body with **Close** and **Delete**, through the Child Tasks, blockers, Labels and the Handoff note (see [the Task panel](board.md#the-task-panel)), to the timeline and, on a Local Task of a Project with a GitHub repo, **Link to issue**. Why a move or a Start was refused is shown in the panel too.
 
 The dialogs, which ask for a [Starter skill](sessions.md#starter-skills-at-start), for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
 

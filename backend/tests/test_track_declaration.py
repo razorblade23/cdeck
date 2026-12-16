@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_creating_issue_validation import CREATE, GATE, HEAD, PLAN
+from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_validation import DELEGATE, entry_of
 from test_workflow_validation import only_entry
 from workflow_helpers import write_workflow

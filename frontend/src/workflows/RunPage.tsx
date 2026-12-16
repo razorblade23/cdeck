@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { ProblemText } from './ProblemText'
 import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
+import { noteByWhom } from '../tasks/timeline'
 import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
 import { runModelLine } from '../tasks/modelChoices'
@@ -21,10 +23,10 @@ import {
   useResumeAttempt,
   useRetry,
   useRun,
-  useRunIssue,
+  useRunText,
   useSteer,
   useTaskRuns,
-  type ApprovedIssue,
+  type ApprovedTaskText,
   type Run,
   type RunAttempt,
   type RunStep,
@@ -460,22 +462,29 @@ function DiffEvidence({ runId }: { runId: number }) {
   )
 }
 
-/** The Issue as it reads now, its Comments too, and a warning if it changed since you approved. */
+/** The Task’s text as it reads now, its Notes and Issue Comments too, and a warning if it changed
+ * since you approved. */
 function IssueEvidence({ run }: { run: Run }) {
-  const issue = useRunIssue(run.id, true)
+  const issue = useRunText(run.id)
   const change = useIssueChange(run.id, true, run.asking?.attempt_id)
   if (issue.isPending) return <p>Reading…</p>
   if (issue.error) return <p role="alert">{issue.error.message}</p>
   const text = issue.data
   return (
-    <section aria-label="Issue text" className="run-stack">
+    <section aria-label="Task text" className="run-stack">
       {change.data?.changed && (
         <p className="run-warning" role="status">
-          The Issue has changed since you approved it. You can still answer.
+          The Task’s text has changed since you approved it. You can still answer.
         </p>
       )}
       <strong>{text.title}</strong>
       <pre className="run-plain">{text.body || '(no body)'}</pre>
+      {text.notes?.map((note, index) => (
+        <div key={`note-${index}`}>
+          <small className="muted">Note by {noteByWhom(note)}</small>
+          <pre className="run-plain">{note.text}</pre>
+        </div>
+      ))}
       {text.comments?.map((comment, index) => (
         <div key={index}>
           <small className="muted">{comment.author ?? 'unknown'}</small>
@@ -556,11 +565,10 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   const retry = useRetry(run.id)
   const [edited, setEdited] = useState<Partial<LimitFields>>({})
   const [problem, setProblem] = useState<string | null>(null)
-  const linked = run.issue_number !== null
-  const issue = useRunIssue(run.id, linked)
+  const issue = useRunText(run.id)
   const fields = { ...dock.fields, ...edited }
   const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey))
-  const waiting = linked && (!issue.data || issue.isError)
+  const waiting = !issue.data || issue.isError
   const approved = issue.data ?? null
 
   function submit() {
@@ -575,13 +583,11 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
       <p className="run-failure" role="alert">
         <strong>Failed at {dock.stepKey}.</strong> {dock.reason}
       </p>
-      {linked && (
-        <details>
-          <summary>Text you approve by retrying</summary>
-          {issue.isPending && <p>Reading…</p>}
-          {issue.data && <ApprovedText approved={issue.data} />}
-        </details>
-      )}
+      <details>
+        <summary>Text you approve by retrying</summary>
+        {issue.isPending && <p>Reading…</p>}
+        {issue.data && <ApprovedText approved={issue.data} />}
+      </details>
       {issue.error && <p role="alert">{issue.error.message}</p>}
       <form
         className="run-row"
@@ -625,7 +631,7 @@ function AcceptOffer({
 }: {
   run: Run
   waiting: boolean
-  approved: ApprovedIssue | null
+  approved: ApprovedTaskText | null
 }) {
   const offer = acceptOffer(run)
   const accept = useAccept(run.id)
@@ -760,7 +766,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
         ))}
         {change.data?.changed && (
           <p className="run-warning" role="status">
-            The Issue has changed since you approved it. You can still answer.
+            The Task’s text has changed since you approved it. You can still answer.
           </p>
         )}
       </div>
@@ -864,7 +870,7 @@ function AskingDockBody({
       <p className="run-gate-message">{dock.questions}</p>
       {change.data?.changed && (
         <p className="run-warning" role="status">
-          The Issue has changed since you approved it. You can still answer.
+          The Task’s text has changed since you approved it. You can still answer.
         </p>
       )}
       <form
@@ -931,7 +937,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           <p className="run-step-note">
             combined onto <strong>{combined.branch}</strong>
           </p>
-          <ul aria-label="Combined Sub-issues">
+          <ul aria-label="Combined Child Tasks">
             {combined.combined.map((text) => (
               <li key={text}>{text}</li>
             ))}
@@ -939,7 +945,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           {combined.leftOut.length > 0 && (
             <>
               <p className="muted">left out, Cancelled</p>
-              <ul aria-label="Left-out Sub-issues">
+              <ul aria-label="Left-out Child Tasks">
                 {combined.leftOut.map((text) => (
                   <li key={text}>{text}</li>
                 ))}
@@ -948,7 +954,11 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           )}
         </div>
       )}
-      {step.failure_message && <p className="run-failure">{step.failure_message}</p>}
+      {step.failure_message && (
+        <div className="run-failure">
+          <ProblemText message={step.failure_message} />
+        </div>
+      )}
       {row.children.length > 0 && <ChildRuns lines={row.children} />}
       {row.activity && (
         <p className="run-activity" title={row.activity.age}>

@@ -171,7 +171,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Tasks
+         * @description The Project's Tasks in the order they were made, Child Tasks included. `parent_id` keeps
+         *     the direct Child Tasks of that Task. `ready` keeps those that can be picked up: not in Done,
+         *     not Blocked, not a Parent Task with open Child Tasks, and not Claimed, with a live Session
+         *     or with an unfinished Run.
+         */
+        get: operations["list_tasks_api_projects__project_id__tasks_get"];
         put?: never;
         /** Create Task */
         post: operations["create_task_api_projects__project_id__tasks_post"];
@@ -210,6 +217,101 @@ export interface paths {
         /** Get Comments */
         get: operations["get_comments_api_tasks__task_id__comments_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Notes */
+        get: operations["get_notes_api_tasks__task_id__notes_get"];
+        put?: never;
+        /** Add Note */
+        post: operations["add_note_api_tasks__task_id__notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Note */
+        delete: operations["delete_note_api_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        /** Edit Note */
+        patch: operations["edit_note_api_notes__note_id__patch"];
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/parent-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Parent Choices
+         * @description Every open Task of the Task's Project that may be its parent: not one under it, nor one
+         *     that the rule for blockers refuses.
+         */
+        get: operations["get_parent_choices_api_tasks__task_id__parent_choices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/blocker-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Blocker Choices
+         * @description Every Task of the Task's Project that may be its blocker: not itself, one above or below
+         *     it, one it is Blocked by already, nor one that would make them Blocked by each other.
+         */
+        get: operations["get_blocker_choices_api_tasks__task_id__blocker_choices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/parent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Parent */
+        put: operations["set_parent_api_tasks__task_id__parent_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -296,6 +398,23 @@ export interface paths {
         put?: never;
         /** Move Task */
         post: operations["move_task_api_tasks__task_id__move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish Task */
+        post: operations["finish_task_api_tasks__task_id__finish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1044,7 +1163,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/runs/{run_id}/issue-change": {
+    "/api/runs/{run_id}/text-change": {
         parameters: {
             query?: never;
             header?: never;
@@ -1053,10 +1172,10 @@ export interface paths {
         };
         /**
          * Get Issue Change
-         * @description Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
-         *     or an Asking Run shows as a warning that does not block its Answer.
+         * @description Whether the Task's title, body, Notes or the Issue's Comments differ from the Run's copy,
+         *     which a Gate or an Asking Run shows as a warning that does not block its Answer.
          */
-        get: operations["get_issue_change_api_runs__run_id__issue_change_get"];
+        get: operations["get_issue_change_api_runs__run_id__text_change_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1065,7 +1184,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/runs/{run_id}/issue": {
+    "/api/runs/{run_id}/text": {
         parameters: {
             query?: never;
             header?: never;
@@ -1074,12 +1193,38 @@ export interface paths {
         };
         /**
          * Get Run Issue
-         * @description The Issue text as it is now, which Retrying or Accepting the Run would approve. It asks
+         * @description The Task's text as it is now, which Retrying or Accepting the Run would approve. It asks
          *     nothing of the Workflow file: both carry on with the Run's own copy.
          */
-        get: operations["get_run_issue_api_runs__run_id__issue_get"];
+        get: operations["get_run_issue_api_runs__run_id__text_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/run-children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Plan
+         * @description The Child Tasks Run children would carry out, in order, with their text, the ones left out
+         *     and why, and the Workflows to choose from.
+         */
+        get: operations["read_plan_api_tasks__task_id__run_children_get"];
+        put?: never;
+        /**
+         * Begin Run Children
+         * @description Begin the Run that carries out the Child Tasks shown, on the Workflow chosen. It is
+         *     refused with `plan_changed` if they are not what the digest was made from.
+         */
+        post: operations["begin_run_children_api_tasks__task_id__run_children_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1186,6 +1331,132 @@ export interface paths {
         get: operations["read_run_summaries_api_projects__project_id__run_summaries_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/blockers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Blocker
+         * @description Refused with the reason for a blocker that is the Task, of another Project, above or below
+         *     it in the tree, or that already waits on it.
+         */
+        post: operations["add_blocker_api_tasks__task_id__blockers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/blockers/{blocker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Blocker */
+        delete: operations["remove_blocker_api_tasks__task_id__blockers__blocker_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim Task
+         * @description Claim the Task for the Session the request comes from (`X-Cdeck-Session`). Refused from
+         *     outside a Session, or from one that is not live, and where another Session holds it.
+         */
+        post: operations["claim_task_api_tasks__task_id__claim_post"];
+        /**
+         * Release Claim
+         * @description Let go of the Claim. You may release any; an Agent only its own Session's.
+         */
+        delete: operations["release_claim_api_tasks__task_id__claim_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Label
+         * @description Your adding of a Label is what fires a Trigger (ADR-0036): a new one, or one an Agent,
+         *     cdeck or the Issue's copy had set, which this makes yours. Nobody else's fires.
+         */
+        post: operations["add_label_api_tasks__task_id__labels_post"];
+        /** Remove Label */
+        delete: operations["remove_label_api_tasks__task_id__labels_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/label-triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Label Triggers Of
+         * @description The Labels that would begin a Run of a Workflow if you added them to the Task now.
+         */
+        get: operations["label_triggers_of_api_tasks__task_id__label_triggers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Publish
+         * @description Exactly what Publishing the Local Task would send, and what in it to look at twice.
+         */
+        get: operations["preview_publish_api_tasks__task_id__publish_get"];
+        put?: never;
+        /** Publish Task */
+        post: operations["publish_task_api_tasks__task_id__publish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1403,6 +1674,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backups/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Backup Status
+         * @description Whether the last backup of the database failed, and why.
+         */
+        get: operations["backup_status_api_backups_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1475,11 +1766,19 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** ApprovedNote */
+        ApprovedNote: {
+            /** Author */
+            author: string;
+            /** Text */
+            text: string;
+        };
         /**
-         * ApprovedIssue
-         * @description The Issue as the user was shown it, which they approve by Dispatching.
+         * ApprovedText
+         * @description The Task's text as the user was shown it, which they approve by Dispatching: the Issue's
+         *     title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes.
          */
-        ApprovedIssue: {
+        ApprovedText: {
             /** Title */
             title: string;
             /** Body */
@@ -1489,6 +1788,11 @@ export interface components {
              * @default []
              */
             comments: components["schemas"]["ApprovedComment"][];
+            /**
+             * Notes
+             * @default []
+             */
+            notes: components["schemas"]["ApprovedNote"][];
         };
         /**
          * AskingRead
@@ -1584,6 +1888,11 @@ export interface components {
             /** Activity At */
             activity_at?: string | null;
         };
+        /**
+         * Author
+         * @enum {string}
+         */
+        Author: "user" | "agent";
         /** BackendRead */
         BackendRead: {
             /** Name */
@@ -1618,6 +1927,44 @@ export interface components {
             /** Activity Backend */
             activity_backend?: string | null;
         };
+        /** BackupFailureRead */
+        BackupFailureRead: {
+            /** Reason */
+            reason: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /** BackupStatusRead */
+        BackupStatusRead: {
+            failure: components["schemas"]["BackupFailureRead"] | null;
+        };
+        /** BlockerAdd */
+        BlockerAdd: {
+            /** Blocker Id */
+            blocker_id: number;
+        };
+        /**
+         * BlockerRead
+         * @description A Task as the blocker of another, or as what another waits on it for.
+         */
+        BlockerRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Wontfix */
+            wontfix: boolean;
+        };
         /** BoardRead */
         BoardRead: {
             /** Now */
@@ -1635,6 +1982,37 @@ export interface components {
             /** Sessions Error */
             sessions_error: string | null;
         };
+        /** ChildCommentRead */
+        ChildCommentRead: {
+            /** Author */
+            author: string | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * ChildItemRead
+         * @description One Child Task a creating step will make, as it will be made.
+         */
+        ChildItemRead: {
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+        };
+        /** ChildNoteRead */
+        ChildNoteRead: {
+            /** Author */
+            author: string;
+            /** Text */
+            text: string;
+        };
+        /** ChildProgress */
+        ChildProgress: {
+            /** Done */
+            done: number;
+            /** Total */
+            total: number;
+        };
         /**
          * ChildRunItem
          * @description A Child Run, nested under its Parent Run's item.
@@ -1650,6 +2028,16 @@ export interface components {
             state: string;
             /** Step Key */
             step_key: string | null;
+        };
+        /**
+         * ClaimRead
+         * @description Whose Claim a Task is under: the Session on another (or its own) Task.
+         */
+        ClaimRead: {
+            /** Holder Task Id */
+            holder_task_id: number;
+            /** Holder Title */
+            holder_title: string | null;
         };
         /** CommentRead */
         CommentRead: {
@@ -1701,7 +2089,8 @@ export interface components {
         /**
          * DelegationRead
          * @description What cdeck itself shows at a Gate that a Delegate step names in `approved_by`, whatever the
-         *     Gate's message says: the Workflow the Child Runs will carry out and the Issues they work on.
+         *     Gate's message says: the Workflow the Child Runs will carry out and the Child Tasks they work
+         *     on.
          */
         DelegationRead: {
             /** Workflow Id */
@@ -1709,7 +2098,7 @@ export interface components {
             /** Workflow Name */
             workflow_name: string;
             /** Items */
-            items: components["schemas"]["IssueItemRead"][];
+            items: components["schemas"]["ChildItemRead"][];
             /** Problem */
             problem: string | null;
         };
@@ -1880,6 +2269,8 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
+            /** Parent Title */
+            parent_title?: string | null;
             /** Run Id */
             run_id: number;
             /** State */
@@ -1900,23 +2291,68 @@ export interface components {
             activity_at?: string | null;
         };
         /**
+         * InsideRead
+         * @description What a Parent Task's Card reveals of every Task below it, at any depth.
+         */
+        InsideRead: {
+            /** Needs You */
+            needs_you: number;
+            /** Live Sessions */
+            live_sessions: number;
+            /** Runs In Progress */
+            runs_in_progress: number;
+        };
+        /**
          * IssueChangeRead
          * @description Whether the Issue now differs from the copy the Run holds; None where that can't be said,
-         *     for a Local Task or an Issue that can't be read now.
+         *     for an Issue that can't be read now.
          */
         IssueChangeRead: {
             /** Changed */
             changed: boolean | null;
         };
+        /** LabelAdd */
+        LabelAdd: {
+            /** Name */
+            name: string;
+        };
         /**
-         * IssueItemRead
-         * @description One Issue a creating step will write, as it will be written.
+         * LabelRead
+         * @description One of cdeck's own Labels on a Task, as opposed to a label of its Issue.
          */
-        IssueItemRead: {
+        LabelRead: {
+            /** Name */
+            name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "user" | "agent" | "copied" | "cdeck";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Run Id */
+            run_id?: number | null;
+        };
+        /** LabelTrigger */
+        LabelTrigger: {
+            /** Label */
+            label: string;
+            /** Workflow Name */
+            workflow_name: string;
+        };
+        /** LeftOutRead */
+        LeftOutRead: {
+            /** Task Id */
+            task_id: number;
             /** Title */
             title: string;
-            /** Body */
-            body: string;
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
         };
         /** LimitUseRead */
         LimitUseRead: {
@@ -1993,6 +2429,8 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
+            /** Parent Title */
+            parent_title?: string | null;
             /** Run Id */
             run_id: number;
             /** State */
@@ -2039,6 +2477,8 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
+            /** Parent Title */
+            parent_title?: string | null;
             /**
              * Session State
              * @enum {string}
@@ -2054,6 +2494,8 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -2063,6 +2505,34 @@ export interface components {
             model?: string | null;
             /** Agent */
             agent?: string | null;
+        };
+        /** NoteRead */
+        NoteRead: {
+            /** Id */
+            id: number;
+            /** Task Id */
+            task_id: number;
+            /**
+             * Author
+             * @enum {string}
+             */
+            author: "user" | "agent" | "cdeck";
+            /** Text */
+            text: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Edited At */
+            edited_at: string | null;
+            /** Run Id */
+            run_id?: number | null;
+        };
+        /** NoteWrite */
+        NoteWrite: {
+            /** Text */
+            text: string;
         };
         /** NowTaskRead */
         NowTaskRead: {
@@ -2089,8 +2559,62 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
-            /** Issue Labels */
-            issue_labels: string[] | null;
+            /** Issue State */
+            issue_state?: ("open" | "closed") | null;
+            /** Merged Pull Request Url */
+            merged_pull_request_url?: string | null;
+            /**
+             * Labels
+             * @default []
+             */
+            labels: components["schemas"]["LabelRead"][];
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Title */
+            parent_title?: string | null;
+            /**
+             * Ancestor Ids
+             * @default []
+             */
+            ancestor_ids: number[];
+            /**
+             * Ancestors
+             * @default []
+             */
+            ancestors: components["schemas"]["TaskChoiceRead"][];
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["TaskChoiceRead"][];
+            child_progress?: components["schemas"]["ChildProgress"] | null;
+            inside?: components["schemas"]["InsideRead"] | null;
+            /**
+             * Blocked Child Ids
+             * @default []
+             */
+            blocked_child_ids: number[];
+            /**
+             * Blocked By
+             * @default []
+             */
+            blocked_by: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocks
+             * @default []
+             */
+            blocks: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocked
+             * @default false
+             */
+            blocked: boolean;
+            /**
+             * Freed By Wontfix
+             * @default []
+             */
+            freed_by_wontfix: number[];
+            claim?: components["schemas"]["ClaimRead"] | null;
             /**
              * Created At
              * Format: date-time
@@ -2145,6 +2669,15 @@ export interface components {
             /** Project Name */
             project_name: string;
         };
+        /** OfferedWorkflowRead */
+        OfferedWorkflowRead: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+        };
         /** OutlineBranch */
         OutlineBranch: {
             /** Name */
@@ -2172,6 +2705,33 @@ export interface components {
             available: boolean;
             /** Unavailable Reason */
             unavailable_reason: string | null;
+        };
+        /** ParentSet */
+        ParentSet: {
+            /** Parent Id */
+            parent_id: number | null;
+        };
+        /**
+         * PlannedChildRead
+         * @description A Child Task to be carried out, with its text as its Run will hold it.
+         */
+        PlannedChildRead: {
+            /** Task Id */
+            task_id: number;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Comments */
+            comments: components["schemas"]["ChildCommentRead"][];
+            /** Notes */
+            notes: components["schemas"]["ChildNoteRead"][];
+            /** Labels */
+            labels: string[];
+            /** Blocked By */
+            blocked_by: number[];
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -2282,6 +2842,30 @@ export interface components {
             /** Public Key */
             public_key: string;
         };
+        /** PublishPreview */
+        PublishPreview: {
+            /** Repo */
+            repo: string;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Digest */
+            digest: string;
+            /** Mentions */
+            mentions: string[];
+            /** Task References */
+            task_references: string[];
+            /** Existing Issue Number */
+            existing_issue_number: number | null;
+            /** Replaces Text */
+            replaces_text: boolean;
+        };
+        /** PublishRequest */
+        PublishRequest: {
+            /** Digest */
+            digest: string;
+        };
         /** PullRequestOpen */
         PullRequestOpen: {
             /** Title */
@@ -2358,9 +2942,16 @@ export interface components {
             /** New */
             new: string | null;
         };
+        /** RefusalRead */
+        RefusalRead: {
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
+        };
         /** RunAccept */
         RunAccept: {
-            approved?: components["schemas"]["ApprovedIssue"] | null;
+            approved?: components["schemas"]["ApprovedText"] | null;
         };
         /** RunAnswer */
         RunAnswer: {
@@ -2369,11 +2960,37 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** RunChildrenBegin */
+        RunChildrenBegin: {
+            /** Workflow Id */
+            workflow_id: string;
+            /** Digest */
+            digest: string;
+        };
+        /**
+         * RunChildrenPlanRead
+         * @description What Run children would do now. `digest` is what beginning it must send back.
+         */
+        RunChildrenPlanRead: {
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Children */
+            children: components["schemas"]["PlannedChildRead"][];
+            /** Left Out */
+            left_out: components["schemas"]["LeftOutRead"][];
+            /** Workflows */
+            workflows: components["schemas"]["OfferedWorkflowRead"][];
+            refusal: components["schemas"]["RefusalRead"] | null;
+            /** Digest */
+            digest: string;
+        };
         /** RunDispatch */
         RunDispatch: {
             /** Workflow Id */
             workflow_id: string;
-            approved?: components["schemas"]["ApprovedIssue"] | null;
+            approved?: components["schemas"]["ApprovedText"] | null;
             /** Model */
             model?: string | null;
             /** Model Agent */
@@ -2484,7 +3101,7 @@ export interface components {
         RunRetry: {
             /** @default {} */
             limits: components["schemas"]["RaisedLimits"];
-            approved?: components["schemas"]["ApprovedIssue"] | null;
+            approved?: components["schemas"]["ApprovedText"] | null;
         };
         /**
          * RunSummary
@@ -2526,7 +3143,7 @@ export interface components {
             steps: components["schemas"]["OutlineStep"][];
             /** Agents */
             agents: string[];
-            approved: components["schemas"]["ApprovedIssue"] | null;
+            approved: components["schemas"]["ApprovedText"] | null;
         };
         /** SkillRead */
         SkillRead: {
@@ -2608,6 +3225,21 @@ export interface components {
             /** Last Error */
             last_error: string | null;
         };
+        /**
+         * TaskChoiceRead
+         * @description A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from.
+         */
+        TaskChoiceRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+        };
         /** TaskCreate */
         TaskCreate: {
             /** Title */
@@ -2624,6 +3256,22 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
+            /** Blocked By */
+            blocked_by?: number[] | null;
+        };
+        /** TaskFinish */
+        TaskFinish: {
+            /**
+             * Wontfix
+             * @default false
+             */
+            wontfix: boolean;
+            /** Children */
+            children?: "wontfix" | null;
         };
         /** TaskLink */
         TaskLink: {
@@ -2648,6 +3296,8 @@ export interface components {
              * @default false
              */
             stop_session: boolean;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
         };
         /**
          * TaskOpenSession
@@ -2658,6 +3308,8 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -2689,8 +3341,62 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
-            /** Issue Labels */
-            issue_labels: string[] | null;
+            /** Issue State */
+            issue_state?: ("open" | "closed") | null;
+            /** Merged Pull Request Url */
+            merged_pull_request_url?: string | null;
+            /**
+             * Labels
+             * @default []
+             */
+            labels: components["schemas"]["LabelRead"][];
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Title */
+            parent_title?: string | null;
+            /**
+             * Ancestor Ids
+             * @default []
+             */
+            ancestor_ids: number[];
+            /**
+             * Ancestors
+             * @default []
+             */
+            ancestors: components["schemas"]["TaskChoiceRead"][];
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["TaskChoiceRead"][];
+            child_progress?: components["schemas"]["ChildProgress"] | null;
+            inside?: components["schemas"]["InsideRead"] | null;
+            /**
+             * Blocked Child Ids
+             * @default []
+             */
+            blocked_child_ids: number[];
+            /**
+             * Blocked By
+             * @default []
+             */
+            blocked_by: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocks
+             * @default []
+             */
+            blocks: components["schemas"]["BlockerRead"][];
+            /**
+             * Blocked
+             * @default false
+             */
+            blocked: boolean;
+            /**
+             * Freed By Wontfix
+             * @default []
+             */
+            freed_by_wontfix: number[];
+            claim?: components["schemas"]["ClaimRead"] | null;
             /**
              * Created At
              * Format: date-time
@@ -2752,6 +3458,8 @@ export interface components {
             swap_out_task_id?: number | null;
             /** Swap Destination */
             swap_destination?: ("now" | "next" | "later" | "done") | null;
+            /** Finish Children */
+            finish_children?: "wontfix" | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -2781,6 +3489,8 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
+            /** Parent Title */
+            parent_title?: string | null;
             /** Run Id */
             run_id: number;
             /** State */
@@ -2827,7 +3537,7 @@ export interface components {
         };
         /** TrackRunDispatch */
         TrackRunDispatch: {
-            approved?: components["schemas"]["ApprovedIssue"] | null;
+            approved?: components["schemas"]["ApprovedText"] | null;
             /** Model */
             model?: string | null;
             /** Model Agent */
@@ -3087,7 +3797,9 @@ export interface operations {
     create_project_api_projects_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3120,7 +3832,9 @@ export interface operations {
     update_project_api_projects__project_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3217,7 +3931,9 @@ export interface operations {
     archive_project_api_projects__project_id__archive_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3248,7 +3964,9 @@ export interface operations {
     unarchive_project_api_projects__project_id__unarchive_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3279,7 +3997,9 @@ export interface operations {
     sync_project_api_projects__project_id__sync_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3311,6 +4031,7 @@ export interface operations {
         parameters: {
             query?: {
                 all_done?: boolean;
+                with_children?: boolean;
             };
             header?: never;
             path: {
@@ -3340,10 +4061,47 @@ export interface operations {
             };
         };
     };
+    list_tasks_api_projects__project_id__tasks_get: {
+        parameters: {
+            query?: {
+                parent_id?: number | null;
+                ready?: boolean;
+                column?: ("now" | "next" | "later" | "done")[] | null;
+            };
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_task_api_projects__project_id__tasks_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3411,8 +4169,11 @@ export interface operations {
             query?: {
                 stop_session?: boolean;
                 discard_unfinished?: boolean;
+                children?: "keep" | "delete";
             };
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3504,10 +4265,245 @@ export interface operations {
             };
         };
     };
-    set_handoff_note_api_tasks__task_id__handoff_note_put: {
+    get_notes_api_tasks__task_id__notes_get: {
         parameters: {
             query?: never;
             header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_note_api_tasks__task_id__notes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_note_api_notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_note_api_notes__note_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_parent_choices_api_tasks__task_id__parent_choices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskChoiceRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_blocker_choices_api_tasks__task_id__blocker_choices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskChoiceRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_parent_api_tasks__task_id__parent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParentSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_handoff_note_api_tasks__task_id__handoff_note_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3542,7 +4538,9 @@ export interface operations {
     set_track_api_tasks__task_id__track_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3579,7 +4577,9 @@ export interface operations {
             query?: {
                 discard_unfinished?: boolean;
             };
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3610,7 +4610,9 @@ export interface operations {
     link_task_api_tasks__task_id__link_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3645,7 +4647,9 @@ export interface operations {
     move_task_api_tasks__task_id__move_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3677,10 +4681,50 @@ export interface operations {
             };
         };
     };
+    finish_task_api_tasks__task_id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskFinish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     stop_session_api_tasks__task_id__stop_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3711,7 +4755,9 @@ export interface operations {
     start_session_api_tasks__task_id__start_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3746,7 +4792,9 @@ export interface operations {
     new_session_api_projects__project_id__new_session_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 project_id: number;
             };
@@ -3781,7 +4829,9 @@ export interface operations {
     resume_session_api_tasks__task_id__resume_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -3848,7 +4898,9 @@ export interface operations {
     capture_idea_api_ideas_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3881,7 +4933,9 @@ export interface operations {
     update_idea_api_ideas__idea_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 idea_id: number;
             };
@@ -3916,7 +4970,9 @@ export interface operations {
     drop_idea_api_ideas__idea_id__drop_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 idea_id: number;
             };
@@ -3947,7 +5003,9 @@ export interface operations {
     promote_idea_api_ideas__idea_id__promote_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 idea_id: number;
             };
@@ -4106,7 +5164,9 @@ export interface operations {
     set_starter_skill_api_starter_skills_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4140,7 +5200,9 @@ export interface operations {
                 connection: string;
                 name?: string;
             };
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4193,7 +5255,9 @@ export interface operations {
     register_subscription_api_web_push_subscriptions_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4224,7 +5288,9 @@ export interface operations {
     remove_subscription_api_web_push_subscriptions_delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4255,7 +5321,9 @@ export interface operations {
     send_test_notification_api_web_push_test_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4359,7 +5427,9 @@ export interface operations {
     create_workflow_file_api_workflow_files_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4423,7 +5493,9 @@ export interface operations {
     save_workflow_file_api_workflow_files__file_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 file_id: string;
             };
@@ -4458,7 +5530,9 @@ export interface operations {
     delete_workflow_file_api_workflow_files__file_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 file_id: string;
             };
@@ -4491,7 +5565,9 @@ export interface operations {
     rename_workflow_file_api_workflow_files__file_id__rename_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 file_id: string;
             };
@@ -4526,7 +5602,9 @@ export interface operations {
     duplicate_workflow_file_api_workflow_files__file_id__duplicate_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 file_id: string;
             };
@@ -4627,7 +5705,9 @@ export interface operations {
     dispatch_run_api_tasks__task_id__runs_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4662,7 +5742,9 @@ export interface operations {
     run_on_track_api_tasks__task_id__track_run_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -4759,7 +5841,9 @@ export interface operations {
     cancel_run_api_runs__run_id__cancel_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -4790,7 +5874,9 @@ export interface operations {
     steer_run_api_runs__run_id__steer_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -4857,7 +5943,9 @@ export interface operations {
     resume_attempt_api_runs__run_id__attempts__attempt_id__resume_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
                 attempt_id: number;
@@ -4893,7 +5981,9 @@ export interface operations {
     retry_run_api_runs__run_id__retry_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -4928,7 +6018,9 @@ export interface operations {
     accept_run_api_runs__run_id__accept_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -4963,7 +6055,9 @@ export interface operations {
     answer_gate_api_runs__run_id__answer_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -4998,7 +6092,9 @@ export interface operations {
     reply_to_asking_api_runs__run_id__asking_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 run_id: number;
             };
@@ -5030,7 +6126,7 @@ export interface operations {
             };
         };
     };
-    get_issue_change_api_runs__run_id__issue_change_get: {
+    get_issue_change_api_runs__run_id__text_change_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -5061,7 +6157,7 @@ export interface operations {
             };
         };
     };
-    get_run_issue_api_runs__run_id__issue_get: {
+    get_run_issue_api_runs__run_id__text_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -5078,7 +6174,75 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApprovedIssue"];
+                    "application/json": components["schemas"]["ApprovedText"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_plan_api_tasks__task_id__run_children_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunChildrenPlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    begin_run_children_api_tasks__task_id__run_children_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunChildrenBegin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
                 };
             };
             /** @description Validation Error */
@@ -5126,7 +6290,9 @@ export interface operations {
     open_pull_request_api_tasks__task_id__pull_request_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
@@ -5272,6 +6438,309 @@ export interface operations {
             };
         };
     };
+    add_blocker_api_tasks__task_id__blockers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockerAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_blocker_api_tasks__task_id__blockers__blocker_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+                blocker_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_task_api_tasks__task_id__claim_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_claim_api_tasks__task_id__claim_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_label_api_tasks__task_id__labels_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_label_api_tasks__task_id__labels_delete: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    label_triggers_of_api_tasks__task_id__label_triggers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelTrigger"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_publish_api_tasks__task_id__publish_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_task_api_tasks__task_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_trigger_notes_api_tasks__task_id__trigger_notes_get: {
         parameters: {
             query?: never;
@@ -5337,7 +6806,9 @@ export interface operations {
     dismiss_trigger_note_api_trigger_notes__note_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 note_id: number;
             };
@@ -5386,7 +6857,9 @@ export interface operations {
     set_default_agent_api_default_agent_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5437,7 +6910,9 @@ export interface operations {
     set_default_model_api_default_model_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5488,7 +6963,9 @@ export interface operations {
     add_backend_api_backends_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5521,7 +6998,9 @@ export interface operations {
     set_local_cap_api_backends_local_cap_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5552,7 +7031,9 @@ export interface operations {
     set_activity_backend_api_backends_activity_lines_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5583,7 +7064,9 @@ export interface operations {
     edit_backend_api_backends__name__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 name: string;
             };
@@ -5618,7 +7101,9 @@ export interface operations {
     remove_backend_api_backends__name__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 name: string;
             };
@@ -5640,6 +7125,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    backup_status_api_backups_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStatusRead"];
                 };
             };
         };

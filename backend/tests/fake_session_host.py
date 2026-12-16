@@ -100,6 +100,8 @@ class FakeSessionHost:
         self._models: dict[int, str] = {}  # each live Session's model, unless it has none
         self._usage: dict[int, Usage] = {}
         self._shared: set[int] = set()
+        self._keys: dict[int, str] = {}  # each live Session's key, which a new one never shares
+        self._key_numbers = count(1)
         # The exchange of each live Session's last finished turn, by Task id, and those of ended
         # Sessions that have not been discarded.
         self._exchanges: dict[int, Exchange] = {}
@@ -187,6 +189,7 @@ class FakeSessionHost:
         self._models.pop(task_id, None)
         self._usage.pop(task_id, None)
         self._shared.discard(task_id)
+        self._keys[task_id] = f"key-{next(self._key_numbers)}"
 
     def share(self, task_id: int) -> None:
         """Have the tmux session of the Task's live Session hold another Task's Agent too."""
@@ -255,6 +258,7 @@ class FakeSessionHost:
         """End the Task's Session, if it has one, leaving its exchange to be picked up."""
         with self._images_lock:  # no paste between the two
             self._live.pop(task_id, None)
+            self._keys.pop(task_id, None)
             self._live_images.pop(task_id, None)
         exchange = self._exchanges.pop(task_id, None)
         if exchange is not None:
@@ -281,6 +285,7 @@ class FakeSessionHost:
                 self._usage.get(task_id),
                 task_id in self._shared,
                 model=self._models.get(task_id),
+                key=self._keys.get(task_id),
             )
             for task_id, started in self._live.items()
         ]

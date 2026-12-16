@@ -10,6 +10,7 @@ from cdeck.board import task_lookup
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import ChangedDep, SessionDep
 from cdeck.workflows.models import TriggerNote
 
@@ -46,7 +47,9 @@ def list_project_trigger_notes(project_id: int, session: SessionDep):
     return list(session.exec(query))
 
 
-@router.delete("/trigger-notes/{note_id}", status_code=204)
+@router.delete(
+    "/trigger-notes/{note_id}", status_code=204, dependencies=[user_only("Dismiss a note")]
+)
 def dismiss_trigger_note(note_id: int, session: SessionDep, changed: ChangedDep):
     note = session.get(TriggerNote, note_id)
     if note is None:

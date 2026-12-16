@@ -12,12 +12,22 @@ import {
   useUpdateTask,
   type Task,
 } from './api'
-import { CommentsSection } from './Comments'
+import { Timeline } from './Timeline'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
+import { RunChildrenButton } from '../workflows/RunChildrenButton'
+import { ChildTasksSection } from './ChildTasksSection'
+import { IssueStillOpen } from './IssueStillOpen'
+import { DeleteParentDialog } from './DeleteParentDialog'
+import { BlockersSection } from './BlockersSection'
+import { ClaimSection } from './ClaimSection'
+import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
+import { PublishAsIssue } from './PublishAsIssue'
 import { PullRequestSection } from './PullRequestSection'
+import { StateMarkers } from './StateMarkers'
+import { TaskPath } from './TaskPath'
 import { SessionControls, type Opening } from './SessionControls'
 
 type Props = {
@@ -26,6 +36,8 @@ type Props = {
   opening: Opening
   moving: Moving
   noteDrafts: NoteDrafts
+  /** Open another Task, such as a parent or a Child Task, in the panel. */
+  onOpenTask: (taskId: number) => void
   /** Messages of the board that the panel would hide when it fills the window. */
   alerts?: ReactNode
 }
@@ -34,6 +46,7 @@ const BESIDE_BOARD: CSSProperties = {
   width: '22rem',
   flexShrink: 0,
   padding: '1rem',
+  overflowWrap: 'anywhere',
 }
 
 const OVER_BOARD: CSSProperties = {
@@ -64,12 +77,22 @@ const FULL_SCREEN: CSSProperties = {
 /**
  * Detail panel: edit a Local Task's title and body (the body shows rendered, with Edit), or delete
  * a Task after confirming. A Linked Task's title and body come from its Issue, so they are
- * read-only, and the body is shown in full, rendered as markdown, with the Issue's Comments
- * further down. The panel also shows the Task's Session, or offers Start or Resume, its Worktree
- * if it has one, and its Handoff note, which can be edited. In the phone layout it fills the
+ * read-only, and the body is shown in full, rendered as markdown, with the timeline of the Task's
+ * Notes and its Issue's Comments further down. Top to bottom: Start or Resume (and Move, in the
+ * phone layout), the path to the Task and its state markers, its title and body, its Child Tasks,
+ * blockers and Labels, its Worktree if it has one, and its Handoff note, which can be edited, then
+ * the timeline. In the phone layout it fills the
  * window and scrolls, and has **Move**. From 601 to 900 px it lies over the board's right edge.
  */
-export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }: Props) {
+export function TaskPanel({
+  task,
+  onClose,
+  opening,
+  moving,
+  noteDrafts,
+  onOpenTask,
+  alerts,
+}: Props) {
   const placement = usePanelPlacement()
   const narrow = placement === 'full'
   const update = useUpdateTask(task.id)
@@ -77,6 +100,8 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
   const [title, setTitle] = useState(task.title)
   const [body, setBody] = useState(task.body ?? '')
   const [editingBody, setEditingBody] = useState(false)
+  // The question about a Parent Task's Child Tasks, while it is being asked.
+  const [askingChildren, setAskingChildren] = useState<string | null>(null)
   const linked = task.issue_number !== null
   const agent = useAgentName(task.agent)
   const project = useProjects().data?.find((p) => p.id === task.project_id)
@@ -100,19 +125,25 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
     const running = task.has_session === true
     const stopping = running ? ` Its Session will be stopped, which ends ${agent}.` : ''
     const question = `Delete "${task.title}"?${stopping}${dismissal} This cannot be undone.`
+    // A Parent Task asks what becomes of its Child Tasks in the same breath.
+    if (task.children.length > 0) setAskingChildren(question)
     // Confirmed only if warned: a Session not known of here makes the delete be refused.
-    if (window.confirm(question)) deleteTask(running, false)
+    else if (window.confirm(question)) deleteTask(running, false)
   }
 
-  function deleteTask(stopSession: boolean, discardUnfinished: boolean) {
+  function deleteTask(
+    stopSession: boolean,
+    discardUnfinished: boolean,
+    children: 'keep' | 'delete' = 'keep',
+  ) {
     remove.mutate(
-      { stopSession, discardUnfinished },
+      { stopSession, discardUnfinished, children },
       {
         onSuccess: onClose,
         onError: (error) =>
           confirmDiscard(error, task, 'Delete the Task', {
             // The stop stays confirmed, though the Session may have been stopped by now.
-            discard: () => deleteTask(stopSession, true),
+            discard: () => deleteTask(stopSession, true, children),
             decline: () => remove.reset(), // which cancels the deletion: nothing to report
           }),
       },
@@ -127,19 +158,19 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
       className={narrow ? 'task-panel fits-phone' : 'task-panel'}
       style={placement === 'full' ? FULL_SCREEN : placement === 'over' ? OVER_BOARD : BESIDE_BOARD}
     >
-      <div style={{ display: 'grid', marginBottom: '0.75rem' }}>
+      <div style={{ display: 'grid' }}>
         <SessionControls task={task} opening={opening} />
       </div>
       {narrow && (
-        <div style={{ marginBottom: '0.75rem' }}>
+        <div>
           <MoveButton task={task} moving={moving} />
         </div>
       )}
       {alerts}
-      {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
-      <div style={{ marginBottom: '0.75rem' }}>
-        <HandoffNoteSection task={task} drafts={noteDrafts} />
-      </div>
+      <TaskPath task={task} onOpen={onOpenTask} />
+      <StateMarkers task={task} />
+      <IssueStillOpen task={task} />
+      <ClaimSection task={task} />
       <form onSubmit={save} style={{ display: 'grid', gap: '0.75rem' }}>
         {linked && (
           <p style={{ margin: 0, fontSize: '0.85rem' }}>
@@ -162,8 +193,8 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
         </label>
         {linked || !editingBody ? (
           // Rendered, not a box, so that all of it shows and only the panel or page scrolls.
-          <div>
-            Body
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.2rem' }}>
+            <span>Body</span>
             {task.body ? (
               <Markdown
                 text={task.body}
@@ -178,6 +209,7 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
             {!linked && (
               <button
                 type="button"
+                style={{ justifySelf: 'start' }}
                 onClick={() => {
                   setBody(task.body ?? '')
                   setEditingBody(true)
@@ -240,16 +272,35 @@ export function TaskPanel({ task, onClose, opening, moving, noteDrafts, alerts }
           </button>
         </div>
       </form>
-      {task.issue_number !== null && (
-        <div style={{ marginTop: '1.5rem' }}>
-          <CommentsSection
-            taskId={task.id}
-            issueNumber={task.issue_number}
-            issueUrl={task.issue_url}
-            repo={project?.github_repo ?? undefined}
-          />
-        </div>
+      {askingChildren !== null && (
+        <DeleteParentDialog
+          question={askingChildren}
+          childCount={task.children.length}
+          hasParent={task.parent_id != null}
+          onCancel={() => setAskingChildren(null)}
+          onConfirm={(children) => {
+            setAskingChildren(null)
+            deleteTask(task.has_session === true, false, children)
+          }}
+        />
       )}
+      <div className="panel-sections">
+        <ChildTasksSection task={task} onOpen={onOpenTask} />
+        <RunChildrenButton task={task} />
+        <BlockersSection task={task} onOpen={onOpenTask} />
+        <LabelsSection task={task} />
+        {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
+        <HandoffNoteSection task={task} drafts={noteDrafts} />
+      </div>
+      <div style={{ marginTop: '1.5rem' }}>
+        <Timeline
+          taskId={task.id}
+          issueNumber={task.issue_number}
+          issueUrl={task.issue_url}
+          repo={project?.github_repo ?? undefined}
+        />
+      </div>
+      {canLink && <PublishAsIssue taskId={task.id} />}
       {canLink && <LinkToIssue taskId={task.id} />}
     </aside>
   )
@@ -277,7 +328,7 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
   const removeError = otherError(remove.error)
 
   return (
-    <section aria-label="Worktree" style={{ display: 'grid', gap: 4, marginBottom: '0.75rem' }}>
+    <section aria-label="Worktree" style={{ display: 'grid', gap: 4 }}>
       {task.worktree_unfinished && (
         <p role="status" className="warning" style={{ margin: 0, fontWeight: 'bold' }}>
           This Worktree holds unfinished work, so it was kept.

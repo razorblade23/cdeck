@@ -11,6 +11,7 @@ from pathlib import Path
 
 from sqlmodel import Session, col, select
 
+from cdeck.board.labels import read_labels
 from cdeck.board.models import Project, Task
 from cdeck.git import Git, GitError
 from cdeck.workflows.models import Run
@@ -39,7 +40,8 @@ def context_value(name: str, db: Session, git: Git, run: Run, project: Project) 
 
 def open_issues(db: Session, run: Run, project: Project) -> str:
     """The Project's other open Issues as Sync last saw them, one `#<number> <title> [labels]`
-    to a line, by number. The Run's own Issue and Task are left out.
+    to a line, by number, the labels being cdeck's own Labels on their Tasks. The Run's own Issue
+    and Task are left out.
     """
     query = (
         select(Task)
@@ -54,9 +56,11 @@ def open_issues(db: Session, run: Run, project: Project) -> str:
     tasks = [task for task in db.exec(query) if task.issue_number != run.issue_number]
     if not tasks:
         return "(no other open Issues)"
+    own = read_labels(db, [task.id for task in tasks])
     lines = []
     for task in tasks:
-        labels = f" [{', '.join(task.issue_labels)}]" if task.issue_labels else ""
+        names = [label.name for label in own[task.id]]
+        labels = f" [{', '.join(names)}]" if names else ""
         lines.append(f"#{task.issue_number} {task.title}{labels}")
     return _capped(lines, MAX_OPEN_ISSUES)
 

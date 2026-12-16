@@ -10,6 +10,7 @@ from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from helpers import live_ids, moved
 from httpx2 import Response
+from task_ids import forget_the_task_sequence
 from test_resume import resume, resumed
 from test_start import start, started
 from test_tasks import make_task
@@ -100,6 +101,7 @@ def test_a_task_with_the_id_of_a_deleted_one_takes_over_nothing_of_it(
     old_worktree = run_once(client, session_host, old["id"])
     old_branch = git.branch_of(old_worktree)
     assert client.delete(f"/api/tasks/{old['id']}").status_code == 204
+    forget_the_task_sequence(client)
     new = make_task(client, project["id"], "same title")
     assert new["id"] == old["id"]
 

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from cdeck.board import projects, workflow_listing
 from cdeck.changes import publishes_itself
+from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
 from cdeck.workflows import editing
 
@@ -72,7 +73,12 @@ class WorkflowCheckRead(BaseModel):
     location: ErrorLocationRead | None  # what the error is about, where that can be told
 
 
-@router.post("", response_model=WorkflowFileRead, status_code=201)
+@router.post(
+    "",
+    response_model=WorkflowFileRead,
+    status_code=201,
+    dependencies=[user_only("change Workflow files")],
+)
 def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: ReadPathsDep):
     """Make a `.yaml` file with a minimal valid Workflow, or from the `template` named. Refused
     with `unusable_name`, `name_taken` (by either extension), where the Projects won't do with
@@ -94,7 +100,9 @@ def read_workflow_file(file_id: str, session: SessionDep, read_paths: ReadPathsD
     return editing.read(file_id, workflow_listing.validation_context(session, read_paths))
 
 
-@router.put("/{file_id}", response_model=WorkflowFileRead)
+@router.put(
+    "/{file_id}", response_model=WorkflowFileRead, dependencies=[user_only("change Workflow files")]
+)
 def save_workflow_file(
     file_id: str, body: WorkflowSave, session: SessionDep, read_paths: ReadPathsDep
 ):
@@ -115,7 +123,11 @@ def save_workflow_file(
     )
 
 
-@router.post("/{file_id}/rename", response_model=WorkflowFileRead)
+@router.post(
+    "/{file_id}/rename",
+    response_model=WorkflowFileRead,
+    dependencies=[user_only("change Workflow files")],
+)
 def rename_workflow_file(
     file_id: str, body: WorkflowRename, session: SessionDep, read_paths: ReadPathsDep
 ):
@@ -128,7 +140,12 @@ def rename_workflow_file(
     return renamed
 
 
-@router.post("/{file_id}/duplicate", response_model=WorkflowFileRead, status_code=201)
+@router.post(
+    "/{file_id}/duplicate",
+    response_model=WorkflowFileRead,
+    status_code=201,
+    dependencies=[user_only("change Workflow files")],
+)
 def duplicate_workflow_file(
     file_id: str, body: WorkflowDuplicate, session: SessionDep, read_paths: ReadPathsDep
 ):
@@ -139,7 +156,7 @@ def duplicate_workflow_file(
     return editing.duplicate(file_id, body.new_id, context)
 
 
-@router.delete("/{file_id}", status_code=204)
+@router.delete("/{file_id}", status_code=204, dependencies=[user_only("change Workflow files")])
 def delete_workflow_file(file_id: str, body: WorkflowDelete, session: SessionDep):
     """Delete a Workflow file. Refused with `file_changed`."""
     editing.delete(file_id, body.version)
@@ -150,7 +167,7 @@ def delete_workflow_file(file_id: str, body: WorkflowDelete, session: SessionDep
 @router.post(
     "/{file_id}/validate",
     response_model=WorkflowCheckRead,
-    dependencies=[Depends(publishes_itself)],
+    dependencies=[Depends(publishes_itself), agent_may("it only checks")],
 )
 def validate_workflow_file(
     file_id: str, body: WorkflowText, session: SessionDep, read_paths: ReadPathsDep

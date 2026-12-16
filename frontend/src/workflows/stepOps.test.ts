@@ -41,7 +41,7 @@ test('a Step of each kind is added before another, in a nested branch', () => {
     agent: '',
     model: '',
     condition: '          value: ""\n          cases: {}\n          otherwise: []\n',
-    issue: '',
+    issue: '          comment: ""\n',
     notify: '          message: ""\n',
     gate: '          message: ""\n          answers: []\n',
   } as const
@@ -65,7 +65,7 @@ test('an empty branch becomes a block of Steps when one is added', () => {
   )
   assert.equal(
     done(addStep('steps: [] # none yet\n', ['steps'], 0, 'issue')).text,
-    'steps: # none yet\n  - id: issue-1\n    type: issue\n',
+    'steps: # none yet\n  - id: issue-1\n    type: issue\n    comment: ""\n',
   )
 })
 

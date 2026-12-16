@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal, get_args
 
 from pydantic import BaseModel
-from sqlalchemy import JSON, Column, Index, text
+from sqlalchemy import Index, text
 from sqlmodel import AutoString, Field, SQLModel
 
 ColumnName = Literal["now", "next", "later", "done"]
@@ -26,6 +26,11 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def as_utc(moment: datetime) -> datetime:
+    """The moment with its zone: SQLite hands times back without one, having saved them as UTC."""
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+
+
 class Project(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True)
@@ -43,6 +48,9 @@ class Project(SQLModel, table=True):
     # Left when a Workflow file renamed or deleted through the web emptied a pick; it stays until
     # the picks are next saved.
     track_pick_warning: str | None = None
+    # The Workflow (file id) last chosen for Run children in this Project, offered first next time
+    # (ADR-0037).
+    run_children_workflow: str | None = None
     # Sync status: the last Sync that succeeded, and the latest one's error if it failed.
     last_synced_at: datetime | None = None
     last_sync_error: str | None = None
@@ -129,8 +137,28 @@ class HandoffNote(BaseModel):
     at: datetime
 
 
+class Note(SQLModel, table=True):
+    """A message on a Task, kept in cdeck and never sent to GitHub. It belongs to the Task, so it
+    outlives an Unlink and goes with the Task's deletion.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(foreign_key="task.id", index=True)
+    author: str  # "user" or "agent" (`board.authors.Author`), or "cdeck" for a Run's
+    text: str
+    created_at: datetime = Field(default_factory=utcnow)
+    edited_at: datetime | None = None  # None until it is edited
+    # The Run and its Task step that wrote it, for cdeck's own; a repeat of that step is told by it.
+    run_id: int | None = None
+    step_key: str | None = None
+
+
 class Task(SQLModel, table=True):
-    __table_args__ = (Index("ix_task_project_issue", "project_id", "issue_number", unique=True),)
+    __table_args__ = (
+        Index("ix_task_project_issue", "project_id", "issue_number", unique=True),
+        # A Task's id is its number, `T-42`, and is never given to another Task once deleted.
+        {"sqlite_autoincrement": True},
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(foreign_key="project.id", index=True)
@@ -140,14 +168,24 @@ class Task(SQLModel, table=True):
     position: int = 0
     finished_at: datetime | None = None
     source_idea_id: int | None = Field(default=None, foreign_key="idea.id")
+    # The Parent Task of this Child Task, in the same Project; None for a Task with no parent.
+    # The rules over the tree are in `board.task_tree`.
+    parent_id: int | None = Field(default=None, foreign_key="task.id", index=True)
     # The Issue of a Linked Task; all empty for a Local Task.
     issue_number: int | None = None
     issue_state: IssueState | None = Field(default=None, sa_type=AutoString)  # as last seen by Sync
     # When the Issue was closed, as of the last close Sync acted on. It says nothing unless the
     # Issue was last seen closed, and is empty there for a close recorded before it was kept.
     issue_closed_at: datetime | None = None
-    issue_labels: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     issue_url: str | None = None
+    # Whether the Issue's labels were copied onto the Task as Labels; cleared when it is unlinked.
+    labels_copied: bool = False
+    # Whether the Issue's parent and blockers were read, to be copied (`board.link_copy`); cleared
+    # when it is unlinked. Whether you set or removed the Task's parent, or any of its blockers,
+    # yourself, which GitHub's links then never replace.
+    links_read: bool = False
+    parent_touched: bool = False
+    blockers_touched: bool = False
     # The Agent's conversation in the last Session that launched, which Resume continues.
     conversation_id: str | None = None
     # The key of the Agent that conversation ran on, which Resume runs again.
@@ -161,6 +199,12 @@ class Task(SQLModel, table=True):
     # The Pull request last known for the Worktree's branch, only a cache of what GitHub shows
     # (ADR-0020): None until one was opened or found.
     pull_request_url: str | None = None
+    # The merged Pull request that Sync last acted on for this Task (`board.merged_pull_requests`):
+    # a merge is acted on once, so a Task you move out of Done stays put. It says that the Pull
+    # request was merged even where the Task was not moved, as a Parent Task with Child Tasks open.
+    merged_pull_request_url: str | None = None
+    # When the Task last left Done, by any path; Sync counts only a Pull request merged after it.
+    left_done_at: datetime | None = None
     # The Track (ADR-0026); None means untriaged. Where it came from is the Run that set it and
     # its reason, or the user and their optional reason; all empty while untriaged.
     track: Track | None = Field(default=None, sa_type=AutoString)

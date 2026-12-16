@@ -3,6 +3,7 @@ import { IconButton } from '../IconButton'
 import type { Task } from '../tasks/api'
 import { useTrackPicks, useWorkflows } from './api'
 import { openDispatchSheet } from './overlays'
+import { ProblemText } from './ProblemText'
 import { runSheetWhy, trackRunButton } from './trackRun'
 
 /**
@@ -54,7 +55,9 @@ export function WorkflowMenu({ task }: { task: Task }) {
             {workflow.name}
           </button>
           {workflow.unusable_reason && (
-            <small id={`workflow-${taskId}-${workflow.id}`}>{workflow.unusable_reason}</small>
+            <small id={`workflow-${taskId}-${workflow.id}`}>
+              <ProblemText message={workflow.unusable_reason} plain />
+            </small>
           )}
         </div>
       ))}

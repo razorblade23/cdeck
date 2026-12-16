@@ -1,0 +1,103 @@
+# The `cdeck task` command
+
+An Agent in a Session works with cdeck's Tasks through the `cdeck` command, which is a client of cdeck's HTTP API on this machine. It never opens the database. Run with no arguments, `cdeck` still starts the server.
+
+```
+cdeck task create TITLE [--body TEXT|-] [--label NAME]... [--parent T-40] [--blocked-by T-41]...
+cdeck task show T-42            # or '#42'
+cdeck task list [--column COLUMN]... [--label NAME]... [--parent T-40] [--ready]
+cdeck task edit T-42 [--title TEXT] [--body TEXT|-]
+cdeck task label T-42 [NAME]... [--remove NAME]...
+cdeck task note T-42 [TEXT|-]
+cdeck task move T-42 later|next
+cdeck task finish T-42 [--wontfix]
+cdeck task parent T-42 T-40     # or: cdeck task parent T-42 --remove
+cdeck task block T-42 --by T-41 [--by T-43]... [--remove]
+cdeck task export T-42 [--with-children] --to DIR   # or: cdeck task export --all --to DIR
+cdeck task claim T-42 [--release]
+cdeck task guide
+```
+
+Every subcommand but `guide` takes `--project NAME` and `--json`.
+
+- **create** makes a Local Task in Later and prints its number, such as `T-42`. `--body -` reads the text from standard input. `--label` may be repeated. If a Label can't be set, the Task still exists and the message says so.
+- **show** prints the title and number, the Issue (or that it is a Local Task), the Column (**open** for a Child Task that is neither in Now nor in Done), the Labels (cdeck's own), the Parent Task, the Child Tasks with how many are done, the blockers with their state (open, done, or done as `wontfix`) and the Tasks it blocks, then the text and, for a Linked Task, the Issue's Comments (without those hidden on GitHub, which it counts). If GitHub can't be reached it says so in place of the Comments.
+- **list** prints one line per Task of the Project: number, Column, Issue and title, then Labels. Without `--column` it leaves out Done. `--label` and `--column` may be repeated; a Task must have every Label given, whatever its case. Only cdeck's own Labels count and are shown, not those the Issue had when it came in.
+
+- **edit** changes a Local Task's title and text (`--body -` reads standard input). A Linked Task's come from its Issue, so it is refused and says so.
+- **label** adds the Labels named and, with `--remove`, takes Labels off. Setting one of the five Triage labels takes any other off. An Agent's Label never begins a Run through a Trigger.
+- **note** adds a Note, with the text given or read from standard input. **show** prints the Task's Notes after its text, each with whether an Agent, cdeck or you wrote it.
+- **move** puts a Task that is in Later or Next at the bottom of Later or Next, and nothing else: Now and Done are not offered, and a Task that is in Now or in Done is not moved by an Agent.
+- **finish** moves the Task to Done; `--wontfix` also sets the `wontfix` Label. It is refused while another Session is live on the Task, and it never ends a Session. A Session may finish its own Task, and goes on running. A Task with open Child Tasks is refused, with the reason `children_open`: whether to finish them as `wontfix` is for you to say on the board, and an Agent may not. So is a Task with an unfinished Run, since finishing would cancel it (`agent_forbidden`, naming the Run); you may finish it.
+
+- **create** with `--parent` puts the new Task under a Parent Task, and `--blocked-by` (repeatable) makes it Blocked by Tasks of the same Project. All of it is checked by the API in the one request, so if the parent or any blocker is refused nothing is created.
+- **parent** puts a Task under a Parent Task, moving it if it has one, and `--remove` takes it out of its parent. **block** makes a Task Blocked by the Tasks given with `--by` (repeatable), and with `--remove` stops it. They are refused for what the rules for Child Tasks and blockers forbid: a loop, another Project, a blocker above or below it in the tree, a parent in Done for an open Task. A Parent Task counts as waiting for its Child Tasks, so a loop that goes through the tree is refused too.
+- **claim** holds a Task for the Session the command runs in, so that another Session working through the same list doesn't take it; `--release` lets go. See [Claims](#claims). **show** says who holds it.
+- **list** with `--parent T-40` lists only its direct Child Tasks, and with `--ready` only what can be picked up: not in Done, not Blocked, and not a Parent Task with open Child Tasks, whose work is in those. Together they give the frontier of a ticket list. Either way the Tasks come in the order they were made, which keeps the order of a ticket list, and the API works out "ready" (`GET /api/projects/{id}/tasks?parent_id=&ready=`). A Task is ready the moment its last open blocker is in Done, with no other step. Without `--column` Done is left out, as in any list.
+
+## As the issue tracker
+
+**guide** prints one Markdown document, shipped with the installed cdeck, on how an Agent uses cdeck as the issue tracker: every operation of a tracker document with its exact command (create, read, list, sub-issue, blocking, comment, Labels, close, and the map, ticket, frontier, claim and resolve of wayfinding), what an Agent may not do and to ask you instead, that work is closed with `finish` and never through a pull request, that Claims keep Sessions apart and not the subagents of one Session, and that `T-42` is the Task and `#42` the Issue. It needs no running cdeck and no Project. Every command in it is run by a test, taken from the document, so it can't go out of date.
+
+A repository that switches to cdeck as its tracker makes `docs/agents/issue-tracker.md` read:
+
+```markdown
+# Issue tracker: cdeck
+
+Issues and specs live in cdeck as Tasks. Run `cdeck task guide` for how to do each operation: it has
+the sections "When a skill says 'publish to the issue tracker'", "fetch the relevant ticket" and
+"Wayfinding operations", and the commands under Conventions.
+```
+
+Skills read the file the repository points them at, so they find those headings through the one command. Nothing else is needed from cdeck: it does not change a repository's files.
+
+## Letting an Agent run it
+
+The command has to run without asking each time, and, in a sandbox, to reach cdeck on this machine. cdeck sets up neither by itself: it changes no settings of either Agent and passes no permission flags. Add the rule yourself.
+
+- **Claude Code**: the allow rule `Bash(cdeck task *)`, in `.claude/settings.json` of the repository or in your own settings.
+- **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`. Without it the sandbox blocks the command. It matches `cdeck task` only, not the server.
+
+## Export
+
+**export** writes Tasks as Markdown, so your specs and Notes can be read or moved without cdeck. `export T-42 --to DIR` writes one Task, `--with-children` also every Task below it, and `export --all --to DIR` the whole Project, Done included. `DIR` is made if it is missing. There is one file for each Task, named `T-42-<slug of the title>.md`.
+
+A file is YAML front matter, then the text, then the Notes, oldest first, each with who wrote it (you, an Agent or cdeck) and when. The front matter holds `number`, `title`, `column`, `labels` (each with `set_by`: you, an Agent, cdeck or the Issue it was copied from), `parent`, `blocked_by`, `issue` (its number and address, or null for a Local Task), `created_at` and `finished_at`. Titles and Labels are quoted, so any of them, with quotes, colons or line breaks, parses back as it was.
+
+It never overwrites a file it didn't write. Every file it writes has a line `# written by cdeck task export: T-42` in its front matter. A file of the same name without that line, or a symbolic link, is left alone and named on standard error, the other files are still written, and the exit code is 1. Writing again replaces cdeck's own file, and when the title changed, the earlier file of that Task under its old name (the same number in its marker) is removed, so the new one is not left beside it. A Linked Task's Comments are not exported: they live on GitHub.
+
+The command reads the Tasks of the Project in one request and the Notes of each exported Task in another.
+
+A Task is named `T-42`, or `#42` for the Linked Task of the Project whose Issue that is (quote it in a shell, which may take `#` for a comment).
+
+## Claims
+
+A **Claim** is a Session's hold on a Task, so that no other Session takes it up. `cdeck task claim T-42` Claims it for the Session it runs in. Outside a Session, or from a Session that is not live, it is refused with the reason. Claiming again from the same Session succeeds; from another it is refused, naming the Task whose Session holds it. A Task with a live Session of its own can be Claimed only by that Session, and is refused to another, naming it. Two Claims at the same moment can't both succeed: a Task has one Claim, enforced by the database.
+
+A Claim is kept with the Session's own key, which each Session has. It counts only while the live Session on that Task has that key. So it lapses by itself when its Session ends in any way, a crash or cdeck being off included, and a new Session on the same Task does not inherit it; the rows left behind are cleaned up when convenient and nothing relies on that. If the Sessions can't be queried, Claims are taken as held, and a refusal says so. A Claim also ends when the Task is finished, moved to Done or deleted, and when it is released: you may release any Claim, in the Task panel or by `--release`, and an Agent only its own Session's.
+
+Claims keep Sessions apart, not the subagents of one Session: a subagent counts as the Session it works in, so claiming twice from it succeeds.
+
+A Claimed Task is left out of `list --ready`, as is one with a live Session or an unfinished Run. Another Session's Agent may not finish a Claimed Task (409, `task_claimed`, naming the holder); you may. On the board, the Card says **Claimed** and the panel names whose Claim it is, with **Release**. **Start** on a Task another Session has Claimed warns you, as on a Blocked one, in the same dialog if both apply.
+
+## Which Project
+
+`--project` names it. Otherwise it is the Project whose working directory holds the current directory, the innermost if one is inside another, or the Project of the Task whose Worktree holds it. `T-42` needs no Project.
+
+## Authorship
+
+Every request says it is an Agent's (`X-Cdeck-Author: agent`), even when you type it. Labels and Notes set through the command are recorded as an Agent's.
+
+## What the API refuses an Agent
+
+The refusal is the API's own, so it holds for any caller that sends the header, not only the command. An Agent is refused, with status 403, the reason `agent_forbidden` and a message beginning "An Agent may not", for: moving a Task into Now (by a move, creating a Task there, Start, Resume or New session), to Done by a plain move (it finishes instead) or creating one there, moving a Task that is in Now or in Done, finishing a Task that has an unfinished Run, stopping a Session, deleting a Task, setting a Track, writing a Handoff note, removing a Worktree, Linking, Publishing as an Issue, opening a Pull request, every way to Dispatch, retry or resume a Run, answering a Gate, accepting, cancelling or steering a Run, answering an Agent that is asking, Dismissing a note, editing or deleting a Note, and all of Ideas, Project settings, syncing, Workflow files, Starter skills, backends, the default Agent and model, notifications and pasting into a Terminal. It may create Tasks (not in Now or Done), edit a Local Task's text, set parents and blockers, add and remove Labels, add Notes, Claim a Task for its own Session and release that Claim, move a Task between Later and Next, and finish. A test walks every writing route and fails for one that neither allows nor refuses an Agent.
+
+## Output and errors
+
+Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. When the connection is refused by a sandbox rather than by nobody listening, it says that the sandbox blocks it and gives the rule that allows it. For Codex, put this in `.codex/rules/cdeck.rules` of a trusted project (it matches `cdeck task` only, not the server): `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`. For Claude Code, the rule is `Bash(cdeck task *)`. A command line it doesn't understand exits with 2.
+
+## How a Session finds it
+
+cdeck keeps a `bin` directory in its data directory (`~/.local/share/cdeck/bin`) holding only a `cdeck` launcher that runs this installation's Python on the command. It is put at the front of a Session's `PATH`, and works from any directory and with any other virtualenv active. cdeck's own virtualenv is never added to the `PATH`. The Session also gets `CDECK_URL`, the address of cdeck, as the port is configurable. It also gets `CDECK_SESSION_TASK`, the number of its Task, which the command sends as `X-Cdeck-Session` so that cdeck knows which Session finishes or Claims a Task. Without `CDECK_URL` the command uses `CDECK_PORT` or 8420 on `127.0.0.1`.
+
+Agent steps of Runs get neither, and cannot use the command (ADR-0036).

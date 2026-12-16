@@ -1,3 +1,4 @@
+import { applyMove } from './applyMove'
 import {
   keepPreviousData,
   skipToken,
@@ -31,6 +32,7 @@ export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
 export type HandoffNote = components['schemas']['HandoffNote']
+export type Note = components['schemas']['NoteRead']
 export type Comments = components['schemas']['CommentsRead']
 export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
@@ -51,6 +53,27 @@ export function sessionOffer(task: Task): 'resume' | 'start' | null {
 export function wipRefusal(error: unknown): NowTask[] | null {
   if (error instanceof ApiError && error.status === 409 && error.reason === 'wip_limit_reached') {
     return (error.data?.now_tasks as NowTask[] | undefined) ?? []
+  }
+  return null
+}
+
+/** A Task that is open below a Parent Task being finished. */
+export type OpenChild = { id: number; title: string; column: ColumnName }
+
+/** A Parent Task whose finishing waits for your answer about its open Child Tasks. */
+export type ChildrenOpen = { taskId: number; title: string; children: OpenChild[] }
+
+/**
+ * The Parent Task refused for having open Child Tasks (409 `children_open`), with those, or null
+ * for any other error. The page asks, then repeats the request with `finish_children: 'wontfix'`.
+ */
+export function childrenOpenRefusal(error: unknown): ChildrenOpen | null {
+  if (error instanceof ApiError && error.status === 409 && error.reason === 'children_open') {
+    return {
+      taskId: error.data?.task_id as number,
+      title: (error.data?.task_title as string | undefined) ?? '',
+      children: (error.data?.children as OpenChild[] | undefined) ?? [],
+    }
   }
   return null
 }
@@ -83,25 +106,31 @@ export function launchOutput(error: unknown): string | null {
   return ((error as ApiError).data?.output as string | null | undefined) ?? null
 }
 
-export const COLUMNS: { name: ColumnName; label: string }[] = [
-  { name: 'now', label: 'Now' },
-  { name: 'next', label: 'Next' },
-  { name: 'later', label: 'Later' },
-  { name: 'done', label: 'Done' },
-]
+export { COLUMNS } from './columns'
 
 // Prefix of every cached board of a Project (the "all Done" and "last 14 days" views).
 const boardKey = (projectId: number | null) => ['board', projectId]
-const boardViewKey = (projectId: number | null, allDone: boolean) => [...boardKey(projectId), { allDone }]
+const boardViewKey = (projectId: number | null, allDone: boolean, withChildren = false) => [
+  ...boardKey(projectId),
+  withChildren ? { allDone, withChildren } : { allDone },
+]
 // Now is shared by all Projects, so any change can affect every cached board.
 const allBoards = ['board']
-const boardQuery = (projectId: number, allDone: boolean) => ({
-  queryKey: boardViewKey(projectId, allDone),
-  queryFn: () => apiGet<Board>(`/projects/${projectId}/board${allDone ? '?all_done=true' : ''}`),
+const boardQuery = (projectId: number, allDone: boolean, withChildren = false) => ({
+  queryKey: boardViewKey(projectId, allDone, withChildren),
+  queryFn: () => {
+    const asked = [allDone && 'all_done=true', withChildren && 'with_children=true'].filter(Boolean)
+    return apiGet<Board>(`/projects/${projectId}/board${asked.length ? `?${asked.join('&')}` : ''}`)
+  },
 })
 
-export function useBoard(projectId: number, allDone = false) {
-  return useQuery(boardQuery(projectId, allDone))
+/** With `withChildren`, also the Child Tasks that have no Card, as the Label filter looks in them. */
+export function useBoard(projectId: number, allDone = false, withChildren = false) {
+  return useQuery({
+    ...boardQuery(projectId, allDone, withChildren),
+    // Choosing a Label must not blank the board while the Child Tasks are read.
+    placeholderData: withChildren ? keepPreviousData : undefined,
+  })
 }
 
 /**
@@ -126,11 +155,12 @@ export function useRefetchBoards() {
   )
 }
 
-export function useTask(taskId: number) {
+/** A Task by its id; with null, nothing is asked: for one the board does not list, such as an old Done. */
+export function useTask(taskId: number | null) {
   return useQuery({
     // Under the boards' key, so that whatever refetches the boards refetches this Task too.
     queryKey: [...allBoards, 'task', taskId],
-    queryFn: () => apiGet<Task>(`/tasks/${taskId}`),
+    queryFn: taskId === null ? skipToken : () => apiGet<Task>(`/tasks/${taskId}`),
     retry: false, // a Task that doesn't exist will not turn up
   })
 }
@@ -142,10 +172,12 @@ export function useTask(taskId: number) {
 export const COMMENTS_KEY = 'comments'
 
 /** The Comments of a Linked Task's Issue, read each time this comes into use, and on `refetch`. */
-export function useComments(taskId: number, issueNumber: number) {
+export function useComments(taskId: number, issueNumber: number | null) {
   return useQuery({
     queryKey: [COMMENTS_KEY, taskId, issueNumber],
-    queryFn: () => apiGet<Comments>(`/tasks/${taskId}/comments`),
+    // A Local Task has no Issue, so there is nothing to read.
+    queryFn:
+      issueNumber === null ? skipToken : () => apiGet<Comments>(`/tasks/${taskId}/comments`),
     gcTime: 0, // forgotten once out of use, so that the next opening starts afresh
     // Tried while the browser reports itself offline too: cdeck may well be reachable.
     networkMode: 'always',
@@ -153,6 +185,39 @@ export function useComments(taskId: number, issueNumber: number) {
     refetchInterval: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  })
+}
+
+/** The Notes of a Task, oldest first. Under the boards' key, so live updates read them again. */
+export function useNotes(taskId: number) {
+  return useQuery({
+    queryKey: [...allBoards, 'notes', taskId],
+    queryFn: () => apiGet<Note[]>(`/tasks/${taskId}/notes`),
+  })
+}
+
+export function useAddNote(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (text: string) => apiPost<Note>(`/tasks/${taskId}/notes`, { text }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+export function useEditNote() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, text }: { id: number; text: string }) =>
+      apiPatch<Note>(`/notes/${id}`, { text }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+export function useDeleteNote() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => apiDelete(`/notes/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
 
@@ -267,8 +332,15 @@ function useRefetchBoardsWhenSettled() {
   }
 }
 
-/** What the user has confirmed of a deletion of a Task. */
-export type DeleteConfirmations = { stopSession: boolean; discardUnfinished: boolean }
+/**
+ * What the user has confirmed of a deletion of a Task. `children` says what becomes of its Child
+ * Tasks: kept, which is the default, or deleted with it.
+ */
+export type DeleteConfirmations = {
+  stopSession: boolean
+  discardUnfinished: boolean
+  children?: 'keep' | 'delete'
+}
 
 /**
  * Delete a Task, removing its Worktree. One with a live Session is only deleted if `stopSession`
@@ -278,10 +350,11 @@ export type DeleteConfirmations = { stopSession: boolean; discardUnfinished: boo
 export function useDeleteTask(taskId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
-    mutationFn: ({ stopSession, discardUnfinished }: DeleteConfirmations) => {
+    mutationFn: ({ stopSession, discardUnfinished, children }: DeleteConfirmations) => {
       const query = new URLSearchParams()
       if (stopSession) query.set('stop_session', 'true')
       if (discardUnfinished) query.set('discard_unfinished', 'true')
+      if (children === 'delete') query.set('children', 'delete')
       return apiDelete(`/tasks/${taskId}${query.size > 0 ? `?${query}` : ''}`)
     },
     // Also after a refusal, so the board shows a Session it didn't know of and the next try warns.
@@ -358,40 +431,14 @@ export function useSyncProject(projectId: number) {
 /** The position that moves a Task to the bottom of a Column: past the end of any. */
 export const BOTTOM = Number.MAX_SAFE_INTEGER
 
-/** The board as it will look after a move; mirrors the server's rule (past the end means the bottom). */
-export function applyMove(
-  board: Board,
-  projectId: number,
-  taskId: number,
-  column: ColumnName,
-  position: number,
-): Board {
-  const cards: Record<ColumnName, CardTask[]> = board
-  const task = COLUMNS.flatMap((c) => cards[c.name]).find((t) => t.id === taskId)
-  if (!task) return board
-  // Another Project's Now card leaving Now would be drawn in this board's column: leave the
-  // board alone and let the refetch show where it went.
-  if (task.project_id !== projectId && column !== 'now') return board
-  const next = { ...cards }
-  for (const c of COLUMNS) next[c.name] = cards[c.name].filter((t) => t.id !== taskId)
-  const target = [...next[column]]
-  // Done is ordered by finish time, not by position: a newly finished Task goes on top, and a
-  // reorder within Done changes nothing.
-  const insertAt = column === 'done' ? 0 : Math.min(position, target.length)
-  if (column === 'done' && task.column === 'done') return board
-  target.splice(insertAt, 0, { ...task, column })
-  next[column] = target
-  return { ...board, ...next } as Board
-}
-
 /**
  * Move a Task. The board of `projectId`, if there is one, shows the move at once, and goes back
  * should the move fail. A refusal's message says why.
  */
-export function useMoveTask(projectId: number | null, allDone = false) {
+export function useMoveTask(projectId: number | null, allDone = false, withChildren = false) {
   const queryClient = useQueryClient()
   const refetchBoards = useRefetchBoardsWhenSettled()
-  const key = boardViewKey(projectId, allDone)
+  const key = boardViewKey(projectId, allDone, withChildren)
   return useMutation({
     // Tried while the browser reports itself offline too, so that it fails, rather than waits
     // with the board showing a move not made.
@@ -421,4 +468,90 @@ export function useModels() {
     queryKey: MODELS_KEY,
     queryFn: () => apiGet<Models>('/models'),
   })
+}
+
+/** Add one of cdeck's own Labels to a Task, or take one off, as your own act. */
+export function useTaskLabels(taskId: number) {
+  const queryClient = useQueryClient()
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: allBoards })
+  const add = useMutation({
+    mutationFn: (name: string) => apiPost<Task>(`/tasks/${taskId}/labels`, { name }),
+    onSuccess,
+  })
+  const remove = useMutation({
+    mutationFn: (name: string) =>
+      apiDelete(`/tasks/${taskId}/labels?name=${encodeURIComponent(name)}`),
+    onSuccess,
+  })
+  return { add, remove }
+}
+
+export type LabelTrigger = components['schemas']['LabelTrigger']
+
+/** The Labels that a live Trigger names for the Task's Project, with the Workflow each begins. */
+export function useLabelTriggers(taskId: number) {
+  return useQuery({
+    queryKey: ['tasks', taskId, 'label-triggers'],
+    queryFn: () => apiGet<LabelTrigger[]>(`/tasks/${taskId}/label-triggers`),
+  })
+}
+
+/** Put a Task under a Parent Task, move it to another, or take it out (null), as your own act. */
+export function useSetParent(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (parentId: number | null) =>
+      apiPut<Task>(`/tasks/${taskId}/parent`, { parent_id: parentId }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+export type TaskChoice = components['schemas']['TaskChoiceRead']
+
+/**
+ * Every open Task of the Task's Project that it may be put under, with Child Tasks that have no
+ * Card among them, and not those below it or those the rule for blockers refuses.
+ */
+export function useParentChoices(taskId: number) {
+  return useQuery({
+    // Under the boards' key, so that whatever refetches the boards refetches this too.
+    queryKey: [...allBoards, 'parent-choices', taskId],
+    queryFn: () => apiGet<TaskChoice[]>(`/tasks/${taskId}/parent-choices`),
+  })
+}
+
+/**
+ * Every Task of the Task's Project that may be its blocker, with Child Tasks that have no Card
+ * among them: not itself, nor above or below it, nor one that would make them Blocked by each other.
+ */
+export function useBlockerChoices(taskId: number) {
+  return useQuery({
+    queryKey: [...allBoards, 'blocker-choices', taskId],
+    queryFn: () => apiGet<TaskChoice[]>(`/tasks/${taskId}/blocker-choices`),
+  })
+}
+
+/** Release the Claim on a Task, as your own act: you may release any. */
+export function useReleaseClaim(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiDelete(`/tasks/${taskId}/claim`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+/** Add and remove the blockers of a Task, as your own act. The server refuses a loop and the like. */
+export function useTaskBlockers(taskId: number) {
+  const queryClient = useQueryClient()
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: allBoards })
+  const add = useMutation({
+    mutationFn: (blockerId: number) =>
+      apiPost<Task>(`/tasks/${taskId}/blockers`, { blocker_id: blockerId }),
+    onSuccess,
+  })
+  const remove = useMutation({
+    mutationFn: (blockerId: number) => apiDelete(`/tasks/${taskId}/blockers/${blockerId}`),
+    onSuccess,
+  })
+  return { add, remove }
 }

@@ -11,7 +11,7 @@ description: >-
   Triage the Issue with a model on a local Backend, which only proposes what it would write. A
   failed local call is followed once by Claude. When it routes the Issue to a Track, the Run ends
   there and the Track waits for you to Dispatch it. Its questions are asked of you in cdeck; carry
-  on without answering and they are posted and the Issue is relabelled needs-info. Wontfix and
+  on without answering and they are posted and the Task is labelled needs-info. Wontfix and
   blocked only notify you.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
@@ -90,15 +90,17 @@ steps:
           value: triage.category
           cases:
             bug:
-              - { id: label-bug-info, type: issue, add: [bug] }
+              - { id: label-bug-info, type: task, add: [bug] }
             enhancement:
-              - { id: label-enhancement-info, type: issue, add: [enhancement] }
+              - { id: label-enhancement-info, type: task, add: [enhancement] }
           otherwise: []
+        - id: relabel-info
+          type: task
+          remove: [needs-triage]
+          add: [needs-info]
         - id: ask
           type: issue
           comment: "{{ triage.comment }}"
-          remove: [needs-triage]
-          add: [needs-info]
         - id: tell-questions
           type: notify
           message: "{{ task.title }}: triage has questions"

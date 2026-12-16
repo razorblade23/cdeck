@@ -781,7 +781,7 @@ test('a Gate that a Delegate step names shows the child Workflow and the list it
   assert.equal(dock?.delegations.length, 1)
   assert.match(
     dock?.delegations[0].heading ?? '',
-    /Child Run of Implement on each of the 2 Issues/,
+    /Child Run of Implement on each of the 2 Child Tasks/,
   )
   assert.deepEqual(dock?.delegations[0].items[0], {
     title: 'One',
@@ -881,6 +881,13 @@ test('a Child Run cancelled for its blocker says so, and a waiting one says what
   assert.match(waiting, /Fails, this waits for its Retry/)
 })
 
+test('a Failed Child Run given up says why', () => {
+  assert.match(
+    cancelledNote({ state: 'cancelled', cancelled_by: 'given_up' }) ?? '',
+    /Given up: its Task was finished after it Failed/,
+  )
+})
+
 test('the composer shows only while the Attempt can be steered and no message is Pending', () => {
   assert.equal(steeringComposer({ can_steer: true, steering: null }), true)
   assert.equal(steeringComposer({ can_steer: true, steering: 'delivered' }), true)
@@ -965,7 +972,7 @@ test('the Run page reads quickly only while a running Attempt has a Pending mess
   assert.equal(steeringPending(run('failed', 'pending')), false)
 })
 
-test('a Combine step shows its branch and the Sub-issues it combined', () => {
+test('a Combine step shows its branch and the Child Tasks it combined', () => {
   const step = {
     type: 'combine',
     output: {
@@ -984,7 +991,7 @@ test('a Combine step shows its branch and the Sub-issues it combined', () => {
   })
 })
 
-test('a Combine step lists the Cancelled Sub-issues it left out', () => {
+test('a Combine step lists the Cancelled Child Tasks it left out', () => {
   const step = {
     type: 'combine',
     output: {
@@ -994,6 +1001,19 @@ test('a Combine step lists the Cancelled Sub-issues it left out', () => {
     },
   }
   assert.deepEqual(combineView(step)?.leftOut, ['#12 First piece'])
+})
+
+test('a Combine step names a Local Child Task by its number', () => {
+  const step = {
+    type: 'combine',
+    output: {
+      branch: 'cdeck/7-the-big-one',
+      combined: [{ index: 0, task_id: 3, run_id: 4, issue_number: null, title: 'First piece' }],
+      left_out: [{ index: 1, task_id: 5, run_id: 6, title: 'Second piece' }],
+    },
+  }
+  assert.deepEqual(combineView(step)?.combined, ['T-3 First piece'])
+  assert.deepEqual(combineView(step)?.leftOut, ['T-5 Second piece'])
 })
 
 test('only a Combine step with a result has a combined view', () => {

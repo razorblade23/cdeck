@@ -27,10 +27,10 @@ The examples are not self-contained. Before a first Run:
 2. **Set the skills up for your repository.** `/triage` reads how your repository's issue tracker
    and labels are set up. Run `/setup-matt-pocock-skills` once in a Claude Code session in the
    Project's checkout.
-3. **Create the labels.** The labels `bug`, `enhancement`, `needs-triage`, `needs-info` and
-   `ready-for-agent` must exist in the repository, for example with
-   `gh label create needs-triage --repo owner/name`. An Issue step that names a missing label
-   fails before it writes anything; what earlier steps wrote stays.
+3. **Labels need no setup.** `bug`, `enhancement`, `needs-triage`, `needs-info` and
+   `ready-for-agent` are cdeck's own Labels on the Task: Task steps add and remove them in cdeck,
+   so nothing is created in the repository and nothing is written to the Issue's labels. Only the
+   comments are posted to GitHub.
 4. **Fix the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`
    and `implement.yaml` names one machine's Node install (`~/.nvm/versions/node/v24.11.0`). Point
    it at yours, such as the directory `dirname $(dirname $(which node))` prints.
@@ -62,8 +62,9 @@ Its other outcomes:
 - `needs_info`: the Run is [Asking](using.md#asking): you are asked the questions in `comment` in
   cdeck, each with a recommended answer. Your Answer runs the step again, and the rest of the
   Workflow acts on what it returns then. Carry on without answering and a Condition on `category`
-  adds `bug` or `enhancement`, an Issue step posts the questions, removes `needs-triage` and adds
-  `needs-info`, a Notify step tells you, and the Run is Completed.
+  adds the Label `bug` or `enhancement` to the Task, a Task step removes `needs-triage` and adds
+  `needs-info`, an Issue step posts the questions, a Notify step tells you, and the Run is
+  Completed.
 - `wontfix`, `blocked`: a Notification only.
 
 A reply to questions posted on the Issue is a new Issue Comment. Dispatch the Workflow again for a
@@ -105,8 +106,8 @@ branch whatever the outcome, and never pushes, so you can open a Pull request. I
 [`small.yaml`](small.yaml): a read-only `brief` Agent step writes an agent brief, which may ask you
 questions (`needs_info`). The Run then stops At a Gate and asks whether to post the brief and
 implement it. Answer `no` and nothing is written to GitHub: the Run is Completed. Answer `go` and a
-Condition on `category` adds `bug` or `enhancement`, an Issue step posts the brief, removes
-`needs-triage` and adds `ready-for-agent`, and then the `/implement` Agent step runs with the brief
+Condition on `category` adds the Label `bug` or `enhancement`, a Task step removes
+`needs-triage` and adds `ready-for-agent`, an Issue step posts the brief, and then the `/implement` Agent step runs with the brief
 in its prompt through `{{ brief.brief }}`; it commits what it changed to the Task's branch whatever
 the outcome, and never pushes. A Notify step reports how it ended. `/implement` may return
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
@@ -124,21 +125,21 @@ repository and Linked to GitHub. It goes the long path:
    reruns with your answers until it returns `done` with the `decisions` it settled, including the
    glossary terms and ADRs to write. It declares `track:` for `escalate`, to a smaller Track or to
    `human`. In `breakdown.yaml` it is the `grill` step, not `spec`, that escalates. A read-only
-   `spec` Agent step then writes the spec from the Issue and those decisions. It may ask you if
+   `spec` Agent step then writes the spec from the Task and those decisions. It may ask you if
    something can't be decided, and can't escalate.
-2. The spec Gate asks whether to post the spec and plan the work. `no` writes nothing and the Run
+2. The spec Gate asks whether to note the spec and plan the work. `no` writes nothing and the Run
    is Completed.
-3. On `go`, an Issue step posts the spec as a Comment on the Issue. The spec stays a Comment: it
-   lives only there and in the Run's `spec` output.
+3. On `go`, a Task step adds the spec as a Note on the Task. The spec stays a Note: it lives only
+   there, in cdeck, and in the Run's `spec` output.
 4. A read-only `decompose` Agent step returns `subtasks`: a list of items, each with a `title`, a
-   `body` and an optional `blocked_by`, the index of one earlier item. Its prompt requires each
+   `body` and an optional `blocked_by`, the indexes of the earlier items. Its prompt requires each
    body to stand alone, with acceptance criteria and the context a Child Run needs, as that run
-   sees only its own Issue. It may ask you, too, if it can't choose the granularity or blockers. Read the list in the Run's page.
-5. The plan Gate asks whether to approve the plan, and shows the Workflow and the Issues as they
+   sees only its own Task. It may ask you, too, if it can't choose the granularity or blockers. Read the list in the Run's page.
+5. The plan Gate asks whether to approve the plan, and shows the Workflow and the Child Tasks as they
    will be written. `no` completes the Run. Your `go` is the Approval of every Child Run, and then:
-   - An Issue step creates the items as Sub-issues of the Issue, labelled `ready-for-agent` (at
-     most 8), with a blocked-by link for each `blocked_by`.
-   - A Delegate step begins one Child Run of `implement` on each Sub-issue. They run one at a
+   - A Task step creates the items as Child Tasks of the Task, labelled `ready-for-agent` (at
+     most 8), each Blocked by every item its `blocked_by` names.
+   - A Delegate step begins one Child Run of `implement` on each Child Task. They run one at a
      time, and one that builds on another starts from that one's branch, so they form a stack.
      The `implement` Agent step must commit, or its Child Run Fails.
    - A Join step holds the Run At a Join until every child is Completed or Cancelled.
@@ -148,7 +149,7 @@ repository and Linked to GitHub. It goes the long path:
      children's summaries, and returns a `verdict` (`matches`, `gaps` or `escalate`, to `human`)
      and `findings`.
    - A Notify step tells you what the review said and which branch holds the work. If a child was
-     Cancelled, a Condition on the Join's `outcome` picks a message that lists the Sub-issues left
+     Cancelled, a Condition on the Join's `outcome` picks a message that lists the Child Tasks left
      out. Nothing opens Pull requests: you open one for the combined branch yourself.
 
 The Gate messages use no template filters, so they can't count the list.
@@ -156,5 +157,5 @@ The Gate messages use no template filters, so they can't count the list.
 ## implement.yaml
 
 [`implement.yaml`](implement.yaml) is what each Child Run of `breakdown.yaml` carries out on its
-Sub-issue. It declares no `track:`, which is what lets it be a Delegate step's target: a Child Run
+Child Task. It declares no `track:`, which is what lets it be a Delegate step's target: a Child Run
 never changes Track.

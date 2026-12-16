@@ -2,6 +2,8 @@
 
 Status: accepted.
 
+Superseded in part by [ADR-0036](0036-cdeck-owns-the-work-and-github-is-an-intake.md): an Issue step no longer creates sub-issues. A Task step with `create` makes the list into Child Tasks in cdeck instead, under the same rule that a Gate lies on every path before it. What is said here about writing Issues, links and Syncing no longer applies.
+
 An Issue step may create new Issues as sub-issues of its Run's Issue, besides labelling and commenting on that Issue. This widens ADR-0010 by one write. The list comes from an earlier Agent step's output, such as `create: { from: decompose.subtasks, add: [ready-for-agent] }`, where `subtasks` is a required array field of that step's `output` and each item has a `title`, a `body` and optionally `blocked_by`, a single index of an earlier item in the same array. The Agent still changes nothing on GitHub: it returns the list, and cdeck writes it.
 
 A creating Issue step is valid only when a Gate lies on every path between the Agent step that returns the list and the Issue step that creates it. The Gate shows the list as it will be written, and only the answer the file names, such as `go`, reaches the Issue step. A list nobody looked at never reaches GitHub, for the reason ADR-0013 gives for comments the Agent wrote.

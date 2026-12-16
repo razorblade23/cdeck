@@ -16,10 +16,11 @@ from run_helpers import (
     dispatched,
     finished,
     get_run,
+    run_approval,
 )
 from test_agent_step_runs import linked_task, succeeds
 from test_file_changing_steps import BUILD, BUILD_THEN_BUILD, script, wait_until_called
-from test_issue_steps import ASK, issue_run
+from test_issue_steps import issue_run
 from test_projects import make_project
 from test_sync import REPO
 from test_sync_timer import wait_until
@@ -28,12 +29,16 @@ from test_web_push import register
 from workflow_helpers import CHANGES_FILES, write_workflow
 from worktree_helpers import switched_on, updated
 
+from cdeck.github import GitHubError
+
 FAILS_ON_LINE = "    changes_files: false\n    fails_on: {{outcome: [needs_info]}}\n"
 FAILS_ON = TRIAGE_LOCAL.replace("    changes_files: false\n", FAILS_ON_LINE)
 FAILS_ON_LINKED = TRIAGE.replace("    changes_files: false\n", FAILS_ON_LINE)
 
 
 def retry(client: TestClient, run_id: int, **body) -> Response:
+    if "approved" not in body and (approved := run_approval(client, run_id)) is not None:
+        body["approved"] = approved
     return client.post(f"/api/runs/{run_id}/retry", json=body)
 
 
@@ -183,11 +188,21 @@ def test_retry_of_a_failed_issue_step_writes_again_and_carries_the_run_on(
 
 
 def test_a_failure_on_retry_sends_the_failed_notification_again(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, push_sender
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    push_sender,
+    monkeypatch,
 ) -> None:
     register(client)
-    # A label the repo lacks fails the step on every try.
-    _, _, run = issue_run(client, github, tmp_path, workflows, ASK.replace("needs-info", "nope"))
+    # GitHub refuses the Comment on every try.
+    _, _, run = issue_run(client, github, tmp_path, workflows)
+
+    def refuse(repo: str, number: int, body: str) -> None:
+        raise GitHubError("GitHub says no.")
+
+    monkeypatch.setattr(github, "post_comment", refuse)
     finished(client, run["id"])
     wait_until(lambda: len(push_sender.sent) >= 1)
     before = len(push_sender.sent)
@@ -301,7 +316,7 @@ def test_retry_of_a_step_with_an_attempt_keeps_its_limits_over_the_files(
 
 
 def issue_text(client: TestClient, run_id: int) -> Response:
-    return client.get(f"/api/runs/{run_id}/issue")
+    return client.get(f"/api/runs/{run_id}/text")
 
 
 def failed_linked_run(
@@ -390,7 +405,7 @@ def test_the_issue_text_is_refused_where_it_cannot_be_read_and_says_why(
     assert refusal() == (409, "task_changed")
 
 
-def test_the_issue_text_is_not_read_for_a_local_task_or_an_unknown_run(
+def test_the_text_to_retry_a_local_task_with_is_its_own_and_an_unknown_run_has_none(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     done = failed_run(client, tmp_path, workflows, claude)
@@ -398,7 +413,8 @@ def test_the_issue_text_is_not_read_for_a_local_task_or_an_unknown_run(
     local = issue_text(client, done["id"])
     unknown = issue_text(client, done["id"] + 1)
 
-    assert (local.status_code, local.json()["reason"]) == (409, "run_without_issue")
+    assert local.status_code == 200
+    assert local.json()["comments"] == [] and local.json()["notes"] == []
     assert (unknown.status_code, unknown.json()["reason"]) == (404, "run_not_found")
 
 

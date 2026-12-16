@@ -10,6 +10,9 @@ from fastapi.staticfiles import StaticFiles
 from cdeck.access import AccessMiddleware
 from cdeck.agents.registry import CLAUDE_CODE, CODEX, Agent, claude_code_agent, codex_agent
 from cdeck.board import (
+    backups as database_backups,
+)
+from cdeck.board import (
     file_cleanup,
     handoff_pickup,
     session_notifications,
@@ -27,6 +30,7 @@ from cdeck.push_sender import PushSender, WebPushSender
 from cdeck.routers import (
     agents,
     backends,
+    backups,
     desk,
     dispatch_sheet,
     events,
@@ -35,9 +39,14 @@ from cdeck.routers import (
     project_runs,
     projects,
     pull_requests,
+    run_children,
     runs,
     sessions,
     skills,
+    task_blockers,
+    task_claims,
+    task_labels,
+    task_publishing,
     tasks,
     terminal,
     trigger_notes,
@@ -53,6 +62,8 @@ from cdeck.workflows.runs import Runs
 api = APIRouter(prefix="/api")
 
 THREAD_STOP_TIMEOUT_SECONDS = 5
+# How often the backups look whether the last is more than a day old.
+BACKUP_LOOK_SECONDS = 600
 
 
 @api.get("/health")
@@ -71,14 +82,20 @@ api.include_router(web_push.router)
 api.include_router(workflows.router)
 api.include_router(workflow_files.router)
 api.include_router(runs.router)
+api.include_router(run_children.router)
 api.include_router(pull_requests.router)
 api.include_router(project_runs.router)
 api.include_router(desk.router)
 api.include_router(dispatch_sheet.router)
+api.include_router(task_blockers.router)
+api.include_router(task_claims.router)
+api.include_router(task_labels.router)
+api.include_router(task_publishing.router)
 api.include_router(trigger_notes.router)
 api.include_router(agents.router)
 api.include_router(models.router)
 api.include_router(backends.router)
+api.include_router(backups.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -128,11 +145,28 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
         app.state.session_host,
         app.state.git,
         app.state.changes.publish,
-        app.state.read_paths,
         app.state.runs.begin_triggered,
     )
     run = partial(sync.run_timer, background, settings.sync_interval_seconds)
     return background_thread("sync-timer", run)
+
+
+def daily_backups(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
+    """Back up the database while the app runs, unless that is turned off or the database is not a
+    file: at startup if the last backup is over a day old, and then as such a day passes.
+    """
+    file = database_file(app.state.engine)
+    if not settings.backup_enabled or file is None:
+        return nullcontext()
+    run = partial(
+        database_backups.run_backups,
+        file,
+        settings.backup_dir or database_backups.default_folder(file),
+        app.state.backup_status,
+        app.state.changes.publish,
+        BACKUP_LOOK_SECONDS,
+    )
+    return background_thread("database-backups", run)
 
 
 def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
@@ -208,6 +242,11 @@ def cleanup_of_uploads(app: FastAPI, settings: Settings) -> AbstractContextManag
     return background_thread("file-cleanup", run)
 
 
+def pending_triggers(app: FastAPI) -> AbstractContextManager[None]:
+    """At start, begin the Runs of Labels you added that a restart came between and their Run."""
+    return background_thread("pending-triggers", lambda stop: app.state.runs.begin_all_triggered())
+
+
 def run_observer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
     """Look at the Runs while the app runs, unless that is turned off, so that each is carried
     on when its Agent step has ended, as it was started apart from the app.
@@ -247,16 +286,19 @@ def create_app(
         app.state.stopping.clear()
         with (
             closed_on_shutdown(app.state.changes, app.state.stopping),
+            daily_backups(app, settings),
             sync_timer(app, settings),
             session_watch(app, settings),
             pickup_of_exchanges(app, settings),
             cleanup_of_uploads(app, settings),
             run_observer(app, settings),
+            pending_triggers(app),
         ):
             yield
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.stopping = stopping
+    app.state.backup_status = database_backups.BackupStatus()
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
     app.state.agents = (
@@ -270,6 +312,7 @@ def create_app(
     app.state.session_host = session_host or TmuxSessionHost(
         app.state.launcher,
         launchers={key: a.launcher for key, a in app.state.agents.items() if a.launcher},
+        cdeck_url=settings.local_url,
     )
     agent.require_condenser()  # Claude Code's, which the Agents are not to be without
     app.state.push_sender = push_sender or WebPushSender()
@@ -311,7 +354,6 @@ def create_app(
                 app.state.session_host,
                 app.state.git,
                 lambda: app.state.changes.publish(),
-                app.state.read_paths,
                 lambda project_id: app.state.runs.begin_triggered(project_id),
             ),
             project_id,

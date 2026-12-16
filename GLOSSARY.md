@@ -18,7 +18,7 @@ _Avoid_: Ticket, item, issue
 How a Task appears on the board. "Moving a card" means moving its Task.
 
 **Label**:
-A short name cdeck keeps on a Task, with who set it: you or an Agent. The labels of an Issue are copied onto its Task once, when the Issue first comes onto the board, and the two sets are separate from then on.
+A short name cdeck keeps on a Task, with who set it: you, an Agent, or cdeck for what a Run's Task step wrote. The labels of an Issue are copied onto its Task once, when the Issue first comes onto the board, and the two sets are separate from then on.
 _Avoid_: Tag, status
 
 **Triage label**:
@@ -26,7 +26,7 @@ One of five Labels saying how far a Task is specified: `needs-triage`, `needs-in
 _Avoid_: Triage state, status
 
 **Note**:
-A message on a Task, kept in cdeck, by you or an Agent. It never goes to GitHub, and a Task may have many.
+A message on a Task, kept in cdeck, by you, an Agent, or cdeck for what a Run's Task step wrote. It never goes to GitHub, and a Task may have many.
 _Avoid_: Comment (which is on an Issue), Handoff note (a Task has only one)
 
 **Parent Task**:
@@ -34,7 +34,7 @@ A Task that holds Child Tasks and shows how many of them are in Done. It may its
 _Avoid_: Epic, group
 
 **Child Task**:
-A Task held by one Parent Task of the same Project, whoever put it there: you, an Agent or a Run. On the board it is found inside its Parent Task.
+A Task held by one Parent Task of the same Project, whoever put it there: you, an Agent or a Run. On the board it is found inside its Parent Task. While it is neither in Now nor in Done its place is **Open** (stored as Later): it is inside its Parent Task, and has a Card of its own only if that is in Done. Pages say Open for it, never Later.
 _Avoid_: Sub-issue, subtask, child issue
 
 **Blocked**:
@@ -220,7 +220,7 @@ To move a Task to another Track from inside a Run, which ends that Run. Moving u
 _Avoid_: Promote (which turns an Idea into Tasks), reroute
 
 **Breakdown**:
-The long path for an Issue too big for one step: questions that settle the design, a spec, a list of Child Tasks, and a Child Run on each.
+The long path for a Task too big for one step: questions that settle the design, a spec, a list of Child Tasks, and a Child Run on each.
 _Avoid_: Pipeline, decomposition
 
 **Step**:
@@ -252,7 +252,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. What cdeck, an Agent or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. What cdeck, an Agent or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
@@ -347,7 +347,7 @@ To let a Run carry on past an Agent step that failed only because branches or ta
 _Avoid_: Approve (Approval lets a Run begin), ignore
 
 **Trigger**:
-A rule in a Workflow, that a Task gaining a Label you add in cdeck begins a Run without a Dispatch. A Label that an Agent or cdeck set, or that was copied from an Issue, never counts.
+A rule in a Workflow, that a Task gaining a Label you add in cdeck begins a Run without a Dispatch, on a Linked or a Local Task. Adding a Label the Task already has fires only if an Agent, cdeck or the copy of an Issue's labels had set it, which makes it yours. A Label that an Agent or cdeck set, a copied one, or one added on GitHub never counts.
 _Avoid_: Webhook, event
 
 ### Desk

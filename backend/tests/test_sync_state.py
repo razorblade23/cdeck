@@ -75,18 +75,63 @@ def test_an_issue_closed_without_a_recognised_reason_counts_as_completed(
 
 @pytest.mark.parametrize("column", ["now", "next", "later", "done"])
 @pytest.mark.parametrize("reason", ["not_planned", "duplicate"])
-def test_an_issue_closed_as_not_planned_or_duplicate_removes_its_task(
+def test_an_issue_closed_as_not_planned_or_duplicate_moves_its_task_to_done_as_wontfix(
     client: TestClient, github: FakeGitHub, project: dict, reason: str, column: str
 ) -> None:
     [task] = open_and_sync(client, github, project, 1)
     moved(client, task["id"], column)
-    github.close_issue(REPO, 1, reason)
+    github.close_issue(REPO, 1, reason, CLOSED_AT)
 
     sync(client, project["id"])
 
     state = full_board(client, project["id"])
-    assert [state[c] for c in ("now", "next", "later", "done")] == [[], [], [], []]
-    assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+    assert [t["id"] for t in state["done"]] == [task["id"]]
+    assert state["now"] == state["next"] == state["later"] == []
+    after = client.get(f"/api/tasks/{task['id']}").json()
+    assert [(x["name"], x["origin"]) for x in after["labels"]] == [("wontfix", "cdeck")]
+
+
+def test_a_task_closed_as_not_planned_keeps_its_notes_labels_blockers_and_children(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task, blocked, child] = open_and_sync(client, github, project, 1, 2, 3)
+    tid = task["id"]
+    assert client.post(f"/api/tasks/{tid}/labels", json={"name": "wayfinder:map"}).status_code < 300
+    assert client.post(f"/api/tasks/{tid}/notes", json={"text": "a thought"}).status_code < 300
+    assert (
+        client.post(f"/api/tasks/{blocked['id']}/blockers", json={"blocker_id": tid}).status_code
+        < 300
+    )
+    assert client.put(f"/api/tasks/{child['id']}/parent", json={"parent_id": tid}).status_code < 300
+    moved(client, child["id"], "done")
+    github.close_issue(REPO, 1, "not_planned")
+
+    sync(client, project["id"])
+
+    after = client.get(f"/api/tasks/{tid}").json()
+    assert after["column"] == "done"
+    assert sorted(x["name"] for x in after["labels"]) == ["wayfinder:map", "wontfix"]
+    assert [n["text"] for n in client.get(f"/api/tasks/{tid}/notes").json()] == ["a thought"]
+    waiting = client.get(f"/api/tasks/{blocked['id']}").json()
+    assert waiting["blocked"] is False
+    assert waiting["freed_by_wontfix"] == [tid]
+    assert client.get(f"/api/tasks/{child['id']}").json()["parent_id"] == tid
+
+
+def test_a_wontfix_you_set_yourself_is_not_taken_off_when_the_issue_reopens(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    assert (
+        client.post(f"/api/tasks/{task['id']}/labels", json={"name": "wontfix"}).status_code < 300
+    )
+    close_and_sync(client, github, project, 1, "not_planned")
+    github.reopen_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    after = client.get(f"/api/tasks/{task['id']}").json()
+    assert [(x["name"], x["origin"]) for x in after["labels"]] == [("wontfix", "user")]
 
 
 @pytest.mark.parametrize("column", ["now", "next", "later"])
@@ -126,7 +171,7 @@ def close_sync_and_reclose(
 
 @pytest.mark.parametrize("column", ["now", "next", "later", "done"])
 @pytest.mark.parametrize("reason", ["not_planned", "duplicate"])
-def test_an_issue_reclosed_as_not_planned_or_duplicate_between_two_syncs_removes_its_task(
+def test_an_issue_reclosed_as_not_planned_between_two_syncs_finishes_its_task_as_wontfix(
     client: TestClient, github: FakeGitHub, project: dict, reason: str, column: str
 ) -> None:
     [task, _] = open_and_sync(client, github, project, 1, 2)
@@ -134,10 +179,27 @@ def test_an_issue_reclosed_as_not_planned_or_duplicate_between_two_syncs_removes
 
     sync(client, project["id"])
 
-    assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+    state = full_board(client, project["id"])
+    [done] = state["done"]
+    assert done["id"] == task["id"]
+    assert done["finished_at"].startswith("2026-03-05T06:07:08")
+    assert [x["name"] for x in done["labels"]] == ["wontfix"]
+
+
+def test_an_issue_reclosed_as_completed_between_two_syncs_loses_the_wontfix_of_the_first_close(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    github.close_issue(REPO, 1, "not_planned", CLOSED_AT)
+    sync(client, project["id"])
     github.reopen_issue(REPO, 1)
-    sync(client, project["id"])  # it was not dismissed, so it comes back
-    assert numbers(full_board(client, project["id"])["later"]) == [2, 1]
+    github.close_issue(REPO, 1, "completed", RECLOSED_AT)
+
+    sync(client, project["id"])
+
+    [done] = full_board(client, project["id"])["done"]
+    assert done["id"] == task["id"]
+    assert done["labels"] == []
 
 
 def test_the_columns_a_task_leaves_and_enters_are_renumbered(
@@ -159,7 +221,11 @@ def test_the_columns_a_task_leaves_and_enters_are_renumbered(
     assert positions(state["next"]) == [0, 1]
     assert titles(state["later"]) == ["last"]
     assert positions(state["later"]) == [0]
-    assert {t["id"]: t["position"] for t in state["done"]} == {mine["id"]: 0, first["id"]: 1}
+    assert {t["id"]: t["position"] for t in state["done"]} == {
+        mine["id"]: 0,
+        first["id"]: 1,
+        third["id"]: 2,
+    }
 
 
 def test_closing_a_task_in_now_renumbers_the_strip_shared_by_all_projects(
@@ -216,6 +282,10 @@ def test_a_reopened_issue_leaves_a_task_outside_done_where_it_is(
 
     sync(client, project["id"])
 
+    # Only what the Task says of its Issue changes.
+    [card] = [card for card in before[column] if card["id"] == task["id"]]
+    assert card["issue_state"] == "closed"
+    card["issue_state"] = "open"
     assert full_board(client, project["id"]) == before
 
 
@@ -248,7 +318,7 @@ def test_a_task_dragged_to_done_while_its_issue_is_open_stays_there(
 
 
 @pytest.mark.parametrize("reason", ["not_planned", "duplicate"])
-def test_a_removed_issue_that_is_reopened_appears_again_at_the_bottom_of_later(
+def test_an_issue_closed_as_not_planned_that_is_reopened_returns_its_task_to_later_without_wontfix(
     client: TestClient, github: FakeGitHub, project: dict, reason: str
 ) -> None:
     [task, _] = open_and_sync(client, github, project, 1, 2)
@@ -260,7 +330,9 @@ def test_a_removed_issue_that_is_reopened_appears_again_at_the_bottom_of_later(
 
     state = full_board(client, project["id"])
     assert numbers(state["later"]) == [2, 1]
-    assert state["next"] == []
+    assert state["next"] == state["done"] == []
+    assert state["later"][1]["id"] == task["id"]
+    assert state["later"][1]["labels"] == []
 
 
 @pytest.mark.parametrize("issue_closed", [False, True])
@@ -286,7 +358,7 @@ def test_a_task_whose_issue_is_gone_becomes_a_local_task_where_it_is(
         assert local[kept] == before[kept]
     assert local["issue_number"] is None
     assert local["issue_url"] is None
-    assert local["issue_labels"] is None
+    assert [x["name"] for x in local["labels"]] == ["bug"]  # cdeck's own, kept
     edited = client.patch(f"/api/tasks/{task['id']}", json={"title": "Mine", "body": "now"})
     assert edited.status_code == 200
     assert (edited.json()["title"], edited.json()["body"]) == ("Mine", "now")
@@ -366,7 +438,7 @@ def test_a_task_deleted_while_the_snapshot_was_fetched_stays_deleted(
 def test_an_unarchived_project_catches_up_on_its_next_sync(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
-    done, removed, revived = open_and_sync(client, github, project, 1, 2, 3)
+    done, dropped, revived = open_and_sync(client, github, project, 1, 2, 3)
     close_and_sync(client, github, project, 3)
     archive(client, project["id"])
     github.close_issue(REPO, 1, "completed", CLOSED_AT)
@@ -379,11 +451,9 @@ def test_an_unarchived_project_catches_up_on_its_next_sync(
     sync(client, project["id"])
 
     state = full_board(client, project["id"])
-    assert [t["id"] for t in state["done"]] == [done["id"]]
-    assert state["done"][0]["finished_at"].startswith("2026-03-04T05:06:07")
+    assert sorted(t["id"] for t in state["done"]) == sorted([done["id"], dropped["id"]])
     assert titles(state["later"]) == ["issue 3", "issue 4"]
     assert state["later"][0]["id"] == revived["id"]
-    assert client.get(f"/api/tasks/{removed['id']}").status_code == 404
 
 
 def test_a_task_closes_again_after_a_reopening(
@@ -411,7 +481,7 @@ def test_an_edit_made_just_before_a_close_shows_on_the_task(
     [done] = full_board(client, project["id"])["done"]
     assert done["id"] == task["id"]
     assert (done["title"], done["body"]) == ("Final title", "Final body")
-    assert done["issue_labels"] == ["bug"]
+    assert done["labels"] == []  # the Issue was copied once, before it was labelled
 
 
 @pytest.mark.parametrize("column", ["next", "done"])
@@ -429,7 +499,6 @@ def test_an_edit_to_a_closed_issue_shows_on_the_task_and_moves_nothing(
 
     after = client.get(f"/api/tasks/{task['id']}").json()
     assert (after["title"], after["body"]) == ("Reworded", "More detail")
-    assert after["issue_labels"] == ["docs"]
     assert after["updated_at"] != before["updated_at"]
     for kept in ("column", "position", "finished_at"):
         assert after[kept] == before[kept]

@@ -1,8 +1,9 @@
 import { useId, type MouseEvent } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import { rehypePlugins, remarkPlugins, remarkRehypeOptions } from './markdown'
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
+import { rehypePlugins, remarkPlugins, remarkRehypeOptions, taskNumberOfHref } from './markdown'
 import { mermaidSource } from './mermaid'
 import { MermaidDiagram } from './Mermaid'
+import { TaskReference } from './TaskReference'
 
 /**
  * An in-page link scrolls to its target without navigating: a fragment navigation would push
@@ -31,6 +32,16 @@ function scrollToFragment(event: MouseEvent<HTMLDivElement>) {
 
 /** A fenced `mermaid` block is a diagram; every other block renders as react-markdown would. */
 const components: Components = {
+  a({ node, href, children, ...props }) {
+    void node
+    const number = href ? taskNumberOfHref(href) : null
+    if (number !== null) return <TaskReference number={number} />
+    return (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    )
+  },
   pre({ node, ...props }) {
     const block = <pre {...props} />
     const source = node ? mermaidSource(node) : null
@@ -43,6 +54,7 @@ const components: Components = {
  * surface that renders markdown; see docs/markdown.md. Images are never loaded: each is a link.
  * Relative links resolve against `baseUrl`, a Linked Task's Issue URL; without one they are text.
  * `#123`, `owner/repo#123` and `@user` link to GitHub when `repo` (the Project's) is given.
+ * `T-42` opens that Task in cdeck, or stays text when there is none.
  * A `mermaid` block is drawn as a diagram, with Mermaid loaded on first use.
  */
 export function Markdown({ text, baseUrl, repo }: { text: string; baseUrl?: string; repo?: string }) {
@@ -54,6 +66,8 @@ export function Markdown({ text, baseUrl, repo }: { text: string; baseUrl?: stri
         rehypePlugins={rehypePlugins(idPrefix, baseUrl, repo)}
         remarkRehypeOptions={remarkRehypeOptions}
         components={components}
+        // Keeps the link a `T-42` was made into, which the default drops as of no known scheme.
+        urlTransform={(url) => (taskNumberOfHref(url) !== null ? url : defaultUrlTransform(url))}
       >
         {text}
       </ReactMarkdown>

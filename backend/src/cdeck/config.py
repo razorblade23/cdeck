@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./cdeck.db"
     # Built frontend served at "/" in production. Ignored if the directory does not exist.
     frontend_dist: Path = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+    # Whether the database is backed up once a day, keeping the newest 14. Needs a database file.
+    backup_enabled: bool = True
+    # The folder the backups go in. Unset, it is `backups` beside the database file.
+    backup_dir: Path | None = None
     # The timer that syncs every Project with a repo at startup and then on this interval.
     sync_timer_enabled: bool = True
     sync_interval_seconds: float = Field(default=300, gt=0, le=86400, allow_inf_nan=False)
@@ -54,6 +58,12 @@ class Settings(BaseSettings):
     # The model that call uses for a Codex Session's exchange, as `codex -m` takes it: each Agent
     # condenses its own Sessions' exchanges with a model of its own.
     codex_handoff_model: str = "gpt-6-luna"
+
+    @property
+    def local_url(self) -> str:
+        """Where a Session on this machine reaches cdeck."""
+        host = "127.0.0.1" if self.host in ("0.0.0.0", "::", "") else self.host
+        return f"http://[{host}]:{self.port}" if ":" in host else f"http://{host}:{self.port}"
 
 
 @lru_cache

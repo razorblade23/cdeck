@@ -7,7 +7,7 @@ import {
   answerRun,
   dispatchRun,
   getIssueChange,
-  getRunIssue,
+  getRunText,
   replyToAsking,
   resumeAttempt,
   retryRun,
@@ -52,14 +52,14 @@ test('an Answer to questions posts to /api/runs/<id>/asking', async () => {
   assert.deepEqual(calls, [{ method: 'POST', url: '/api/runs/7/asking' }])
 })
 
-test('the issue-change check gets /api/runs/<id>/issue-change', async () => {
+test('the text-change check gets /api/runs/<id>/text-change', async () => {
   const calls = await requested(() => getIssueChange(7))
-  assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/issue-change' }])
+  assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/text-change' }])
 })
 
-test('the Issue text to approve gets /api/runs/<id>/issue', async () => {
-  const calls = await requested(() => getRunIssue(7))
-  assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/issue' }])
+test('the Task text to approve gets /api/runs/<id>/text', async () => {
+  const calls = await requested(() => getRunText(7))
+  assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/text' }])
 })
 
 test('Resume posts to /api/runs/<id>/attempts/<id>/resume', async () => {

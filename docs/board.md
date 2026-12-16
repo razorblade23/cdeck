@@ -2,6 +2,10 @@
 
 The Board is at `/board`; cdeck opens on the [Desk](desk.md) at `/`.
 
+## Task numbers
+
+Every Task has a number, written `T-42`, which is its id. It is shown before the title on the Card, at the top of the Task panel and in the title of the [Focus view](focus-view.md#focus-view), in both layouts. A number is never given to another Task: not after its Task is deleted, and not after cdeck restarts, and it is the same in every Project. `#42` always means an Issue. Writing `T-42` in text that is [rendered as markdown](markdown.md#task-numbers) opens that Task.
+
 ## Project colours
 
 Each Project has a colour. It is assigned automatically, one of six by the order the Projects were created, repeating beyond six, until you choose another on the Edit project page: one of the six, or any custom colour. The page warns about a colour that is hard to read on a Card or close to the colour of a state, but lets you save it. It shows, in both layouts:
@@ -31,6 +35,118 @@ A Card keeps to its title and one row of controls under it, each shown as an ico
 - **Pull request**, and in the [phone layout](phone.md#move) **Move**.
 
 What a control opens, such as the pickers, the Track form or the list of Workflows, opens under the whole row. **Move** is the exception: its Columns open in a small menu over the Cards below, so the Card keeps its height. The Task panel and the Focus view keep their controls in words.
+
+## The Task panel
+
+The panel reads top to bottom, in both layouts: **Start** or **Resume** (and **Move**, in the phone layout); the path to the Task, such as `T-40 › T-41`, ending in its own number; the **state markers** (see below); its **Title** and **Body** with **Save**, **Close** and **Delete**; then **Parent Task** with the **Child Tasks**, **Blocked by** (and **Blocks**), **Labels**, its Worktree if it has one, and its **Handoff note**; and last the timeline of Notes and Comments. All its headings are the same size. Each part of the path opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card.
+
+The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar, and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
+
+## Labels
+
+Every Task, Linked or Local, carries its own **Labels**, shown as chips on its Card and listed in the Task panel, each saying in a few words, muted and on one line, whether you, an Agent or cdeck (a Workflow's Task step) set it and the day, such as `You, Dec 15`; the full time is in its tooltip. Add one in the panel's field and take one off with its **Remove** button. Labels are free-form, and are told apart without regard to case, so adding `Bug` where `bug` is already there changes nothing, including who set it, unless an Agent, cdeck or the copy of an Issue's labels set it: your adding it then makes it yours, as of now. Where a live [Trigger](workflows/using.md#triggers) names a Label, the picker says that adding it begins that Workflow, and a Label that is not yet yours has a **Make it yours** action that says the same.
+
+The five Triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) exclude each other: setting one takes any other off, and other Labels stay. You may remove the last one. Choosing the `human` Track sets `ready-for-human` as yours; setting that Label does not change the Track.
+
+When an Issue first comes onto the board, its labels are copied onto its Task as Labels, marked as copied rather than set by you or an Agent. This happens once: a Task Linked before the copy existed gets it at its first Sync, a Label you remove afterwards does not come back, and later changes to the Issue's labels on GitHub change no Label. Linking a Local Task to an Issue by hand copies its labels too, and unlinking forgets the copy, so a Task Linked to a different Issue afterwards gets that Issue's labels. An Issue with several Triage labels is copied with one, the first present of `wontfix`, `needs-info`, `needs-triage`, `ready-for-human`, `ready-for-agent`, which keeps the most cautious reading. A Task that already has a Triage label keeps it, and the Issue's Triage labels are not copied. The copy begins no Run.
+
+cdeck keeps nothing of an Issue's labels after the copy, and shows only its own Labels. Adding or removing a Label in cdeck writes nothing to GitHub. A [Trigger](workflows/using.md#triggers) fires only on a Label that you add in cdeck, never on the copy, a label on GitHub, or a Label set by an Agent or a Workflow.
+
+## Parent Tasks and Child Tasks
+
+A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, **Parent Task** offers every open Task of the Project, Child Tasks that have no Card included, so a tree can have three levels and more, and puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason, and is not offered. Nor is a Task in Done, or one that the rule for [blockers](#blockers) refuses. An open Task is never put under a Task in Done, which would leave it without a Card: the API refuses it, both for a new Task and for one moved there, with the reason `parent_in_done`, and a link copied from GitHub that would do so is skipped.
+
+The panel lists the Child Tasks with where each is, a Blocked one marked as Blocked, and its state markers say how many of them are in Done, such as `3/8 done`; only the Task's own Child Tasks are counted, not theirs. A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. The path at the top of the panel shows every level above the Task. It is the same in the phone layout.
+
+### One Card per Parent Task
+
+A Parent Task is one Card, and its Child Tasks have none of their own, except while they are in Now. Open and Done Child Tasks are not on the board and are not in a Column's count, except an Open one whose Parent Task is in Done: it is not inside anything then, so it has a Card of its own in Later, with the line `Under T-40`, which stays where it is; the Parent Task's Card shows how many are in Done, such as `3/8 done`, with a small bar. The Parent Task's place on the board decides where its Open Child Tasks are. Open one from its Parent Task's panel.
+
+The Card of a Parent Task also shows what is going on anywhere below it, at any level: how many Tasks have a Session or a Run that needs you, how many have a live Session, and how many have a Run that is Queued, Running or At a Join. These share one row with the Card's other state markers, and each says what it means in its tooltip. Only those with something to count show.
+
+A Child Task in Now is a Card like any other: it has a line `Under T-40` and the Parent Task's title, which opens the Parent Task in the panel, counts towards the WIP limit, and, if it has Child Tasks of its own, is a Parent Card as well. **Start** brings an Open Child Task into Now under the usual WIP limit and Swap rules. Moving it out of Now to Next or Later, or Swapping it out, puts it back inside its Parent Task as Open; moving it to Done leaves it there.
+
+A Child Task that is Open cannot be put in Next or Later by itself, whether by dragging, **Move**, a new Task made there or an Agent: the API refuses with the reason. One that is in Done may be reopened by you with **Move** to Later or Next, where it is Open. Its Parent Task's place decides. Where a Task's parent changes, it moves off or onto the board at a defined place:
+
+- A Task in Next or Later that is put under a parent leaves the board and is Open. One in Now or Done stays where it is.
+- An Open Task taken out of its parent comes onto the board at the bottom of its former parent's Column, or of Later if that was not Next. One in Now or Done stays where it is.
+- An Open Child Task of a Parent Task that is deleted or Dismissed comes onto the board the same way, unless the Parent Task has a parent of its own: they go under that one, and stay where they are.
+
+Child Tasks made before they had no place of their own, and sitting in Next, are moved to Open by a migration.
+
+The Desk and the Focus view still show a Child Task directly, as a Session or a Run that needs you or is in progress, and name its Parent Task: a Desk row says `Under` the Parent Task's title, and the Focus view shows it after the title.
+
+A Task never changes Project, so a Task and its parent stay in one.
+
+### Finishing and deleting a Parent Task
+
+When all of a Parent Task's Child Tasks are in Done, its Card and panel say so. Nothing moves it by itself: it stays where it is until you finish it.
+
+Finishing a Parent Task that has open Child Tasks, at any level, asks whether to **Finish them as wontfix** (each gets the `wontfix` Label as yours) or **Leave it open**, which is the default. It is asked wherever a Task goes to Done: moving it on the board or with **Move**, **Done** in the [Focus view](focus-view.md), a Swap that sends it to Done, and `cdeck task finish`. The API answers with the reason `children_open`, listing the open Child Tasks, and the page repeats the request with your choice (`finish_children`, or `children` for the finish route). Finishing them is refused as a whole, naming which, with the reason `children_busy`, while any of them has a live Session or an unfinished Run; nothing is finished then. An Agent is refused with the reason `children_open`, whatever it sends: only you decide it.
+
+Deleting a Parent Task, or Dismissing a Linked one, asks what becomes of its Child Tasks. **Keep** is the default: they pass to the deleted Task's own parent if it has one, and otherwise come onto the board as described above. **Delete them too** deletes every Task below it, at any level, Done ones included, and Dismisses the Issues of Linked ones. All of them are checked first. It is refused as a whole, naming which, with the reason `children_busy`, while any of them has a live Session, an unfinished Run or unfinished work in its Worktree, and then nothing is deleted. The Task itself is checked as when deleted alone.
+
+A Sync that closes the Issue of a Parent Task with open Child Tasks, whatever the reason, moves none of them to Done: the Task stays where it is, and its Card says its Issue is closed but Child Tasks are still open. You finish it yourself, as above. A Sync that closes the Issues of a Parent Task and of all the Child Tasks it has open, whatever their numbers and at any depth, moves them all to Done together.
+
+Sync never deletes a Task. An Issue closed as not planned or as a duplicate moves its Task to Done with the `wontfix` Label as cdeck's, keeping its Notes, Labels, blockers and Child Tasks, and a Task it blocked says that its blocker was dropped, not done. Reopening the Issue takes that `wontfix` off again (see [When Sync closes a Task](worktrees.md#when-sync-closes-a-task)). The other way round, a Linked Task you finished in cdeck while its Issue is open says so, on its Card and in its panel, with a link to the Issue: Sync writes nothing to GitHub.
+
+## Done when the Pull request was merged
+
+A Sync moves a Task to Done when a Pull request from its branch was merged, Linked or Local, and finishes it as any other finish does: its Claim ends, the Tasks it blocked are freed, its unfinished Runs are cancelled and its Worktree is removed as for any Done Task (see [Worktrees](worktrees.md#removal-on-done)). A Session still live does not hold the move back, as for an Issue closed as completed. A Pull request closed without merging changes nothing.
+
+Only Tasks that are not in Done and have a Worktree branch are asked about, all of them in as few `gh` calls as possible (fifty branches to a call). A Pull request counts only if it is from the Project's own repo, not a fork, and was opened after the Task was made, so a merged Pull request on a branch name that an earlier Task used does not finish the wrong Task. It must also have been merged after the Task last left Done, by any path, so a merge finishes its Task once: a Task you finished by hand, or that a merge finished, and then reopened stays where you put it, until a newer Pull request from its branch is merged. Sync keeps the Pull request it acted on, which the Card's note uses.
+
+A Parent Task with a Child Task still open is not moved, whatever merged: its Card says that its Pull request was merged but Child Tasks are still open, and you finish it yourself, as above. Where a Parent Task and its open Child Tasks were all merged in the same Sync, all go to Done together. If GitHub can't be asked about the Pull requests, the rest of the Sync goes on, no error is shown for it, and the next Sync asks again.
+
+### The merge of a Parent Task's combined work
+
+The one Pull request of a Parent Task's branch holds what its Combine steps put there ([Run children](workflows/run-children.md), a Breakdown, or work combined in more than one Run). When it is merged, the direct Child Tasks that a Completed Combine step of any of the Parent Task's Runs listed in `combined` and that were in the Pull request go to Done first, each finished as any finish does it, once, and then the Parent Task, if no Child Task is left open. A Child Task was in the Pull request if it was combined before the merge: where the repository holds both commits, the commit its Run ended with is in the history of the commit the Pull request was merged at, and otherwise the Combine step finished before the merge. A Child Task that was left out, Cancelled, made later, combined after the merge, or that left Done after the merge stays open, and so does the Parent Task, whose Card keeps its note that the Pull request was merged. A Child Task with a live Session or an unfinished Run is finished as one whose own Pull request was merged.
+
+## Publishing a Local Task as an Issue
+
+A Local Task in a Project with a GitHub repo has **Publish as Issue** at the bottom of its panel, above **Link to issue**. It opens a preview of what will be sent: the repository, the exact title and the exact body. Nothing else about the Task is sent, and nothing is sent until you confirm.
+
+The body ends with a hidden marker, `<!-- cdeck publish ... -->`, which the preview shows. The preview also points out, and changes nothing about, `T-42` references, which mean nothing on GitHub, and `@name` or `@org/team` mentions, which would notify people or groups. If you want neither, edit the Task and read the preview again.
+
+Publishing creates the Issue and Links the Task to it, as **Link to issue** does, with two differences: the Issue's labels are not copied over the Task's Labels, so cdeck's own stay, and its links are not read. The Task keeps its number, Column, Labels, Notes, Child Tasks, blockers, Session, Worktree and Runs: a Failed Run of the Task from before can still be Retried, with the Task's text as it now is, which the Run then holds, its Issue included. From then on GitHub owns the title and body, as for any Linked Task. Publishing is refused, with the reason `preview_outdated`, if the Task's title or body (or the repo, or an earlier Issue) changed since the preview was shown; the dialog then reads the preview again. It is also refused for a Linked Task (`task_already_linked`), for a Project with no GitHub repo (`project_without_repo`) and for an Agent.
+
+A Publish takes a Sync's turn, so a Sync never sees the new Issue before the Task is Linked to it and never makes a second Task of it. If cdeck stops after creating the Issue and before Linking it, Sync leaves that Issue alone, because its marker names a Local Task of the Project. Publishing again shows the preview with the Issue's number, finds the Issue by its marker and Links it, sending nothing and creating no other. If the Issue's title or body are not the Task's (you edited the Task after the failed try), the preview shows the Issue's text as what the Task will have, says so, and Publishing keeps the Task's own text as a Note by cdeck before it Links the Task, so no text is lost.
+
+## Filtering by Label
+
+**Labels**, by the Project's name above the board, opens the Labels in use on the Project's open and Done Tasks, Child Tasks included, with any difference of case counted as one. Choose one or more, and take one off by choosing it again; **Clear** ends the filter in one step. It is the same in the phone layout.
+
+A Task is shown when it has every Label chosen. A Card stays in its Column. A matching Child Task that has no Card is shown too, in the Column of its topmost Parent Task, naming its direct parent, and can be opened and Started, but not dragged to Next or Later. If that Parent Task is itself in Done, the open Child Task has a Card of its own in Later, so that open work is never hidden, and it is filtered like any Card. A matching Child Task in Done is shown in Done, and is left out like any Done Card once it is older than 14 days, unless **Show all** is on. A Parent Task that does not match is not shown because a Child Task does.
+
+While it is on, a line above the Columns names the Labels and has **Clear filter**, and each Column's count says what it shows, such as `2 of 9`, out of everything it would show without regard to Labels, Child Tasks included. **Now**'s WIP status still counts every Task. The filter is kept per Project until it is cleared or the page is reloaded, and is not stored. Cards are dragged to a place among all of a Column's Cards, not only those shown.
+
+### Links copied from GitHub
+
+An Issue's own links on GitHub carry over, once. When an Issue first comes onto the board, its **sub-issue** link makes its Task a Child Task of its parent Issue's Task, and each **blocked-by** link makes the Task of the Issue that blocks it a blocker, under the same rules as those you set by hand (see below). A Task Linked before the copy existed gets it at its first Sync after the upgrade, which can change an existing board visibly: a Task that is now a Child Task loses its Card, unless it is in Now, and is found inside its Parent Task. Linking a Local Task to an Issue by hand copies its links at the next Sync, and unlinking forgets the copy, as for labels.
+
+Once is per link:
+
+- A link is copied only when both Issues have a Task in the Project. If the other Issue has none yet, the link waits and is copied by the Sync that finds it has one. Waiting costs no request to GitHub.
+- A link added on GitHub after an Issue's links were first read is a later change and is ignored.
+- A parent you set or removed in cdeck is never replaced, also when you did it before the first copy. Likewise, a Task whose blockers you set or removed yourself gets none from GitHub that was not copied already. A link that was copied is never copied again, so a parent or blocker you remove afterwards does not come back.
+- A link the rules refuse, such as one that would make a loop, is skipped for good and written to the server log. The Sync still succeeds.
+- Links are read in one request for every hundred Issues whose links were not read yet, so a Sync with nothing new reads none. If reading them fails, or the repo has no sub-issues or issue dependencies, the Sync is not failed: those Issues are asked again at the next Sync, or have no links.
+
+A running [Breakdown](workflows/breakdown.md) creates Child Tasks in cdeck directly, with a Task step: Local Tasks under the Run's Task, with the blockers it listed, and nothing on GitHub.
+
+## Blockers
+
+A Task may have any number of **blockers**, other Tasks of its Project. It is **Blocked** until every one of them is in Done, which cdeck works out by itself on every read, so nobody removes a blocker when the work is finished: a blocker that leaves Done blocks again, and a deleted Task no longer blocks anything. In the Task panel, **Blocked by** lists what blocks the Task, with the Column of each (**Open** for a Child Task that is neither in Now nor in Done), and a field adds another or removes one; **Blocks** lists the Tasks Blocked by it. An Agent may set and remove blockers too.
+
+A blocker may be any Task of the Project, a sibling under the same parent included, but not the Task itself, one of another Project, one above or below it in the tree (that could never be finished first), or one that is already Blocked by it, directly or through others. A Parent Task counts as waiting for its Child Tasks, so a Blocked-by chain that comes back to a Task through the tree is a loop too, and is refused when a blocker is added, when a Task gets a parent and when a Task is created with a parent and blockers. A link copied from GitHub that would make such a loop is skipped. Setting a parent that would put a Task above or below one it blocks or is Blocked by is refused too. Each refusal says why. The field offers exactly the Tasks the rules accept, Child Tasks that have no Card included, from the server (`/api/tasks/{id}/blocker-choices`).
+
+A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** lists the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done.
+
+A Blocked Task is not shut out:
+
+- **Start** (not Resume) asks first, naming the blockers not in Done, and goes on if you confirm. So does **Start fresh**, offered when a conversation can't be resumed, as it is a Start.
+- **Dispatch**, on the Card or the page, is refused with the reason for anybody, and so is **▷ Run**. A [Trigger](workflows/using.md#triggers) whose label is added to a Blocked Task begins no Run: the firing is dropped, with a note on the Card as for a Task in Done.
+- A Child Run of a [Breakdown](workflows/breakdown.md) keeps its own rules: it waits for the Child Runs of its blockers.
 
 ## Live updates
 

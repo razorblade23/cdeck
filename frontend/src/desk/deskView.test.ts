@@ -303,3 +303,12 @@ test('only In progress rows say what they wait for', () => {
   assert.equal(deskRows([run(1, { state: 'queued' })])[0].waiting, null)
   assert.equal(toReviewRows([review(1)])[0].waiting, null)
 })
+
+test('a row names the Parent Task of its Task, for a Run and for a Session', () => {
+  const [runRow, sessionRow] = deskRows([
+    run(1, { parent_title: 'The spec' }),
+    { ...session(2), parent_title: 'The spec' },
+  ])
+  assert.equal(runRow.details[0], 'Under The spec')
+  assert.deepEqual(sessionRow.details, ['Under The spec'])
+})

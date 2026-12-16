@@ -161,6 +161,19 @@ class Git(Protocol):
         """
         ...
 
+    def has_commit(self, directory: str, commit: str) -> bool:
+        """Whether the repository holds the commit. False for one it lacks, as it may for one
+        another clone made.
+        """
+        ...
+
+    def default_branch_holds(self, directory: str, commit: str) -> bool:
+        """Whether the commit is on the default branch of `origin`, as of the default branch the
+        repository knows (nothing is fetched). False for a commit the repository lacks, and where
+        that branch can't be found out.
+        """
+        ...
+
     def default_base(self, directory: str) -> str:
         """The commit a new Worktree starts at unless it builds on another: that of the default
         branch of the remote `origin`, which is fetched first, or, if that branch is unknown or
@@ -422,6 +435,13 @@ class GitCli:
             return False
         return True
 
+    def has_commit(self, directory: str, commit: str) -> bool:
+        try:
+            _query(directory, "cat-file", "-e", f"{commit}^{{commit}}")
+        except GitError:
+            return False
+        return True
+
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         if not _has_branch(directory, branch):
             return False
@@ -431,6 +451,12 @@ class GitCli:
         except GitError:
             return False
         return bool(listed.strip())
+
+    def default_branch_holds(self, directory: str, commit: str) -> bool:
+        try:
+            return self.commit_contains(directory, self._default_branch_ref(directory), commit)
+        except GitError:
+            return False
 
     def default_base(self, directory: str) -> str:
         return self._base(directory)

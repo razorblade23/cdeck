@@ -9,6 +9,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids, moved
+from task_ids import forget_the_task_sequence
 from test_archiving import archive
 from test_projects import make_project
 from test_start import start, started
@@ -510,6 +511,7 @@ def test_a_task_deleted_while_its_comments_are_read_is_not_replaced_by_one_with_
 
     def replace() -> None:
         assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+        forget_the_task_sequence(client)
         replacements.append(make_task(client, other["id"], "newcomer"))
 
     github.during_fetch = replace

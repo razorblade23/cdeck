@@ -231,9 +231,97 @@
   border-left-width: 4px;
 }
 
-/* The Task panel: opaque, and framed where it is beside the board rather than full screen. */
+/* The Task panel: opaque, and framed where it is beside the board rather than full screen. Its
+   parts are one column as wide as the panel, whatever they hold, spaced alike. */
 :where(.task-panel) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.75rem;
   background: var(--panel-bg);
+}
+
+.task-panel :is(form, section) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+/* Title, Body and the like: the name over the field, the field as wide as the panel. */
+.task-panel > form > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.2rem;
+}
+
+/* Words stay whole in a label, such as Agent: beside its field. */
+.task-panel label:not(dialog *) {
+  overflow-wrap: normal;
+}
+
+.task-panel label:not(dialog *) > :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.task-panel :is(input, select, textarea) {
+  max-width: 100%;
+}
+
+/* Every heading in the panel (Parent Task, Child Tasks, Blocked by, Labels, Handoff note, Notes)
+   is the same size. */
+.panel-heading {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+/* Child Tasks, blockers, Labels and the Handoff note, with a rule between them. */
+.panel-sections {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.panel-sections > * + * {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+/* The path to a Task, such as T-1 › T-3, over its title. */
+.task-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+
+.task-path .task-number {
+  margin-right: 0;
+}
+
+/* A Label in the panel, who set it (muted, one line, the full time in its tooltip), and Remove. */
+.label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.label-row .issue-label {
+  min-width: 0;
+}
+
+.label-origin {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+
+/* The buttons of a Label's row stay together: the row wraps them as one group. */
+.label-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
 }
 
 :where(.task-panel:not(.fits-phone)) {
@@ -250,7 +338,7 @@
 .board-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem 1rem;
 }
@@ -269,6 +357,19 @@
   align-items: center;
   gap: 0.5rem 0.75rem;
   min-width: 0;
+}
+
+/* Beside the name, in the wide layout, with the Label filter's choices under the buttons, not
+   squeezed into a column of their own. */
+@media (min-width: 601px) {
+  .board-actions {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+  }
+
+  .label-filter-panel {
+    justify-content: flex-end;
+  }
 }
 
 .board-actions small {
@@ -508,6 +609,26 @@
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--project-colour);
+}
+
+:where(.task-number) {
+  display: inline-block;
+  margin-right: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+:where(.task-reference) {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--link);
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 :where(.handoff-preview) {
@@ -4543,4 +4664,225 @@ input.switch:disabled {
   display: inline-block;
   margin: 0 0.5rem 0 0.15rem;
   vertical-align: 0.2em;
+}
+
+/* A Card's place in the tree: the Parent Task it is under, or on a Parent Task its progress and
+   what is going on below it. */
+.parent-card-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* The Parent Task a Card in Now is under: one line, a button that opens the Parent Task. */
+.card-under {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.card-under:hover .card-under-title {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.card-under .task-number {
+  margin-right: 0;
+}
+
+.card-under-prefix {
+  flex: none;
+}
+
+.card-under-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A Task's state markers (Blocked, Child Tasks done, what is going on below), one wrapping row on
+   its Card and in its panel. They are not Labels: no pill, and Blocked has an icon and its own
+   colour. */
+.state-markers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.state-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.state-marker .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.state-blocked {
+  padding: 0 0.4em;
+  border: 1px solid var(--muted);
+  border-radius: var(--control-radius);
+  font-weight: 600;
+}
+
+.state-blocked[data-blocked] {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.child-place {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.state-progress {
+  font-weight: 500;
+}
+
+.state-bar {
+  display: inline-block;
+  width: 2.5rem;
+  height: 0.3125rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.state-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--state-ready);
+}
+
+.card-parent-note {
+  flex-basis: 100%;
+}
+
+.card-parent-note[data-kind='issue_closed'] {
+  color: var(--warning, inherit);
+}
+
+.card-inside .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.card-inside[data-kind='needs_you'] {
+  color: var(--state-needs-input-text);
+  background: var(--state-needs-input);
+  padding: 0 0.4em;
+  border-radius: var(--control-radius);
+}
+
+.card-inside[data-kind='live_sessions'] {
+  color: var(--state-working);
+}
+
+.task-under {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+
+/* The Board's Label filter: the Labels to choose from, under the heading's buttons. */
+.label-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-basis: 100%;
+  /* After Sync and Archive, whatever order they are in, so the buttons stay in one row. */
+  order: 1;
+  gap: 0.375rem;
+}
+
+.label-filter-chip {
+  border-radius: 999px;
+  padding: 0 0.7rem;
+}
+
+.label-filter-chip[aria-pressed='true'],
+.board-actions > button[data-active] {
+  background: var(--label-bg);
+  border-color: var(--now-border);
+  color: var(--label-text);
+}
+
+/* Says the board shows only some of its Tasks, with the way to show all. */
+.board-filter-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.board-filter-notice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The questions about a Parent Task's Child Tasks: no wider than a few lines of text, however long
+   the Task's title. */
+.parent-dialog {
+  max-width: min(34rem, calc(100% - 2rem));
+}
+
+/* A choice among options, a radio beside its words, with what it means under them. */
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.choice input {
+  flex: none;
+  margin: 0.2rem 0 0;
+}
+
+.choice small {
+  display: block;
+  color: var(--muted);
+}
+
+/* The message of a file's error or a failed Step: its line breaks kept, and the YAML it asks you to
+   write set apart, in monospace, with a button to copy it. */
+.problem-text {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.problem-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.problem-text code {
+  font-family: var(--font-mono, ui-monospace, monospace);
 }

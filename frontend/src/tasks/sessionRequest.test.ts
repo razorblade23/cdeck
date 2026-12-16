@@ -4,6 +4,7 @@ import {
   newSessionRequest,
   requestTarget,
   sessionRequest,
+  withFinishChildren,
   withStarterSkill,
   withStop,
   withSwap,
@@ -102,4 +103,12 @@ test('a Start and a Resume go to their Task', () => {
     stop_session_task_ids: [],
     model: 'haiku',
   })
+})
+
+test('the answer about open Child Tasks keeps all the request asked for before', () => {
+  const swapped = withSwap(sessionRequest(task, false, 'haiku'), {
+    swap_out_task_id: 9,
+    swap_destination: 'done',
+  })
+  assert.deepEqual(withFinishChildren(swapped), { ...swapped, finish_children: 'wontfix' })
 })

@@ -9,6 +9,7 @@ from sqlmodel import col, select
 
 from cdeck.board import projects, sync, track_workflow, workflow_listing
 from cdeck.board.models import Task
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     ChangedDep,
     GitDep,
@@ -90,7 +91,6 @@ def get_first_sync(
     github: GitHubDep,
     host: SessionHostDep,
     git: GitDep,
-    read_paths: ReadPathsDep,
 ) -> Callable[[int], None]:
     """Schedules a Project's first Sync to run once the response is sent."""
     state = request.app.state
@@ -100,7 +100,6 @@ def get_first_sync(
         host,
         git,
         state.changes.publish,
-        read_paths,
         state.runs.begin_triggered,
     )
     return partial(background.add_task, sync.sync_in_background, syncing)
@@ -114,14 +113,20 @@ def list_projects(session: SessionDep, archived: bool = False):
     return projects.list_projects(session, archived=archived)
 
 
-@router.post("", response_model=ProjectRead, status_code=201)
+@router.post(
+    "", response_model=ProjectRead, status_code=201, dependencies=[user_only("add a Project")]
+)
 def create_project(body: ProjectCreate, session: SessionDep, first_sync: FirstSyncDep):
     return projects.create_project(
         session, body.name, body.working_dir, body.github_repo, on_new_repo=first_sync
     )
 
 
-@router.patch("/{project_id}", response_model=ProjectRead)
+@router.patch(
+    "/{project_id}",
+    response_model=ProjectRead,
+    dependencies=[user_only("change a Project's settings")],
+)
 def update_project(
     project_id: int,
     body: ProjectUpdate,
@@ -170,17 +175,27 @@ def read_parallel_sessions(project_id: int, session: SessionDep, git: GitDep):
     return ParallelSessionsRead(available=reason is None, unavailable_reason=reason)
 
 
-@router.post("/{project_id}/archive", response_model=ProjectRead)
+@router.post(
+    "/{project_id}/archive",
+    response_model=ProjectRead,
+    dependencies=[user_only("archive a Project")],
+)
 def archive_project(project_id: int, session: SessionDep, host: SessionHostDep):
     return projects.archive_project(session, host, project_id)
 
 
-@router.post("/{project_id}/unarchive", response_model=ProjectRead)
+@router.post(
+    "/{project_id}/unarchive",
+    response_model=ProjectRead,
+    dependencies=[user_only("unarchive a Project")],
+)
 def unarchive_project(project_id: int, session: SessionDep):
     return projects.unarchive_project(session, project_id)
 
 
-@router.post("/{project_id}/sync", response_model=SyncStatusRead)
+@router.post(
+    "/{project_id}/sync", response_model=SyncStatusRead, dependencies=[user_only("sync a Project")]
+)
 def sync_project(
     project_id: int,
     session: SessionDep,
@@ -189,9 +204,6 @@ def sync_project(
     git: GitDep,
     changed: ChangedDep,
     runs: RunsDep,
-    read_paths: ReadPathsDep,
 ):
     """Sync now. A failed Sync is reported in the returned status, not as an HTTP error."""
-    return sync.sync_project(
-        session, github, host, git, changed, read_paths, project_id, runs.begin_triggered
-    )
+    return sync.sync_project(session, github, host, git, changed, project_id, runs.begin_triggered)

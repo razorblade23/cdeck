@@ -11,7 +11,7 @@ import stand_in_codex
 from fake_launcher import FakeLauncher
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import dispatch, dispatched, finished, get_run
+from run_helpers import dispatch, dispatched, finished, get_run, retry_run
 from sqlmodel import Session
 from test_codex_step_adapter import THREAD, conversation_path
 from test_projects import make_project
@@ -253,7 +253,7 @@ def test_a_retry_raises_the_tokens_a_codex_step_may_use(
         ],
     )
 
-    response = client.post(f"/api/runs/{run['id']}/retry", json={"limits": {"tokens": 50_000}})
+    response = retry_run(client, run["id"], {"limits": {"tokens": 50_000}})
 
     assert response.status_code == 200, response.text
     first, second = response.json()["steps"][0]["attempts"]
@@ -269,7 +269,7 @@ def test_a_retry_of_a_codex_step_refuses_spend_and_turns(
     run = token_limited_run(client, tmp_path, workflows, codex)
 
     for limits in ({"usd": 9}, {"turns": 5}):
-        response = client.post(f"/api/runs/{run['id']}/retry", json={"limits": limits})
+        response = retry_run(client, run["id"], {"limits": limits})
         assert response.status_code == 422, response.text
         assert response.json()["reason"] == "limit_not_taken"
         assert "Codex takes no" in response.json()["message"]

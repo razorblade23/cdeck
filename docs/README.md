@@ -12,7 +12,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Board](board.md): project colours, layout and live updates.
 - [Phone](phone.md): the phone layout, touch and installing.
 - [Focus view](focus-view.md)
-- [Comments](comments.md): the comments of a task's GitHub Issue.
+- [Comments](comments.md): the timeline of a Task: its Notes, kept in cdeck, and its GitHub Issue's Comments.
 - [Handoff notes](handoff-notes.md)
 - [Markdown](markdown.md): where task bodies, comments and notes are rendered, and what is kept raw.
 - [Notifications](notifications.md)
@@ -20,6 +20,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 ## Sessions
 
 - [Sessions](sessions.md): start and resume, Starter skills, session state, context use and plan limits.
+- [The `cdeck task` command](task-command.md): how an Agent creates, reads and lists Tasks from a Session, the guide that makes cdeck a repository's issue tracker and the permission rules for it, and how Tasks are exported as Markdown.
 - [Terminal](terminal.md): keys, images and files, the key bar, scrolling and several viewers.
 - [Parallel Sessions and Worktrees](worktrees.md), with [opening a Pull request](worktrees.md#opening-a-pull-request).
 
@@ -29,7 +30,8 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Example Workflows](workflows/README.md): one per Track, and a local Triage.
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
 - [Tracks](workflows/tracks.md): how much process a Task gets, and which Workflow each Project runs for it.
-- [Breaking down big Issues](workflows/breakdown.md): from an Issue to one combined branch, through a spec, Sub-issues and Child Runs.
+- [Run children](workflows/run-children.md): carry out a Parent Task's `ready-for-agent` Child Tasks in blocker order after one confirmation.
+- [Breaking down big Tasks](workflows/breakdown.md): from a Task to one combined branch, through a spec, Child Tasks and Child Runs.
 
 ## Design
 

@@ -11,7 +11,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.agents.registry import CLAUDE_CODE
-from cdeck.board.models import Task
+from cdeck.board.models import Task, as_utc
 from cdeck.session_errors import SessionHostError
 from cdeck.session_host import SessionHost
 from cdeck.workflows.models import Attempt
@@ -102,9 +102,7 @@ def _from_last_step(db: Session, agent: str, now: datetime) -> dict[str, Reading
     ).first()
     if attempt is None or attempt.finished_at is None or not attempt.plan_limits:
         return {}
-    finished = attempt.finished_at
-    if finished.tzinfo is None:
-        finished = finished.replace(tzinfo=UTC)
+    finished = as_utc(attempt.finished_at)
     if now - finished > MAX_STEP_READING_AGE:
         return {}
     end = attempt.plan_limits.get("end") or {}

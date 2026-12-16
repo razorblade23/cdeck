@@ -10,11 +10,11 @@ from sqlmodel import col, select
 from cdeck.board import task_lookup, workflow_listing
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Task
-from cdeck.board.projects import get_project, require_repo
+from cdeck.board.projects import get_project
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
-from cdeck.routers.runs import ApprovedIssue
-from cdeck.workflows import approval, files
+from cdeck.routers.runs import ApprovedText
+from cdeck.workflows import files, task_text
 from cdeck.workflows.models import Run, Step, WaitingFor
 
 router = APIRouter(tags=["runs"])
@@ -28,8 +28,9 @@ class SheetRead(BaseModel):
     # The keys of the Agents its Agent steps use, in order of first use: Claude Code where a step
     # names none. A Dispatch model can belong to one of these.
     agents: list[str]
-    # The text of the Issue as it is now, which Dispatch will be held to; None for a Local Task.
-    approved: ApprovedIssue | None
+    # The Task's text as it is now, Notes included, which Dispatch will be held to; None where the
+    # Workflow can't be Dispatched on the Task.
+    approved: ApprovedText | None
 
 
 class RunSummary(BaseModel):
@@ -68,13 +69,8 @@ def read_sheet(
     if workflow is None or not workflow.names_project(project.name) or workflow.document is None:
         raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
     approved = None
-    if (
-        task.issue_number is not None
-        and workflow_listing.unusable_reason(workflow, task, project) is None
-    ):
-        repo, number = require_repo(project), task.issue_number
-        session.commit()  # no transaction stays open while GitHub is read
-        approved = ApprovedIssue.from_read(approval.read_issue(github, repo, number))
+    if workflow_listing.unusable_reason(workflow, task, project) is None:
+        approved = ApprovedText.from_read(task_text.read(session, github, task))
     return SheetRead(
         workflow_id=workflow.id,
         name=workflow.name,

@@ -16,7 +16,7 @@ from run_helpers import approved_text, dispatched, finished, get_run
 from test_sync import sync
 from test_tasks import board
 from test_track_run import pick, set_track
-from test_triage_pipeline import LABELS, REPO, a_project
+from test_triage_pipeline import REPO, a_project
 from workflow_helpers import listed
 
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
@@ -32,7 +32,6 @@ def installed(
     of Issue 1."""
     for name in files:
         shutil.copy(WORKFLOWS / f"{name}.yaml", workflows / f"{name}.yaml")
-    github.define_labels(REPO, *LABELS)
     github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
     project = a_project(client, tmp_path, parallel=True)
     sync(client, project["id"])
@@ -224,7 +223,12 @@ def test_go_labels_posts_the_brief_then_implements_with_the_brief_in_the_worktre
     assert took(done)[f"label-{category}-ready"] == "succeeded"
     assert took(done)["post-brief"] == "succeeded"
     assert took(done)["implement"] == "succeeded"
-    assert set(github.labels_of(REPO, 1)) == {category, "ready-for-agent"}
+    stored_labels = client.get(f"/api/tasks/{task['id']}").json()["labels"]
+    assert {(x["name"], x["origin"]) for x in stored_labels} == {
+        (category, "cdeck"),
+        ("ready-for-agent", "cdeck"),
+    }
+    assert github.labels_of(REPO, 1) == ("needs-triage",)
     [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
     assert body.startswith(BRIEF)
     _, call = stand_in_claude.calls(claude)

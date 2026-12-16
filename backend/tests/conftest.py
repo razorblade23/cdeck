@@ -8,6 +8,8 @@ os.environ["CDECK_SYNC_TIMER_ENABLED"] = "false"
 os.environ["CDECK_SESSION_WATCH_ENABLED"] = "false"
 # Nor looks at Runs, which a test that has one asks for itself when it is ready.
 os.environ["CDECK_RUN_OBSERVER_ENABLED"] = "false"
+# Nor backs up the database, which a test that wants a backup asks for in its own settings.
+os.environ["CDECK_BACKUP_ENABLED"] = "false"
 # Handoff notes are condensed as by default unless a test says otherwise, whatever the user's
 # `.env` says. Only the fake condenser and stand-ins for `claude` are ever asked to.
 os.environ["CDECK_HANDOFF_SUMMARY"] = "true"
@@ -30,6 +32,7 @@ from pathlib import Path
 import pytest
 import stand_in_claude
 import stand_in_codex
+from cdeck_cli_runner import CdeckCli
 from fake_condenser import FakeCondenser
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -151,6 +154,14 @@ def client(
     )
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture
+def cdeck_cli(client: TestClient, tmp_path: Path) -> CdeckCli:
+    """Runs `cdeck task ...` against the app of `client`, returning its exit code and what it
+    printed. The arguments come after `task`; `cwd`, `stdin` and `env` may be given.
+    """
+    return CdeckCli(client, tmp_path)
 
 
 @pytest.fixture

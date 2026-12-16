@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from run_helpers import get_run
+from run_helpers import dispatch, get_run, local_approval
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import CHANGES_FILES, minimal, write_workflow
@@ -17,7 +17,22 @@ def pick(client: TestClient, project_id: int, **picks: str | None):
 
 def track_run(client: TestClient, task_id: int, model: str | None = None):
     body = {} if model is None else {"model": model}
+    approved = track_approval(client, task_id)
+    if approved is not None:
+        body["approved"] = approved
     return client.post(f"/api/tasks/{task_id}/track-run", json=body)
+
+
+def track_approval(client: TestClient, task_id: int) -> dict | None:
+    """What cdeck's pages send: the text of the Workflow picked for the Task, if it is Local."""
+    task = client.get(f"/api/tasks/{task_id}").json()
+    if task["issue_number"] is not None:
+        return None
+    picks = client.get(f"/api/projects/{task['project_id']}/track-picks").json()
+    pick = next(p for p in picks if p["task_id"] == task_id)
+    if pick["workflow_id"] is None:
+        return None
+    return local_approval(client, task_id, pick["workflow_id"])
 
 
 def set_track(client: TestClient, task_id: int, track: str | None, reason: str | None = None):
@@ -170,7 +185,7 @@ def test_every_run_records_the_track_it_runs_under_even_one_dispatched_by_hand(
     task = make_task(client, project["id"])
     set_track(client, task["id"], "large")
 
-    created = client.post(f"/api/tasks/{task['id']}/runs", json={"workflow_id": "any"})
+    created = dispatch(client, task["id"], "any")
 
     assert created.status_code == 201, created.text
     run = get_run(client, created.json()["id"])

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_creating_issue_validation import CREATE, GATE, HEAD, PLAN
+from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import listed, write_workflow
@@ -61,7 +61,7 @@ def test_the_gate_may_be_followed_by_a_condition_before_the_creating_step(
 @pytest.mark.parametrize(
     ("text", "complaint"),
     [
-        # `tasks` must name an Issue step that creates, before this step.
+        # `tasks` must name a Task step that creates, before this step.
         (HEAD + PLAN + GATE + CREATE + delegate(tasks="nope"), "tasks"),
         (HEAD + PLAN + GATE + CREATE + delegate(tasks="plan"), "tasks"),
         (HEAD + PLAN + GATE + CREATE + delegate(tasks="ok"), "tasks"),
@@ -69,7 +69,7 @@ def test_the_gate_may_be_followed_by_a_condition_before_the_creating_step(
             HEAD
             + PLAN
             + GATE
-            + "  - {id: label, type: issue, add: [x]}\n"
+            + "  - {id: label, type: task, add: [x]}\n"
             + CREATE
             + delegate(tasks="label"),
             "tasks",
@@ -110,7 +110,7 @@ def test_a_gate_on_only_one_branch_does_not_approve_the_list(
         + "  - id: which\n    type: condition\n    value: plan.kind\n    cases:\n"
         + "      go:\n        - {id: ok, type: gate, message: Sure, answers: [go]}\n"
         + "    otherwise: []\n"
-        + "  - {id: make, type: issue, create: {from: plan.items}}\n"
+        + "  - {id: make, type: task, create: {from: plan.items}}\n"
         + DELEGATE
     )
 

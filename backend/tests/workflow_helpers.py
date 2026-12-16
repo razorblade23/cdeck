@@ -21,9 +21,9 @@ WITH_ISSUE_STEP = """\
 version: 1
 projects: [{projects}]
 steps:
-  - id: label
+  - id: say
     type: issue
-    add: [bug]
+    comment: Thanks
 """
 
 WITH_ISSUE_REFERENCE = """\

@@ -3,11 +3,22 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, delete, select
 
-from cdeck.board import now_holds
+from cdeck.board import (
+    blockers,
+    claims,
+    labels,
+    notes,
+    now_holds,
+    parent_rules,
+    pending_links,
+    task_tree,
+)
 from cdeck.board.errors import InvalidInput, RuleViolation
+from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
+from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, ParentFinish
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
     end_session,
@@ -15,6 +26,7 @@ from cdeck.board.session_guards import (
     live_task_ids,
 )
 from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, identity_of
+from cdeck.board.task_tree import Node
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import issue_fields, linked_tasks
 from cdeck.board.worktrees import (
@@ -26,8 +38,9 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
-from cdeck.workflows import cancelling
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows import cancelling, created_tasks
+from cdeck.workflows.models import TriggerNote
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 DONE_WINDOW = timedelta(days=14)
 HANDOFF_NOTE_MAX_LENGTH = 500  # characters
@@ -78,16 +91,23 @@ def _now_strip(session: Session) -> list[dict[str, Any]]:
     return [_strip_entry(t, names) for t in _now_tasks(session)]
 
 
-def read_board(session: Session, project_id: int, all_done: bool = False) -> dict[str, Any]:
+def read_board(
+    session: Session, project_id: int, all_done: bool = False, with_children: bool = False
+) -> dict[str, Any]:
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
     Next and Later are in position order. Done is newest finish first, limited to the last 14
-    days unless `all_done` is set.
+    days unless `all_done` is set. Child Tasks have no Card outside Now, so they are left out
+    unless `with_children` asks for them, in the Column they are stored in.
     """
     ensure_not_archived(get_project(session, project_id))
     query = (
         select(Task)
-        .where(Task.project_id == project_id, col(Task.column).in_(("next", "later")))
+        .where(
+            Task.project_id == project_id,
+            col(Task.column).in_(("next", "later")),
+            True if with_children else _has_card_outside_now(),
+        )
         .order_by(col(Task.position), col(Task.id))
     )
     board: dict[str, Any] = {column: [] for column in COLUMNS}
@@ -102,6 +122,8 @@ def read_board(session: Session, project_id: int, all_done: bool = False) -> dic
         "over_target": len(strip) > WIP_TARGET,
     }
     done = select(Task).where(Task.project_id == project_id, Task.column == "done")
+    if not with_children:
+        done = done.where(col(Task.parent_id).is_(None))
     if not all_done:
         done = done.where(col(Task.finished_at) >= utcnow() - DONE_WINDOW)
     board["done"] = list(
@@ -110,11 +132,23 @@ def read_board(session: Session, project_id: int, all_done: bool = False) -> dic
     return board
 
 
+def _has_card_outside_now() -> Any:
+    """What a Task needs, to have a Card in Next or Later: no parent, or a parent in Done. A Child
+    Task has a Card only in Now, unless its Parent Task is in Done, which would hide it for good.
+    """
+    in_done = select(Task.id).where(Task.column == "done")
+    return col(Task.parent_id).is_(None) | col(Task.parent_id).in_(in_done)
+
+
 def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
-    """A Column's Tasks in position order; Now spans all Projects, the others are per Project."""
+    """A Column's Cards in position order; Now spans all Projects, the others are per Project.
+
+    A Child Task has a Card only in Now, so the others leave it out: it has no place among them,
+    unless its Parent Task is in Done.
+    """
     query = select(Task).where(Task.column == column)
     if column != "now":
-        query = query.where(Task.project_id == project_id)
+        query = query.where(Task.project_id == project_id, _has_card_outside_now())
     return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
 
 
@@ -131,13 +165,16 @@ class Swap:
 
     task_id: int
     destination: str
+    # The Child Tasks that sending it to Done finished as `wontfix`.
+    finished_children: tuple[int, ...] = ()
 
     @property
-    def done_task_id(self) -> int | None:
-        """The swapped Task's id if it was sent to Done, whose Worktree is then to be removed once
-        the Swap is committed (see `remove_done_worktree`).
+    def done_task_ids(self) -> list[int]:
+        """The ids of the Tasks the Swap sent to Done, the swapped Task and its finished Child
+        Tasks, whose Worktrees are then to be removed once the Swap is committed (see
+        `remove_done_worktree`).
         """
-        return self.task_id if self.destination == "done" else None
+        return [self.task_id, *self.finished_children] if self.destination == "done" else []
 
 
 def _make_room_in_now(
@@ -145,9 +182,11 @@ def _make_room_in_now(
     entering: Task | None,
     swap_out_task_id: int | None,
     swap_destination: str | None,
-    agent_name: str,
+    agent_name: str | None,
+    parent_finish: ParentFinish | None = None,
 ) -> Swap | None:
     """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
+    A Task sent to Done by it is finished like any other: see `parent_rules.settle_children`.
 
     Slots held for Tasks whose Sessions are still opening count as taken. `entering` is the Task
     being moved in (None when a new Task is being created). Returns the Swap made, or None if
@@ -187,14 +226,21 @@ def _make_room_in_now(
     if not fits(outgoing.id):
         raise _slot_held(agent_name)
     destination = swap_destination or "next"
+    finished: list[int] = []
+    if destination == "done":
+        finished = parent_rules.settle_children(session, outgoing, parent_finish, _place_done)
     place_task(session, outgoing, destination, position=0)
-    return Swap(outgoing.id, destination)
+    return Swap(outgoing.id, destination, tuple(finished))
 
 
-def _slot_held(agent_name: str) -> RuleViolation:
+def _place_done(session: Session, task: Task) -> None:
+    place_task(session, task, "done")
+
+
+def _slot_held(agent_name: str | None) -> RuleViolation:
     return RuleViolation(
         "now_slot_held",
-        f"A slot in Now is held for a Task whose {agent_name} is still starting. "
+        f"A slot in Now is held for a Task whose {agent_name or 'Agent'} is still starting. "
         "Try again in a few seconds.",
     )
 
@@ -208,15 +254,26 @@ def add_task(
     position: int | None = None,
     source_idea_id: int | None = None,
     *,
-    agent_name: str,
+    agent_name: str | None = None,
+    parent_id: int | None = None,
 ) -> Task:
-    """Add a Task to a Column (bottom unless `position` is given) without committing.
+    """Add a Task to a Column (bottom unless `position` is given), under `parent_id` if given and
+    already checked by the caller, without committing.
 
-    Now is counted across all Projects, and a full one refuses the Task. Callers own the
+    Now is counted across all Projects, and a full one refuses the Task, naming `agent_name`, the
+    Agent whose Session holds a slot there, which only a Task added to Now needs. Callers own the
     transaction, so several Tasks can be added all-or-nothing.
     """
     task, _ = _add_task(
-        session, project_id, title, body, column, None, None, position, source_idea_id, agent_name
+        session,
+        project_id,
+        title,
+        body,
+        column,
+        position=position,
+        source_idea_id=source_idea_id,
+        agent_name=agent_name,
+        parent_id=parent_id,
     )
     return task
 
@@ -227,11 +284,14 @@ def _add_task(
     title: str,
     body: str | None,
     column: str,
-    swap_out_task_id: int | None,
-    swap_destination: str | None,
-    position: int | None,
-    source_idea_id: int | None,
-    agent_name: str,
+    *,
+    swap_out_task_id: int | None = None,
+    swap_destination: str | None = None,
+    position: int | None = None,
+    source_idea_id: int | None = None,
+    agent_name: str | None = None,
+    parent_id: int | None = None,
+    parent_finish: ParentFinish | None = None,
 ) -> tuple[Task, Swap | None]:
     """`add_task`, with a Swap if Now is full and one is given. Returns the Task and the Swap
     made, if one was.
@@ -244,7 +304,9 @@ def _add_task(
         raise InvalidInput("position_negative", "Position cannot be negative.")
     swap = None
     if column == "now":
-        swap = _make_room_in_now(session, None, swap_out_task_id, swap_destination, agent_name)
+        swap = _make_room_in_now(
+            session, None, swap_out_task_id, swap_destination, agent_name, parent_finish
+        )
     task = Task(
         project_id=project_id,
         title=title,
@@ -252,11 +314,13 @@ def _add_task(
         column=column,
         finished_at=utcnow() if column == "done" else None,
         source_idea_id=source_idea_id,
+        parent_id=parent_id,
     )
     target = _column_tasks(session, project_id, column)
-    target.insert(len(target) if position is None else min(position, len(target)), task)
     session.add(task)
-    _renumber(session, target)
+    if parent_id is None or column == "now":  # a Child Task has no Card outside Now
+        target.insert(len(target) if position is None else min(position, len(target)), task)
+        _renumber(session, target)
     session.flush()  # later Tasks in the same transaction must see this one (e.g. in the Now count)
     return task, swap
 
@@ -295,9 +359,10 @@ def update_linked_task(session: Session, task: Task, issue: Issue) -> None:
         session.add(task)
 
 
-def link_issue(session: Session, task: Task, issue: Issue) -> None:
+def link_issue(session: Session, task: Task, issue: Issue, *, copy_labels: bool = True) -> None:
     """Make a Local Task the Linked Task of an open Issue, keeping its Column, its place among
-    the other Tasks there and its source Idea.
+    the other Tasks there and its source Idea. The Issue's labels become Labels unless
+    `copy_labels` is false, as for an Issue made from the Task, where its own stay.
 
     A Task already holding the Issue is removed, so the Issue has exactly one, and a dismissal
     of the Issue is cancelled. The caller owns the transaction.
@@ -311,6 +376,12 @@ def link_issue(session: Session, task: Task, issue: Issue) -> None:
             session.flush()  # the number must be free before `task` takes it
     task.sqlmodel_update({**_issue_content(issue), "updated_at": utcnow()})
     session.add(task)
+    session.flush()
+    if copy_labels:
+        copy_issue_labels(session, task, issue.labels)
+    else:
+        task.labels_copied = True  # the copy is not to run later either
+        session.add(task)
 
 
 def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
@@ -323,7 +394,28 @@ def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue])
         task = Task(project_id=project_id, column="later", **_issue_content(issue))
         later.append(task)
         session.add(task)
+        session.flush()  # the copy needs its id
+        copy_issue_labels(session, task, issue.labels)
     _renumber(session, later)
+
+
+def _release_children(session: Session, task: Task) -> None:
+    """Take the Child Tasks out of a Task that is being deleted. Under a Task of its own they pass
+    to it, staying where they are. Otherwise an Open one comes onto the board at the bottom of the
+    Column its parent was in, or of Later if that was not Next.
+    """
+    if task.parent_id is not None:
+        task_tree.release_children(session, task.id, to=task.parent_id)
+        return
+    open_children = [
+        child
+        for child in task_tree.TaskTree.load(session, [task.project_id]).children(task.id)
+        if child.column == "later"
+    ]
+    task_tree.release_children(session, task.id)
+    session.flush()
+    for node in open_children:
+        place_task(session, get_task(session, node.id), task_tree.home_column(task.column))
 
 
 def delete_without_dismissing(session: Session, task: Task) -> None:
@@ -332,10 +424,26 @@ def delete_without_dismissing(session: Session, task: Task) -> None:
     For deletions the user didn't ask for. The caller owns the transaction.
     """
     others = [t for t in _column_tasks(session, task.project_id, task.column) if t.id != task.id]
+    _delete_rows(session, task)
+    _renumber(session, others)
+
+
+def _delete_rows(session: Session, task: Task) -> None:
+    """Delete the Task and every row that belongs to it, the one place that knows them all, so
+    that a new table of a Task's own is cleaned up here and nowhere else. The foreign keys are
+    not enforced by the database. The caller owns the transaction.
+    """
     now_holds.note_leaving(session, task.id)
     cancelling.delete_runs(session, task.id)
+    labels.delete_for(session, task.id)
+    pending_links.delete_for(session, task.id)
+    notes.delete_notes_of(session, task.id)
+    _release_children(session, task)
+    blockers.delete_for(session, task.id)
+    claims.delete_for(session, task.id)
+    created_tasks.forget(session, task.id)
+    session.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task.id))  # type: ignore[call-overload]
     session.delete(task)
-    _renumber(session, others)
 
 
 def create_task(
@@ -351,27 +459,72 @@ def create_task(
     swap_destination: str | None = None,
     *,
     agent_name: str,
+    parent_id: int | None = None,
+    finish_children: ChildrenAnswer | None = None,
+    blocked_by: Sequence[int] = (),
 ) -> Task:
-    """Create a Task at the bottom of its Column (Now is counted across all Projects).
+    """Create a Task at the bottom of its Column (Now is counted across all Projects), under the
+    Task `parent_id` if one is given and waiting on the Tasks `blocked_by`, all of the same Project.
+    If the parent or a blocker is refused, nothing is created.
 
     Once it is saved, the Worktree of a Task a Swap sent to Done is removed if it can be (see
     `remove_done_worktree`, which `changed` is for).
     """
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
+    if parent_id is not None:
+        task_tree.check_parent(session, project_id, None, parent_id, open_task=column != "done")
+        if column == "next":
+            raise _child_not_in_next()
+    blocker_ids = blockers.check_new_blockers(session, project_id, parent_id, blocked_by)
     task, swap = _add_task(
         session,
         project_id,
         title,
         body,
         column,
-        swap_out_task_id,
-        swap_destination,
-        None,
-        None,
-        agent_name,
+        swap_out_task_id=swap_out_task_id,
+        swap_destination=swap_destination,
+        agent_name=agent_name,
+        parent_id=parent_id,
+        parent_finish=ParentFinish(host, finish_children),
     )
+    for blocker_id in blocker_ids:
+        blockers.put_blocker(session, task.id, blocker_id)
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
+    session.refresh(task)
+    return task
+
+
+def _child_not_in_next() -> RuleViolation:
+    return RuleViolation(
+        "child_place_is_parents",
+        "A Child Task has no place of its own outside Now: its Parent Task's place decides. "
+        "Start it to bring it into Now.",
+    )
+
+
+def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
+    """Put the Task under another Task of its Project, or take it out of its parent with None.
+
+    Put under one, a Task in Next or Later leaves the board: it is Open, stored in Later. Taken
+    out, an Open Task goes to the bottom of its former parent's Column, or of Later if that is
+    not Next. One in Now or Done stays where it is.
+    """
+    lock_out_other_changes(session)  # the Task must not be deleted before the change is saved
+    task = get_task(session, task_id)
+    former = task.parent_id
+    if parent_id is not None and parent_id != task.parent_id:
+        blockers.check_parent(session, task, parent_id)
+    task_tree.set_parent(session, task, parent_id)
+    task.parent_touched = True  # GitHub's parent never replaces what you set or removed
+    session.add(task)
+    if task.parent_id is not None and task.column in ("next", "later"):
+        place_task(session, task, "later")
+    elif former is not None and task.parent_id is None and task.column == "later":
+        home = task_tree.TaskTree.load(session, [task.project_id]).node(former)
+        place_task(session, task, task_tree.home_column(home.column if home else "later"))
+    session.commit()
     session.refresh(task)
     return task
 
@@ -422,7 +575,8 @@ def set_handoff_note(session: Session, task_id: int, text: str) -> Task:
 def set_track(session: Session, task_id: int, track: Track | None, reason: str | None) -> Task:
     """Set, change or clear the Task's Track as the user's own act (ADR-0026). It begins no Run and
     needs no Gate, even when it moves up, and is refused while the Task has an unfinished Run.
-    Clearing it leaves the Task untriaged, with no source and no reason.
+    Clearing it leaves the Task untriaged, with no source and no reason. Choosing `human` also sets
+    the `ready-for-human` Label as yours; the Label never changes the Track.
     """
     lock_out_other_changes(session)  # no Run may begin before the Track is saved
     task = get_task(session, task_id)
@@ -436,6 +590,8 @@ def set_track(session: Session, task_id: int, track: Track | None, reason: str |
     task.track_reason = reason if track is not None else None
     task.updated_at = utcnow()
     session.add(task)
+    if track == "human":
+        labels.put_label(session, task.id, labels.READY_FOR_HUMAN, "user")
     session.commit()
     session.refresh(task)
     return task
@@ -448,6 +604,7 @@ def delete_task(
     task_id: int,
     stop_session: bool = False,
     discard_unfinished: bool = False,
+    children: OnDeleting = "keep",
 ) -> None:
     """Delete a Task for the user, removing its Worktree and keeping its branch. Deleting a Linked
     Task also dismisses its Issue.
@@ -459,10 +616,22 @@ def delete_task(
 
     A Task with a Worktree is deleted in its Project's turn, and refused if that is taken.
 
+    Its Child Tasks are kept, passing to its own parent if it has one, unless `children` is
+    "delete": then every Task below it goes too, the deepest first. That is checked for all of
+    them first, and refused, naming which, while any below has a live Session, an unfinished Run
+    or unfinished work in its Worktree; the Task itself is checked as it is alone. Nothing is
+    deleted by a refusal.
+
     Only for deletions the user asks for; for any other, use `delete_without_dismissing`.
     """
     lock_out_other_changes(session)  # the Task must not be linked or Started before it is deleted
     task = get_task(session, task_id)
+    if children == "delete":
+        below = _check_deleting_below(session, host, git, task, stop_session, discard_unfinished)
+        for node in below:
+            delete_task(session, host, git, node.id)
+        lock_out_other_changes(session)
+        task = get_task(session, task_id)
     if task.worktree_path is None:
         _delete_and_dismiss(session, host, task, _ensure_stop_confirmed(host, task, stop_session))
         return
@@ -472,6 +641,31 @@ def delete_task(
         _delete_with_worktree(
             session, host, git, task_id, identity, stop_session, discard_unfinished
         )
+
+
+def _check_deleting_below(
+    session: Session,
+    host: SessionHost,
+    git: Git,
+    task: Task,
+    stop_session: bool,
+    discard_unfinished: bool,
+) -> list[Node]:
+    """What is to be deleted with the Task, the deepest first, once all of it, the Task included,
+    is known to be deletable. Refuses otherwise, changing nothing. Holds no write lock on return.
+    """
+    below = parent_rules.below_for_deletion(session, task)
+    worktrees = {
+        t.id: t.worktree_path
+        for t in session.exec(select(Task).where(col(Task.id).in_([n.id for n in below])))
+        if t.worktree_path is not None
+    }
+    own_worktree = task.worktree_path
+    _ensure_stop_confirmed(host, task, stop_session)
+    parent_rules.check_free_to_delete(session, host, git, below, worktrees)
+    if own_worktree is not None:
+        check_unfinished_work(git, task.id, own_worktree, discard_unfinished)
+    return below
 
 
 def _delete_with_worktree(
@@ -533,9 +727,7 @@ def _delete_and_dismiss(session: Session, host: SessionHost, task: Task, live: b
     task_id = task.id
     if task.issue_number is not None:
         session.merge(Dismissal(project_id=task.project_id, issue_number=task.issue_number))
-    now_holds.note_leaving(session, task.id)
-    cancelling.delete_runs(session, task_id)
-    session.delete(task)
+    _delete_rows(session, task)
     if live:
         session.flush()  # nothing may be left to fail in the database once the Agent is stopped
         end_session(host, task_id)  # first: no Session may outlive its Task
@@ -553,6 +745,7 @@ def move_task(
     swap_out_task_id: int | None = None,
     swap_destination: str | None = None,
     stop_session: bool = False,
+    finish_children: ChildrenAnswer | None = None,
     *,
     agent_name: str,
 ) -> Task:
@@ -561,6 +754,10 @@ def move_task(
     The source and target Columns are renumbered in the same transaction. Entering a full Now
     is refused unless `swap_out_task_id` names a Now Task to push out (to `swap_destination`,
     Next by default), in which case both moves happen together.
+
+    A Task with open Child Tasks is only moved to Done once `finish_children` says to finish them
+    as `wontfix` (see `parent_rules.settle_children`), which is refused if one has a Session or
+    an unfinished Run. The same holds for a Task a Swap sends there.
 
     A move leaves Sessions running. Only a move to Done with `stop_session` also stops the Task's
     own Session, and if that fails nothing is moved.
@@ -577,9 +774,17 @@ def move_task(
     if position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
     source = task.column
+    if task.parent_id is not None and column in ("next", "later") and source not in ("now", "done"):
+        raise _child_not_in_next()  # out of Now it goes back into its parent, and nowhere else
+    parent_finish = ParentFinish(host, finish_children)
     swap = None
     if column == "now" and source != "now":
-        swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination, agent_name)
+        swap = _make_room_in_now(
+            session, task, swap_out_task_id, swap_destination, agent_name, parent_finish
+        )
+    finished: list[int] = []
+    if column == "done" and source != "done":
+        finished = parent_rules.settle_children(session, task, parent_finish, _place_done)
     place_task(session, task, column, position)
     stopping = stop_session and column == "done"
     if stopping:
@@ -587,6 +792,8 @@ def move_task(
     session.commit()
     if column == "done" and (source != "done" or stopping):
         remove_done_worktree(session, host, git, changed, task_id)
+    for child_id in finished:
+        remove_done_worktree(session, host, git, changed, child_id)
     _remove_swapped_done_worktree(session, host, git, changed, swap)
     return get_task(session, task_id)
 
@@ -599,8 +806,9 @@ def _remove_swapped_done_worktree(
     swap: Swap | None,
 ) -> None:
     """Once a Swap is committed, remove the Worktree of the Task it sent to Done if it can be."""
-    if swap is not None and swap.done_task_id is not None:
-        remove_done_worktree(session, host, git, changed, swap.done_task_id)
+    if swap is not None:
+        for task_id in swap.done_task_ids:
+            remove_done_worktree(session, host, git, changed, task_id)
 
 
 def move_into_now(
@@ -610,6 +818,7 @@ def move_into_now(
     swap_destination: str | None,
     *,
     agent_name: str,
+    parent_finish: ParentFinish | None = None,
 ) -> Swap | None:
     """Move a Task to the bottom of Now, with a Swap if Now is full and one is given.
 
@@ -618,9 +827,16 @@ def move_into_now(
     """
     if task.column == "now":
         return None
-    swap = _make_room_in_now(session, task, swap_out_task_id, swap_destination, agent_name)
+    swap = _make_room_in_now(
+        session, task, swap_out_task_id, swap_destination, agent_name, parent_finish
+    )
     place_task(session, task, "now")
     return swap
+
+
+def _parent_is_in_done(session: Session, task: Task) -> bool:
+    parent = None if task.parent_id is None else session.get(Task, task.parent_id)
+    return parent is not None and parent.column == "done"
 
 
 def place_task(
@@ -637,20 +853,32 @@ def place_task(
     is to call `remove_done_worktree`.
     """
     source = task.column
+    # A Child Task has a Card only in Now; out of it, it is Open, which is stored as Later.
+    inside = task.parent_id is not None and column != "now"
+    if inside and column in ("next", "later"):
+        column = "later"
+    # Unless its Parent Task is in Done: then it is not inside it, and has a Card in Later.
+    hidden = inside and not (column == "later" and _parent_is_in_done(session, task))
     if source != column:
         task.worktree_unfinished = False  # what was found before says nothing any more
         now_holds.note_leaving(session, task.id)
+    if source != column or hidden:
         _renumber(
             session, [t for t in _column_tasks(session, task.project_id, source) if t.id != task.id]
         )
-    target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
-    target.insert(len(target) if position is None else min(position, len(target)), task)
     if column == "done" and source != "done":
         task.finished_at = finished_at or utcnow()
         cancelling.cancel_unfinished_runs(session, task.id, cancelling.TASK_DONE)
+        cancelling.give_up_failed_runs(session, task.id)
+        claims.end_for(session, [task.id])
     elif column != "done":
         task.finished_at = None
+        if source == "done":
+            task.left_done_at = utcnow()  # a merge before this says nothing of the new work
     task.column = column
     task.updated_at = utcnow()
     session.add(task)
-    _renumber(session, target)
+    if not hidden:
+        target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
+        target.insert(len(target) if position is None else min(position, len(target)), task)
+        _renumber(session, target)

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ProblemText } from '../workflows/ProblemText'
 import { useAllWorkflows } from '../workflows/api'
 import { workflowRow } from '../workflows/workflowRows'
 import { NewWorkflowDialog } from './FileDialogs'
@@ -73,7 +74,7 @@ function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
             </small>
             {row.problem && (
               <small role="alert" className="workflow-problem">
-                {row.problem}
+                <ProblemText message={row.problem} />
               </small>
             )}
             {row.trigger && (

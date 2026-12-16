@@ -36,6 +36,32 @@ TRIAGE_LOCAL = TRIAGE.replace("      {{{{ issue }}}}\n", "")
 GOOD_OUTPUT = {"outcome": "needs_info", "comment": "What version?"}
 
 
+def local_approval(client: TestClient, task_id: int, workflow_id: str) -> dict | None:
+    """What cdeck's pages send for a Local Task: the text its Dispatch sheet shows. None for a
+    Linked Task, whose text a test approves itself, and for a Workflow with no sheet.
+    """
+    if client.get(f"/api/tasks/{task_id}").json().get("issue_number") is not None:
+        return None
+    sheet = client.get(f"/api/tasks/{task_id}/workflows/{workflow_id}/sheet")
+    return sheet.json()["approved"] if sheet.status_code == 200 else None
+
+
+def run_approval(client: TestClient, run_id: int) -> dict | None:
+    """The same for Retry and Accept of a Run on a Local Task."""
+    run = client.get(f"/api/runs/{run_id}")
+    if run.status_code != 200 or run.json()["issue_number"] is not None:
+        return None
+    return client.get(f"/api/runs/{run_id}/text").json()
+
+
+def retry_run(client: TestClient, run_id: int, body: dict | None = None) -> Response:
+    """Retry as cdeck's pages do: with the text of a Local Task, which they always send."""
+    body = dict(body or {})
+    if "approved" not in body and (approved := run_approval(client, run_id)) is not None:
+        body["approved"] = approved
+    return client.post(f"/api/runs/{run_id}/retry", json=body)
+
+
 def dispatch(
     client: TestClient,
     task_id: int,
@@ -45,6 +71,8 @@ def dispatch(
     model_agent: str | None = None,
 ) -> Response:
     body: dict = {"workflow_id": workflow_id}
+    if approved is None:
+        approved = local_approval(client, task_id, workflow_id)
     if approved is not None:
         body["approved"] = approved
     if model is not None:
@@ -73,8 +101,10 @@ def models_given(claude: Path) -> list[str | None]:
     return [argv[argv.index("--model") + 1] if "--model" in argv else None for argv in argvs]
 
 
-def approved_text(title: str, body: str = "", comments: list[dict] | None = None) -> dict:
-    return {"title": title, "body": body, "comments": comments or []}
+def approved_text(
+    title: str, body: str = "", comments: list[dict] | None = None, notes: list[dict] | None = None
+) -> dict:
+    return {"title": title, "body": body, "comments": comments or [], "notes": notes or []}
 
 
 def get_run(client: TestClient, run_id: int) -> dict:

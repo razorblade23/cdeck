@@ -16,10 +16,9 @@ from test_post_step_checks import accept, failed_step
 from test_post_step_checks import parallel as parallel_project  # noqa: F401
 from test_projects import make_project
 from test_run_notifications import sent
-from test_sync import sync
 from test_tasks import make_task
 from test_track_run import pick, refusal_of, set_track, track_run
-from test_triggers import label, synced_project
+from test_triggers import add, synced_project
 from test_triggers import task_of as task_of_issue
 from test_web_push import register
 from workflow_helpers import minimal, write_workflow
@@ -170,9 +169,8 @@ def test_a_trigger_begun_triage_run_carries_its_approval_over_too(
     minimal(workflows, "small", "mine")
     pick(client, project["id"], triage="triage", small="small")
     returns(claude, "small")
-    label(github, 1, "needs-triage")
 
-    sync(client, project["id"])
+    add(client, task_of_issue(client, project, 1)["id"], "needs-triage")
     [started] = runs_of(client, task_of_issue(client, project, 1))
     first = finished(client, started["id"])
 

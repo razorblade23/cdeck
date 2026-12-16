@@ -30,6 +30,7 @@ class NeedsYouSession(BaseModel):
     project_name: str
     task_id: int
     task_title: str
+    parent_title: str | None = None  # the title of the Task's Parent Task, if it has one
     session_state: SessionState
 
 
@@ -50,6 +51,7 @@ class RunItem(BaseModel):
     project_name: str
     task_id: int
     task_title: str
+    parent_title: str | None = None  # the title of the Task's Parent Task, if it has one
     run_id: int
     state: str
     track: Track | None
@@ -250,6 +252,26 @@ def _run_fields(run: Run, task: Task, project: Project, steps: list[Step]) -> di
     }
 
 
+def _name_parents(db: Db, items: list) -> None:
+    """Give each item whose Task has a Parent Task that parent's title, in two reads."""
+    parent_of = {
+        task_id: parent_id
+        for task_id, parent_id in db.exec(
+            select(Task.id, Task.parent_id).where(
+                col(Task.id).in_({i.task_id for i in items}), col(Task.parent_id).is_not(None)
+            )
+        )
+    }
+    titles = {
+        task_id: title
+        for task_id, title in db.exec(
+            select(Task.id, Task.title).where(col(Task.id).in_(set(parent_of.values())))
+        )
+    }
+    for item in items:
+        item.parent_title = titles.get(parent_of.get(item.task_id))
+
+
 @router.get("/desk", response_model=DeskRead)
 def read_desk(session: SessionDep, host: SessionHostDep):
     """Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
@@ -268,8 +290,10 @@ def read_desk(session: SessionDep, host: SessionHostDep):
         for live in sessions.list_live(session, host)
         if live.session_state in WAITING_SESSION_STATES and live.project_id not in archived
     ]
-    return DeskRead(
+    desk = DeskRead(
         needs_you=[*_runs_needing_you(session, latest), *waiting],
         in_progress=_in_progress(session, latest),
         to_review=_to_review(session, latest),
     )
+    _name_parents(session, [*desk.needs_you, *desk.in_progress, *desk.to_review])
+    return desk

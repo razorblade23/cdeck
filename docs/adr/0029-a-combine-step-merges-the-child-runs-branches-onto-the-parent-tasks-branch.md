@@ -2,6 +2,8 @@
 
 Status: accepted.
 
+Amended by ADR-0037: Run children ends in a Combine step, and merging its Pull request moves the combined Child Tasks to Done.
+
 A Breakdown ends with one branch per Sub-issue (ADR-0024), so you open and review one draft Pull request per Child Run. Stacked ones overlap, because each one targets the default branch. ADR-0024 left merging branches for later, because conflicts in an unattended step needed their own decision. This is that decision, for the end of a Parent Run only. One Run's Agent steps already share one branch, so nothing else needs it.
 
 A **Combine step**, `{ type: combine, join: wait }`, names a Join step that comes before it on every path, and through it the Join's Delegate step. A Workflow without a Delegate step can't have one, and Child Runs can't either. cdeck carries it out itself with git, with no Agent:

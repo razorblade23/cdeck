@@ -29,6 +29,7 @@ from cdeck.board import sessions, uploaded_files
 from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.board.task_lookup import get_task
 from cdeck.changes import publishes_itself
+from cdeck.routers.agent_rules import user_only
 from cdeck.session_host import Attachment
 
 router = APIRouter()
@@ -148,7 +149,10 @@ async def terminal(
 @uploads.post(
     "/tasks/{task_id}/terminal/files",
     status_code=204,
-    dependencies=[Depends(publishes_itself)],  # nothing of the board changes
+    dependencies=[
+        Depends(publishes_itself),
+        user_only("paste into a Terminal"),
+    ],  # the board is unchanged
     openapi_extra={
         "requestBody": {
             "required": True,

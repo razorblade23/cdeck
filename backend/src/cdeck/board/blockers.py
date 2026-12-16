@@ -1,0 +1,311 @@
+"""Blockers: the Tasks of its Project that a Task is Blocked by (ADR-0036).
+
+A Task is Blocked while any blocker is outside Done. That is worked out here on every read and
+never stored, so nobody removes a blocker when work is finished, a blocker that leaves Done blocks
+again, and a deleted one no longer blocks.
+
+`Blockers` is read once for the Projects whose Tasks are being shown and answers every question
+from memory, so a whole board costs no query per Task. `open_blockers` answers it for one Task.
+A blocker may not be the Task, in another Project, above or below it in the tree, or one that
+waits on the Task, directly or through others. A Parent Task counts as waiting for its Child Tasks,
+so a wait that comes back to a Task through the tree is a loop too.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import Index
+from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
+
+from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
+from cdeck.board.labels import WONTFIX, TaskLabel
+from cdeck.board.models import Task, utcnow
+from cdeck.board.task_lookup import get_task
+from cdeck.board.task_tree import TaskTree
+from cdeck.db import lock_out_other_changes
+
+
+class TaskBlocker(SQLModel, table=True):
+    """`blocker_id` must be in Done before `task_id` is free."""
+
+    __table_args__ = (Index("ix_taskblocker_pair", "task_id", "blocker_id", unique=True),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(foreign_key="task.id")
+    blocker_id: int = Field(foreign_key="task.id", index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+@dataclass(frozen=True)
+class Blocker:
+    """A Task as another Task's blocker, or as what a Task blocks."""
+
+    id: int
+    title: str
+    column: str
+    parent_id: int | None  # with it, whether the blocker is Open: a Child Task stored in Later
+    wontfix: bool  # it carries the `wontfix` Label, so in Done it was dropped, not carried out
+
+    @property
+    def open(self) -> bool:
+        return self.column != "done"
+
+
+class Blockers:
+    def __init__(
+        self,
+        tree: TaskTree,
+        edges: Iterable[tuple[int, int]],
+        wontfix_ids: Iterable[int] = (),
+    ) -> None:
+        """`edges` are (task id, blocker id)."""
+        self._tree = tree
+        self._wontfix = set(wontfix_ids)
+        self._blockers: dict[int, list[int]] = {}
+        self._blocks: dict[int, list[int]] = {}
+        for task_id, blocker_id in sorted(edges, key=lambda e: (e[1], e[0])):
+            self._blockers.setdefault(task_id, []).append(blocker_id)
+            self._blocks.setdefault(blocker_id, []).append(task_id)
+
+    @classmethod
+    def load(
+        cls, session: Session, project_ids: Iterable[int], tree: TaskTree | None = None
+    ) -> "Blockers":
+        """The blockers of the Tasks of these Projects, in two queries beyond the tree's."""
+        ids = set(project_ids)
+        tree = tree or TaskTree.load(session, ids)
+        if not ids:
+            return cls(tree, [])
+        in_projects = select(Task.id).where(col(Task.project_id).in_(ids))
+        edges = session.exec(
+            select(TaskBlocker.task_id, TaskBlocker.blocker_id).where(
+                col(TaskBlocker.task_id).in_(in_projects)
+            )
+        )
+        wontfix = session.exec(
+            select(TaskLabel.task_id).where(
+                col(TaskLabel.key) == WONTFIX, col(TaskLabel.task_id).in_(in_projects)
+            )
+        )
+        return cls(tree, list(edges), list(wontfix))
+
+    def _as_blocker(self, task_id: int) -> Blocker | None:
+        node = self._tree.node(task_id)
+        if node is None:
+            return None
+        return Blocker(node.id, node.title, node.column, node.parent_id, node.id in self._wontfix)
+
+    def blockers_of(self, task_id: int) -> list[Blocker]:
+        """Every blocker of the Task, in Done or not, in the order they were made."""
+        found = (self._as_blocker(b) for b in self._blockers.get(task_id, []))
+        return [b for b in found if b is not None]
+
+    def open_blockers(self, task_id: int) -> list[Blocker]:
+        """The blockers of the Task that are not in Done: what keeps it Blocked."""
+        return [b for b in self.blockers_of(task_id) if b.open]
+
+    def is_blocked(self, task_id: int) -> bool:
+        return bool(self.open_blockers(task_id))
+
+    def freed_by_wontfix(self, task_id: int) -> list[Blocker]:
+        """The blockers in Done as `wontfix`, which free the Task though its work will not be done.
+        None while the Task is still Blocked by another blocker.
+        """
+        if self.is_blocked(task_id):
+            return []
+        return [b for b in self.blockers_of(task_id) if b.wontfix]
+
+    def blocks(self, task_id: int) -> list[Blocker]:
+        """The Tasks this Task is a blocker of."""
+        found = (self._as_blocker(b) for b in self._blocks.get(task_id, []))
+        return [b for b in found if b is not None]
+
+    def waits_on(self, task_id: int, other_id: int) -> bool:
+        """Whether the Task waits on the other, directly or through other blockers, a Parent Task
+        waiting for its Child Tasks as well.
+        """
+        seen: set[int] = set()
+        waiting = [task_id]
+        while waiting:
+            current = waiting.pop()
+            below = [c.id for c in self._tree.children(current)]
+            for next_id in [*self._blockers.get(current, []), *below]:
+                if next_id == other_id:
+                    return True
+                if next_id not in seen:
+                    seen.add(next_id)
+                    waiting.append(next_id)
+        return False
+
+    def related(self, task_id: int, other_id: int) -> bool:
+        """Whether either blocks the other directly."""
+        return other_id in self._blockers.get(task_id, []) or task_id in self._blockers.get(
+            other_id, []
+        )
+
+    def parent_refusal(self, task_id: int, parent_id: int) -> InvalidInput | None:
+        """Why the Task may not be put under that parent, as far as blockers go: it or a Task
+        below it would be above or below a Task it is blocked by or blocks, or the parent would
+        wait on the Task through others, which it waits for as its Child Task.
+        """
+        moving = [task_id, *self._tree.descendants(task_id)]
+        above = [parent_id, *self._tree.ancestors(parent_id)]
+        for x in moving:
+            for y in above:
+                if self.related(x, y):
+                    return InvalidInput(
+                        "parent_blocker",
+                        f"T-{x} and T-{y} are Blocked by one another, so one cannot be under "
+                        "the other.",
+                    )
+        if not self._tree.would_loop(task_id, parent_id) and self.waits_on(task_id, parent_id):
+            return InvalidInput("blocker_loop", _loop_message(task_id, parent_id))
+        return None
+
+    def blocker_refusal(
+        self, blocker_id: int, task_id: int | None, parent_id: int | None
+    ) -> InvalidInput | None:
+        """Why the Task, or a Task about to be made under `parent_id`, may not be Blocked by
+        `blocker_id`, a Task of its Project: it is the Task, above or below it in the tree, or
+        Blocked by it, directly, through others or through a Parent Task's Child Tasks.
+        """
+        tree = self._tree
+        if blocker_id == task_id:
+            return InvalidInput("blocker_self", f"T-{task_id} cannot be Blocked by itself.")
+        if task_id is not None:
+            subject = f"above or below T-{task_id}"
+            around = {*tree.ancestors(task_id), *tree.descendants(task_id)}
+            waiter = task_id
+        else:
+            subject = "above the new Task"
+            above = [parent_id, *tree.ancestors(parent_id)] if parent_id is not None else []
+            around, waiter = set(above), parent_id
+        if blocker_id in around:
+            return InvalidInput(
+                "blocker_in_tree",
+                f"T-{blocker_id} is {subject} in its tree, so it can never be finished first.",
+            )
+        if waiter is not None and self.waits_on(blocker_id, waiter):
+            return InvalidInput("blocker_loop", _loop_message(blocker_id, waiter))
+        return None
+
+
+def _loop_message(task_id: int, other_id: int) -> str:
+    return (
+        f"T-{task_id} is already Blocked by T-{other_id}, directly, through other Tasks or "
+        "through the Child Tasks a Parent Task waits for, so they would be Blocked by each other."
+    )
+
+
+def open_blockers(session: Session, task_id: int) -> list[Blocker]:
+    """The open blockers of one Task: its blockers that are not yet in Done."""
+    task = get_task(session, task_id)
+    return Blockers.load(session, [task.project_id]).open_blockers(task_id)
+
+
+def describe(blockers: Iterable[Blocker]) -> str:
+    return ", ".join(f"T-{b.id} {b.title}" for b in blockers)
+
+
+def check_free(session: Session, task_id: int) -> None:
+    """Refuse, with the open blockers named, a Run on a Blocked Task."""
+    held = open_blockers(session, task_id)
+    if held:
+        raise RuleViolation(
+            "task_blocked", f"T-{task_id} is Blocked, until it is in Done: {describe(held)}."
+        )
+
+
+def _check_blocker_task(session: Session, project_id: int, blocker_id: int) -> None:
+    blocker = session.get(Task, blocker_id)
+    if blocker is None:
+        raise NotFound("blocker_not_found", f"There is no Task {blocker_id} to be Blocked by.")
+    if blocker.project_id != project_id:
+        raise InvalidInput(
+            "blocker_other_project", "A Task can only be Blocked by a Task of its own Project."
+        )
+
+
+def check_blocker(session: Session, task_id: int, blocker_id: int) -> Task:
+    """Refuse a blocker that is no Task, is the Task itself, is in another Project, lies above or
+    below the Task in the tree, or waits on the Task. Returns the Task.
+    """
+    task = get_task(session, task_id)
+    _check_blocker_task(session, task.project_id, blocker_id)
+    waits = Blockers.load(session, [task.project_id])
+    refusal = waits.blocker_refusal(blocker_id, task_id, None)
+    if refusal is not None:
+        raise refusal
+    return task
+
+
+def check_new_blockers(
+    session: Session, project_id: int, parent_id: int | None, blocker_ids: Iterable[int]
+) -> list[int]:
+    """The same refusals for a Task not yet made, under `parent_id` if it is given: a blocker
+    that is no Task, is in another Project, is its parent or above it, or waits on its parent,
+    which waits for it. Returns the ids without repeats.
+    """
+    waits = Blockers.load(session, [project_id])
+    found: list[int] = []
+    for blocker_id in blocker_ids:
+        _check_blocker_task(session, project_id, blocker_id)
+        refusal = waits.blocker_refusal(blocker_id, None, parent_id)
+        if refusal is not None:
+            raise refusal
+        if blocker_id not in found:
+            found.append(blocker_id)
+    return found
+
+
+def add_blocker(session: Session, task_id: int, blocker_id: int) -> None:
+    """Make the Task wait on the other, and commit. One it already waits on is left as it is."""
+    lock_out_other_changes(session)  # a Task or edge must not change before this is saved
+    task = check_blocker(session, task_id, blocker_id)
+    task.blockers_touched = True
+    session.add(task)
+    put_blocker(session, task_id, blocker_id)
+    session.commit()
+
+
+def put_blocker(session: Session, task_id: int, blocker_id: int) -> None:
+    """Make the Task wait on the other, unless it does, without checking or committing."""
+    held = session.exec(
+        select(TaskBlocker).where(
+            col(TaskBlocker.task_id) == task_id, col(TaskBlocker.blocker_id) == blocker_id
+        )
+    ).first()
+    if held is None:
+        session.add(TaskBlocker(task_id=task_id, blocker_id=blocker_id))
+
+
+def remove_blocker(session: Session, task_id: int, blocker_id: int) -> None:
+    """Make the Task stop waiting on the other, and commit; one it did not wait on is left alone."""
+    task = get_task(session, task_id)
+    task.blockers_touched = True
+    session.add(task)
+    session.exec(
+        delete(TaskBlocker).where(
+            col(TaskBlocker.task_id) == task_id, col(TaskBlocker.blocker_id) == blocker_id
+        )
+    )
+    session.commit()
+
+
+def delete_for(session: Session, task_id: int) -> None:
+    """Drop every blocker the deleted Task had and every wait on it, without committing."""
+    session.exec(
+        delete(TaskBlocker).where(
+            or_(col(TaskBlocker.task_id) == task_id, col(TaskBlocker.blocker_id) == task_id)
+        )
+    )
+
+
+def check_parent(session: Session, task: Task, parent_id: int) -> None:
+    """Refuse a new parent that would put the Task or a Task below it above or below one it is
+    Blocked by or blocks, or that would make a loop of waiting through the tree.
+    """
+    refusal = Blockers.load(session, [task.project_id]).parent_refusal(task.id, parent_id)
+    if refusal is not None:
+        raise refusal

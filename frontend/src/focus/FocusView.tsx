@@ -9,7 +9,6 @@ import { useShortcut } from '../shortcuts'
 import {
   useFocusBoard,
   useMoveTask,
-  wipRefusal,
   type NowTask,
   type Task,
   type TaskMove,
@@ -49,7 +48,7 @@ export function FocusView() {
   const finish = useMoveTask(project?.id ?? null)
   const pull = useMoveTask(project?.id ?? null)
   // Only for its asking for Swaps: it opens no Session.
-  const { askForSwap, dialogs } = useSessionOpening()
+  const { handleRefusal, isAsked, dialogs } = useSessionOpening()
   const noteDrafts = useNoteDrafts()
   // The Task the user has asked to see and not yet been shown: on entering, whichever comes first.
   const [askedFor, setAskedFor] = useState<number | 'first' | null>('first')
@@ -82,17 +81,16 @@ export function FocusView() {
     setAskedFor(null)
   }
   // A full Now is not shown as an error: it asks for a Swap instead.
-  const moveError = [finish.error, pull.error].find((error) => error && !wipRefusal(error))
+  const moveError = [finish.error, pull.error].find(
+    (error) => error && !isAsked(error),
+  )
 
   function pullIntoNow(move: TaskMove & { taskId: number }) {
     setAskedFor(move.taskId)
     pull.mutate(move, {
       onError: (error) => {
         setAskedFor(null)
-        const nowTasks = wipRefusal(error)
-        if (nowTasks) {
-          askForSwap({ nowTasks, retry: (swap) => pullIntoNow({ ...move, ...swap }) })
-        }
+        handleRefusal(error, (more) => pullIntoNow({ ...move, ...more }))
       },
     })
   }
@@ -125,10 +123,29 @@ export function FocusView() {
     setSwitchedToId(taskId)
   }
 
-  function finishCurrent(taskId: number, stopSession: boolean) {
+  function finishCurrent(
+    taskId: number,
+    stopSession: boolean,
+    finishChildren?: TaskMove['finish_children'],
+  ) {
     // The Task that takes its place is one the user has asked for.
     setAskedFor(now.find((t) => t.id !== taskId)?.id ?? null)
-    finish.mutate({ taskId, column: 'done', position: 0, stop_session: stopSession })
+    finish.mutate(
+      {
+        taskId,
+        column: 'done',
+        position: 0,
+        stop_session: stopSession,
+        ...(finishChildren && { finish_children: finishChildren }),
+      },
+      {
+        onError: (error) => {
+          // Refused, so the Task stays: it is no longer one the user is moving on from.
+          setAskedFor(null)
+          handleRefusal(error, () => finishCurrent(taskId, stopSession, 'wontfix'))
+        },
+      },
+    )
   }
 
   /** The Session of a Task in Now is shown here, switching to that Task if need be. */

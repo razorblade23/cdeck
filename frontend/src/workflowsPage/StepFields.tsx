@@ -40,7 +40,7 @@ export function GateFields({ source, step }: Props<'gate'>) {
   )
 }
 
-export function IssueFields({ source, step }: Props<'issue'>) {
+export function TaskFields({ source, step }: Props<'task'>) {
   return (
     <>
       <ListField
@@ -61,9 +61,9 @@ export function IssueFields({ source, step }: Props<'issue'>) {
       />
       <TextField
         source={source}
-        path={[...step.path, 'comment']}
-        label="Comment"
-        value={step.comment}
+        path={[...step.path, 'note']}
+        label="Note"
+        value={step.note}
         optional
         multiline
       />
@@ -71,11 +71,23 @@ export function IssueFields({ source, step }: Props<'issue'>) {
   )
 }
 
+export function IssueFields({ source, step }: Props<'issue'>) {
+  return (
+    <TextField
+      source={source}
+      path={[...step.path, 'comment']}
+      label="Comment"
+      value={step.comment}
+      multiline
+    />
+  )
+}
+
 /** A Delegate step is shown as it is written; its fields are edited in the YAML view. */
 export function DelegateFields({ step }: Props<'delegate'>) {
   return (
     <small className="muted">
-      Sub-issues from {step.tasks || 'Not set'}, run on {step.workflow || 'Not set'}, approved by{' '}
+      Child Tasks from {step.tasks || 'Not set'}, run on {step.workflow || 'Not set'}, approved by{' '}
       {step.approvedBy || 'Not set'}. Edit it in the YAML view.
     </small>
   )

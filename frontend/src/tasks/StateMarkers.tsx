@@ -1,0 +1,70 @@
+import { Icon } from '../icons'
+import type { Task } from './api'
+import { blockedLine } from './blockers'
+import { claimLine } from './claims'
+import { progressShare, progressText } from './childTasks'
+import { insideMarkers } from './parentCard'
+
+/** The mark of a Blocked Task, which is no Label: an icon, and its own colour. */
+export function BlockedMarker({ title }: { title?: string }) {
+  return (
+    <span className="state-marker state-blocked" data-blocked title={title}>
+      <Icon name="lock" />
+      Blocked
+    </span>
+  )
+}
+
+/**
+ * A Task's state as one wrapping row of markers, on its Card and at the top of its panel: that it
+ * is Blocked (or was freed by a dropped blocker), that another Session has Claimed it, how far its Child Tasks are, and what is going
+ * on anywhere below it. Each says what it means in its tooltip. Nothing, not even the row, for a
+ * Task with none of these. The same in the phone layout.
+ */
+export function StateMarkers({ task }: { task: Task }) {
+  const blocked = blockedLine(task)
+  const claimed = claimLine(task)
+  const progress = progressText(task)
+  const inside = progress ? insideMarkers(task) : []
+  if (!blocked && !claimed && !progress) return null
+  return (
+    <div className="state-markers">
+      {blocked && (
+        task.blocked ? (
+          <BlockedMarker title={blocked} />
+        ) : (
+          <span className="state-marker state-blocked" title={blocked}>
+            <Icon name="unlock" />
+            Free: blocker dropped
+          </span>
+        )
+      )}
+      {claimed && (
+        <span className="state-marker" title={claimed}>
+          <Icon name="terminal" />
+          Claimed
+        </span>
+      )}
+      {progress && (
+        <span className="state-marker state-progress" title={`${progress} Child Tasks are in Done`}>
+          <span className="state-bar" aria-hidden="true">
+            <span style={{ width: `${progressShare(task) * 100}%` }} />
+          </span>
+          {progress} done
+        </span>
+      )}
+      {inside.map((marker) => (
+        <span
+          key={marker.kind}
+          className="state-marker card-inside"
+          data-kind={marker.kind}
+          title={marker.meaning}
+        >
+          <Icon name={marker.icon} />
+          {marker.count}
+          <span className="sr-only">{marker.meaning}</span>
+        </span>
+      ))}
+    </div>
+  )
+}

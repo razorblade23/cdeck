@@ -15,6 +15,7 @@ import contextlib
 import errno
 import itertools
 import json
+import logging
 import os
 import re
 import shlex
@@ -24,7 +25,7 @@ import sys
 import tempfile
 import termios
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cached_property, partial
@@ -50,8 +51,11 @@ from cdeck.agents.reporting import (
 )
 from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
 from cdeck.saved_files import SESSION_DIRECTORY, TASK_DIRECTORY, SavedFiles
+from cdeck.session_command import ensure_command_directory
 from cdeck.session_errors import SessionHostError
 from cdeck.working_dirs import check_working_dir
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "Attachment",
@@ -121,6 +125,14 @@ class LiveSession:
     # The model it was launched with, as `Launch.model`: None for the Agent's own choice, or for
     # one launched by an earlier version of cdeck.
     model: str | None = None
+    # The key that tells this Session from a later one on the same Task (tmux `@cdeck_key`); None
+    # for a Session launched by an earlier version of cdeck that has not been given one.
+    key: str | None = None
+
+
+def keys_of(live: Iterable[LiveSession]) -> dict[int, str]:
+    """The key of each of these live Sessions, by Task id, leaving out those that have none."""
+    return {s.task_id: s.key for s in live if s.key is not None}
 
 
 class Attachment(Protocol):
@@ -418,7 +430,9 @@ class TmuxSessionHost:
         config_file: str | None = None,
         watch_seconds: float = WATCH_SECONDS,
         exchange_dir: str | os.PathLike[str] | None = None,
+        cdeck_url: str | None = None,
     ) -> None:
+        self._cdeck_url = cdeck_url
         self._launcher = launcher
         self._launchers = dict(launchers or {})
         self._socket = [] if socket_name is None else ["-L", socket_name]
@@ -426,6 +440,7 @@ class TmuxSessionHost:
         self._watch_seconds = watch_seconds
         self._exchanges = ExchangeFiles(exchange_dir)
         data_dir = os.path.dirname(self._exchanges.directory)
+        self._data_dir = data_dir
         images = os.path.join(data_dir, "images")
         self._images = SavedFiles(images, SESSION_DIRECTORY, "image")
         self._files = SavedFiles(os.path.join(data_dir, "files"), TASK_DIRECTORY, "file")
@@ -451,6 +466,7 @@ class TmuxSessionHost:
         destination = ExchangeDestination(
             self._exchanges.directory, uuid4().hex, task_id, time.time()
         )
+        inherited = _OnFirstRead(self._agent_environment)
         command = launcher.command(
             Launch(
                 conversation,
@@ -458,13 +474,13 @@ class TmuxSessionHost:
                 tmux=os.path.abspath(shutil.which("tmux") or "tmux"),
                 destination=destination,
                 # Asked of tmux only if the adapter reads it, and so after what it checks first.
-                environment=_OnFirstRead(self._agent_environment),
+                environment=inherited,
                 save_settings=partial(self._save_settings, destination.key),
                 model=model,
             )
         )
 
-        environment = dict(command.environment)
+        environment = self._with_cdeck_command(dict(command.environment), inherited, task_id)
         spec = _write_spec({"cwd": working_dir, "argv": command.argv, "env": environment})
         try:
             self._ensure_not_running_elsewhere(task_id)
@@ -496,6 +512,7 @@ class TmuxSessionHost:
                     shared,
                     None if self._is_home(pane) else pane.target,
                     pane.model or None,
+                    pane.key or None,
                 )
             )
         return found
@@ -610,6 +627,25 @@ class TmuxSessionHost:
             raise SessionHostError("The Session is no longer live.")
         pane, _ = self._viewed(task_id, live)
         return pane
+
+    def _with_cdeck_command(
+        self, environment: dict[str, str], inherited: Mapping[str, str], task_id: int
+    ) -> dict[str, str]:
+        """The environment with `cdeck` found on the PATH, cdeck's address given in `CDECK_URL`
+        and the Task the Session is on in `CDECK_SESSION_TASK`, which the command sends to say
+        whose Session it runs in. Without the command's directory, the Session still opens.
+        """
+        environment["CDECK_SESSION_TASK"] = str(task_id)
+        try:
+            directory = ensure_command_directory(self._data_dir)
+        except OSError as error:
+            logger.warning("The `cdeck` command is not offered to a Session: %s", error)
+            return environment
+        path = environment.get("PATH") or inherited.get("PATH") or os.environ.get("PATH", "")
+        environment["PATH"] = os.pathsep.join(filter(None, [directory, path]))
+        if self._cdeck_url:
+            environment["CDECK_URL"] = self._cdeck_url
+        return environment
 
     def _agent_environment(self) -> dict[str, str]:
         """The environment a new Session's Agent inherits, as far as it can be told: that of the

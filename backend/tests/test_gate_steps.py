@@ -208,7 +208,7 @@ def test_the_gate_says_if_the_issue_changed_and_that_does_not_block_the_answer(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
     run = linked_run(client, github, tmp_path, workflows)
-    url = f"/api/runs/{run['id']}/issue-change"
+    url = f"/api/runs/{run['id']}/text-change"
 
     assert client.get(url).json() == {"changed": False}
     github.comment(REPO, 1, "Actually, do something else.")
@@ -222,7 +222,7 @@ def test_an_edited_issue_title_or_body_counts_as_changed(
     run = linked_run(client, github, tmp_path, workflows)
     github.edit_issue(REPO, 1, body="rewritten")
 
-    assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": True}
+    assert client.get(f"/api/runs/{run['id']}/text-change").json() == {"changed": True}
 
 
 def test_an_unreadable_issue_is_unknown(
@@ -231,15 +231,18 @@ def test_an_unreadable_issue_is_unknown(
     run = linked_run(client, github, tmp_path, workflows)
     github.failure = "boom"
 
-    assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": None}
+    assert client.get(f"/api/runs/{run['id']}/text-change").json() == {"changed": None}
 
 
-def test_a_local_task_has_no_issue_to_have_changed(
+def test_a_local_task_has_changed_when_its_text_or_notes_differ_from_the_runs_copy(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
-    _, _, run = at_a_gate(client, tmp_path, workflows)
+    _, task, run = at_a_gate(client, tmp_path, workflows)
+    assert client.get(f"/api/runs/{run['id']}/text-change").json() == {"changed": False}
 
-    assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": None}
+    client.post(f"/api/tasks/{task['id']}/notes", json={"text": "later"})
+
+    assert client.get(f"/api/runs/{run['id']}/text-change").json() == {"changed": True}
 
 
 def test_a_gate_step_with_its_own_definition_is_shown_and_answered_without_a_file_step(

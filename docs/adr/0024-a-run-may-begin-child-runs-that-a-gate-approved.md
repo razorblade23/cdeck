@@ -2,6 +2,8 @@
 
 Status: accepted.
 
+Amended by ADR-0036 and ADR-0037: the Child Tasks come from a Task step that creates them in cdeck, not from an Issue step that creates Sub-issues, and a Child Task may have any number of blockers, all of which it builds on. You may also carry out existing Child Tasks with Run children.
+
 A Workflow may hand the Tasks that a creating Issue step made (ADR-0023) to another Workflow, with two new kinds of Step:
 
 - A **Delegate step** begins one Run of a named Workflow on each of those Tasks, such as `{ type: delegate, tasks: create-subtasks, workflow: implement, approved_by: plan-gate }`. Each such Run is a **Child Run** of the Run that began it, its **Parent Run**. The step succeeds once every Child Run is Queued.

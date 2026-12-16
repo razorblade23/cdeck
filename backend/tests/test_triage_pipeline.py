@@ -51,7 +51,6 @@ def a_triaged_issue(
     """Project `cdeck` with the shipped file installed, and a Task of Issue 1 labelled
     `needs-triage`."""
     shutil.copy(SHIPPED, workflows / "triage.yaml")
-    github.define_labels(REPO, *LABELS)
     github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
     project = a_project(client, tmp_path, parallel=True)
     sync(client, project["id"])
@@ -197,13 +196,19 @@ def test_carrying_on_after_triage_comments_the_questions_relabels_notifies_and_c
     assert took(run)[f"label-{category}-info"] == "succeeded"
     assert took(run)["ask"] == "succeeded"
     assert took(run)["tell-questions"] == "succeeded"
-    assert set(github.labels_of(REPO, 1)) == {category, "needs-info"}
+    # The labels are cdeck's, on the Task; the Issue on GitHub keeps what it had.
+    stored = client.get(f"/api/tasks/{task['id']}").json()
+    assert {(x["name"], x["origin"]) for x in stored["labels"]} == {
+        (category, "cdeck"),
+        ("needs-info", "cdeck"),
+    }
+    assert github.labels_of(REPO, 1) == ("needs-triage",)
     [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
     assert body.startswith(QUESTIONS)
     assert sent(push_sender)[-1] == "It crashes: triage has questions"
-    # The board learns of it through the Sync that follows, and the Task is free again.
+    # The Task is free again.
     [card] = board(client, project["id"])["later"]
-    assert set(card["issue_labels"]) == {category, "needs-info"}
+    assert {x["name"] for x in card["labels"]} == {category, "needs-info"}
     assert client.get(f"/api/tasks/{task['id']}/runs").json()[0]["state"] == "completed"
 
 

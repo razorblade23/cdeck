@@ -66,7 +66,14 @@ class Run(SQLModel, table=True):
     issue_comments: list[dict[str, Any]] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
-    # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when Sync saw it.
+    # What a Local Task was approved with, as `{{ task }}` shows it: its body, and for any Task its
+    # Notes as {author, text} each, oldest first. Notes added after the Approval are not in it.
+    task_body: str | None = None
+    task_notes: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when you added it
+    # in cdeck.
     trigger_label: str | None = None
     trigger_detected_at: datetime | None = None
     # Of a Child Run (ADR-0024): the Run whose Delegate step began it and that step's id, and its
@@ -78,10 +85,12 @@ class Run(SQLModel, table=True):
     approved_by_gate: str | None = None
     approved_answer: str | None = None
     approved_at: datetime | None = None
-    # Of a stacked Child Run (ADR-0024): the Child Run it waits to Complete and builds on, which
-    # is None for any other Run; the commit its Task's Worktree branch started from, recorded when
-    # that Worktree is made from the blocker's branch tip; and, of a Child Run that Completed, the
-    # tip of its Task's branch then, which a Child Run stacked on it must still find on that branch.
+    # Of a stacked Child Run (ADR-0024, ADR-0037): the first of the Child Runs it waits to
+    # Complete and builds on, which is None for any other Run (all of them are in `RunBlocker`);
+    # the commit where its own work begins, recorded when its Worktree is made from the first
+    # blocker's branch tip and moved after the other blockers are merged in; and, of a Child Run
+    # that Completed, the tip of its Task's branch then, which a Child Run stacked on it must still
+    # find on that branch.
     blocked_by_run_id: int | None = None
     base: str | None = None
     end_commit: str | None = None
@@ -260,7 +269,7 @@ class StoppingAgent(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(index=True)
-    # None once the Task is gone, as its id is given out again. No foreign key for that reason.
+    # None once the Task is gone. No foreign key, as the Agent may outlive its Task's row.
     task_id: int | None = Field(default=None, index=True)
     supervisor_pid: int
     directory: str  # of the Attempt's record, by which its supervisor is told from other processes
@@ -270,32 +279,18 @@ class StoppingAgent(SQLModel, table=True):
     changes_files: bool = Field(default=True, sa_column_kwargs={"server_default": true()})
 
 
-class OwnLabel(SQLModel, table=True):
-    """A label cdeck's own Issue step wrote (ADR-0018). While this record stands, seeing the
-    label on the Issue is no gain. A Sync drops it once it sees the label on the open Issue of a
-    Linked Task, taking it into the baseline, or sees the Issue without it, having begun to read
-    after `written_at`.
-    """
-
-    id: int | None = Field(default=None, primary_key=True)
-    project_id: int = Field(index=True)
-    issue_number: int
-    label: str  # case folded: GitHub does not tell labels apart by case
-    created_at: datetime = Field(default_factory=utcnow)  # before the write
-    written_at: datetime | None = None  # when the write succeeded; None until it is known to have
-
-
 class TriggerFiring(SQLModel, table=True):
-    """A label gain Sync saw that a live Trigger names, not yet carried into a Run or dropped. It
-    holds the Issue text as Sync read it at detection (ADR-0018); the Comments are read when the
-    Run begins. It exists so that a gain is not lost between the Sync and the Run.
+    """A Label you added in cdeck that a live Trigger names, not yet carried into a Run or dropped
+    (ADR-0036). It holds the Task's title and body as cdeck held them when you added the Label, and
+    `detected_at` is that moment: what a Run leaves out is whatever came after it. It is saved
+    with the Label, so that a gain is neither lost nor doubled by a restart.
     """
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(index=True)
     task_id: int
-    issue_number: int
-    label: str  # as the Issue has it
+    issue_number: int | None = None  # of the Linked Task's Issue; None for a Local Task
+    label: str  # as you wrote it
     workflow_id: str
     detected_at: datetime
     title: str

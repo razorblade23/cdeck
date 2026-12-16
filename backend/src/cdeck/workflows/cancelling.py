@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlmodel import Session, col, delete, select
 
 from cdeck.board.models import Task, utcnow
-from cdeck.workflows import occupancy, records
+from cdeck.workflows import created_tasks, occupancy, records, run_blockers
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Attempt,
@@ -28,6 +28,8 @@ USER = "user"
 TASK_DONE = "task_done"
 TASK_DELETED = "task_deleted"
 OTHER = "other"  # a Run whose step was ended by a `cancel` file not saying the user wrote it
+# A Failed Child Run whose Task was finished without it: the Parent Run goes on without it.
+GIVEN_UP = "given_up"
 # A stacked Child Run whose blocker was Cancelled, and so can never build on it (ADR-0024).
 BLOCKER_CANCELLED = "blocker_cancelled"
 
@@ -75,28 +77,53 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
 
 
 def cancel_dependants(db: Session, run: Run) -> None:
-    """Cancel the unfinished Child Runs stacked on a Cancelled Run, and so, as each is Cancelled in
-    turn, those stacked on them: a Child Run can't wait for a blocker that will never Complete.
-    (One whose blocker Failed waits for its Retry.) The caller owns the transaction.
+    """Cancel the unfinished Child Runs that build on a Cancelled Run, whether it is their only
+    blocker or one of several, and so, as each is Cancelled in turn, those stacked on them: a
+    Child Run can't wait for a blocker that will never Complete. (One whose blocker Failed waits
+    for its Retry.) The caller owns the transaction.
     """
-    dependants = db.exec(
+    for dependant in run_blockers.dependants_of(db, run):
+        cancel_run(db, dependant, BLOCKER_CANCELLED)
+
+
+def _unfinished_runs_of(db: Session, task_id: int):
+    query = select(Run).where(Run.task_id == task_id, col(Run.state).in_(UNFINISHED_RUN_STATES))
+    return db.exec(query)
+
+
+def unfinished_run_of(db: Session, task_id: int) -> Run | None:
+    """The Task's unfinished Run, if it has one."""
+    return _unfinished_runs_of(db, task_id).first()
+
+
+def give_up_failed_runs(db: Session, task_id: int) -> None:
+    """Cancel the Task's Failed Child Runs whose Parent Run is unfinished, and so, as for any
+    Cancelled one, what builds on them: the Task is finished without them, so the Parent Run's
+    Join is not to wait for a Retry that is refused. The caller owns the transaction.
+    """
+    failed = db.exec(
         select(Run).where(
-            Run.blocked_by_run_id == run.id, col(Run.state).in_(UNFINISHED_RUN_STATES)
+            Run.task_id == task_id, Run.state == "failed", col(Run.parent_run_id).is_not(None)
         )
     ).all()
-    for dependant in dependants:
-        cancel_run(db, dependant, BLOCKER_CANCELLED)
+    for run in failed:
+        parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
+        if parent is None or parent.state not in UNFINISHED_RUN_STATES:
+            continue
+        run.state, run.cancelled_by, run.finished_at = "cancelled", GIVEN_UP, utcnow()
+        db.add(run)
+        cancel_dependants(db, run)
 
 
 def cancel_unfinished_runs(db: Session, task_id: int, by: str) -> None:
     """Cancel the Task's unfinished Run, if it has one."""
-    query = select(Run).where(Run.task_id == task_id, col(Run.state).in_(UNFINISHED_RUN_STATES))
-    for run in db.exec(query).all():
+    for run in _unfinished_runs_of(db, task_id).all():
         cancel_run(db, run, by)
 
 
 def delete_runs(db: Session, task_id: int) -> None:
-    """Cancel the Task's unfinished Run and forget all its Runs, with the records of their Attempts
+    """Cancel the Task's unfinished Run, and every unfinished Child Run that builds on one of its
+    Runs, whatever state that had, and forget all its Runs, with the records of their Attempts
     that no supervisor is still writing: one that was told to stop is left its directory. The
     caller owns the transaction.
 
@@ -107,12 +134,17 @@ def delete_runs(db: Session, task_id: int) -> None:
     for run in runs:
         if run.state in UNFINISHED_RUN_STATES:
             cancel_run(db, run, TASK_DELETED)
+        else:
+            # Whatever state it ended in, what builds on its work can't go on without it.
+            cancel_dependants(db, run)
     # A Run's id is given out again, so a Child Run must not keep the id of a Parent Run gone.
     for child in db.exec(
         select(Run).where(col(Run.parent_run_id).in_([run.id for run in runs]))
     ).all():
         child.parent_run_id = None
         db.add(child)
+    created_tasks.forget_runs(db, [run.id for run in runs])
+    run_blockers.forget_runs(db, [run.id for run in runs])
     for run in runs:
         steps = db.exec(select(Step.id).where(Step.run_id == run.id)).all()
         attempts = db.exec(select(Attempt).where(col(Attempt.step_id).in_(steps))).all()

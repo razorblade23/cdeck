@@ -13,10 +13,11 @@ from cdeck.agents.registry import CLAUDE_CODE, Agent
 from cdeck.board import backends, default_agent, default_model, sessions, track_workflow
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
-from cdeck.board.projects import get_project, require_repo
+from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, GitError, GitTooOld, deleted_by_hand
 from cdeck.github import GitHubError
+from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     AgentsDep,
     ChangedDep,
@@ -29,7 +30,7 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
-from cdeck.workflows import activity, approval, files, records
+from cdeck.workflows import activity, approval, files, records, task_text
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.runs import (
     Runs,
@@ -49,27 +50,36 @@ class ApprovedComment(BaseModel):
     text: str
 
 
-class ApprovedIssue(BaseModel):
-    """The Issue as the user was shown it, which they approve by Dispatching."""
+class ApprovedNote(BaseModel):
+    author: str  # "user", "agent" or "cdeck"
+    text: str
+
+
+class ApprovedText(BaseModel):
+    """The Task's text as the user was shown it, which they approve by Dispatching: the Issue's
+    title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes.
+    """
 
     title: str
     body: str | None = None
     comments: list[ApprovedComment] = []
+    notes: list[ApprovedNote] = []
 
     @classmethod
-    def from_read(cls, read: approval.IssueText) -> "ApprovedIssue":
+    def from_read(cls, read: approval.TaskText) -> "ApprovedText":
         """The text cdeck read, as the user is shown it and sends it back."""
         return cls(
             title=read.title,
             body=read.body,
             comments=[ApprovedComment(author=a, text=t) for a, t in read.comments],
+            notes=[ApprovedNote(author=a, text=t) for a, t in read.notes],
         )
 
 
 class RunDispatch(BaseModel):
     workflow_id: str
-    # Needed for a Linked Task, and ignored for a Local one.
-    approved: ApprovedIssue | None = None
+    # Needed for every Task: the text the user was shown, as the Dispatch sheet gives it.
+    approved: ApprovedText | None = None
     # The model for the Agent `model_agent`'s steps, one of its Launcher's `models`; None leaves
     # each step to its own `model:`, or the Default model. `model_agent` is the key of an Agent,
     # Claude Code where omitted.
@@ -78,8 +88,8 @@ class RunDispatch(BaseModel):
 
 
 class TrackRunDispatch(BaseModel):
-    # Needed for a Linked Task, and ignored for a Local one.
-    approved: ApprovedIssue | None = None
+    # Needed for every Task, as for a Dispatch by hand.
+    approved: ApprovedText | None = None
     # As for a Dispatch by hand; the follow-on Run after a Track change inherits it.
     model: str | None = None
     model_agent: str | None = None
@@ -98,8 +108,8 @@ class RaisedLimits(BaseModel):
 
 class RunRetry(BaseModel):
     limits: RaisedLimits = RaisedLimits()
-    # Needed for a Linked Task, as at Dispatch, since Retrying is an Approval too.
-    approved: ApprovedIssue | None = None
+    # Needed for every Task, as at Dispatch, since Retrying is an Approval too.
+    approved: ApprovedText | None = None
 
 
 class AttemptRead(BaseModel):
@@ -169,8 +179,8 @@ class StepRead(BaseModel):
     attempts: list[AttemptRead]
 
 
-class IssueItemRead(BaseModel):
-    """One Issue a creating step will write, as it will be written."""
+class ChildItemRead(BaseModel):
+    """One Child Task a creating step will make, as it will be made."""
 
     title: str
     body: str
@@ -178,13 +188,14 @@ class IssueItemRead(BaseModel):
 
 class DelegationRead(BaseModel):
     """What cdeck itself shows at a Gate that a Delegate step names in `approved_by`, whatever the
-    Gate's message says: the Workflow the Child Runs will carry out and the Issues they work on.
+    Gate's message says: the Workflow the Child Runs will carry out and the Child Tasks they work
+    on.
     """
 
     workflow_id: str
     workflow_name: str
-    items: list[IssueItemRead]
-    problem: str | None  # why the list can't be written, where it can't
+    items: list[ChildItemRead]
+    problem: str | None  # why the list can't be made into Tasks, where it can't
 
 
 class TrackChangeRead(BaseModel):
@@ -289,7 +300,7 @@ class AskingReply(BaseModel):
 
 class IssueChangeRead(BaseModel):
     """Whether the Issue now differs from the copy the Run holds; None where that can't be said,
-    for a Local Task or an Issue that can't be read now.
+    for an Issue that can't be read now.
     """
 
     changed: bool | None
@@ -416,7 +427,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
                 DelegationRead(
                     workflow_id=d.workflow_id,
                     workflow_name=d.workflow_name,
-                    items=[IssueItemRead(title=t, body=b) for t, b in d.items],
+                    items=[ChildItemRead(title=t, body=b) for t, b in d.items],
                     problem=d.problem,
                 )
                 for d in delegations_at(run, steps, step.key)
@@ -490,7 +501,12 @@ def _check_model(agents: Mapping[str, Agent], model: str | None, key: str | None
     return key
 
 
-@router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=201)
+@router.post(
+    "/tasks/{task_id}/runs",
+    response_model=RunRead,
+    status_code=201,
+    dependencies=[user_only("Dispatch a Task")],
+)
 def dispatch_run(
     task_id: int,
     body: RunDispatch,
@@ -510,7 +526,12 @@ def dispatch_run(
     return read_run(session, _get_run(session, run_id), runs)
 
 
-@router.post("/tasks/{task_id}/track-run", response_model=RunRead, status_code=201)
+@router.post(
+    "/tasks/{task_id}/track-run",
+    response_model=RunRead,
+    status_code=201,
+    dependencies=[user_only("Dispatch a Task")],
+)
 def run_on_track(
     task_id: int,
     body: TrackRunDispatch,
@@ -677,7 +698,9 @@ def get_evidence(run_id: int, session: SessionDep, git: GitDep, github: GitHubDe
     )
 
 
-@router.post("/runs/{run_id}/cancel", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/cancel", response_model=RunRead, dependencies=[user_only("cancel a Run")]
+)
 def cancel_run(run_id: int, session: SessionDep, runs: RunsDep):
     """Cancel an unfinished Run, which stops its Agent step. It is the user's doing."""
     runs.cancel(session, run_id)
@@ -689,7 +712,9 @@ class SteeringMessage(BaseModel):
     text: str
 
 
-@router.post("/runs/{run_id}/steer", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/steer", response_model=RunRead, dependencies=[user_only("steer a Run")]
+)
 def steer_run(run_id: int, body: SteeringMessage, session: SessionDep, runs: RunsDep):
     """Send the Run's running Agent step a Steering message, which it reads once its current tool
     call finishes. Nothing is stored but a file in the Attempt's directory.
@@ -708,7 +733,11 @@ def get_attempt_log(run_id: int, attempt_id: int, session: SessionDep):
     return EventsRead(events=records.read_events(Path(attempt.directory)))
 
 
-@router.post("/runs/{run_id}/attempts/{attempt_id}/resume", response_model=TaskRead)
+@router.post(
+    "/runs/{run_id}/attempts/{attempt_id}/resume",
+    response_model=TaskRead,
+    dependencies=[user_only("resume a Run")],
+)
 def resume_attempt(
     run_id: int,
     attempt_id: int,
@@ -725,7 +754,9 @@ def resume_attempt(
     return _read_task(task, host)
 
 
-@router.post("/runs/{run_id}/retry", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/retry", response_model=RunRead, dependencies=[user_only("retry a Run")]
+)
 def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDep, runs: RunsDep):
     """Retry the failed Run from its failed Step: a new Attempt, which is an Approval."""
     runs.retry(
@@ -739,11 +770,13 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
 
 
 class RunAccept(BaseModel):
-    # Needed for a Linked Task, as at Dispatch, since Accepting is an Approval too.
-    approved: ApprovedIssue | None = None
+    # Needed for every Task, as at Dispatch, since Accepting is an Approval too.
+    approved: ApprovedText | None = None
 
 
-@router.post("/runs/{run_id}/accept", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/accept", response_model=RunRead, dependencies=[user_only("accept a Run")]
+)
 def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHubDep, runs: RunsDep):
     """Accept the branch and tag changes a failed Step made and carry the Run on, which is an
     Approval. Only for a Step that failed solely because branches or tags changed.
@@ -752,14 +785,20 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
     return read_run(session, _get_run(session, run_id), runs)
 
 
-@router.post("/runs/{run_id}/answer", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/answer", response_model=RunRead, dependencies=[user_only("answer a Gate")]
+)
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
     runs.answer(session, run_id, body.answer, body.note)
     return read_run(session, _get_run(session, run_id), runs)
 
 
-@router.post("/runs/{run_id}/asking", response_model=RunRead)
+@router.post(
+    "/runs/{run_id}/asking",
+    response_model=RunRead,
+    dependencies=[user_only("answer an Agent that is asking")],
+)
 def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: RunsDep):
     """Answer the questions the Run is Asking, which runs the Step again, or carry on without
     answering, which lets the Step succeed as it stands. Either is final.
@@ -771,40 +810,36 @@ def reply_to_asking(run_id: int, body: AskingReply, session: SessionDep, runs: R
     return read_run(session, _get_run(session, run_id), runs)
 
 
-@router.get("/runs/{run_id}/issue-change", response_model=IssueChangeRead)
+@router.get("/runs/{run_id}/text-change", response_model=IssueChangeRead)
 def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
-    """Whether the Issue's title, body or visible Comments differ from the Run's copy, which a Gate
-    or an Asking Run shows as a warning that does not block its Answer.
+    """Whether the Task's title, body, Notes or the Issue's Comments differ from the Run's copy,
+    which a Gate or an Asking Run shows as a warning that does not block its Answer.
     """
     run = _get_run(session, run_id)
     task = session.get(Task, run.task_id)
-    if run.issue_number is None or task is None or task.issue_number != run.issue_number:
+    if task is None or task_text.issue_moved(run, task):
         return IssueChangeRead(changed=None)
-    repo, number = require_repo(get_project(session, task.project_id)), run.issue_number
-    session.commit()  # no transaction stays open while GitHub is read
     try:
-        read = approval.read_issue(github, repo, number)
+        read = task_text.read(session, github, task)
     except (RuleViolation, UpstreamFailure):
         return IssueChangeRead(changed=None)
+    linked = run.issue_number is not None
     held = (
-        run.issue_title or "",
-        run.issue_body or "",
+        (run.issue_title if linked else run.task_title) or "",
+        (run.issue_body if linked else run.task_body) or "",
         tuple((c.get("author"), c.get("text")) for c in run.issue_comments or []),
+        tuple((n.get("author"), n.get("text")) for n in run.task_notes or []),
     )
-    return IssueChangeRead(changed=(read.title, read.body, read.comments) != held)
+    return IssueChangeRead(changed=(read.title, read.body, read.comments, read.notes) != held)
 
 
-@router.get("/runs/{run_id}/issue", response_model=ApprovedIssue)
+@router.get("/runs/{run_id}/text", response_model=ApprovedText)
 def get_run_issue(run_id: int, session: SessionDep, github: GitHubDep):
-    """The Issue text as it is now, which Retrying or Accepting the Run would approve. It asks
+    """The Task's text as it is now, which Retrying or Accepting the Run would approve. It asks
     nothing of the Workflow file: both carry on with the Run's own copy.
     """
     run = _get_run(session, run_id)
-    if run.issue_number is None:
-        raise RuleViolation("run_without_issue", "A Local Task's Run has no Issue text to approve.")
     task = get_task(session, run.task_id)
-    if task.issue_number != run.issue_number:
+    if task_text.issue_moved(run, task):
         raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
-    repo, number = require_repo(get_project(session, task.project_id)), run.issue_number
-    session.commit()  # no transaction stays open while GitHub is read
-    return ApprovedIssue.from_read(approval.read_issue(github, repo, number))
+    return ApprovedText.from_read(task_text.read(session, github, task))
