@@ -357,7 +357,7 @@ def test_a_triggers_firing_on_a_blocked_task_is_dropped_with_a_note(
     blocker = make_task(client, project["id"], "first")
     block(client, task["id"], blocker["id"])
 
-    add(client, task["id"], "needs-triage")  # the Label you add in cdeck fires its Trigger
+    add(client, task["id"], "needs-triage")
 
     assert runs_of(client, project) == []
     [note] = notes_of(client, task["id"])

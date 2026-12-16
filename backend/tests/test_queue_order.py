@@ -20,9 +20,8 @@ from test_project_runs import project_runs
 from test_projects import make_project
 from test_start import started
 from test_stopping_steps import TRIAGE_LOCAL, cancel
-from test_sync import sync
 from test_tasks import make_task
-from test_triggers import label, runs_of, synced_project
+from test_triggers import add, runs_of, synced_project, task_of
 from workflow_helpers import write_workflow
 from worktree_helpers import switched_on
 
@@ -151,9 +150,8 @@ def test_a_run_a_trigger_begins_does_not_pass_an_older_queued_one(
     write_workflow(workflows, "go", triggered_look, projects="mine")
     script(claude, tmp_path, held=True)
     older = queued_behind_no_place(client, make_task(client, project["id"])["id"])
-    label(github, 1, "go")
 
-    sync(client, project["id"])
+    add(client, task_of(client, project, 1)["id"], "go")
 
     [newer] = [r for r in runs_of(client, project) if r["id"] != older["id"]]
     assert newer["trigger_label"] == "go"

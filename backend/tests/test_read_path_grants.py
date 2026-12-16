@@ -15,9 +15,8 @@ from test_agent_step_runs import succeeds
 from test_failure_retry import FAILS_ON, retry
 from test_projects import make_project
 from test_start import started
-from test_sync import sync
 from test_tasks import make_task
-from test_triggers import label, runs_of, synced_project
+from test_triggers import add, runs_of, synced_project, task_of
 from workflow_helpers import listed, write_workflow
 
 from cdeck.config import Settings
@@ -106,11 +105,16 @@ def test_a_file_with_a_refused_path_has_no_live_trigger(
     project = synced_project(client, github, tmp_path, 1)
     text = GATE_ONLY.replace("steps:", "trigger: {{label: needs-triage}}\nsteps:")
     write_workflow(workflows, "flow", text, path="~/.ssh")
-    label(github, 1, "needs-triage")
+    task = task_of(client, project, 1)
 
-    sync(client, project["id"])
-
+    add(client, task["id"], "needs-triage")
     assert runs_of(client, project) == []
+
+    # With a path that is not refused the same file does fire.
+    write_workflow(workflows, "flow", text, path="~/.local/bin")
+    client.delete(f"/api/tasks/{task['id']}/labels", params={"name": "needs-triage"})
+    add(client, task["id"], "needs-triage")
+    assert [r["workflow_id"] for r in runs_of(client, project)] == ["flow"]
 
 
 @pytest.mark.file_database
