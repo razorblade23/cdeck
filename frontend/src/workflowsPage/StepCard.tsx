@@ -1,4 +1,5 @@
 import { stepCard } from '../workflows/stepCard'
+import { ProblemText } from '../workflows/ProblemText'
 import type { TreeStep } from '../workflows/stepTree'
 
 /**
@@ -28,7 +29,11 @@ export function StepCard({
           <span className="muted">{fact.label}:</span> {fact.value}
         </small>
       ))}
-      {error != null && <span className="workflow-problem">{error}</span>}
+      {error != null && (
+        <span className="workflow-problem">
+          <ProblemText message={error} plain />
+        </span>
+      )}
     </>
   )
   const invalid = error !== null || undefined
