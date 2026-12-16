@@ -9,10 +9,14 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from run_helpers import dispatched, finished, get_run, retry_run
+from test_agent_step_runs import succeeds
+from test_local_task_workflows import FAILS_ON_TEXT
 from test_notes import notes_of
 from test_projects import make_project
 from test_sync import REPO, sync
 from test_tasks import board, make_task
+from workflow_helpers import write_workflow
 
 from cdeck.board import publishing
 from cdeck.github import GitHubError
@@ -285,3 +289,22 @@ def test_a_task_of_a_project_without_a_repo_cannot_be_published(
     ):
         assert (response.status_code, response.json()["reason"]) == (409, "project_without_repo")
     assert github.writes == []
+
+
+def test_a_failed_run_of_a_task_that_was_local_is_retried_after_the_task_is_published(
+    client: TestClient, github: FakeGitHub, project: dict, workflows: Path, claude: Path
+) -> None:
+    write_workflow(workflows, "triage", FAILS_ON_TEXT, projects=project["name"])
+    task = make_task(client, project["id"], "mine", body="text")
+    succeeds(claude)
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert run["state"] == "failed" and run["issue_number"] is None
+    linked = published(client, task["id"])
+
+    shown = client.get(f"/api/runs/{run['id']}/issue")
+    assert shown.status_code == 200, shown.text
+    retried = retry_run(client, run["id"])
+
+    assert retried.status_code == 200, retried.text
+    held = get_run(client, run["id"])
+    assert held["issue_number"] == linked["issue_number"] == NEW

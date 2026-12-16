@@ -22,6 +22,14 @@ def notes_of(db: Session, task_id: int) -> tuple[tuple[str, str], ...]:
     return tuple((note.author, note.text) for note in notes.list_notes(db, task_id))
 
 
+def issue_moved(run: Run, task: Task) -> bool:
+    """Whether the Task is no longer linked to the Issue the Run holds. A Run of a Task that was
+    Local when it began holds none, and goes on after the Task was Linked or Published: what it
+    then holds is the Task's text as it is, its Issue included.
+    """
+    return run.issue_number is not None and task.issue_number != run.issue_number
+
+
 def read(db: Session, github: GitHub, task: Task) -> approval.IssueText:
     """The Task's text as it is now. For a Linked Task the Issue is read from GitHub, and must be
     open: raises RuleViolation if it is not and UpstreamFailure if it can't be read.

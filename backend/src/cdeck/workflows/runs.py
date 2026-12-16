@@ -827,8 +827,8 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         task = get_task(db, run.task_id)
         text = None
-        if run.issue_number is not None:
-            if task.issue_number != run.issue_number:
+        if task.issue_number is not None or run.issue_number is not None:
+            if task_text.issue_moved(run, task):
                 raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
@@ -841,7 +841,7 @@ class Runs:
             approval.check_approved(text, approved)
         if run.state != "failed":
             raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
-        if task.issue_number != run.issue_number:
+        if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
         steps = list(
@@ -2337,8 +2337,8 @@ class Runs:
         self._acceptable_step(db, run)
         task = get_task(db, run.task_id)
         text = None
-        if run.issue_number is not None:
-            if task.issue_number != run.issue_number:
+        if task.issue_number is not None or run.issue_number is not None:
+            if task_text.issue_moved(run, task):
                 raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
@@ -2350,7 +2350,7 @@ class Runs:
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
         step = self._acceptable_step(db, run)
-        if task.issue_number != run.issue_number:
+        if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
         task_text.hold_text(run, text)

@@ -817,7 +817,7 @@ def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
     """
     run = _get_run(session, run_id)
     task = session.get(Task, run.task_id)
-    if task is None or task.issue_number != run.issue_number:
+    if task is None or task_text.issue_moved(run, task):
         return IssueChangeRead(changed=None)
     try:
         read = task_text.read(session, github, task)
@@ -840,6 +840,6 @@ def get_run_issue(run_id: int, session: SessionDep, github: GitHubDep):
     """
     run = _get_run(session, run_id)
     task = get_task(session, run.task_id)
-    if task.issue_number != run.issue_number:
+    if task_text.issue_moved(run, task):
         raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
     return ApprovedIssue.from_read(task_text.read(session, github, task))
