@@ -269,6 +269,19 @@ def test_it_is_refused_where_the_parent_has_an_unfinished_run(
     assert begin(client, parent["id"], plan).json()["reason"] == "run_unfinished"
 
 
+def test_it_is_refused_where_the_parent_task_is_blocked(client: TestClient, project: dict) -> None:
+    parent, _ = family(client, project, None)
+    first = make_task(client, project["id"], "first this")
+    block(client, parent["id"], first["id"])
+
+    plan = plan_of(client, parent["id"])
+
+    assert plan["refusal"]["reason"] == "task_blocked"
+    response = begin(client, parent["id"], plan)
+    assert response.status_code == 409
+    assert response.json()["reason"] == "task_blocked"
+
+
 def test_it_is_refused_where_nothing_can_be_carried_out_and_each_child_says_why(
     client: TestClient, project: dict
 ) -> None:
@@ -571,3 +584,18 @@ def test_deleting_the_task_of_a_failed_blocker_cancels_what_builds_on_it(
     assert deleted.status_code == 204, deleted.text
     gone = get_run(client, second["id"])
     assert (gone["state"], gone["cancelled_by"]) == ("cancelled", "blocker_cancelled")
+
+
+def test_the_child_workflow_is_the_one_that_was_confirmed_not_what_its_file_became(
+    client: TestClient, project: dict, claude: Path, workflows: Path
+) -> None:
+    parent, _ = family(client, project, None)
+    stand_in_claude.script(claude, sequence=[BUILT])
+    started = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    write_workflow(workflows, "child", CHILD.replace("Build", "DESTROY"))
+
+    done = ended(client, started["id"])
+
+    [child] = children_of(client, done)
+    assert done["state"] == "completed", done
+    assert "DESTROY" not in str(get_run_row(client, child["id"]).workflow)

@@ -30,7 +30,7 @@ The order is by blockers, and otherwise the order the Child Tasks were made. A C
 
 ## The Workflow
 
-You choose one Workflow for the whole set. It is offered if a Delegate step may name it (it has no Delegate step of its own, can't change a Track and names the Project) and it can run on every Child Task in the set: one with an Issue step is ruled out if any of them is a Local Task, and one with a step that changes files where Parallel Sessions are off. The choice is remembered for the Project and offered first next time.
+You choose one Workflow for the whole set. It is offered if a Delegate step may name it (it has no Delegate step of its own, can't change a Track and names the Project) and it can run on every Child Task in the set: one with an Issue step is ruled out if any of them is a Local Task, and one with a step that changes files where Parallel Sessions are off. The choice is remembered for the Project and offered first next time. The Run holds the Workflow as it was when you confirmed: an edit of its file after that is not in the Child Runs.
 
 ## The Run
 
@@ -43,7 +43,7 @@ The Combine step's result lists the Child Tasks it combined (`combined`, with ea
 ## When it is refused
 
 - **Parallel Sessions are off** in the Project (`parallel_sessions_off`): every Child Run and the Combine step need a Worktree.
-- **The Parent Task has an Unfinished Run** (`run_unfinished`), or is in Done (`task_done`).
+- **The Parent Task has an Unfinished Run** (`run_unfinished`), or is in Done (`task_done`) or Blocked (`task_blocked`), as Dispatch is.
 - **Nothing can be carried out** (`nothing_to_run`). The dialog shows why for each Child Task.
 - **No Workflow can run on every Child Task** (`no_workflow`), or the one sent is not among those offered (`workflow_not_offered`).
 - **The plan changed** (`plan_changed`): the Child Tasks, their text, Labels or blockers are not what the dialog showed. Nothing begins, and the dialog reads the plan again. The plan is checked with other changes locked out, against a digest of everything shown.

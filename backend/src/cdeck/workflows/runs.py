@@ -5,6 +5,7 @@ then looks, now and when it is back up, at what the supervisor has recorded. A R
 Card, counts toward the WIP limit or stops a Session, so nothing here touches those.
 """
 
+import json
 import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping
@@ -2797,7 +2798,12 @@ class Runs:
         task = get_task(db, run.task_id)
         project = get_project(db, task.project_id)
         name = definition["workflow"]
-        workflow = files.read(name, self._validation_context(db))
+        context = self._validation_context(db)
+        if (held_document := definition.get("workflow_document")) is not None:
+            # Run children holds the Workflow as it was when you confirmed.
+            workflow = files.check(name, json.dumps(held_document), context)
+        else:
+            workflow = files.read(name, context)
         if workflow is None:
             raise _BadDelegation("child_workflow_unusable", f"There is no Workflow {name!r}.")
         if workflow.error is not None:

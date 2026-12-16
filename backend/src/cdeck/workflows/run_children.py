@@ -291,6 +291,9 @@ def _refusal(
         )
     if parent.id in unfinished_run_ids(db):
         return ("run_unfinished", "This Task already has an unfinished Run.")
+    assert parent.id is not None
+    if held := blocker_rules.open_blockers(db, parent.id):
+        return ("task_blocked", f"The Task is Blocked by {blocker_rules.describe(held)}.")
     if not children:
         return ("nothing_to_run", "No Child Task can be carried out.")
     if not offered:
@@ -322,9 +325,12 @@ def _offered(
 # --- The Run's definition ------------------------------------------------------------------
 
 
-def definition(workflow_id: str, children: list[PlannedChild]) -> dict[str, Any]:
-    """The Workflow the Run carries, which holds the children as approved: the Delegate step
-    takes them and their texts from here.
+def definition(
+    workflow_id: str, document: dict[str, Any], children: list[PlannedChild]
+) -> dict[str, Any]:
+    """The Workflow the Run carries, which holds the children as approved and the child Workflow
+    as it was when you confirmed: the Delegate step takes them and their texts from here, and the
+    Child Runs carry out that Workflow, whatever its file has become.
     """
     index = {c.task_id: n for n, c in enumerate(children)}
     return {
@@ -334,6 +340,7 @@ def definition(workflow_id: str, children: list[PlannedChild]) -> dict[str, Any]
                 "id": DELEGATE_ID,
                 "type": "delegate",
                 "workflow": workflow_id,
+                "workflow_document": document,
                 "children": [
                     {
                         "index": n,
@@ -442,6 +449,11 @@ def begin(
             "workflow_not_offered",
             f"{workflow_id!r} is not a Workflow that can run on all of these Child Tasks.",
         )
+    chosen = files.read(workflow_id, validation_context(db, read_paths))
+    if chosen is None or chosen.document is None:
+        raise RuleViolation(
+            "workflow_not_offered", f"{workflow_id!r} is not a Workflow that can be carried out."
+        )
     if linked != (parent_text is not None) or (
         parent_text is not None and parent.issue_number != parent_text.number
     ):
@@ -451,7 +463,7 @@ def begin(
         task_id=task_id,
         workflow_id=WORKFLOW_ID,
         workflow_name=WORKFLOW_NAME,
-        workflow=definition(workflow_id, found.children),
+        workflow=definition(workflow_id, chosen.document, found.children),
         **task_text.held_text(text),
         **track_workflow.run_fields(parent),
     )
