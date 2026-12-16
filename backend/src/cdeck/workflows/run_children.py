@@ -1,0 +1,460 @@
+"""Run children: one Run on a Parent Task that carries out its `ready-for-agent` Child Tasks in
+the order their blockers set (ADR-0037).
+
+The plan is worked out here, from the board alone: which Child Tasks are carried out, which are
+left out and why, their order and the Workflows that can run on all of them. The Run's definition
+is supplied here in code. It is no file: its id can't be a file's name, so nothing Dispatches it
+and no file can shadow it. Its Delegate step holds the approved children and their texts itself,
+in place of an earlier creating step.
+
+Nothing here reads GitHub except `read_texts`, so that a plan can be worked out again under the
+write lock from texts read before it.
+"""
+
+import hashlib
+import json
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from sqlmodel import Session, col, select
+
+from cdeck.board import blockers as blocker_rules
+from cdeck.board import claims, labels, track_workflow
+from cdeck.board.errors import DomainError, RuleViolation
+from cdeck.board.models import Project, Task
+from cdeck.board.projects import ensure_not_archived, get_project
+from cdeck.board.session_guards import live_task_ids
+from cdeck.board.task_lookup import get_task
+from cdeck.board.task_tree import TaskTree
+from cdeck.board.workflow_listing import unusable_reason, validation_context
+from cdeck.db import lock_out_other_changes
+from cdeck.github import GitHub
+from cdeck.session_host import SessionHost
+from cdeck.workflows import approval, files, task_text
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run
+from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.validation_context import ValidationContext
+
+if TYPE_CHECKING:
+    from cdeck.workflows.runs import Runs
+
+# A Workflow id no file can have (a file's is letters, digits, dots, dashes and underscores).
+WORKFLOW_ID = "cdeck:run-children"
+WORKFLOW_NAME = "Run children"
+# What a Child Run records as its Approval: the confirmation of the dialog.
+APPROVED_BY = "run_children"
+APPROVED_ANSWER = "confirmed"
+LABEL = "ready-for-agent"
+
+DELEGATE_ID = "delegate"
+JOIN_ID = "join"
+COMBINE_ID = "combine"
+NOTIFY_ID = "notify"
+
+
+@dataclass(frozen=True)
+class PlannedChild:
+    """A Child Task to carry out, with its text as its Run will hold it."""
+
+    task_id: int
+    title: str
+    text: approval.IssueText
+    labels: tuple[str, ...]
+    blocked_by: tuple[int, ...]  # the Child Tasks of the set it builds on, by Task id
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    task_id: int
+    title: str
+    reason: str  # a code
+    message: str
+
+
+@dataclass(frozen=True)
+class Offered:
+    id: str
+    name: str
+    description: str | None
+
+
+@dataclass(frozen=True)
+class Plan:
+    children: list[PlannedChild]
+    left_out: list[LeftOut]
+    workflows: list[Offered]  # with the last choice first
+    refusal: tuple[str, str] | None  # a code and the words for it
+    digest: str
+    texts: dict[int, approval.IssueText] = field(default_factory=dict)
+
+
+def unfinished_run_ids(db: Session) -> set[int]:
+    """The ids of the Tasks that have an unfinished Run."""
+    return set(db.exec(select(Run.task_id).where(col(Run.state).in_(UNFINISHED_RUN_STATES))))
+
+
+def _in_order(ids: list[int], waits: Mapping[int, list[int]]) -> list[int]:
+    """The ids with every task after those it waits on, and otherwise in the order given."""
+    placed: list[int] = []
+    remaining = list(ids)
+    while remaining:
+        ready = next(i for i in remaining if all(b in placed for b in waits.get(i, [])))
+        placed.append(ready)
+        remaining.remove(ready)
+    return placed
+
+
+def candidates(
+    db: Session,
+    parent: Task,
+    live: Collection[int],
+    claim_keys: dict[int, str] | None,
+) -> tuple[list[Task], list[LeftOut]]:
+    """The Child Tasks that nothing about themselves rules out, oldest first, and the open or
+    Done ones that something does, each with its reason, in the same order.
+    """
+    assert parent.id is not None
+    tree = TaskTree.load(db, [parent.project_id])
+    children = tree.children(parent.id)
+    ids = [n.id for n in children]
+    tasks = {t.id: t for t in db.exec(select(Task).where(col(Task.id).in_(ids)))}
+    held = labels.read_labels(db, ids)
+    claimed = claims.claimed_task_ids(db, claim_keys)
+    running = unfinished_run_ids(db)
+    kept: list[Task] = []
+    out: list[LeftOut] = []
+    for node in children:
+        task = tasks[node.id]
+        reason: tuple[str, str] | None = None
+        if node.column == "done":
+            reason = ("in_done", "It is in Done.")
+        elif not any(label.key == LABEL for label in held[node.id]):
+            reason = ("not_ready", f"It does not have the {LABEL} Label.")
+        elif node.id in live:
+            reason = ("live_session", "It has a live Session.")
+        elif node.id in claimed:
+            reason = ("claimed", "A Session has a Claim on it.")
+        elif node.id in running:
+            reason = ("unfinished_run", "It has an unfinished Run.")
+        elif any(c.column != "done" for c in tree.children(node.id)):
+            reason = ("has_open_children", "It is a Parent Task with open Child Tasks of its own.")
+        if reason is None:
+            kept.append(task)
+        else:
+            out.append(LeftOut(node.id, task.title, *reason))
+    return kept, out
+
+
+def read_texts(
+    db: Session, github: GitHub, tasks: list[Task]
+) -> dict[int, approval.IssueText | str]:
+    """The text of each Linked Task as GitHub has it now, or why it can't be read."""
+    found: dict[int, approval.IssueText | str] = {}
+    for task in tasks:
+        if task.issue_number is None or task.id is None:
+            continue
+        try:
+            found[task.id] = task_text.read(db, github, task)
+        except DomainError as error:
+            found[task.id] = error.message
+    return found
+
+
+def _local_text(db: Session, task: Task) -> approval.IssueText:
+    assert task.id is not None
+    return approval.IssueText(
+        number=None,
+        url=None,
+        title=task.title,
+        body=task.body or "",
+        comments=(),
+        notes=task_text.notes_of(db, task.id),
+    )
+
+
+def _digest(
+    children: list[PlannedChild],
+    left_out: list[LeftOut],
+    blockers_of: Mapping[int, list[int]],
+) -> str:
+    shown = {
+        "children": [
+            {
+                "task": c.task_id,
+                "text": task_text.held_text(c.text),
+                "labels": sorted(c.labels),
+                "blocked_by": list(c.blocked_by),
+                "blockers": sorted(blockers_of.get(c.task_id, [])),
+            }
+            for c in children
+        ],
+        "left_out": [[o.task_id, o.reason] for o in left_out],
+    }
+    return hashlib.sha256(json.dumps(shown, sort_keys=True).encode()).hexdigest()
+
+
+def plan(
+    db: Session,
+    parent: Task,
+    project: Project,
+    live: Collection[int],
+    claim_keys: dict[int, str] | None,
+    context: ValidationContext,
+    texts: Mapping[int, approval.IssueText | str],
+) -> Plan:
+    """What Run children would carry out on the Parent Task now. `texts` are the texts of the
+    Linked Child Tasks as `read_texts` read them; one missing is left out as unread.
+    """
+    assert parent.id is not None
+    kept, left_out = candidates(db, parent, live, claim_keys)
+    ready: dict[int, PlannedChild] = {}
+    held = labels.read_labels(db, [t.id for t in kept if t.id is not None])
+    graph = blocker_rules.Blockers.load(db, [parent.project_id])
+    for task in kept:
+        assert task.id is not None
+        if task.issue_number is None:
+            text: approval.IssueText | str = _local_text(db, task)
+        else:
+            text = texts.get(task.id, "Its Issue was not read.")
+        if isinstance(text, str):
+            left_out.append(LeftOut(task.id, task.title, "issue_unreadable", text))
+            continue
+        ready[task.id] = PlannedChild(
+            task.id, task.title, text, tuple(label.name for label in held[task.id]), ()
+        )
+    left_names = {o.task_id: o for o in left_out}
+    # A Child Task waits on what blocks it that is not in Done; if that is not carried out here,
+    # neither is it, and so on down the graph.
+    dropped = True
+    while dropped:
+        dropped = False
+        for task_id in list(ready):
+            for blocker in graph.open_blockers(task_id):
+                if blocker.id in ready:
+                    continue
+                cause = left_names.get(blocker.id)
+                if cause is not None:
+                    message = (
+                        f"It is Blocked by T-{blocker.id}, which is left out: "
+                        f"{cause.message[:1].lower()}{cause.message[1:]}"
+                    )
+                    code = "blocked_by_left_out"
+                else:
+                    message = (
+                        f"It is Blocked by T-{blocker.id}, which is neither carried out here "
+                        "nor in Done."
+                    )
+                    code = "blocked_outside"
+                entry = LeftOut(task_id, ready[task_id].title, code, message)
+                left_out.append(entry)
+                left_names[task_id] = entry
+                del ready[task_id]
+                dropped = True
+                break
+    waits = {
+        task_id: [b.id for b in graph.open_blockers(task_id) if b.id in ready] for task_id in ready
+    }
+    ordered = [
+        PlannedChild(c.task_id, c.title, c.text, c.labels, tuple(sorted(waits[c.task_id])))
+        for c in (ready[i] for i in _in_order(sorted(ready), waits))
+    ]
+    left_out.sort(key=lambda o: o.task_id)
+    every = {c.task_id: [b.id for b in graph.blockers_of(c.task_id)] for c in ordered}
+    offered = _offered(db, project, [t for t in kept if t.id in ready], context)
+    last = project.run_children_workflow
+    offered.sort(key=lambda w: w.id != last)
+    refusal = _refusal(db, parent, project, ordered, offered)
+    return Plan(
+        ordered,
+        left_out,
+        offered,
+        refusal,
+        _digest(ordered, left_out, every),
+        {c.task_id: c.text for c in ordered},
+    )
+
+
+def _refusal(
+    db: Session,
+    parent: Task,
+    project: Project,
+    children: list[PlannedChild],
+    offered: list[Offered],
+) -> tuple[str, str] | None:
+    if parent.column == "done":
+        return ("task_done", "No Run begins on a Task in Done.")
+    if not project.parallel_sessions:
+        return (
+            "parallel_sessions_off",
+            "Run children needs Parallel Sessions, which are off in this Project.",
+        )
+    if parent.id in unfinished_run_ids(db):
+        return ("run_unfinished", "This Task already has an unfinished Run.")
+    if not children:
+        return ("nothing_to_run", "No Child Task can be carried out.")
+    if not offered:
+        return (
+            "no_workflow",
+            "No Workflow can run on every one of these Child Tasks: one that a Delegate step "
+            "may name, that names this Project.",
+        )
+    return None
+
+
+def _offered(
+    db: Session, project: Project, tasks: list[Task], context: ValidationContext
+) -> list[Offered]:
+    """The Workflows a Delegate step may name that can run on every one of the Tasks."""
+    found = []
+    for workflow in files.read_all(context):
+        if workflow.error is not None or not workflow.names_project(project.name):
+            continue
+        assert workflow.document is not None
+        if files.has_delegate_step(workflow.document) or files.declares_track(workflow.document):
+            continue
+        if any(unusable_reason(workflow, task, project) for task in tasks):
+            continue
+        found.append(Offered(workflow.id, workflow.name, workflow.description))
+    return found
+
+
+# --- The Run's definition ------------------------------------------------------------------
+
+
+def definition(workflow_id: str, children: list[PlannedChild]) -> dict[str, Any]:
+    """The Workflow the Run carries, which holds the children as approved: the Delegate step
+    takes them and their texts from here.
+    """
+    index = {c.task_id: n for n, c in enumerate(children)}
+    return {
+        "name": WORKFLOW_NAME,
+        "steps": [
+            {
+                "id": DELEGATE_ID,
+                "type": "delegate",
+                "workflow": workflow_id,
+                "children": [
+                    {
+                        "index": n,
+                        "task_id": c.task_id,
+                        "title": c.title,
+                        "body": c.text.body,
+                        "blocked_by": [index[b] for b in c.blocked_by],
+                        "held": task_text.held_text(c.text),
+                    }
+                    for n, c in enumerate(children)
+                ],
+            },
+            {"id": JOIN_ID, "type": "join", "delegate": DELEGATE_ID},
+            {"id": COMBINE_ID, "type": "combine", "join": JOIN_ID},
+            {
+                "id": NOTIFY_ID,
+                "type": "notify",
+                "message": "The children are carried out and combined on {{ combine.branch }}.",
+            },
+        ],
+    }
+
+
+@dataclass(frozen=True)
+class ApprovedChild:
+    index: int
+    task_id: int
+    title: str
+    body: str
+    blockers: tuple[int, ...]  # the places of those it builds on
+    held: dict[str, Any]
+
+
+def approved_children(step: dict[str, Any]) -> list[ApprovedChild] | None:
+    """The children a Delegate step of Run children holds; None for any other Delegate step."""
+    if "children" not in step:
+        return None
+    return [
+        ApprovedChild(
+            c["index"], c["task_id"], c["title"], c["body"], tuple(c["blocked_by"]), c["held"]
+        )
+        for c in step["children"]
+    ]
+
+
+# --- The two calls -------------------------------------------------------------------------
+
+
+def preview(
+    db: Session, github: GitHub, host: SessionHost, read_paths: ReadPathPolicy, task_id: int
+) -> tuple[Task, Plan]:
+    """The Parent Task and what Run children would carry out on it now, which the dialog shows.
+    The Issues of Linked Child Tasks are read from GitHub.
+    """
+    parent = get_task(db, task_id)
+    live, keys = live_task_ids(host), claims.keys_of(host)
+    kept, _ = candidates(db, parent, live, keys)
+    texts = read_texts(db, github, kept)
+    parent = get_task(db, task_id)
+    project = get_project(db, parent.project_id)
+    context = validation_context(db, read_paths)
+    return parent, plan(db, parent, project, live, keys, context, texts)
+
+
+def begin(
+    runs: "Runs",
+    db: Session,
+    github: GitHub,
+    host: SessionHost,
+    read_paths: ReadPathPolicy,
+    task_id: int,
+    workflow_id: str,
+    digest: str,
+) -> int:
+    """Begin the Run on the Parent Task that carries out the children the preview showed with
+    this digest, each Child Run on the Workflow chosen, and return its id. The plan is worked out
+    again with other changes locked out, from the Issues read just before, and the Run begins only
+    if it is the one that was shown.
+
+    Raises RuleViolation for what stops it: `parallel_sessions_off`, `run_unfinished`,
+    `nothing_to_run`, `no_workflow`, `workflow_not_offered` and `plan_changed`.
+    """
+    parent = get_task(db, task_id)
+    live, keys = live_task_ids(host), claims.keys_of(host)
+    kept, _ = candidates(db, parent, live, keys)
+    texts = read_texts(db, github, kept)
+    linked = parent.issue_number is not None
+    parent_text = task_text.read(db, github, parent) if linked else None
+
+    lock_out_other_changes(db)
+    parent = get_task(db, task_id)
+    project = get_project(db, parent.project_id)
+    ensure_not_archived(project)
+    live, keys = live_task_ids(host), claims.keys_of(host)  # no Start comes between now and then
+    found = plan(db, parent, project, live, keys, validation_context(db, read_paths), texts)
+    if found.refusal is not None:
+        raise RuleViolation(*found.refusal)
+    if found.digest != digest:
+        raise RuleViolation(
+            "plan_changed",
+            "The Child Tasks, their text, Labels or blockers changed since you were shown them, "
+            "so nothing was started. Look at them again.",
+        )
+    if workflow_id not in {w.id for w in found.workflows}:
+        raise RuleViolation(
+            "workflow_not_offered",
+            f"{workflow_id!r} is not a Workflow that can run on all of these Child Tasks.",
+        )
+    if linked != (parent_text is not None) or (
+        parent_text is not None and parent.issue_number != parent_text.number
+    ):
+        raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+    text = parent_text or _local_text(db, parent)
+    run = Run(
+        task_id=task_id,
+        workflow_id=WORKFLOW_ID,
+        workflow_name=WORKFLOW_NAME,
+        workflow=definition(workflow_id, found.children),
+        **task_text.held_text(text),
+        **track_workflow.run_fields(parent),
+    )
+    project.run_children_workflow = workflow_id
+    db.add(project)
+    return runs.begin_approved(db, run, parent)

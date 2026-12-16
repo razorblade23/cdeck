@@ -131,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0061"]
+    assert _version(engine) == ["0062"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -931,4 +931,22 @@ def test_the_run_blockers_migration_keeps_the_one_blocker_a_run_had_as_its_first
 
     _migrate(engine, "0060", down=True)
     assert "runblocker" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_run_children_migration_adds_and_drops_the_projects_last_choice(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0061")
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" not in columns
+
+    _migrate(engine, "0062")
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" in columns
+
+    _migrate(engine, "0061", down=True)
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" not in columns
     engine.dispose()

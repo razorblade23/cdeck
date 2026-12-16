@@ -1205,6 +1205,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/run-children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Plan
+         * @description The Child Tasks Run children would carry out, in order, with their text, the ones left out
+         *     and why, and the Workflows to choose from.
+         */
+        get: operations["read_plan_api_tasks__task_id__run_children_get"];
+        put?: never;
+        /**
+         * Begin Run Children
+         * @description Begin the Run that carries out the Child Tasks shown, on the Workflow chosen. It is
+         *     refused with `plan_changed` if they are not what the digest was made from.
+         */
+        post: operations["begin_run_children_api_tasks__task_id__run_children_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/pull-request": {
         parameters: {
             query?: never;
@@ -1932,6 +1958,20 @@ export interface components {
             /** Sessions Error */
             sessions_error: string | null;
         };
+        /** ChildCommentRead */
+        ChildCommentRead: {
+            /** Author */
+            author: string | null;
+            /** Text */
+            text: string;
+        };
+        /** ChildNoteRead */
+        ChildNoteRead: {
+            /** Author */
+            author: string;
+            /** Text */
+            text: string;
+        };
         /** ChildProgress */
         ChildProgress: {
             /** Done */
@@ -2287,6 +2327,17 @@ export interface components {
             /** Run Id */
             run_id?: number | null;
         };
+        /** LeftOutRead */
+        LeftOutRead: {
+            /** Task Id */
+            task_id: number;
+            /** Title */
+            title: string;
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
+        };
         /** LimitUseRead */
         LimitUseRead: {
             /** Used Percentage */
@@ -2604,6 +2655,15 @@ export interface components {
             /** Project Name */
             project_name: string;
         };
+        /** OfferedWorkflowRead */
+        OfferedWorkflowRead: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+        };
         /** OutlineBranch */
         OutlineBranch: {
             /** Name */
@@ -2636,6 +2696,28 @@ export interface components {
         ParentSet: {
             /** Parent Id */
             parent_id: number | null;
+        };
+        /**
+         * PlannedChildRead
+         * @description A Child Task to be carried out, with its text as its Run will hold it.
+         */
+        PlannedChildRead: {
+            /** Task Id */
+            task_id: number;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Comments */
+            comments: components["schemas"]["ChildCommentRead"][];
+            /** Notes */
+            notes: components["schemas"]["ChildNoteRead"][];
+            /** Labels */
+            labels: string[];
+            /** Blocked By */
+            blocked_by: number[];
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -2844,6 +2926,13 @@ export interface components {
             /** New */
             new: string | null;
         };
+        /** RefusalRead */
+        RefusalRead: {
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
+        };
         /** RunAccept */
         RunAccept: {
             approved?: components["schemas"]["ApprovedIssue"] | null;
@@ -2854,6 +2943,32 @@ export interface components {
             answer: string;
             /** Note */
             note?: string | null;
+        };
+        /** RunChildrenBegin */
+        RunChildrenBegin: {
+            /** Workflow Id */
+            workflow_id: string;
+            /** Digest */
+            digest: string;
+        };
+        /**
+         * RunChildrenPlanRead
+         * @description What Run children would do now. `digest` is what beginning it must send back.
+         */
+        RunChildrenPlanRead: {
+            /** Task Id */
+            task_id: number;
+            /** Task Title */
+            task_title: string;
+            /** Children */
+            children: components["schemas"]["PlannedChildRead"][];
+            /** Left Out */
+            left_out: components["schemas"]["LeftOutRead"][];
+            /** Workflows */
+            workflows: components["schemas"]["OfferedWorkflowRead"][];
+            refusal: components["schemas"]["RefusalRead"] | null;
+            /** Digest */
+            digest: string;
         };
         /** RunDispatch */
         RunDispatch: {
@@ -6031,6 +6146,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovedIssue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_plan_api_tasks__task_id__run_children_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunChildrenPlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    begin_run_children_api_tasks__task_id__run_children_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunChildrenBegin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
                 };
             };
             /** @description Validation Error */

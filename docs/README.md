@@ -30,6 +30,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Example Workflows](workflows/README.md): one per Track, and a local Triage.
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
 - [Tracks](workflows/tracks.md): how much process a Task gets, and which Workflow each Project runs for it.
+- [Run children](workflows/run-children.md): carry out a Parent Task's `ready-for-agent` Child Tasks in blocker order after one confirmation.
 - [Breaking down big Issues](workflows/breakdown.md): from a Task to one combined branch, through a spec, Child Tasks and Child Runs.
 
 ## Design

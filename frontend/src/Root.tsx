@@ -7,6 +7,7 @@ import { useWaitingTitle } from './tasks/useWaitingTitle'
 import { WorkflowsPage } from './workflowsPage/WorkflowsPage'
 import { TerminalView } from './terminal/TerminalView'
 import { DispatchSheetHost } from './workflows/DispatchSheet'
+import { RunChildrenHost } from './workflows/RunChildrenDialog'
 import { RunPageHost } from './workflows/RunPage'
 
 /**
@@ -30,6 +31,7 @@ export function Root() {
     <>
       <App />
       <DispatchSheetHost />
+      <RunChildrenHost />
     </>
   )
 }
