@@ -36,6 +36,7 @@ import {
   stepsNotReached,
   planLimitLines,
   queuedReason,
+  heldNote,
   queuedShort,
   runStateLabel,
   totalCost,
@@ -1048,6 +1049,24 @@ test('a Run waiting for its Task names the blockers on the Card, and the Run pag
     held_by: held,
   })
   assert.equal(line?.text, 'Queued · waiting for T-4')
+})
+
+test('a Run waiting for a merge says "to be merged", and so does the sheet', () => {
+  const unmerged = [{ id: 12, title: 'Schema', state: 'unmerged' as const }]
+  const open = { id: 4, title: 'Set up', state: 'open' as const }
+  assert.equal(queuedShort('task_blocked', unmerged), 'waiting for T-12 to be merged')
+  assert.equal(
+    queuedShort('task_blocked', [...unmerged, { id: 13, title: 'Docs', state: 'unmerged' }]),
+    'waiting for T-12 and 1 more to be merged',
+  )
+  assert.equal(queuedShort('task_blocked', [open, ...unmerged]), 'waiting for T-4 and 1 more')
+  assert.match(
+    queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: unmerged }) ?? '',
+    /T-12 Schema is in Done, but its branch is not merged yet/,
+  )
+  assert.equal(heldNote([]), null)
+  assert.match(heldNote([open]) ?? '', /Blocked by T-4 Set up\. The Run will wait.*Done and merged/)
+  assert.match(heldNote(unmerged) ?? '', /T-12 Schema, which is in Done but whose branch is not merged/)
 })
 
 test('a Queued Run freed but not yet begun is never said to wait for a free place', () => {

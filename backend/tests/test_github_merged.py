@@ -74,3 +74,18 @@ def test_an_answer_that_is_not_understood_is_an_error(gh: Answer) -> None:  # no
 
     with pytest.raises(GitHubError):
         GhCli().merged_pull_requests("octo/alpha", ["x"])
+
+
+def test_the_merge_commit_is_read_when_given(gh: Answer) -> None:  # noqa: F811
+    calls = gh(
+        answer_of(
+            b0=pulls({**NODE, "mergeCommit": {"oid": "def456"}}),
+            b1=pulls({**NODE, "mergeCommit": None}),
+        )
+    )
+
+    found = GhCli().merged_pull_requests("octo/alpha", ["a", "b"])
+
+    assert found["a"][0].merge_commit == "def456"
+    assert found["b"][0].merge_commit is None
+    assert "mergeCommit { oid }" in next(p for p in calls()[0] if "pullRequests" in p)

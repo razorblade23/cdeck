@@ -14,7 +14,7 @@ from threading import Event, Lock
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board import merged_pull_requests, parent_rules
+from cdeck.board import merge_check, merged_pull_requests, parent_rules
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.link_copy import copy_links, wanted_numbers
 from cdeck.board.models import Project, Task, as_utc, utcnow
@@ -108,11 +108,21 @@ def sync_project(
         finally:  # what was applied stands, even if a failure could not be saved
             for task_id in finished:  # after the turn, as git can be slow
                 remove_done_worktree(session, host, git, changed, task_id)
+            _check_merges(session, git, project_id)
             _begin_triggered(begin_triggered, project_id)
     except Exception:
         changed()  # a request that fails publishes nothing
         raise
     return status
+
+
+def _check_merges(session: Session, git: Git, project_id: int) -> None:
+    """Ask git which Unmerged blockers that hold a waiting Run are merged now (ADR-0040)."""
+    try:
+        merge_check.check_waiting(session, git, project_id)
+    except Exception:
+        logger.exception("Checking the merges of Project %s's blockers failed", project_id)
+        session.rollback()
 
 
 def _begin_triggered(begin_triggered: Callable[[int], object] | None, project_id: int) -> None:
@@ -199,7 +209,11 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
     try:
         with Session(background.engine) as session:
             project = get_project(session, project_id)
-            if project.archived or project.github_repo is None:
+            if project.archived:
+                return
+            if project.github_repo is None:  # no Sync: only git can tell what was merged
+                _check_merges(session, background.git, project_id)
+                background.changed()
                 return
             sync_project(
                 session,

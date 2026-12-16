@@ -26,7 +26,7 @@ from cdeck.agents.launcher import Launcher
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import backends, blockers, default_model, labels, track_workflow
+from cdeck.board import backends, blockers, default_model, labels, merge_check, track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project, require_repo
@@ -571,8 +571,22 @@ class Runs:
         self._send_notifications()
         if run.state == "queued":  # may only be waiting for its Worktree to be made
             self._try_to_start(db, run_id)
+            self._check_blockers_merged(db, task.id, run_id)
         self._changed()
         return run_id
+
+    def _check_blockers_merged(self, db: Session, task_id: int, run_id: int) -> None:
+        """For a Run just begun on a Task with a blocker in Done that may be merged: ask git, which
+        is never done with the write lock held or at the observer's looks (ADR-0040).
+        """
+        try:
+            db.expire_all()
+            run = db.get(Run, run_id)
+            if run is not None and run.state == "queued" and run.parent_run_id is None:
+                merge_check.check_blockers_of(db, self._git, task_id)
+        except Exception:
+            logger.exception("Checking the merges of the blockers of Task %s", task_id)
+            db.rollback()
 
     # --- Triggers (ADR-0018) -------------------------------------------------------------
 
