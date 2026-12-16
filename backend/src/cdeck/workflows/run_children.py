@@ -14,7 +14,7 @@ write lock from texts read before it.
 import hashlib
 import json
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session, col, select
@@ -86,7 +86,6 @@ class Plan:
     workflows: list[Offered]  # with the last choice first
     refusal: tuple[str, str] | None  # a code and the words for it
     digest: str
-    texts: dict[int, approval.IssueText] = field(default_factory=dict)
 
 
 def unfinished_run_ids(db: Session) -> set[int]:
@@ -271,7 +270,6 @@ def plan(
         offered,
         refusal,
         _digest(ordered, left_out, every),
-        {c.task_id: c.text for c in ordered},
     )
 
 

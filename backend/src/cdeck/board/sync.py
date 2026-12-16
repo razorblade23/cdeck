@@ -40,7 +40,6 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, IssueLinks, Snapshot
 from cdeck.session_host import SessionHost
-from cdeck.workflows.read_paths import ReadPathPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +82,6 @@ def sync_project(
     host: SessionHost,
     git: Git,
     changed: Callable[[], object],
-    read_paths: ReadPathPolicy,
     project_id: int,
     begin_triggered: Callable[[int], object] | None = None,
 ) -> SyncStatus:
@@ -96,7 +94,7 @@ def sync_project(
     but such a refusal is raised, as the board may have changed. Once a Sync is over, even a failed
     one, `begin_triggered(project_id)` carries the Label firings still waiting into Runs, those
     whose Issue could not be read before (ADR-0036); what it raises is logged. Sync itself reads no
-    labels and fires nothing; `read_paths` is no longer used by it.
+    labels and fires nothing.
     """
     project = get_project(session, project_id)
     ensure_not_archived(project)
@@ -106,9 +104,7 @@ def sync_project(
         try:
             with _turn_to_sync(project_id, repo):
                 try:
-                    status, finished = _read_and_apply(
-                        session, github, git, read_paths, project_id, repo
-                    )
+                    status, finished = _read_and_apply(session, github, git, project_id, repo)
                 except Exception as error:
                     logger.exception("Sync of Project %s failed", project_id)
                     session.rollback()
@@ -136,7 +132,6 @@ def _read_and_apply(
     session: Session,
     github: GitHub,
     git: Git,
-    read_paths: ReadPathPolicy,
     project_id: int,
     repo: str,
 ) -> tuple[SyncStatus, list[int]]:
@@ -156,9 +151,7 @@ def _read_and_apply(
         return _record_failure(session, project_id, repo, str(error)), []
     links = _read_links(session, github, project_id, repo, snapshot)
     merges = merged_pull_requests.read_merges(github, repo, asked)
-    return _apply(
-        session, git, read_paths, project_id, repo, snapshot, tracked, read_at, links, merges
-    )
+    return _apply(session, git, project_id, repo, snapshot, tracked, read_at, links, merges)
 
 
 def _read_links(
@@ -195,8 +188,6 @@ class BackgroundSync:
     git: Git
     # Called once a Sync is over, and after a Worktree's removal that outlasted it.
     changed: Callable[[], object]
-    # What Workflow files are held to, as a file that is not valid has no live Trigger.
-    read_paths: ReadPathPolicy
     # Carries the label gains a Sync saw into Runs, given the Project (ADR-0018).
     begin_triggered: Callable[[int], object] | None = None
 
@@ -220,7 +211,6 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
                 background.host,
                 background.git,
                 background.changed,
-                background.read_paths,
                 project_id,
                 background.begin_triggered,
             )
@@ -289,7 +279,6 @@ def _record_failure(session: Session, project_id: int, repo: str, message: str) 
 def _apply(
     session: Session,
     git: Git,
-    read_paths: ReadPathPolicy,
     project_id: int,
     repo: str,
     snapshot: Snapshot,

@@ -301,11 +301,10 @@ export function useEvidence(runId: number, enabled: boolean) {
  * The Issue text Retrying or Accepting a Run would approve, whatever became of its Workflow file.
  * Read once as the dock opens, as the Dispatch sheet is: the text on screen is what is sent.
  */
-export function useRunIssue(runId: number, enabled: boolean) {
+export function useRunIssue(runId: number) {
   return useQuery({
     queryKey: [SHEET_KEY, 'run-issue', runId],
     queryFn: () => getRunIssue(runId),
-    enabled,
     // Not even invalidating every query, as other actions here do, reads it again.
     staleTime: 'static',
     gcTime: 0,

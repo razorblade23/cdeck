@@ -2850,9 +2850,7 @@ class Runs:
                 raise _BadDelegation("child_workflow_unusable", f"For {name}: {reason}")
             title, body, blocked_by = items[index]
             held = own[index].held if own is not None else None
-            children.append(
-                _ChildPlan(index, child_task.id, title, body, _as_blockers(blocked_by), held)
-            )
+            children.append(_ChildPlan(index, child_task.id, title, body, blocked_by, held))
         placed = {child.index for child in children}
         for child in children:
             if any(blocker not in placed for blocker in child.blockers):
@@ -2888,7 +2886,7 @@ class Runs:
             # What was approved at the Gate is the title and body, and no Notes: any Note the Task
             # has since was not read at that Answer. Run children holds the Notes it showed.
             text = child.held or {
-                **task_text.approved_fields(child.title, child.body, None, None),
+                **task_text.approved_fields(child.title, child.body),
                 "task_notes": [],
             }
             started = Run(
@@ -3040,15 +3038,6 @@ class _Delegation:
     workflow: files.WorkflowFile
     gate: Step | None  # the Gate whose Answer approves each Child Run; None for Run children
     children: list[_ChildPlan]
-
-
-def _as_blockers(given: int | tuple[int, ...] | None) -> tuple[int, ...]:
-    """The places in the list of the items an item builds on, as a list gives them: one place or
-    none, or all.
-    """
-    if given is None:
-        return ()
-    return given if isinstance(given, tuple) else (given,)
 
 
 @dataclass(frozen=True)

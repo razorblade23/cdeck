@@ -75,17 +75,8 @@ def hold_text(run: Run, text: approval.IssueText | None) -> None:
         setattr(run, name, value)
 
 
-def approved_fields(title: str, body: str, number: int | None, url: str | None) -> dict[str, Any]:
-    """The fields of a Child Run that hold the title and body cdeck approved for its Task: for a
-    Linked Task they are the Issue's, for a Local Task the Task's own, and no Comments are held.
+def approved_fields(title: str, body: str) -> dict[str, Any]:
+    """The fields of a Child Run that hold the title and body cdeck approved for its Task, and no
+    Comments or Notes.
     """
-    if number is None:
-        return {"task_title": title, "task_body": body}
-    return {
-        "task_title": title,
-        "issue_number": number,
-        "issue_url": url,
-        "issue_title": title,
-        "issue_body": body,
-        "issue_comments": [],
-    }
+    return {"task_title": title, "task_body": body}

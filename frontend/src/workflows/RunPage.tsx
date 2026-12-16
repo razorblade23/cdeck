@@ -465,7 +465,7 @@ function DiffEvidence({ runId }: { runId: number }) {
 /** The Task’s text as it reads now, its Notes and Issue Comments too, and a warning if it changed
  * since you approved. */
 function IssueEvidence({ run }: { run: Run }) {
-  const issue = useRunIssue(run.id, true)
+  const issue = useRunIssue(run.id)
   const change = useIssueChange(run.id, true, run.asking?.attempt_id)
   if (issue.isPending) return <p>Reading…</p>
   if (issue.error) return <p role="alert">{issue.error.message}</p>
@@ -565,7 +565,7 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   const retry = useRetry(run.id)
   const [edited, setEdited] = useState<Partial<LimitFields>>({})
   const [problem, setProblem] = useState<string | null>(null)
-  const issue = useRunIssue(run.id, true)
+  const issue = useRunIssue(run.id)
   const fields = { ...dock.fields, ...edited }
   const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey))
   const waiting = !issue.data || issue.isError
