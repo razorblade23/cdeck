@@ -22,6 +22,20 @@ export function hasLabel(labels: readonly Pick<Label, 'name'>[], name: string) {
   return labels.some((label) => label.name.toLowerCase() === wanted)
 }
 
+/** The Workflow that adding this Label begins, if a live Trigger names it (not told by case). */
+export function beginsWorkflow(
+  triggers: readonly { label: string; workflow_name: string }[],
+  name: string,
+): string | undefined {
+  const wanted = name.trim().toLowerCase()
+  return triggers.find((trigger) => trigger.label.toLowerCase() === wanted)?.workflow_name
+}
+
+/** Whether your adding the Label would still change it: one you set already, it would not. */
+export function canMakeYours(label: Pick<Label, 'origin'>) {
+  return label.origin !== 'user'
+}
+
 /**
  * Who set a Label, as short as it can be said beside it: `You, Dec 15`, or `Agent, Dec 15`, and
  * `From Issue` for a copied one. The year is added for another year than this one.

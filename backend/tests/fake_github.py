@@ -138,11 +138,12 @@ class FakeGitHub:
         author: str | None = "octocat",
         created_at: datetime | None = None,
         hidden: bool = False,
+        edited_at: datetime | None = None,
     ) -> None:
         """Add a Comment to an Issue; unless given a time, an hour after the one before."""
         comments = self._comments.setdefault((repo, number), [])
         created_at = created_at or datetime(2026, 1, 1, tzinfo=UTC) + timedelta(hours=len(comments))
-        comments.append((Comment(author, created_at, body), hidden))
+        comments.append((Comment(author, created_at, body, edited_at), hidden))
 
     def comments(self, repo: str, number: int, time_limit: float | None = None) -> Comments:
         self.comment_reads.append((repo, number))

@@ -41,7 +41,7 @@ def _sync_one(client: TestClient, project: dict) -> list[dict]:
 
 def labels_of(client: TestClient, project: dict) -> list[str]:
     [task] = board(client, project["id"])["later"]
-    return task["issue_labels"]
+    return [x["name"] for x in task["labels"]]
 
 
 def test_the_step_comments_and_touches_no_label(

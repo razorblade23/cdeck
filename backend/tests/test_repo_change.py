@@ -45,7 +45,7 @@ def test_changing_or_clearing_the_repo_turns_linked_tasks_into_local_tasks(
         [old], [local] = before[column], after[column]
         for kept in ("id", "title", "body", "column", "position", "finished_at"):
             assert local[kept] == old[kept]
-        assert local["issue_number"] is local["issue_url"] is local["issue_labels"] is None
+        assert local["issue_number"] is local["issue_url"] is None
         edit = client.patch(f"/api/tasks/{local['id']}", json={"title": "mine now"})
         assert edit.status_code == 200
 

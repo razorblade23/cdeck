@@ -1,6 +1,6 @@
 """cdeck's own Labels on a Task (ADR-0036): free-form names, each with who set it and when.
 
-Not the labels of the Task's Issue, which `Task.issue_labels` keeps as copied and Triggers read.
+Not the labels of the Task's Issue: those are copied here once (`label_copy`) and then left alone.
 Names are told apart without regard to case, as on GitHub, and the five Triage labels exclude each
 other.
 """
@@ -57,22 +57,33 @@ def read_labels(session: Session, task_ids: Iterable[int]) -> dict[int, list[Tas
     return found
 
 
-def add_label(session: Session, task_id: int, name: str, author: Author) -> None:
-    """Put the Label on the Task, and commit. A Triage label takes any other Triage label off.
-    One the Task has already is left as it is, with its author and time.
+def add_label(session: Session, task_id: int, name: str, author: Author) -> bool:
+    """Put the Label on the Task. The caller commits, so that more can be saved with it.
+    A Triage label takes any other Triage label off.
+
+    One the Task has already is left as it is, with its author and time, except that your adding
+    it makes it yours where an Agent, cdeck or the Issue's copy had set it: its origin becomes
+    `user` and its time is now. Returns whether you gained it that way, the only adding a Trigger
+    may fire on: a new Label of yours, or one made yours.
     """
     name = name.strip()
     if not name:
         raise InvalidInput("label_empty", "A Label needs a name.")
     task = get_task(session, task_id)
-    _put(session, task.id, name, author)
-    session.commit()
+    existing = _find(session, task.id, name)
+    if existing is not None and author is Author.USER and existing.origin != "user":
+        session.delete(existing)
+        session.flush()
+        _put(session, task.id, name, author.value)
+        return True
+    _put(session, task.id, name, author.value)
+    return existing is None and author is Author.USER
 
 
 def put_label(
     session: Session, task_id: int, name: str, origin: LabelOrigin, run_id: int | None = None
 ) -> None:
-    """As `add_label`, without committing, for a change that has more to save with it."""
+    """Put a Label on the Task for an origin that is no Author, without ever firing a Trigger."""
     _put(session, task_id, name.strip(), origin, run_id)
 
 
@@ -95,11 +106,15 @@ def delete_for(session: Session, task_id: int) -> None:
     session.exec(delete(TaskLabel).where(col(TaskLabel.task_id) == task_id))
 
 
+def _find(session: Session, task_id: int, name: str) -> TaskLabel | None:
+    return session.exec(
+        select(TaskLabel).where(TaskLabel.task_id == task_id, TaskLabel.key == fold(name))
+    ).first()
+
+
 def _put(session: Session, task_id: int, name: str, origin: str, run_id: int | None = None) -> None:
     key = fold(name)
-    existing = session.exec(
-        select(TaskLabel).where(TaskLabel.task_id == task_id, TaskLabel.key == key)
-    ).first()
+    existing = _find(session, task_id, name)
     if key in TRIAGE_LABELS:
         others = [x for x in TRIAGE_LABELS if x != key]
         session.exec(

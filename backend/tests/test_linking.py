@@ -31,7 +31,7 @@ def test_a_linked_task_takes_its_issues_text_labels_number_and_url(
     assert result["id"] == task["id"]
     assert result["title"] == "Fix the login"
     assert result["body"] == "It breaks."
-    assert result["issue_labels"] == ["bug"]
+    assert [x["name"] for x in result["labels"]] == ["bug"]
     assert result["issue_number"] == 7
     assert result["issue_url"] == "https://github.com/octo/alpha/issues/7"
     assert board(client, project["id"])["later"] == [result]
@@ -337,5 +337,5 @@ def test_a_sync_never_overwrites_a_task_linked_after_its_fetch_began(
     sync(client, project["id"])
 
     [only] = tasks_on(client, project["id"])
-    text = (only["title"], only["body"], only["issue_labels"])
+    text = (only["title"], only["body"], [x["name"] for x in only["labels"]])
     assert text == ("new title", "new body", ["new"])

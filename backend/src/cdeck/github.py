@@ -68,6 +68,7 @@ class Comment:
     author: str | None  # the login; None once the account has been deleted
     created_at: datetime  # UTC
     body: str
+    edited_at: datetime | None = None  # UTC; when its text was last edited, None if never
 
 
 @dataclass(frozen=True)
@@ -218,7 +219,7 @@ query($owner: String!, $name: String!, $cursor: String) {{
       comments(first: 100, after: $cursor) {{
         totalCount
         pageInfo {{ hasNextPage endCursor }}
-        nodes {{ author {{ login }} createdAt body isMinimized }}
+        nodes {{ author {{ login }} createdAt lastEditedAt body isMinimized }}
       }}
     }}
   }}
@@ -565,4 +566,6 @@ def _parse_merged(node: dict[str, Any]) -> MergedPullRequest:
 def _parse_comment(node: dict[str, Any]) -> Comment:
     author = node["author"]
     created_at = datetime.fromisoformat(node["createdAt"]).astimezone(UTC)
-    return Comment(author["login"] if author else None, created_at, node["body"])
+    edited = node.get("lastEditedAt")
+    edited_at = datetime.fromisoformat(edited).astimezone(UTC) if edited else None
+    return Comment(author["login"] if author else None, created_at, node["body"], edited_at)

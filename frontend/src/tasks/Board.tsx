@@ -552,11 +552,6 @@ function SortableCard({
           >
             #{task.issue_number}
           </a>
-          {task.issue_labels?.map((label) => (
-            <span key={label} className="issue-label">
-              {label}
-            </span>
-          ))}
         </div>
       )}
     </li>

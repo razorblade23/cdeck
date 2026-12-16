@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { hasLabel, labelOriginShort, labelOriginText } from './labels.ts'
+import { beginsWorkflow, canMakeYours, hasLabel, labelOriginShort, labelOriginText } from './labels.ts'
 
 test('a Label says whether you or an Agent set it', () => {
   const at = '2026-01-02T03:04:05Z'
@@ -26,4 +26,17 @@ test('a Label says in a few words who set it, and when', () => {
     labelOriginShort({ origin: 'user', created_at: '2025-03-04T12:00:00Z' }, 'en-US', now),
     'You, Mar 4, 2025',
   )
+})
+
+test('a Label a live Trigger names says which Workflow adding it begins, without regard to case', () => {
+  const triggers = [{ label: 'Needs-Triage', workflow_name: 'Triage' }]
+  assert.equal(beginsWorkflow(triggers, ' needs-triage '), 'Triage')
+  assert.equal(beginsWorkflow(triggers, 'bug'), undefined)
+})
+
+test('only a Label that is not already yours can be made yours', () => {
+  assert.equal(canMakeYours({ origin: 'user' }), false)
+  for (const origin of ['agent', 'cdeck', 'copied'] as const) {
+    assert.equal(canMakeYours({ origin }), true)
+  }
 })

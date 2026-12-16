@@ -342,7 +342,7 @@ def test_a_task_whose_issue_is_gone_becomes_a_local_task_where_it_is(
         assert local[kept] == before[kept]
     assert local["issue_number"] is None
     assert local["issue_url"] is None
-    assert local["issue_labels"] is None
+    assert [x["name"] for x in local["labels"]] == ["bug"]  # cdeck's own, kept
     edited = client.patch(f"/api/tasks/{task['id']}", json={"title": "Mine", "body": "now"})
     assert edited.status_code == 200
     assert (edited.json()["title"], edited.json()["body"]) == ("Mine", "now")
@@ -465,7 +465,7 @@ def test_an_edit_made_just_before_a_close_shows_on_the_task(
     [done] = full_board(client, project["id"])["done"]
     assert done["id"] == task["id"]
     assert (done["title"], done["body"]) == ("Final title", "Final body")
-    assert done["issue_labels"] == ["bug"]
+    assert done["labels"] == []  # the Issue was copied once, before it was labelled
 
 
 @pytest.mark.parametrize("column", ["next", "done"])
@@ -483,7 +483,6 @@ def test_an_edit_to_a_closed_issue_shows_on_the_task_and_moves_nothing(
 
     after = client.get(f"/api/tasks/{task['id']}").json()
     assert (after["title"], after["body"]) == ("Reworded", "More detail")
-    assert after["issue_labels"] == ["docs"]
     assert after["updated_at"] != before["updated_at"]
     for kept in ("column", "position", "finished_at"):
         assert after[kept] == before[kept]

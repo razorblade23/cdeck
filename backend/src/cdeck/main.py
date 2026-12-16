@@ -241,6 +241,11 @@ def cleanup_of_uploads(app: FastAPI, settings: Settings) -> AbstractContextManag
     return background_thread("file-cleanup", run)
 
 
+def pending_triggers(app: FastAPI) -> AbstractContextManager[None]:
+    """At start, begin the Runs of Labels you added that a restart came between and their Run."""
+    return background_thread("pending-triggers", lambda stop: app.state.runs.begin_all_triggered())
+
+
 def run_observer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
     """Look at the Runs while the app runs, unless that is turned off, so that each is carried
     on when its Agent step has ended, as it was started apart from the app.
@@ -286,6 +291,7 @@ def create_app(
             pickup_of_exchanges(app, settings),
             cleanup_of_uploads(app, settings),
             run_observer(app, settings),
+            pending_triggers(app),
         ):
             yield
 

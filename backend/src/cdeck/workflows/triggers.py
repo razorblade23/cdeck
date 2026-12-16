@@ -1,27 +1,14 @@
-"""Label Triggers, as Sync sees them (ADR-0018).
+"""Label Triggers (ADR-0036, ADR-0018): which Workflows have a live Trigger on a Project.
 
-A Trigger fires when a Sync finds a label on an Issue that its Task did not have stored at the
-previous Sync. Nothing is read from GitHub's timeline. A label cdeck's own Issue step wrote is
-recorded and never a gain, and the Project's first Sync only sets the baseline. The record is
-dropped once a Sync sees the label on the open Issue of a Linked Task, or sees the Issue without it
-after the write (see `OwnLabel`).
-
-Sync gives each Issue to a `Detector`, which saves the gains a live Trigger names as
-`TriggerFiring`s, in the Sync's own transaction. `Runs.begin_triggered` carries them into Runs.
+A Trigger fires only when you add its Label in cdeck's pages, which `label_triggers` carries out;
+no label on GitHub does. This module tells a Workflow's Trigger live, disabled or clashing.
 """
 
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
-from datetime import UTC, datetime
 
-from sqlalchemy import delete, update
-from sqlmodel import Session, col, select
-
-from cdeck.board.models import Project, utcnow
-from cdeck.github import Issue
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
-from cdeck.workflows.models import OwnLabel, TriggerFiring
 from cdeck.workflows.validation_context import ValidationContext
 
 LIVE, DISABLED, CLASHING = "live", "disabled", "clashing"
@@ -71,120 +58,3 @@ def live_triggers(project_name: str, context: ValidationContext) -> dict[str, Wo
     named = [w for w in found if w.names_project(project_name)]
     state = states(named)
     return {fold(w.trigger_label): w for w in named if state.get(w.id) == LIVE and w.trigger_label}
-
-
-# --- cdeck's own label writes --------------------------------------------------------------
-
-
-def record_own_labels(
-    db: Session, project_id: int, number: int, labels: Sequence[str]
-) -> list[int]:
-    """Note that cdeck is about to add these labels to the Issue; the ids of the records."""
-    records = [OwnLabel(project_id=project_id, issue_number=number, label=fold(x)) for x in labels]
-    db.add_all(records)
-    db.commit()
-    return [r.id for r in records if r.id is not None]
-
-
-def mark_own_labels_written(db: Session, ids: Sequence[int]) -> None:
-    """Note that the write those records were for has succeeded."""
-    db.execute(update(OwnLabel).where(col(OwnLabel.id).in_(ids)).values(written_at=utcnow()))
-    db.commit()
-
-
-def forget_own_labels(db: Session, ids: Sequence[int]) -> None:
-    """Take those records back, as the write they were for failed."""
-    if ids:
-        db.execute(delete(OwnLabel).where(col(OwnLabel.id).in_(ids)))
-        db.commit()
-
-
-class Detector:
-    """Finds the gains of one Sync, which holds the write lock throughout."""
-
-    def __init__(
-        self,
-        db: Session,
-        project: Project,
-        live: dict[str, WorkflowFile],
-        detected_at: datetime,
-        read_at: datetime,
-    ) -> None:
-        """`read_at` is when the Sync began reading GitHub."""
-        assert project.id is not None
-        self._db = db
-        self._project_id = project.id
-        self._live = live
-        self._detected_at = detected_at
-        self._read_at = read_at
-        # Only the Project's first Sync, which sets the baseline, fires nothing.
-        self._fires = project.last_synced_at is not None
-        self._records = list(db.exec(select(OwnLabel).where(OwnLabel.project_id == project.id)))
-        self._own: dict[int, set[str]] = defaultdict(set)
-        for record in self._records:
-            self._own[record.issue_number].add(record.label)
-
-    def forget_removed(self, issues: Iterable[Issue]) -> None:
-        """Drop the records of labels an Issue read no longer has, where cdeck's write of the label
-        had succeeded before the read began, so that your next adding of it is a gain. `issues`
-        are every one the Sync read, open or closed.
-        """
-        labels = {issue.number: {fold(x) for x in issue.labels} for issue in issues}
-        gone = [
-            record.id
-            for record in self._records
-            if record.issue_number in labels
-            and record.label not in labels[record.issue_number]
-            and record.written_at is not None
-            # SQLite hands times back without a zone; they were saved as UTC.
-            and record.written_at.replace(tzinfo=UTC) < self._read_at
-        ]
-        if gone:
-            self._db.execute(delete(OwnLabel).where(col(OwnLabel.id).in_(gone)))
-
-    def see(
-        self,
-        task_id: int,
-        number: int,
-        title: str,
-        body: str,
-        labels: Sequence[str],
-        stored: Sequence[str] | None,
-        *,
-        closed: bool = False,
-    ) -> None:
-        """Compare an Issue's labels with those stored on its Task: `stored` is None for a Task
-        with none stored, which has nothing to compare with, and empty for a new Task.
-
-        A gain on a `closed` Issue is a firing like any other, which `Runs.begin_triggered` then
-        drops with a note; but only an open Issue drops the records of cdeck's own labels.
-        """
-        own = self._own.get(number, set())
-        folded = {fold(x) for x in labels}
-        if own & folded and not closed:  # taken into the baseline now, and the record dropped
-            self._db.execute(
-                delete(OwnLabel).where(
-                    col(OwnLabel.project_id) == self._project_id,
-                    col(OwnLabel.issue_number) == number,
-                    col(OwnLabel.label).in_(own & folded),
-                )
-            )
-        if stored is None or not self._fires:
-            return
-        had = {fold(x) for x in stored}
-        for label in labels:
-            key = fold(label)
-            if key in had or key in own or key not in self._live:
-                continue
-            self._db.add(
-                TriggerFiring(
-                    project_id=self._project_id,
-                    task_id=task_id,
-                    issue_number=number,
-                    label=label,
-                    workflow_id=self._live[key].id,
-                    detected_at=self._detected_at,
-                    title=title,
-                    body=body,
-                )
-            )

@@ -1383,10 +1383,34 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add Label */
+        /**
+         * Add Label
+         * @description Your adding of a Label is what fires a Trigger (ADR-0036): a new one, or one an Agent,
+         *     cdeck or the Issue's copy had set, which this makes yours. Nobody else's fires.
+         */
         post: operations["add_label_api_tasks__task_id__labels_post"];
         /** Remove Label */
         delete: operations["remove_label_api_tasks__task_id__labels_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/label-triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Label Triggers Of
+         * @description The Labels that would begin a Run of a Workflow if you added them to the Task now.
+         */
+        get: operations["label_triggers_of_api_tasks__task_id__label_triggers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2287,6 +2311,13 @@ export interface components {
             /** Run Id */
             run_id?: number | null;
         };
+        /** LabelTrigger */
+        LabelTrigger: {
+            /** Label */
+            label: string;
+            /** Workflow Name */
+            workflow_name: string;
+        };
         /** LimitUseRead */
         LimitUseRead: {
             /** Used Percentage */
@@ -2496,8 +2527,6 @@ export interface components {
             issue_state?: ("open" | "closed") | null;
             /** Merged Pull Request Url */
             merged_pull_request_url?: string | null;
-            /** Issue Labels */
-            issue_labels: string[] | null;
             /**
              * Labels
              * @default []
@@ -3199,8 +3228,6 @@ export interface components {
             issue_state?: ("open" | "closed") | null;
             /** Merged Pull Request Url */
             merged_pull_request_url?: string | null;
-            /** Issue Labels */
-            issue_labels: string[] | null;
             /**
              * Labels
              * @default []
@@ -6417,6 +6444,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    label_triggers_of_api_tasks__task_id__label_triggers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelTrigger"][];
                 };
             };
             /** @description Validation Error */
