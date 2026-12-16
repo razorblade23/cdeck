@@ -18,6 +18,7 @@ from jsonschema.exceptions import best_match
 
 from cdeck.board.models import TRACKS
 from cdeck.data_dir import config_directory
+from cdeck.workflows import moved_issue_keys
 from cdeck.workflows.validation_context import ValidationContext
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
@@ -175,7 +176,11 @@ def check(file_id: str, text: str, context: ValidationContext) -> WorkflowFile:
 
     if name_problem:
         return _invalid(file_id, document, name_problem)
-    if problem := _schema_problem(document) or _meaning_problem(file_id, document, context):
+    if problem := (
+        _moved_problem(document)
+        or _schema_problem(document)
+        or _meaning_problem(file_id, document, context)
+    ):
         return _invalid(file_id, document, problem.message, _locate(document, problem.path))
     return WorkflowFile(
         id=file_id,
@@ -283,6 +288,14 @@ def _contains_itself(value: Any, holders: set[int], seen: set[int]) -> bool:
     holders.remove(id(value))
     seen.add(id(value))
     return found
+
+
+def _moved_problem(document: dict) -> _Problem | None:
+    """An Issue step that still has what a Task step does now, told before the schema, which would
+    only say that the key is not allowed.
+    """
+    found = moved_issue_keys.first_in(document.get("steps"))
+    return None if found is None else _Problem(*found)
 
 
 def _schema_problem(document: dict) -> _Problem | None:
@@ -539,7 +552,7 @@ def _reference_problem(
 def _create_problem(
     step: dict, path: _Path, known: dict[str, dict[str, Any]], agents: frozenset[str]
 ) -> _Problem | None:
-    """What is wrong with the `from` of a creating Issue step: it must name a required array field
+    """What is wrong with the `from` of a creating Task step: it must name a required array field
     of an Agent step certain to have run before it.
     """
     source = step["create"]["from"]
@@ -560,7 +573,7 @@ def _create_problem(
 
 def _gate_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None:
     """What is wrong with the Gates before a creating step: one must lie on every path from the
-    Agent step its list comes from, so that a list nobody saw never reaches GitHub.
+    Agent step its list comes from, so that a list nobody saw is never made into Tasks.
     """
     source = step["create"]["from"].split(".", 1)[0]
     arrivals: set[str] = set()
@@ -576,7 +589,7 @@ def _gate_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None
 
 
 def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) -> _Problem | None:
-    """What is wrong with a Delegate step: it must name a creating Issue step certain to have run
+    """What is wrong with a Delegate step: it must name a creating Task step certain to have run
     before it, the Gate that approves that step's list, and a Workflow with no Delegate step.
     """
     certain = _certain_before(steps, step["id"], set()) or set()
@@ -584,8 +597,8 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
     creating = by_id.get(step["tasks"])
     if creating is None or "create" not in creating or creating["id"] not in certain:
         return _Problem(
-            f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which must be an Issue step or "
-            "a Task step with `create` that comes before it.",
+            f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which must be a Task step "
+            "with `create` that comes before it.",
             (*path, "tasks"),
         )
     gate = by_id.get(step["approved_by"])

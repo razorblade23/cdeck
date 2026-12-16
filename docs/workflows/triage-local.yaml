@@ -90,15 +90,17 @@ steps:
           value: triage.category
           cases:
             bug:
-              - { id: label-bug-info, type: issue, add: [bug] }
+              - { id: label-bug-info, type: task, add: [bug] }
             enhancement:
-              - { id: label-enhancement-info, type: issue, add: [enhancement] }
+              - { id: label-enhancement-info, type: task, add: [enhancement] }
           otherwise: []
+        - id: relabel-info
+          type: task
+          remove: [needs-triage]
+          add: [needs-info]
         - id: ask
           type: issue
           comment: "{{ triage.comment }}"
-          remove: [needs-triage]
-          add: [needs-info]
         - id: tell-questions
           type: notify
           message: "{{ task.title }}: triage has questions"

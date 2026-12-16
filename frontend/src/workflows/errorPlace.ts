@@ -74,7 +74,7 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
   condition: ['value', 'cases'],
   notify: ['message'],
   gate: ['message', 'answers'],
-  issue: ['add', 'remove', 'comment'],
+  issue: ['comment'],
   task: ['add', 'remove', 'note'],
   // Shown, not edited: the error is on the card.
   delegate: [],

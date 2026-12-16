@@ -20,7 +20,7 @@ from run_helpers import (
 )
 from test_agent_step_runs import linked_task, succeeds
 from test_file_changing_steps import BUILD, BUILD_THEN_BUILD, script, wait_until_called
-from test_issue_steps import ASK, issue_run
+from test_issue_steps import issue_run
 from test_projects import make_project
 from test_sync import REPO
 from test_sync_timer import wait_until
@@ -28,6 +28,8 @@ from test_tasks import make_task
 from test_web_push import register
 from workflow_helpers import CHANGES_FILES, write_workflow
 from worktree_helpers import switched_on, updated
+
+from cdeck.github import GitHubError
 
 FAILS_ON_LINE = "    changes_files: false\n    fails_on: {{outcome: [needs_info]}}\n"
 FAILS_ON = TRIAGE_LOCAL.replace("    changes_files: false\n", FAILS_ON_LINE)
@@ -186,11 +188,21 @@ def test_retry_of_a_failed_issue_step_writes_again_and_carries_the_run_on(
 
 
 def test_a_failure_on_retry_sends_the_failed_notification_again(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, push_sender
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    push_sender,
+    monkeypatch,
 ) -> None:
     register(client)
-    # A label the repo lacks fails the step on every try.
-    _, _, run = issue_run(client, github, tmp_path, workflows, ASK.replace("needs-info", "nope"))
+    # GitHub refuses the Comment on every try.
+    _, _, run = issue_run(client, github, tmp_path, workflows)
+
+    def refuse(repo: str, number: int, body: str) -> None:
+        raise GitHubError("GitHub says no.")
+
+    monkeypatch.setattr(github, "post_comment", refuse)
     finished(client, run["id"])
     wait_until(lambda: len(push_sender.sent) >= 1)
     before = len(push_sender.sent)

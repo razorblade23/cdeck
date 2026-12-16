@@ -153,8 +153,9 @@ def _remember(db: Session, task_id: int, url: str | None) -> None:
 
 def _default_body(db: Session, task: Task) -> str:
     """`Closes #N` for a Linked Task, then the summary the last Agent step's output has, if any.
-    For a Parent Task whose latest Run has a Completed Combine step (ADR-0029), the combined
-    Sub-issues are closed too and listed, with those left out under "Not included".
+    For a Parent Task whose latest Run has a Completed Combine step (ADR-0029), the Issues of the
+    combined Child Tasks, where they have any, are closed too and the Child Tasks listed, with
+    those left out under "Not included".
     """
     combine = completed_combine(db, task.id)
     closes = [task.issue_number] if task.issue_number is not None else []
@@ -167,7 +168,7 @@ def _default_body(db: Session, task: Task) -> str:
         parts.append("\n".join(f"Closes #{number}" for number in closes))
     if combine is not None:
         if combined:
-            parts.append(_titles("Combined Sub-issues", combined))
+            parts.append(_titles("Combined Child Tasks", combined))
         if left_out:
             parts.append(_titles("Not included", left_out))
     if (summary := _last_summary(db, task.id)) is not None:

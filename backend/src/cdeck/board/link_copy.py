@@ -12,16 +12,15 @@ Task Linked to another Issue gets its links, as by any hand Link.
 """
 
 import logging
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import blockers, pending_links, task_tree
+from cdeck.board import blockers, task_tree
 from cdeck.board.errors import DomainError
 from cdeck.board.models import Task
 from cdeck.board.pending_links import PendingLink
 from cdeck.board.unlinking import linked_tasks
-from cdeck.db import lock_out_other_changes
 from cdeck.github import IssueLinks
 
 logger = logging.getLogger(__name__)
@@ -36,20 +35,6 @@ def wanted_numbers(session: Session, project_id: int, new_numbers: Iterable[int]
     """
     unread = (t.issue_number for t in linked_tasks(session, project_id) if not t.links_read)
     return {*unread, *new_numbers}
-
-
-def expect_links(session: Session, project_id: int, numbers: Collection[int]) -> None:
-    """Have the next Sync read the links of the Tasks of these Issues again, and commit. For
-    Issues cdeck made and then linked on GitHub, which a Sync may have read before the links
-    were there.
-    """
-    lock_out_other_changes(session)
-    for task in linked_tasks(session, project_id):
-        if task.issue_number in numbers:
-            task.links_read = False
-            session.add(task)
-            pending_links.delete_for(session, task.id)
-    session.commit()
 
 
 def copy_links(session: Session, project_id: int, read: Mapping[int, IssueLinks]) -> None:

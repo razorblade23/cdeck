@@ -1,12 +1,11 @@
-"""The GitHub adapter: the only code that talks to GitHub. It reads, and writes only what an Issue
-step does (ADR-0010): labels and a comment on an Issue, creating Issues as Sub-issues (ADR-0023),
-and what the user does by hand: opening a draft Pull request (ADR-0020)."""
+"""The GitHub adapter: the only code that talks to GitHub. It reads, and writes only a comment on
+an Issue, which a Workflow's Issue step does (ADR-0010, ADR-0036), and what the user does by hand:
+publishing a Task as an Issue and opening a draft Pull request (ADR-0020)."""
 
 import json
 import os
 import subprocess
 import time
-import urllib.parse
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -15,20 +14,6 @@ from typing import Any, Protocol
 
 class GitHubError(Exception):
     """GitHub could not give a complete answer. The message is meant for the user."""
-
-
-class GitHubFeatureUnavailable(GitHubError):
-    """The repo does not have a GitHub feature cdeck needs; `feature` names it."""
-
-    def __init__(self, feature: str, message: str) -> None:
-        super().__init__(message)
-        self.feature = feature
-
-
-@dataclass(frozen=True)
-class SubIssue:
-    number: int
-    body: str
 
 
 @dataclass(frozen=True)
@@ -117,26 +102,6 @@ class GitHub(Protocol):
         """
         ...
 
-    def repo_labels(self, repo: str) -> frozenset[str]:
-        """The names of every label the `owner/name` repo has. Raises GitHubError unless all were
-        read.
-        """
-        ...
-
-    def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        """Put the labels, which must exist, on the Issue; one it has already is left as it is.
-
-        Raises GitHubError if GitHub refuses.
-        """
-        ...
-
-    def remove_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        """Take the labels off the Issue; one it doesn't have is left alone.
-
-        Raises GitHubError if GitHub refuses.
-        """
-        ...
-
     def post_comment(self, repo: str, number: int, body: str) -> None:
         """Add a Comment to the Issue, as the user `gh` is logged in as. Raises GitHubError if
         GitHub refuses.
@@ -146,32 +111,6 @@ class GitHub(Protocol):
     def create_issue(self, repo: str, title: str, body: str) -> int:
         """Open a new Issue in the `owner/name` repo, as the user `gh` is logged in as, and return
         its number. Raises GitHubError if GitHub refuses.
-        """
-        ...
-
-    def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
-        """Make the Issue `child` a Sub-issue of the Issue `parent`, both of the `owner/name` repo.
-        Raises GitHubError if GitHub refuses.
-        """
-        ...
-
-    def sub_issues(self, repo: str, parent: int) -> list[SubIssue]:
-        """The Sub-issues of the Issue `parent` of the `owner/name` repo, with their bodies, up to
-        100. Raises GitHubFeatureUnavailable if the repo has no Sub-issues, else GitHubError if
-        GitHub refuses.
-        """
-        ...
-
-    def blocked_by(self, repo: str, number: int) -> list[int]:
-        """The numbers of the Issues that block the Issue, up to 100. Raises
-        GitHubFeatureUnavailable if the repo has no Issue dependencies, else GitHubError if GitHub
-        refuses.
-        """
-        ...
-
-    def add_blocked_by(self, repo: str, number: int, blocker: int) -> None:
-        """Make the Issue `blocker` block the Issue `number`, both of the `owner/name` repo.
-        Raises GitHubError if GitHub refuses.
         """
         ...
 
@@ -362,35 +301,6 @@ class GhCli:
         visible.sort(key=lambda comment: comment.created_at)
         return Comments(tuple(visible), len(nodes) - len(visible))
 
-    def repo_labels(self, repo: str) -> frozenset[str]:
-        # --slurp is too new for older gh. With --paginate, --jq runs on each page, and `tojson`
-        # turns that page's names into one line holding a JSON array, safe for any label name.
-        output = self._gh_api(
-            "GET",
-            f"repos/{repo}/labels?per_page=100",
-            ["--paginate", "--jq", "[.[].name] | tojson"],
-        )
-        try:
-            names: set[str] = set()
-            for line in output.splitlines():
-                if line.strip():
-                    page = json.loads(line)
-                    if not isinstance(page, list) or not all(isinstance(n, str) for n in page):
-                        raise TypeError(line)
-                    names.update(page)
-            return frozenset(names)
-        except (ValueError, TypeError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-
-    def add_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        fields = [arg for label in labels for arg in ("-f", f"labels[]={label}")]
-        self._rest("POST", f"repos/{repo}/issues/{number:d}/labels", fields)
-
-    def remove_labels(self, repo: str, number: int, labels: Sequence[str]) -> None:
-        for label in labels:
-            name = urllib.parse.quote(label, safe="")
-            self._rest("DELETE", f"repos/{repo}/issues/{number:d}/labels/{name}", ignore="404")
-
     def post_comment(self, repo: str, number: int, body: str) -> None:
         self._rest("POST", f"repos/{repo}/issues/{number:d}/comments", ["-f", f"body={body}"])
 
@@ -402,60 +312,6 @@ class GhCli:
             return int(created["number"])
         except (KeyError, TypeError, ValueError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
-
-    def add_sub_issue(self, repo: str, parent: int, child: int) -> None:
-        # GitHub takes the child by its id, which is not its number.
-        found = self._rest("GET", f"repos/{repo}/issues/{child:d}")
-        try:
-            child_id = int(found["id"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-        self._rest(
-            "POST", f"repos/{repo}/issues/{parent:d}/sub_issues", ["-F", f"sub_issue_id={child_id}"]
-        )
-
-    def sub_issues(self, repo: str, parent: int) -> list[SubIssue]:
-        found = self._rest(
-            "GET",
-            f"repos/{repo}/issues/{parent:d}/sub_issues",
-            ["-F", "per_page=100"],
-            ignore="404",
-        )
-        if found is None:
-            raise GitHubFeatureUnavailable("sub-issues", "The repo does not support sub-issues.")
-        try:
-            return [SubIssue(int(i["number"]), str(i.get("body") or "")) for i in found]
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-
-    def blocked_by(self, repo: str, number: int) -> list[int]:
-        found = self._rest(
-            "GET",
-            f"repos/{repo}/issues/{number:d}/dependencies/blocked_by",
-            ["-F", "per_page=100"],
-            ignore="404",
-        )
-        if found is None:
-            raise GitHubFeatureUnavailable(
-                "issue dependencies", "The repo does not support issue dependencies."
-            )
-        try:
-            return [int(i["number"]) for i in found]
-        except (KeyError, TypeError, ValueError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-
-    def add_blocked_by(self, repo: str, number: int, blocker: int) -> None:
-        # GitHub takes the blocker by its id, which is not its number.
-        found = self._rest("GET", f"repos/{repo}/issues/{blocker:d}")
-        try:
-            blocker_id = int(found["id"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise GitHubError(NOT_UNDERSTOOD) from error
-        self._rest(
-            "POST",
-            f"repos/{repo}/issues/{number:d}/dependencies/blocked_by",
-            ["-F", f"issue_id={blocker_id}"],
-        )
 
     def open_pull_request(self, repo: str, branch: str) -> str | None:
         output = self._gh(

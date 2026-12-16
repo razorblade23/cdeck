@@ -133,7 +133,7 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
 
-For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Sub-issue, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary. The button stays disabled while the Run is unfinished, and the Pull request is still a draft against the default branch. See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
+For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary. The button stays disabled while the Run is unfinished, and the Pull request is still a draft against the default branch. See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
 
 A Child Run's page starts with a link to its Parent Run and says which Answer approved it. A Parent Run's page lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
 
@@ -153,11 +153,11 @@ A Steering message is a file in the Attempt's directory, as Cancel is, which the
 
 ## Gates and Answers
 
-At a Gate the page shows a sheet that puts the evidence first. In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Track picks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Sub-issues, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
+At a Gate the page shows a sheet that puts the evidence first. In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Track picks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
 
-What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Sub-issues (or Child Tasks) it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one. At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)). An Answer that nothing says anything of is simply not listed there. The step tree, the step cards and the values a Condition may read show the names only.
+What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Child Tasks it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one. At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)). An Answer that nothing says anything of is simply not listed there. The step tree, the step cards and the values a Condition may read show the names only.
 
-At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, in the evidence, the Workflow the Child Runs will carry out and the Issues as they will be written, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
+At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, in the evidence, the Workflow the Child Runs will carry out and the Child Tasks as they will be made, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
 
 A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue, or it has been closed.
 
@@ -165,7 +165,7 @@ A Gate waits as long as you leave it, with no default, timeout or reminder, and 
 
 ## Child Runs
 
-A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks that its creating step made to another Workflow. At the Gate before the creating step you see the list, and your Answer begins one Child Run on each Sub-issue, in the order of the list. The Parent Run goes on once they are Queued.
+A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks that its creating step made to another Workflow. At the Gate before the creating step you see the list, and your Answer begins one Child Run on each Child Task, in the order of the list. The Parent Run goes on once they are Queued.
 
 - The children run as any Runs do, with no special case: independent ones run side by side as far as the Agent step limit (one per Project by default), the ceiling and the Plan threshold allow, so one at a time at the default, in the order of the list. The Gate says "one at a time", or "up to N at a time", N being the Agent step limit, or the ceiling if that is lower. A child that builds on another waits for it. Each shows as Queued, with what it waits for, until its turn.
 - A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
@@ -244,7 +244,7 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 
 The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and [edit](#editing-a-step) each kind of Step, as well as [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
 
-- Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; the labels an Issue step adds and removes and its comment; a Notify step's message; a Gate's message and answers.
+- Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not. A Step still missing fields is shown with what it has.
@@ -266,7 +266,8 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Condition step | the value it reads and its cases, [as below](#a-conditions-value-and-cases) |
 | Notify step | its message |
 | Gate | its message and answers |
-| Issue step | the labels to add, the labels to remove and the comment |
+| Issue step | the comment |
+| Task step | the labels to add, the labels to remove and the Note |
 | Combine step | its **Join**, chosen among the Join steps that come before it on every path |
 | Delegate and Join steps | nothing: the tree shows them, and the YAML view edits them |
 
@@ -274,7 +275,7 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 - A new Combine step starts with no Join. Its picker lists only the Join steps before it in its list, or in a list that holds the Condition it is in; a Join inside a branch is not offered to a step after the Condition. With none to offer it says "No Join before this step".
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
-- Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of an Issue step's lists, removes the key. Other fields stay, empty, and the file is invalid until they are filled in.
+- Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of a Task step's lists, removes the key. A new Issue step starts with an empty comment, which the file is invalid until it has. Other fields stay, empty, and the file is invalid until they are filled in.
 - Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view. So too for the rare change the editor can't make without harm to the rest of the file.
 - A file that can't be saved here can't be edited in the tree either.
 
@@ -397,6 +398,42 @@ What you can start from:
 - With unsaved changes you are asked before any of the three loses them.
 - Of a file that is a symlink, the link is renamed or deleted, not the file it points to.
 - Runs already begun are not affected.
+
+## Moving your own Workflow files
+
+An Issue step only comments on the Issue now. Labels and Child Tasks are cdeck's own (ADR-0036), and a [Task step](spec.md#steps) writes them in cdeck, so an Issue step that still has `add`, `remove` or `create` makes its file invalid. You get the error in the Workflows list, in the editor and when you Dispatch, naming each such step and showing the steps to write instead, so you can copy them from the message. Your files are never changed for you.
+
+| An Issue step with | Write instead |
+| --- | --- |
+| `add` or `remove` | A Task step with the same `id` and the same `add` and `remove` |
+| `create: {from, add, max}` | A Task step with the same `id` and the same `create`. Its items now become Child Tasks of the Run's Task, and `blocked_by` may be one earlier item or a list of them. A Delegate step's `tasks` names it as before |
+| `comment` and either of the above | The Task step as above, then an Issue step after it that keeps the `comment` |
+
+For example, this step
+
+```yaml
+- id: ask
+  type: issue
+  comment: "{{ triage.comment }}"
+  remove: [needs-triage]
+  add: [needs-info]
+```
+
+becomes
+
+```yaml
+- id: ask
+  type: task
+  remove: [needs-triage]
+  add: [needs-info]
+- id: ask-comment
+  type: issue
+  comment: "{{ triage.comment }}"
+```
+
+The labels a Task step writes are cdeck's own: they are on the Task, not on the Issue in GitHub, and nothing needs creating in the repository. A [Trigger](#triggers) still reads the labels on the Issue until Triggers read cdeck's own, so a step that relabelled an Issue to begin another Run no longer does.
+
+A Run that began with the old file and is between steps when you upgrade fails at the old Issue step with the same explanation, and writes nothing to GitHub. Its page and record open as before. Fix the file and Dispatch again. Runs that have ended keep their record, including the Issues an old creating step made.
 
 ## Triggers
 

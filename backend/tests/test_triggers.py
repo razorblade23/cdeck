@@ -1,13 +1,12 @@
 """Label Triggers in Sync (ADR-0018): which label gains begin a Run, and which never do."""
 
 from pathlib import Path
-from threading import Thread
 
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import link, moved
-from run_helpers import approved_text, dispatch, dispatched, finished, get_run
+from run_helpers import dispatch
 from sqlmodel import Session, select
 from test_projects import make_project
 from test_sync import REPO, sync
@@ -16,6 +15,7 @@ from test_tasks import board
 from workflow_helpers import listed, write_workflow
 
 from cdeck.board.models import Project, Task
+from cdeck.workflows import triggers
 from cdeck.workflows.models import OwnLabel, TriggerFiring
 
 GATE = """\
@@ -28,15 +28,6 @@ steps:
     type: gate
     message: Go?
     answers: [go, no]
-"""
-
-LABELLING = """\
-version: 1
-projects: [mine]
-steps:
-  - id: label
-    type: issue
-    add: [{label}]
 """
 
 
@@ -91,6 +82,20 @@ def notes_of(client: TestClient, task_id: int) -> list[dict]:
     response = client.get(f"/api/tasks/{task_id}/trigger-notes")
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def own_write(
+    client: TestClient, github: FakeGitHub, project: dict, name: str = "needs-triage"
+) -> None:
+    """What cdeck's own write of a label on #1 leaves: the record, then the label on the Issue,
+    then the note that the write succeeded. No Sync has seen it yet. (Nothing writes labels to
+    GitHub any more; the record is kept until Triggers read cdeck's own Labels.)
+    """
+    with Session(client.app.state.engine) as db:
+        ids = triggers.record_own_labels(db, project["id"], 1, [name])
+    label(github, 1, name)
+    with Session(client.app.state.engine) as db:
+        triggers.mark_own_labels_written(db, ids)
 
 
 # --- the file ---------------------------------------------------------------------------------
@@ -303,69 +308,43 @@ def test_an_invalid_file_has_no_live_trigger(
 # --- cdeck's own writes -----------------------------------------------------------------------
 
 
-def test_a_label_cdecks_own_issue_step_wrote_never_fires(
+def test_a_label_cdecks_own_write_left_never_fires(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
     project = synced_project(client, github, tmp_path, 1)
-    github.define_labels(REPO, "needs-triage")
     triggered(workflows, "triage")
-    write_workflow(workflows, "label", LABELLING, label="needs-triage")
-    task = task_of(client, project, 1)
-    response = client.post(
-        f"/api/tasks/{task['id']}/runs",
-        json={
-            "workflow_id": "label",
-            "approved": {"title": "issue 1", "body": "", "comments": []},
-        },
-    )
-    assert response.status_code == 201, response.text
 
-    done = finished(client, response.json()["id"])
-
-    assert done["state"] == "completed"
-    assert github.labels_of(REPO, 1) == ("needs-triage",)
-    assert task_of(client, project, 1)["issue_labels"] == ["needs-triage"]  # a Sync followed
-    assert [r["workflow_id"] for r in runs_of(client, project)] == ["label"]
+    own_write(client, github, project)
     sync(client, project["id"])
-    assert [r["workflow_id"] for r in runs_of(client, project)] == ["label"]
+
+    assert task_of(client, project, 1)["issue_labels"] == ["needs-triage"]
+    assert runs_of(client, project) == []
+    sync(client, project["id"])
+    assert runs_of(client, project) == []
 
 
 def test_a_label_you_add_after_cdecks_own_write_of_it_was_taken_in_fires(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
     project = synced_project(client, github, tmp_path, 1)
-    github.define_labels(REPO, "needs-triage")
     triggered(workflows, "triage")
-    write_workflow(workflows, "label", LABELLING, label="needs-triage")
-    task = task_of(client, project, 1)
-    run = client.post(
-        f"/api/tasks/{task['id']}/runs",
-        json={"workflow_id": "label", "approved": {"title": "issue 1", "body": "", "comments": []}},
-    ).json()
-    finished(client, run["id"])
+    own_write(client, github, project)
+    sync(client, project["id"])  # takes it into the baseline
     unlabel(github, 1, "needs-triage")
     sync(client, project["id"])  # seen removed
     label(github, 1, "needs-triage")  # now you add it
 
     sync(client, project["id"])
 
-    assert [r["workflow_id"] for r in runs_of(client, project)] == ["label", "triage"]
+    assert [r["workflow_id"] for r in runs_of(client, project)] == ["triage"]
 
 
 def write_a_label_no_sync_sees(
     client: TestClient, github: FakeGitHub, project: dict, workflows: Path
 ) -> None:
-    """cdeck's Issue step writes `needs-triage` on #1, and no Sync has seen it there yet: the
-    one that follows the step fails.
-    """
-    github.define_labels(REPO, "needs-triage")
+    """cdeck's own write of `needs-triage` is on #1, and no Sync has seen it there yet."""
     triggered(workflows, "triage")
-    write_workflow(workflows, "label", LABELLING, label="needs-triage")
-    task = task_of(client, project, 1)
-    run = dispatched(client, task["id"], "label", approved_text("issue 1"))
-    github.snapshot_failure = "GitHub is down"
-    assert finished(client, run["id"])["state"] == "completed"
-    github.snapshot_failure = None
+    own_write(client, github, project)
     assert github.labels_of(REPO, 1) == ("needs-triage",)
     assert task_of(client, project, 1)["issue_labels"] == []
 
@@ -386,7 +365,7 @@ def test_your_adding_fires_after_cdecks_label_was_removed_before_any_sync_saw_it
 
     sync(client, project["id"])
 
-    assert begun(client, project) == ["label", "triage"]
+    assert begun(client, project) == ["triage"]
 
 
 def test_your_adding_fires_after_the_sync_that_saw_cdecks_label_gone_found_the_issue_closed(
@@ -402,7 +381,7 @@ def test_your_adding_fires_after_the_sync_that_saw_cdecks_label_gone_found_the_i
 
     sync(client, project["id"])
 
-    assert begun(client, project) == ["label", "triage"]
+    assert begun(client, project) == ["triage"]
 
 
 @pytest.mark.parametrize("name", ["needs-triage", "Needs-Triage"])
@@ -423,7 +402,7 @@ def test_a_closed_issue_still_carrying_cdecks_label_does_not_fire_when_reopened(
 
     sync(client, project["id"])
 
-    assert begun(client, project) == ["label"]
+    assert begun(client, project) == []
 
 
 def test_your_adding_fires_after_cdecks_label_was_removed_from_a_dismissed_issue(
@@ -443,34 +422,17 @@ def test_your_adding_fires_after_cdecks_label_was_removed_from_a_dismissed_issue
     assert begun(client, project) == ["triage"]
 
 
-@pytest.mark.file_database  # the Issue step runs while a Sync is under way
 def test_a_sync_that_began_reading_before_cdecks_write_succeeded_keeps_cdecks_label_from_firing(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
     project = synced_project(client, github, tmp_path, 1)
-    github.define_labels(REPO, "needs-triage")
     triggered(workflows, "triage")
-    write_workflow(workflows, "label", LABELLING, label="needs-triage")
-    task = task_of(client, project, 1)
-    # Its own thread: the Sync that follows the step waits for the one under way to end.
-    step = Thread(target=client.app.state.runs.look)
-
-    def write_during_the_read() -> None:
-        run = dispatched(client, task["id"], "label", approved_text("issue 1"))
-        github.snapshot_failure = "GitHub is down"  # for the Sync that follows the step
-        step.start()
-        wait_until(lambda: get_run(client, run["id"])["state"] == "completed")
-
-    github.during_fetch = write_during_the_read
+    github.during_fetch = lambda: own_write(client, github, project)  # after the read began
     assert sync(client, project["id"])["last_error"] is None  # read without the label
-    step.join(timeout=10)
-    assert not step.is_alive()
-    assert github.labels_of(REPO, 1) == ("needs-triage",)
-    github.snapshot_failure = None
 
     sync(client, project["id"])
 
-    assert begun(client, project) == ["label"]
+    assert begun(client, project) == []
 
 
 # --- repeats ----------------------------------------------------------------------------------
@@ -590,7 +552,7 @@ def test_a_closed_issue_carrying_cdecks_label_keeps_its_record_and_leaves_no_not
     task = task_of(client, project, 1)
     assert task["issue_labels"] == ["needs-triage"]
     assert notes_of(client, task["id"]) == []
-    assert begun(client, project) == ["label"]
+    assert begun(client, project) == []
     with Session(client.app.state.engine) as db:
         assert [r.label for r in db.exec(select(OwnLabel))] == ["needs-triage"]
         assert list(db.exec(select(TriggerFiring))) == []

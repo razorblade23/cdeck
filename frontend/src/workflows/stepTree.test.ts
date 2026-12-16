@@ -75,8 +75,6 @@ test('each Step of the reference Workflow has the essentials of its kind', () =>
   assert.deepEqual(essentials(named(tree, 'ask')), {
     id: 'ask',
     kind: 'issue',
-    add: ['needs-info'],
-    remove: ['needs-triage'],
     comment: '{{ triage.comment }}',
   })
   assert.deepEqual(essentials(named(tree, 'approve')), {
@@ -177,7 +175,7 @@ test('a Step still to be filled in is shown with what it has', () => {
         { path: ['steps', 1, 'otherwise'], name: 'otherwise', otherwise: true, steps: [] },
       ],
     },
-    { id: 'i', kind: 'issue', add: [], remove: [], comment: null },
+    { id: 'i', kind: 'issue', comment: null },
     { id: 'g', kind: 'gate', message: '', answers: [] },
   ])
 })

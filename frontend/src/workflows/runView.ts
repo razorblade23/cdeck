@@ -695,7 +695,7 @@ export function gateDock(run: {
     delegations: (run.gate.delegations ?? []).map((d) => ({
       heading:
         `Your Answer begins a Child Run of ${d.workflow_name} on each of the ` +
-        `${d.items.length} Issues below, which cdeck writes as follows.`,
+        `${d.items.length} Child Tasks below, which cdeck makes as follows.`,
       items: d.items,
       problem: d.problem,
     })),
@@ -720,7 +720,7 @@ const combineLine = (c: CombineEntry) =>
   `${c.issue_number != null ? `#${c.issue_number} ` : ''}${c.title ?? ''}`.trim()
 
 /**
- * The branch a Combine step merged onto, the Sub-issues it combined and the ones it left out, each
+ * The branch a Combine step merged onto, the Child Tasks it combined and the ones it left out, each
  * as `#number title`; null for any other step, and for a Combine step with no result yet.
  */
 export function combineView(step: CombineSource): CombineView | null {

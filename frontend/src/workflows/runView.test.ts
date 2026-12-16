@@ -781,7 +781,7 @@ test('a Gate that a Delegate step names shows the child Workflow and the list it
   assert.equal(dock?.delegations.length, 1)
   assert.match(
     dock?.delegations[0].heading ?? '',
-    /Child Run of Implement on each of the 2 Issues/,
+    /Child Run of Implement on each of the 2 Child Tasks/,
   )
   assert.deepEqual(dock?.delegations[0].items[0], {
     title: 'One',
@@ -965,7 +965,7 @@ test('the Run page reads quickly only while a running Attempt has a Pending mess
   assert.equal(steeringPending(run('failed', 'pending')), false)
 })
 
-test('a Combine step shows its branch and the Sub-issues it combined', () => {
+test('a Combine step shows its branch and the Child Tasks it combined', () => {
   const step = {
     type: 'combine',
     output: {
@@ -984,7 +984,7 @@ test('a Combine step shows its branch and the Sub-issues it combined', () => {
   })
 })
 
-test('a Combine step lists the Cancelled Sub-issues it left out', () => {
+test('a Combine step lists the Cancelled Child Tasks it left out', () => {
   const step = {
     type: 'combine',
     output: {

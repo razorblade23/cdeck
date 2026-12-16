@@ -70,15 +70,17 @@ steps:
                 value: brief.category
                 cases:
                   bug:
-                    - { id: label-bug-ready, type: issue, add: [bug] }
+                    - { id: label-bug-ready, type: task, add: [bug] }
                   enhancement:
-                    - { id: label-enhancement-ready, type: issue, add: [enhancement] }
+                    - { id: label-enhancement-ready, type: task, add: [enhancement] }
                 otherwise: []
+              - id: relabel-ready
+                type: task
+                remove: [needs-triage]
+                add: [ready-for-agent]
               - id: post-brief
                 type: issue
                 comment: "{{ brief.brief }}"
-                remove: [needs-triage]
-                add: [ready-for-agent]
               - id: implement
                 type: agent
                 skill: mattpocock-skills:implement

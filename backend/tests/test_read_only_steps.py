@@ -7,15 +7,14 @@ from pathlib import Path
 
 import pytest
 from fake_git import FakeGit
-from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from run_helpers import TRIAGE_LOCAL, dispatched, finished, get_run
 from sqlmodel import Session, select
-from test_creating_issue_steps import answer
 from test_delegate_steps import children_commit, children_of, delegating, hang  # noqa: F401
 from test_file_changing_steps import BUILD, LOOK, script, wait_until_called
+from test_gate_steps import answer
 from test_projects import make_project
 from test_queue_order import held_by_a_session, state_of
 from test_run_cancelling import wait_for_supervisor_to_end
@@ -359,10 +358,10 @@ def test_a_run_going_on_to_a_step_of_another_limit_queues_by_age(
 
 
 def test_independent_child_runs_run_side_by_side_at_an_agent_step_limit_of_two(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     runs(client)._agent_step_limit = 2
-    _, run = delegating(client, github, tmp_path, workflows, claude, hang())
+    _, run = delegating(client, tmp_path, workflows, claude, hang())
     answer(client, run["id"], "go")
     parent = finished(client, run["id"])
 
@@ -391,7 +390,6 @@ def test_independent_child_runs_run_side_by_side_at_an_agent_step_limit_of_two(
 )
 def test_the_gate_says_how_many_child_runs_go_at_a_time(
     client: TestClient,
-    github: FakeGitHub,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
@@ -401,12 +399,12 @@ def test_the_gate_says_how_many_child_runs_go_at_a_time(
 ) -> None:
     runs(client)._agent_step_limit = limit_
     runs(client)._agent_step_ceiling = ceiling
-    _, run = delegating(client, github, tmp_path, workflows, claude)
+    _, run = delegating(client, tmp_path, workflows, claude)
 
     effect = {e["answer"]: e["effect"] for e in run["gate"]["effects"]}["go"]
 
     assert effect == (
-        f"Creates 3 Sub-issues and begins a Child Run of Child flow on each, {said}. "
+        f"Creates 3 Child Tasks and begins a Child Run of Child flow on each, {said}. "
         "None build on an earlier one."
     )
     assert get_run(client, run["id"])["gate"]["effects"][0]["effect"] == effect

@@ -2030,7 +2030,8 @@ export interface components {
         /**
          * DelegationRead
          * @description What cdeck itself shows at a Gate that a Delegate step names in `approved_by`, whatever the
-         *     Gate's message says: the Workflow the Child Runs will carry out and the Issues they work on.
+         *     Gate's message says: the Workflow the Child Runs will carry out and the Child Tasks they work
+         *     on.
          */
         DelegationRead: {
             /** Workflow Id */
@@ -2253,7 +2254,7 @@ export interface components {
         };
         /**
          * IssueItemRead
-         * @description One Issue a creating step will write, as it will be written.
+         * @description One Child Task a creating step will make, as it will be made.
          */
         IssueItemRead: {
             /** Title */

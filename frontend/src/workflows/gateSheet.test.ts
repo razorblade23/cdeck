@@ -64,7 +64,7 @@ test('the evidence holds the list a Delegate step will write, with its Workflow'
       },
     ],
   })
-  const list = sheet.evidence.find((section) => section.title === 'Sub-issues to create')
+  const list = sheet.evidence.find((section) => section.title === 'Child Tasks to create')
   assert.deepEqual(list?.lines, ['One'])
   assert.deepEqual(list?.items, [{ title: 'One', body: 'First.' }])
   assert.equal(list?.open, false)
