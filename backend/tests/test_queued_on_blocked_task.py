@@ -4,16 +4,25 @@ is in Done (ADR-0039).
 
 from pathlib import Path
 
+import pytest
 import stand_in_claude
+from fake_git import FakeGit
+from fake_github import FakeGitHub
+from fake_push_sender import FakePushSender
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
-from run_helpers import dispatch, dispatched, get_run
+from run_helpers import dispatch, dispatched, finished, get_run
 from test_agent_step_runs import succeeds
 from test_blockers import block, pair, project, unblock
 from test_failure_retry import failed_run, retry
 from test_file_changing_steps import LOOK, script, wait_until_called
 from test_gate_steps import answer
+from test_plan_hold import hold, reporting_session
+from test_run_restarts import restarted
+from test_start import started
 from test_tasks import make_task
+from test_web_push import register
 from workflow_helpers import write_workflow
 
 GATE = (
@@ -256,3 +265,113 @@ def test_retry_never_looks_at_blockers(
 
     assert response.status_code == 200, response.text
     assert response.json()["state"] == "running" and response.json()["held_by"] == []
+
+
+@pytest.mark.file_database
+def test_a_waiting_run_survives_a_restart_and_starts_once_freed(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    github: FakeGitHub,
+    git: FakeGit,
+    push_sender: FakePushSender,
+) -> None:
+    _, task_id, blocker_id = pair(client, tmp_path)
+    write_workflow(workflows, "go", GATE)
+    run = dispatched(client, task_id, "go")
+
+    with restarted(tmp_path, github, git, push_sender) as again:
+        again.app.state.runs.look()
+        assert waits(get_run(again, run["id"]), blocker_id)
+
+        moved(again, blocker_id, "done")
+        again.app.state.runs.look()
+
+        assert get_run(again, run["id"])["state"] == "at_gate"
+
+
+def test_no_notification_is_sent_when_a_waiting_run_starts(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    _, task_id, blocker_id = pair(client, tmp_path)
+    write_workflow(workflows, "look", LOOKING)
+    script(claude, tmp_path)
+    run = dispatched(client, task_id, "look")
+
+    moved(client, blocker_id, "done")
+    finished(client, run["id"])
+
+    assert get_run(client, run["id"])["state"] == "completed"
+    assert push_sender.sent == []
+
+
+def freed_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> tuple[dict, int, int]:
+    """A read-only Agent step's Run on a Task, whose blocker has just reached Done."""
+    pid, task_id, blocker_id = pair(client, tmp_path)
+    write_workflow(workflows, "look", LOOKING)
+    script(claude, tmp_path)
+    run = dispatched(client, task_id, "look")
+    assert waits(run, blocker_id)
+    moved(client, blocker_id, "done")
+    return run, pid, task_id
+
+
+def test_once_freed_a_live_session_on_the_task_holds_it(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run, _, task_id = freed_run(client, tmp_path, workflows, claude)
+    started(client, task_id)
+
+    looked(client)
+    assert (get_run(client, run["id"])["state"], get_run(client, run["id"])["queued_for"]) == (
+        "queued",
+        "session",
+    )
+    assert stand_in_claude.calls(claude) == []
+
+    session_host.end(task_id)
+    assert finished(client, run["id"])["state"] == "completed"
+
+
+def test_once_freed_the_plan_threshold_holds_it(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run, pid, _ = freed_run(client, tmp_path, workflows, claude)
+    reporting_session(client, session_host, {"id": pid}, five=80)
+    hold(client, 80)
+
+    looked(client)
+    assert get_run(client, run["id"])["queued_for"] == "plan_limit"
+    assert stand_in_claude.calls(claude) == []
+
+    hold(client, None)
+    assert finished(client, run["id"])["state"] == "completed"
+
+
+def test_once_freed_a_full_limit_holds_it(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    run, _, _ = freed_run(client, tmp_path, workflows, claude)
+    client.app.state.runs._read_only_step_limit = 0
+
+    looked(client)
+    assert get_run(client, run["id"])["queued_for"] == "read_only_cap"
+    assert stand_in_claude.calls(claude) == []
+
+    client.app.state.runs._read_only_step_limit = 3
+    assert finished(client, run["id"])["state"] == "completed"

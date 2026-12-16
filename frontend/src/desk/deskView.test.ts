@@ -323,5 +323,5 @@ test('a Queued Run waiting for its Task says which blockers it waits for', () =>
       held_by: [{ id: 4, title: 'Set up', state: 'open' }],
     }),
   ])
-  assert.equal(row.waiting, 'waiting for T-4 Set up')
+  assert.equal(row.waiting, 'waiting for T-4')
 })

@@ -1033,7 +1033,11 @@ test('a Card shows the Combine step by name while it runs, and only then', () =>
 
 test('a Run waiting for its Task names the blockers on the Card, and the Run page says it begins nothing', () => {
   const held = [{ id: 4, title: 'Set up', state: 'open' as const }]
-  assert.equal(queuedShort('task_blocked', held), 'waiting for T-4 Set up')
+  assert.equal(queuedShort('task_blocked', held), 'waiting for T-4')
+  assert.equal(
+    queuedShort('task_blocked', [...held, { id: 5, title: 'Schema', state: 'open' }, { id: 6, title: 'Docs', state: 'open' }]),
+    'waiting for T-4 and 2 more',
+  )
   assert.notEqual(queuedShort('task_blocked', held), queuedShort('cap'))
   assert.match(queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: held }) ?? '', /Blocked.*T-4 Set up/)
   const line = cardRunLine({
@@ -1043,7 +1047,7 @@ test('a Run waiting for its Task names the blockers on the Card, and the Run pag
     queued_for: 'task_blocked',
     held_by: held,
   })
-  assert.equal(line?.text, 'Queued · waiting for T-4 Set up')
+  assert.equal(line?.text, 'Queued · waiting for T-4')
 })
 
 test('a Queued Run freed but not yet begun is never said to wait for a free place', () => {
