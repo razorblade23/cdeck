@@ -2873,6 +2873,8 @@ export interface components {
             task_references: string[];
             /** Existing Issue Number */
             existing_issue_number: number | null;
+            /** Replaces Text */
+            replaces_text: boolean;
         };
         /** PublishRequest */
         PublishRequest: {

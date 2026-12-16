@@ -15,12 +15,13 @@ router = APIRouter(tags=["publishing"])
 
 class PublishPreview(BaseModel):
     repo: str
-    title: str  # sent as it is
-    body: str  # sent as it is, hidden marker included
+    title: str  # sent as it is; where `replaces_text`, the Issue's, which the Task will have
+    body: str  # sent as it is, hidden marker included; where `replaces_text`, the Issue's
     digest: str  # to give back to Publish, which is refused if the Task changed since
     mentions: list[str]  # `@` mentions that would notify people or groups on GitHub
     task_references: list[str]  # `T-42` references, which mean nothing on GitHub
     existing_issue_number: int | None  # made by an earlier try; Publishing Links it, sends nothing
+    replaces_text: bool  # that Issue's text differs from the Task's, which is kept as a Note
 
 
 class PublishRequest(BaseModel):

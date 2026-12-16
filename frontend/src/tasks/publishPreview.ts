@@ -23,14 +23,19 @@ export function publishWarnings(preview: PublishPreview): string[] {
     )
   }
   if (preview.task_references.length > 0) {
+    const many = preview.task_references.length > 1
     warnings.push(
-      `${preview.task_references.join(', ')} mean nothing on GitHub, where only #42 refers to an Issue.`,
+      `${preview.task_references.join(', ')} ${many ? 'mean' : 'means'} nothing on GitHub, where only #42 refers to an Issue.`,
     )
   }
   if (preview.existing_issue_number !== null) {
     warnings.push(
-      `Issue #${preview.existing_issue_number} was already made from this Task by an earlier try. ` +
-        'Publishing links it and sends nothing; its text replaces the Task’s.',
+      preview.replaces_text
+        ? `Issue #${preview.existing_issue_number} was already made from this Task by an earlier try, with other text. ` +
+            'Its title and body, shown above, are what the Task will have. Publishing keeps the Task’s own text as a Note by cdeck, ' +
+            'Links the Task to the Issue and sends nothing.'
+        : `Issue #${preview.existing_issue_number} was already made from this Task by an earlier try, with this text. ` +
+            'Publishing Links it and sends nothing.',
     )
   }
   return warnings

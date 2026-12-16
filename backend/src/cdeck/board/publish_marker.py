@@ -37,10 +37,21 @@ def body_to_send(task: Task) -> str:
     return f"{task.body.rstrip()}\n\n{marker}" if task.body and task.body.strip() else marker
 
 
-def digest_of(task: Task, repo: str, existing: int | None) -> str:
+def differs_from(task: Task, issue: Issue) -> bool:
+    """Whether the title or body of an Issue an earlier try made is not the Task's own."""
+
+    def plain(text: str | None) -> str:
+        return (text or "").replace("\r\n", "\n").strip()
+
+    return plain(issue.title) != plain(task.title) or plain(issue.body) != plain(body_to_send(task))
+
+
+def digest_of(task: Task, repo: str, earlier: Issue | None) -> str:
     """What a preview shows, as one string: a Publish carries it, and is refused if it differs
-    from the one worked out again, which means the text or the repo changed since.
+    from the one worked out again, which means the text, the repo or the Issue an earlier try
+    made changed since.
     """
+    existing = [earlier.number, earlier.title, earlier.body or ""] if earlier else None
     text = json.dumps([repo.casefold(), task.title, task.body or "", existing])
     return hashlib.sha256(text.encode()).hexdigest()
 

@@ -170,12 +170,41 @@ def test_an_issue_made_but_not_linked_is_linked_by_the_next_try_not_made_again(
 
     again = preview(client, task["id"])
     assert again["existing_issue_number"] == NEW
+    assert again["replaces_text"] is False  # the same text: nothing changes, nothing is kept
     result = publish(client, task["id"], again["digest"])
 
     assert result.status_code == 200, result.text
     assert result.json()["issue_number"] == NEW
     assert len(creations(github)) == 1
+    assert client.get(f"/api/tasks/{task['id']}/notes").json() == []
     assert [t["issue_number"] for t in board(client, project["id"])["later"]] == [NEW]
+
+
+def test_text_written_after_a_half_finished_publish_is_kept_as_a_note_when_the_issue_replaces_it(
+    client: TestClient, github: FakeGitHub, project: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = make_task(client, project["id"], "mine", body="first draft")
+    digest = preview(client, task["id"])["digest"]
+
+    def stop(*args, **kwargs):
+        raise RuntimeError("cdeck stopped")
+
+    real = publishing.link_issue
+    monkeypatch.setattr(publishing, "link_issue", stop)
+    with pytest.raises(RuntimeError):
+        publish(client, task["id"], digest)
+    monkeypatch.setattr(publishing, "link_issue", real)
+    client.patch(f"/api/tasks/{task['id']}", json={"title": "rewritten", "body": "the real spec"})
+
+    again = preview(client, task["id"])
+
+    assert again["replaces_text"] is True
+    assert (again["title"], again["body"].startswith("first draft")) == ("mine", True)
+    assert publish(client, task["id"], again["digest"]).status_code == 200
+    [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
+    assert note["author"] == "cdeck"
+    assert "rewritten" in note["text"] and "the real spec" in note["text"]
+    assert client.get(f"/api/tasks/{task['id']}").json()["title"] == "mine"
 
 
 def test_a_sync_at_the_same_moment_never_makes_a_second_task_of_the_issue(
