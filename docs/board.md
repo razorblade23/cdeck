@@ -98,6 +98,10 @@ Only Tasks that are not in Done and have a Worktree branch are asked about, all 
 
 A Parent Task with a Child Task still open is not moved, whatever merged: its Card says that its Pull request was merged but Child Tasks are still open, and you finish it yourself, as above. Where a Parent Task and its open Child Tasks were all merged in the same Sync, all go to Done together. If GitHub can't be asked about the Pull requests, the rest of the Sync goes on, no error is shown for it, and the next Sync asks again.
 
+### The merge of a Parent Task's combined work
+
+The one Pull request of a Parent Task's branch holds what its Combine steps put there ([Run children](workflows/run-children.md), a Breakdown, or work combined in more than one Run). When it is merged, the direct Child Tasks that a Completed Combine step of any of the Parent Task's Runs listed in `combined` and that were in the Pull request go to Done first, each finished as any finish does it, once, and then the Parent Task, if no Child Task is left open. A Child Task was in the Pull request if it was combined before the merge: where the repository holds both commits, the commit its Run ended with is in the history of the commit the Pull request was merged at, and otherwise the Combine step finished before the merge. A Child Task that was left out, Cancelled, made later, combined after the merge, or that left Done after the merge stays open, and so does the Parent Task, whose Card keeps its note that the Pull request was merged. A Child Task with a live Session or an unfinished Run is finished as one whose own Pull request was merged.
+
 ## Publishing a Local Task as an Issue
 
 A Local Task in a Project with a GitHub repo has **Publish as Issue** at the bottom of its panel, above **Link to issue**. It opens a preview of what will be sent: the repository, the exact title and the exact body. Nothing else about the Task is sent, and nothing is sent until you confirm.

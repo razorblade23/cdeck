@@ -107,7 +107,7 @@ def sync_project(
             with _turn_to_sync(project_id, repo):
                 try:
                     status, finished = _read_and_apply(
-                        session, github, read_paths, project_id, repo
+                        session, github, git, read_paths, project_id, repo
                     )
                 except Exception as error:
                     logger.exception("Sync of Project %s failed", project_id)
@@ -135,6 +135,7 @@ def _begin_triggered(begin_triggered: Callable[[int], object] | None, project_id
 def _read_and_apply(
     session: Session,
     github: GitHub,
+    git: Git,
     read_paths: ReadPathPolicy,
     project_id: int,
     repo: str,
@@ -155,7 +156,9 @@ def _read_and_apply(
         return _record_failure(session, project_id, repo, str(error)), []
     links = _read_links(session, github, project_id, repo, snapshot)
     merges = merged_pull_requests.read_merges(github, repo, asked)
-    return _apply(session, read_paths, project_id, repo, snapshot, tracked, read_at, links, merges)
+    return _apply(
+        session, git, read_paths, project_id, repo, snapshot, tracked, read_at, links, merges
+    )
 
 
 def _read_links(
@@ -285,6 +288,7 @@ def _record_failure(session: Session, project_id: int, repo: str, message: str) 
 
 def _apply(
     session: Session,
+    git: Git,
     read_paths: ReadPathPolicy,
     project_id: int,
     repo: str,
@@ -332,7 +336,9 @@ def _apply(
                     finished.append(task.id)
             elif task.issue_number in snapshot.gone:
                 make_local(session, task)
-        finished += merged_pull_requests.finish_merged(session, project_id, repo, merges)
+        finished += merged_pull_requests.finish_merged(
+            session, git, project.working_dir, project_id, repo, merges
+        )
         # Both are read now, after the fetch, so deletions made during it count.
         skip = linked_issue_numbers(session, project_id)
         skip |= dismissed_issue_numbers(session, project_id)

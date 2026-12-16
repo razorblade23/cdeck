@@ -2189,6 +2189,14 @@ def test_a_commit_is_contained_by_a_tip_that_is_it_or_follows_it_and_not_by_one_
     assert not world.adapter.commit_contains(here, second, apart)
 
 
+def test_the_repository_has_the_commits_it_holds_and_not_others(world: World) -> None:
+    _, first = branch_worktree(world, "first")
+    here = str(world.repository)
+
+    assert world.adapter.has_commit(here, first)
+    assert not world.adapter.has_commit(here, "1" * 40)
+
+
 def test_the_default_branch_holds_the_commits_on_it_and_not_those_off_it(real: World) -> None:
     _, merged = branch_worktree(real, "merged")
     _, unmerged = branch_worktree(real, "unmerged")

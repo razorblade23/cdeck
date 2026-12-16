@@ -1,6 +1,6 @@
 # You can run a Parent Task's children in the order their blockers set
 
-Status: accepted, built. Moving the combined Child Tasks to Done when the Pull request is merged is #542 and not built yet. Amends ADR-0013, ADR-0020, ADR-0023, ADR-0024 and ADR-0029.
+Status: accepted, all built. Amends ADR-0013, ADR-0020, ADR-0023, ADR-0024 and ADR-0029.
 
 A skill such as `/to-tickets` leaves a Parent Task with `ready-for-agent` Child Tasks, each with any number of blockers. An Agent set those Labels, so none begins a Run (ADR-0036), and ADR-0024 can only carry out a list that a Run made itself, with at most one blocker for each item. **Run children**, an action on the Parent Task, carries out the whole graph after one confirmation.
 

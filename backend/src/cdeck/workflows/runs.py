@@ -2730,7 +2730,7 @@ class Runs:
         except GitError as error:
             raise _BadCombine("worktree_failed", str(error)) from error
         return {
-            "combined": [_combined_entry(c.index, c.run) for c in found],
+            "combined": [_combined_entry(c.index, c.run, c.tip) for c in found],
             "left_out": [_combined_entry(index, child) for index, child in left_out],
             "branch": task.worktree_branch,
             "tip": tip,
@@ -2988,9 +2988,9 @@ class _ChildTip(NamedTuple):
     tip: str
 
 
-def _combined_entry(index: int, child: Run | None) -> dict[str, Any]:
+def _combined_entry(index: int, child: Run | None, commit: str | None = None) -> dict[str, Any]:
     """How a Combine step lists a Child Run it combined or left out; one whose Run is gone has
-    only its place.
+    only its place. A combined one holds the `commit` its Run ended with.
     """
     if child is None:
         return {
@@ -3006,6 +3006,7 @@ def _combined_entry(index: int, child: Run | None) -> dict[str, Any]:
         "run_id": child.id,
         "issue_number": child.issue_number,
         "title": child.issue_title or child.task_title,
+        **({} if commit is None else {"commit": commit}),
     }
 
 

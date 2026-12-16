@@ -11,7 +11,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, sync_later_by_number
-from run_helpers import dispatch, get_run
+from run_helpers import approved_text, dispatch, get_run, retry_run
 from sqlmodel import Session
 from test_combine_steps import ended, step_of
 from test_delegate_steps import (
@@ -445,3 +445,78 @@ def test_a_linked_child_holds_its_issue_with_its_comments_and_is_refused_if_that
     text = client.get(f"/api/runs/{held['id']}/issue").json()
     assert (held["issue_number"], text["body"]) == (7, "From the Issue.")
     assert [c["text"] for c in text["comments"]] == ["A new Comment."]
+
+
+BROKEN = {"lines": [stand_in_claude.init(), stand_in_claude.result({"wrong": 1})]}
+
+
+def conflict_on_combining(client: TestClient, git: FakeGit, tmp_path: Path, kids: list[dict]):
+    """Have the Combine step meet a conflict in the last Child Task's work, once."""
+
+    def conflict() -> None:
+        branch = client.get(f"/api/tasks/{kids[-1]['id']}").json()["worktree_branch"]
+        git.conflicts[git.branches_of(tmp_path)[branch]] = ["a.txt"]
+
+    git.during_merge = conflict
+
+
+def test_retrying_a_child_run_that_failed_carries_the_whole_run_on_to_the_end(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, 0)
+    stand_in_claude.script(claude, sequence=[BROKEN])
+    run = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    client.app.state.runs.look()
+    first = children_of(client, get_run(client, run["id"]))[0]
+    assert ended(client, first["id"])["state"] == "failed"
+
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT])
+    retried = retry_run(client, first["id"])
+    assert retried.status_code == 200, retried.text
+
+    done = ended(client, run["id"])
+    assert done["state"] == "completed", done
+    assert {c["state"] for c in children_of(client, done)} == {"completed"}
+    combine = step_of(done, "combine")["output"]
+    assert [c["task_id"] for c in combine["combined"]] == [k["id"] for k in kids]
+
+
+def test_retry_of_the_parent_run_after_a_combine_conflict_needs_the_approved_text_and_carries_on(
+    client: TestClient, project: dict, git: FakeGit, tmp_path: Path, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, None)
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT])
+    conflict_on_combining(client, git, tmp_path, kids)
+    run = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    failed = ended(client, run["id"])
+    assert failed["state"] == "failed", failed
+    assert step_of(failed, "combine")["failure_reason"] == "combine_conflict"
+    git.conflicts.clear()
+
+    refused = client.post(f"/api/runs/{run['id']}/retry", json={})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["reason"] == "approval_required"
+    retried = retry_run(client, run["id"])
+    assert retried.status_code == 200, retried.text
+
+    done = ended(client, run["id"])
+    assert done["state"] == "completed", done
+    assert [c["task_id"] for c in step_of(done, "combine")["output"]["combined"]] == [
+        k["id"] for k in kids
+    ]
+
+
+def test_accept_of_the_parent_run_is_not_offered_for_a_combine_conflict(
+    client: TestClient, project: dict, git: FakeGit, tmp_path: Path, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, None)
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT])
+    conflict_on_combining(client, git, tmp_path, kids)
+    run = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    assert ended(client, run["id"])["state"] == "failed"
+
+    body = {"approved": approved_text(parent["title"], parent["body"])}
+    response = client.post(f"/api/runs/{run['id']}/accept", json=body)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["reason"] == "accept_not_offered"
