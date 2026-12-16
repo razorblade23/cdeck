@@ -411,7 +411,8 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
     Tasks are not finished with it, and its Card says its Issue is closed.
 
     The Task is finished as by any close; closed as not planned or as a duplicate it also gets
-    `wontfix`, as cdeck's, and it is never removed.
+    `wontfix`, as cdeck's, and it is never removed. One closed anew as completed loses a `wontfix`
+    that cdeck set at an earlier close.
     """
     recorded_closed = task.issue_state == "closed"
     if recorded_closed:
@@ -435,3 +436,5 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
         task.sqlmodel_update({"finished_at": issue.closed_at, "updated_at": utcnow()})
     if issue.reason in ABANDONING_REASONS:
         mark_wontfix(session, task)
+    else:  # closed anew as completed: the `wontfix` of an earlier close no longer holds
+        take_back_wontfix(session, task)

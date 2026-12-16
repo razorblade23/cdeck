@@ -186,6 +186,22 @@ def test_an_issue_reclosed_as_not_planned_between_two_syncs_finishes_its_task_as
     assert [x["name"] for x in done["labels"]] == ["wontfix"]
 
 
+def test_an_issue_reclosed_as_completed_between_two_syncs_loses_the_wontfix_of_the_first_close(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    github.close_issue(REPO, 1, "not_planned", CLOSED_AT)
+    sync(client, project["id"])
+    github.reopen_issue(REPO, 1)
+    github.close_issue(REPO, 1, "completed", RECLOSED_AT)
+
+    sync(client, project["id"])
+
+    [done] = full_board(client, project["id"])["done"]
+    assert done["id"] == task["id"]
+    assert done["labels"] == []
+
+
 def test_the_columns_a_task_leaves_and_enters_are_renumbered(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
