@@ -182,7 +182,7 @@ def _make_room_in_now(
     entering: Task | None,
     swap_out_task_id: int | None,
     swap_destination: str | None,
-    agent_name: str,
+    agent_name: str | None,
     parent_finish: ParentFinish | None = None,
 ) -> Swap | None:
     """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
@@ -237,10 +237,10 @@ def _place_done(session: Session, task: Task) -> None:
     place_task(session, task, "done")
 
 
-def _slot_held(agent_name: str) -> RuleViolation:
+def _slot_held(agent_name: str | None) -> RuleViolation:
     return RuleViolation(
         "now_slot_held",
-        f"A slot in Now is held for a Task whose {agent_name} is still starting. "
+        f"A slot in Now is held for a Task whose {agent_name or 'Agent'} is still starting. "
         "Try again in a few seconds.",
     )
 
@@ -254,13 +254,14 @@ def add_task(
     position: int | None = None,
     source_idea_id: int | None = None,
     *,
-    agent_name: str,
+    agent_name: str | None = None,
     parent_id: int | None = None,
 ) -> Task:
     """Add a Task to a Column (bottom unless `position` is given), under `parent_id` if given and
     already checked by the caller, without committing.
 
-    Now is counted across all Projects, and a full one refuses the Task. Callers own the
+    Now is counted across all Projects, and a full one refuses the Task, naming `agent_name`, the
+    Agent whose Session holds a slot there, which only a Task added to Now needs. Callers own the
     transaction, so several Tasks can be added all-or-nothing.
     """
     task, _ = _add_task(
@@ -288,7 +289,7 @@ def _add_task(
     swap_destination: str | None = None,
     position: int | None = None,
     source_idea_id: int | None = None,
-    agent_name: str,
+    agent_name: str | None = None,
     parent_id: int | None = None,
     parent_finish: ParentFinish | None = None,
 ) -> tuple[Task, Swap | None]:

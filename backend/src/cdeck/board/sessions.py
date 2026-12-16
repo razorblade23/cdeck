@@ -534,7 +534,7 @@ def new_session(
         default_model.check_model(launcher, model)
     lock_out_other_changes(db)  # the Columns must not change before the Task is saved
     name = launcher.display_name
-    task = add_task(db, project_id, f"{name} session", None, "later", agent_name=name)
+    task = add_task(db, project_id, f"{name} session", None, "later")
     db.commit()
     task_id, identity = task.id, identity_of(task)
 
