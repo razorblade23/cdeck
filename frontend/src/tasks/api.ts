@@ -506,7 +506,7 @@ export function useSetParent(taskId: number) {
   })
 }
 
-export type TaskChoice = components['schemas']['ChildRead']
+export type TaskChoice = components['schemas']['TaskChoiceRead']
 
 /**
  * Every open Task of the Task's Project that it may be put under, with Child Tasks that have no

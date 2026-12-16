@@ -1,7 +1,7 @@
 // The `.ts` extension lets node's test runner load this file.
 import { apiGet, apiPost } from '../api/client.ts'
 import type { DispatchModel } from '../tasks/modelChoices.ts'
-import type { ApprovedIssue, AskingReply, Evidence, Run } from './api'
+import type { ApprovedTaskText, AskingReply, Evidence, Run } from './api'
 import type { RunChildrenPlan } from './runChildren.ts'
 import type { RaisedLimits } from './runView'
 
@@ -12,7 +12,7 @@ export const dispatchRun = (
   taskId: number,
   vars: {
     workflowId: string
-    approved: ApprovedIssue | null
+    approved: ApprovedTaskText | null
     model?: DispatchModel | null
   },
 ) =>
@@ -25,7 +25,7 @@ export const dispatchRun = (
 /** `▷ Run`: Dispatch the Workflow picked for the Task's Track. A chosen model goes with it. */
 export const runOnTrack = (
   taskId: number,
-  vars: { approved: ApprovedIssue | null; model?: DispatchModel | null },
+  vars: { approved: ApprovedTaskText | null; model?: DispatchModel | null },
 ) =>
   apiPost<Run>(`/tasks/${taskId}/track-run`, {
     approved: vars.approved,
@@ -36,11 +36,11 @@ export const retryRun = (
   runId: number,
   vars: {
     limits: RaisedLimits
-    approved: ApprovedIssue | null
+    approved: ApprovedTaskText | null
   },
 ) => apiPost<Run>(`/runs/${runId}/retry`, vars)
 
-export const acceptRun = (runId: number, vars: { approved: ApprovedIssue | null }) =>
+export const acceptRun = (runId: number, vars: { approved: ApprovedTaskText | null }) =>
   apiPost<Run>(`/runs/${runId}/accept`, vars)
 
 export const answerRun = (runId: number, vars: { answer: string; note: string | null }) =>
@@ -53,11 +53,11 @@ export const steerRun = (runId: number, vars: { attemptId: number; text: string 
   apiPost<Run>(`/runs/${runId}/steer`, { attempt_id: vars.attemptId, text: vars.text })
 
 export const getIssueChange = (runId: number) =>
-  apiGet<{ changed: boolean | null }>(`/runs/${runId}/issue-change`)
+  apiGet<{ changed: boolean | null }>(`/runs/${runId}/text-change`)
 
 export const getEvidence = (runId: number) => apiGet<Evidence>(`/runs/${runId}/evidence`)
 
-export const getRunIssue = (runId: number) => apiGet<ApprovedIssue>(`/runs/${runId}/issue`)
+export const getRunText = (runId: number) => apiGet<ApprovedTaskText>(`/runs/${runId}/text`)
 
 export const resumeAttempt = (runId: number, attemptId: number) =>
   apiPost(`/runs/${runId}/attempts/${attemptId}/resume`, {})

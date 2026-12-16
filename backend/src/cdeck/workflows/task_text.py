@@ -30,10 +30,10 @@ def issue_moved(run: Run, task: Task) -> bool:
     return run.issue_number is not None and task.issue_number != run.issue_number
 
 
-def local_text(db: Session, task: Task) -> approval.IssueText:
+def local_text(db: Session, task: Task) -> approval.TaskText:
     """A Local Task's text as it is now: its title, body and Notes, all read from cdeck."""
     assert task.id is not None
-    return approval.IssueText(
+    return approval.TaskText(
         number=None,
         url=None,
         title=task.title,
@@ -43,7 +43,7 @@ def local_text(db: Session, task: Task) -> approval.IssueText:
     )
 
 
-def read(db: Session, github: GitHub, task: Task) -> approval.IssueText:
+def read(db: Session, github: GitHub, task: Task) -> approval.TaskText:
     """The Task's text as it is now. For a Linked Task the Issue is read from GitHub, and must be
     open: raises RuleViolation if it is not and UpstreamFailure if it can't be read.
     """
@@ -60,7 +60,7 @@ def read(db: Session, github: GitHub, task: Task) -> approval.IssueText:
     return replace(issue, notes=notes_of(db, task_id))
 
 
-def held_text(text: approval.IssueText) -> dict[str, Any]:
+def held_text(text: approval.TaskText) -> dict[str, Any]:
     """The fields of a Run that hold the text it was approved with."""
     fields: dict[str, Any] = {"task_title": text.title, "task_notes": text.as_notes()}
     if text.number is None:
@@ -75,7 +75,7 @@ def held_text(text: approval.IssueText) -> dict[str, Any]:
     }
 
 
-def hold_text(run: Run, text: approval.IssueText | None) -> None:
+def hold_text(run: Run, text: approval.TaskText | None) -> None:
     """Have the Run hold this text instead, as a Retry or an Accept that was approved does."""
     for name, value in held_text(text).items() if text is not None else ():
         setattr(run, name, value)

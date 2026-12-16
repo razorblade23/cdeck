@@ -456,7 +456,7 @@ def test_a_linked_child_holds_its_issue_with_its_comments_and_is_refused_if_that
     run = begin(client, parent["id"], plan).json()
     client.app.state.runs.look()
     [held] = children_of(client, get_run(client, run["id"]))
-    text = client.get(f"/api/runs/{held['id']}/issue").json()
+    text = client.get(f"/api/runs/{held['id']}/text").json()
     assert (held["issue_number"], text["body"]) == (7, "From the Issue.")
     assert [c["text"] for c in text["comments"]] == ["A new Comment."]
 

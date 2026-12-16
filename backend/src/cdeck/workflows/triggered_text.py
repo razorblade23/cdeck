@@ -52,7 +52,7 @@ def held_fields(db: Session, firing: TriggerFiring, issue: IssueRead | None) -> 
         and (note.edited_at is None or as_utc(note.edited_at) <= added)
     )
     if issue is None:
-        text = approval.IssueText(
+        text = approval.TaskText(
             number=None,
             url=None,
             title=firing.title,
@@ -71,7 +71,7 @@ def held_fields(db: Session, firing: TriggerFiring, issue: IssueRead | None) -> 
         for c in issue.comments
         if c.created_at <= added and (c.edited_at is None or c.edited_at <= added)
     )
-    text = approval.IssueText(
+    text = approval.TaskText(
         number=issue.number,
         url=issue.url,
         title=issue.title,

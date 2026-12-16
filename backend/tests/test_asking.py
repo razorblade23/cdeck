@@ -240,7 +240,7 @@ def test_an_asking_run_says_if_the_issue_changed_and_that_does_not_block_the_ans
     returns(claude, GOOD_OUTPUT)
     run = dispatched(client, task["id"], "triage", approved_text("issue 1", "the body"))
     run = finished(client, run["id"])
-    url = f"/api/runs/{run['id']}/issue-change"
+    url = f"/api/runs/{run['id']}/text-change"
     assert client.get(url).json() == {"changed": False}
 
     github.comment(REPO, 1, "Version 3, by the way.")

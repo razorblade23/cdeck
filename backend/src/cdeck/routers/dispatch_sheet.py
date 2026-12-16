@@ -13,7 +13,7 @@ from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
-from cdeck.routers.runs import ApprovedIssue
+from cdeck.routers.runs import ApprovedText
 from cdeck.workflows import files, task_text
 from cdeck.workflows.models import Run, Step, WaitingFor
 
@@ -30,7 +30,7 @@ class SheetRead(BaseModel):
     agents: list[str]
     # The Task's text as it is now, Notes included, which Dispatch will be held to; None where the
     # Workflow can't be Dispatched on the Task.
-    approved: ApprovedIssue | None
+    approved: ApprovedText | None
 
 
 class RunSummary(BaseModel):
@@ -70,7 +70,7 @@ def read_sheet(
         raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
     approved = None
     if workflow_listing.unusable_reason(workflow, task, project) is None:
-        approved = ApprovedIssue.from_read(task_text.read(session, github, task))
+        approved = ApprovedText.from_read(task_text.read(session, github, task))
     return SheetRead(
         workflow_id=workflow.id,
         name=workflow.name,

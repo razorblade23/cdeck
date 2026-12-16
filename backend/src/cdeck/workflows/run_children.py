@@ -60,7 +60,7 @@ class PlannedChild:
 
     task_id: int
     title: str
-    text: approval.IssueText
+    text: approval.TaskText
     labels: tuple[str, ...]
     blocked_by: tuple[int, ...]  # the Child Tasks of the set it builds on, by Task id
 
@@ -143,9 +143,9 @@ def candidates(
 
 def read_texts(
     db: Session, github: GitHub, tasks: list[Task]
-) -> dict[int, approval.IssueText | str]:
+) -> dict[int, approval.TaskText | str]:
     """The text of each Linked Task as GitHub has it now, or why it can't be read."""
-    found: dict[int, approval.IssueText | str] = {}
+    found: dict[int, approval.TaskText | str] = {}
     for task in tasks:
         if task.issue_number is None or task.id is None:
             continue
@@ -184,7 +184,7 @@ def plan(
     live: Collection[int],
     claim_keys: dict[int, str] | None,
     context: ValidationContext,
-    texts: Mapping[int, approval.IssueText | str],
+    texts: Mapping[int, approval.TaskText | str],
 ) -> Plan:
     """What Run children would carry out on the Parent Task now. `texts` are the texts of the
     Linked Child Tasks as `read_texts` read them; one missing is left out as unread.
@@ -197,7 +197,7 @@ def plan(
     for task in kept:
         assert task.id is not None
         if task.issue_number is None:
-            text: approval.IssueText | str = task_text.local_text(db, task)
+            text: approval.TaskText | str = task_text.local_text(db, task)
         else:
             text = texts.get(task.id, "Its Issue was not read.")
         if isinstance(text, str):

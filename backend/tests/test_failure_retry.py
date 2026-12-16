@@ -316,7 +316,7 @@ def test_retry_of_a_step_with_an_attempt_keeps_its_limits_over_the_files(
 
 
 def issue_text(client: TestClient, run_id: int) -> Response:
-    return client.get(f"/api/runs/{run_id}/issue")
+    return client.get(f"/api/runs/{run_id}/text")
 
 
 def failed_linked_run(

@@ -208,7 +208,7 @@ def test_a_label_you_add_begins_a_run_at_once_holding_the_text_as_it_was(
     stored = held(client, run["id"])
     assert (stored.issue_title, stored.issue_body) == ("issue 1", "It breaks.")
     assert stored.issue_comments == [{"author": "ann", "text": "Seen on 2.0"}]
-    assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": False}
+    assert client.get(f"/api/runs/{run['id']}/text-change").json() == {"changed": False}
 
 
 def test_a_label_you_add_to_a_local_task_begins_a_run_holding_its_title_and_body(

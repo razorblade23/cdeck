@@ -51,7 +51,7 @@ def run_approval(client: TestClient, run_id: int) -> dict | None:
     run = client.get(f"/api/runs/{run_id}")
     if run.status_code != 200 or run.json()["issue_number"] is not None:
         return None
-    return client.get(f"/api/runs/{run_id}/issue").json()
+    return client.get(f"/api/runs/{run_id}/text").json()
 
 
 def retry_run(client: TestClient, run_id: int, body: dict | None = None) -> Response:

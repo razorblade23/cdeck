@@ -301,7 +301,7 @@ def test_a_failed_run_of_a_task_that_was_local_is_retried_after_the_task_is_publ
     assert run["state"] == "failed" and run["issue_number"] is None
     linked = published(client, task["id"])
 
-    shown = client.get(f"/api/runs/{run['id']}/issue")
+    shown = client.get(f"/api/runs/{run['id']}/text")
     assert shown.status_code == 200, shown.text
     retried = retry_run(client, run["id"])
 
