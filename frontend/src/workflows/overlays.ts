@@ -38,3 +38,11 @@ const trackPicks = openState<number>()
 export const openProjectTrackPicks = trackPicks.open
 export const closeProjectTrackPicks = trackPicks.close
 export const useProjectTrackPicksTarget = trackPicks.use
+
+/** The Run children dialog of a Parent Task. */
+export type RunChildrenTarget = { taskId: number; taskTitle: string }
+
+const runChildren = openState<RunChildrenTarget>()
+export const openRunChildren = runChildren.open
+export const closeRunChildren = runChildren.close
+export const useRunChildrenTarget = runChildren.use

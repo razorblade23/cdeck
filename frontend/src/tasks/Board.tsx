@@ -23,6 +23,7 @@ import {
 } from './api'
 import { CardRunLine } from '../workflows/CardRunLine'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
+import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { WorkflowMenu } from '../workflows/WorkflowMenu'
 import { offersWorkflow } from '../workflows/workflowButton'
 import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
@@ -528,6 +529,7 @@ function SortableCard({
       <div {...noDrag} className="card-part card-actions">
         <SessionControls task={task} opening={opening} onCard />
         {offersWorkflow(task) && <WorkflowMenu task={task} />}
+        <RunChildrenButton task={task} icon />
         <TrackControl task={task} />
         {task.pull_request_url && (
           <IconButton
