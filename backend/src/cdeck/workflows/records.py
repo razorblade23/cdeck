@@ -4,7 +4,9 @@ files cdeck reads, starting the supervisor and telling whether it still lives.
 
 import contextlib
 import json
+import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -13,6 +15,8 @@ from typing import Any, NamedTuple
 
 from cdeck import data_dir
 from cdeck.agents import supervisor
+
+logger = logging.getLogger(__name__)
 
 # What the user's Cancel writes in the `cancel` file; anything else is cdeck's own doing.
 USER_CANCEL = "you"
@@ -105,6 +109,38 @@ def supervisor_alive(pid: int | None, directory: Path) -> bool:
     except OSError:
         return False
     return str(directory).encode() in command.split(b"\0")  # a whole argument of it
+
+
+def remove_left_temporary(directory: Path) -> None:
+    """Remove the temporary directory that the supervisor of this Attempt made and left, because
+    it was killed before it could. Only the one this Attempt's `status.json` names, and only if
+    it is named as the supervisor names them and the supervisor is gone: never a path found by
+    looking in the system's temporary directory, which other programs share.
+    """
+    status = read_json(directory, "status.json")
+    if status is None:
+        return
+    left, pid = status.get("temporary_directory"), status.get("pid")
+    if not isinstance(left, str) or not isinstance(pid, int) or isinstance(pid, bool):
+        return
+    path = Path(left)
+    if not path.is_absolute() or not path.name.startswith(supervisor.TEMPORARY_PREFIX):
+        return
+    if supervisor_alive(pid, directory):
+        return
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def remove_all_left_temporary() -> None:
+    """Do so for every Attempt record in the runs directory, going by its files and not the
+    database, which does not hold the record of a deleted Task's step that was still stopping. One
+    that can't be read does not stop the rest.
+    """
+    for directory in sorted(runs_directory().glob("*/step-*")):
+        try:
+            remove_left_temporary(directory)
+        except Exception:
+            logger.exception("Removing what a step left in %s", directory)
 
 
 def read_json(directory: Path, name: str) -> dict[str, Any] | None:

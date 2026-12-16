@@ -996,6 +996,15 @@ class Runs:
 
     # --- carrying a Run on ---------------------------------------------------------------
 
+    def remove_left_temporary_directories(self) -> None:
+        """Remove what steps left whose supervisors were killed, going by the records on disk.
+        Done once at start. A failure is logged, not raised.
+        """
+        try:
+            records.remove_all_left_temporary()
+        except Exception:
+            logger.exception("Removing the temporary directories steps left")
+
     def look(self) -> None:
         """Look at every unfinished Run and carry on those whose Step has ended. A Run is carried
         on however long cdeck was down. So is what a cancelled step held, once it has stopped.
@@ -1054,7 +1063,11 @@ class Runs:
         with Session(self._engine) as db:
             if db.exec(select(StoppingAgent.id)).first() is None:
                 return False  # without taking the write lock
-            db.rollback()
+            # Before the lock is taken, so that a large removal does not hold the database.
+            for agent in db.exec(select(StoppingAgent)).all():
+                if not occupancy.is_stopping(agent):
+                    self._remove_left_temporary(Path(agent.directory))
+            db.rollback()  # what was read may have changed by the time the lock is taken
             lock_out_other_changes(db)
             task_ids = cancelling.forget_stopped(db)
             db.commit()
@@ -1088,7 +1101,11 @@ class Runs:
                 outcome = records.read_json(directory, "outcome.json")
                 if outcome is None and records.supervisor_alive(attempt.supervisor_pid, directory):
                     return False
-                outcome = outcome or records.read_json(directory, "outcome.json") or _INTERRUPTED
+                outcome = outcome or records.read_json(directory, "outcome.json")
+                if outcome is None:
+                    # Interrupted: what its killed supervisor left is removed before the lock.
+                    self._remove_left_temporary(directory)
+                    outcome = _INTERRUPTED
             lock_out_other_changes(db)
             self._forget_notifications()
             db.refresh(run)
@@ -1108,6 +1125,12 @@ class Runs:
             db.commit()
             self._send_notifications()
             return True
+
+    def _remove_left_temporary(self, directory: Path) -> None:
+        try:
+            records.remove_left_temporary(directory)
+        except Exception:
+            logger.exception("Removing what the step in %s left", directory)
 
     def _running_attempt(self, db: Session, run_id: int) -> Attempt | None:
         query = (

@@ -40,3 +40,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Keep only the directories of failed tests, and of the last run only: the default keeps three
+# runs of every test's tmp_path, which fills the inodes of /tmp.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1

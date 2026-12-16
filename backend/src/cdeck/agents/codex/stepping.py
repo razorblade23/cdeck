@@ -16,7 +16,6 @@ import json
 import os
 import re
 import shutil
-import tempfile
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -101,9 +100,10 @@ class CodexStepAdapter:
 # --- the builder ---------------------------------------------------------------------------
 
 
-def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
+def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> dict[str, Any]:
     """What to run for the request: the command, its environment and directory, and what to
-    clean up after it.
+    clean up after it. `temporary` is the step's private directory, which the supervisor made and
+    removes: Codex's only writable temporary space, as its `:tmpdir` is whatever TMPDIR names.
     """
     codex = shutil.which("codex")
     if codex is None:
@@ -112,9 +112,6 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
     changes_files = bool(request.get("changes_files"))
     grants = request.get("grants") or {}
 
-    # Private, and Codex's only writable temporary space: its `:tmpdir` is whatever TMPDIR names.
-    temporary = tempfile.mkdtemp(prefix="cdeck-step-")
-    os.chmod(temporary, 0o700)
     common, git_directory = _git_directories(directory)
     filesystem = _filesystem(directory, changes_files, common, git_directory, codex, grants)
     domains = [str(domain) for domain in grants.get("domains") or []]
@@ -173,7 +170,6 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "term_seconds": TERM_SECONDS,
         "poll_seconds": POLL_SECONDS,
         "cleanup_empty_files": git_locks if common else [],
-        "cleanup_directories": [temporary],
     }
 
 

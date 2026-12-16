@@ -6,20 +6,19 @@ each line as text, and its judge says what the supervisor told it.
 import os
 
 
-def build(request, attempt_directory):
+def build(request, attempt_directory, temporary):
     if request.get("fail_build"):
         raise RuntimeError("no way to build this")
     return {
         "argv": request["argv"],
         "cwd": request.get("cwd", attempt_directory),
-        "env": {"PATH": os.environ.get("PATH", "")},
+        "env": {"PATH": os.environ.get("PATH", ""), "STEP_TMP": temporary},
         "stdin": request.get("stdin"),
         "close_stdin_on": request.get("close_stdin_on"),
         "gentle_signal": "SIGINT",
         "gentle_seconds": request.get("gentle_seconds", 0.3),
         "term_seconds": request.get("term_seconds", 0.3),
         "cleanup_empty_files": request.get("cleanup_empty_files", []),
-        "cleanup_directories": request.get("cleanup_directories", []),
     }
 
 

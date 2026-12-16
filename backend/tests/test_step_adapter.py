@@ -5,7 +5,6 @@ path, so these call its three functions as the supervisor does.
 
 import importlib.util
 import json
-import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -42,20 +41,24 @@ def repository(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def built(claude: Path, tmp_path: Path) -> Iterator[Any]:
-    """Build a request, returning the spec and the settings written; clean up after."""
-    specs: list[dict] = []
+    """Build a request, returning the spec and the settings written. The step's temporary
+    directory, which the supervisor makes, is `build.temporary` (the last one's) and is in tmp_path.
+    """
 
     def build(**more: Any) -> tuple[dict, dict]:
-        attempt = tmp_path / f"attempt-{len(specs)}"
+        attempt = tmp_path / f"attempt-{len(builds)}"
         attempt.mkdir()
-        spec = stepping.build(request(tmp_path / "repository", **more), str(attempt))
-        specs.append(spec)
+        temporary = tmp_path / f"temporary-{len(builds)}"
+        temporary.mkdir(mode=0o700)
+        builds.append(temporary)
+        spec = stepping.build(
+            request(tmp_path / "repository", **more), str(attempt), str(temporary)
+        )
+        build.temporary = temporary  # type: ignore[attr-defined]
         return spec, json.loads((attempt / "settings.json").read_text())
 
+    builds: list[Path] = []
     yield build
-    for spec in specs:
-        for directory in spec["cleanup_directories"]:
-            shutil.rmtree(directory, ignore_errors=True)
 
 
 def option(argv: list[str], name: str) -> str:
@@ -170,11 +173,10 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     } - ({"USER"} if "USER" not in environment else set())
     temporary = environment["TMPDIR"]
     assert environment["CLAUDE_CODE_TMPDIR"] == temporary
-    assert Path(temporary).stat().st_mode & 0o777 == 0o700
     assert environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
     assert temporary in settings["sandbox"]["filesystem"]["allowRead"]
     assert "/tmp" in settings["sandbox"]["filesystem"]["denyRead"]
-    assert spec["cleanup_directories"] == [temporary]
+    assert temporary == str(built.temporary)
 
 
 def test_a_step_gets_no_hook_or_status_line_that_reports_to_a_session(
@@ -213,7 +215,7 @@ def test_a_personal_skill_the_step_names_is_wrapped_in_a_plugin_of_its_own(
 
     argv = spec["argv"]
     plugin = Path(option(argv, "--plugin-dir"))
-    assert plugin.parent == Path(spec["cleanup_directories"][0])
+    assert plugin.parent == built.temporary
     assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {
         "name": "cdeck-step",
         "version": "1.0.0",
@@ -264,7 +266,7 @@ def test_a_skill_that_is_not_a_personal_one_leaves_the_command_as_it_was(
 
     assert "--plugin-dir" not in spec["argv"]
     assert stdin_prompt(spec) == f"/{skill} do it"
-    assert not (Path(spec["cleanup_directories"][0]) / "plugin").exists()
+    assert not (built.temporary / "plugin").exists()
 
 
 def test_a_step_without_a_skill_gets_no_plugin(built, tmp_path: Path) -> None:
@@ -276,27 +278,18 @@ def test_a_step_without_a_skill_gets_no_plugin(built, tmp_path: Path) -> None:
     assert stdin_prompt(spec) == "just do it"
 
 
-def test_a_skill_that_cannot_be_copied_fails_the_setup_and_leaves_nothing(
+def test_a_skill_that_cannot_be_copied_fails_the_setup(
     built, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     personal_skill(tmp_path)
-    made: list[str] = []
-    real = stepping.tempfile.mkdtemp
-
-    def mkdtemp(*args: Any, **kwargs: Any) -> str:
-        made.append(real(*args, **kwargs))
-        return made[-1]
 
     def refuse(*args: Any, **kwargs: Any) -> None:
         raise OSError("no space left")
 
-    monkeypatch.setattr(stepping.tempfile, "mkdtemp", mkdtemp)
     monkeypatch.setattr(stepping.shutil, "copytree", refuse)
 
     with pytest.raises(stepping.AdapterError, match="no space left"):
         built()
-
-    assert made and not Path(made[0]).exists()
 
 
 def test_the_skills_the_user_enabled_are_kept_and_nothing_else_of_their_settings(
@@ -424,7 +417,7 @@ def test_without_claude_the_step_cannot_be_set_up(
     monkeypatch.setenv("PATH", str(tmp_path))
 
     with pytest.raises(stepping.AdapterError, match="claude is not installed"):
-        stepping.build(request(tmp_path), str(tmp_path))
+        stepping.build(request(tmp_path), str(tmp_path), str(tmp_path))
 
 
 def test_the_adapter_loads_by_path_and_imports_only_the_standard_library() -> None:

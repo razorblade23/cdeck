@@ -39,7 +39,8 @@ class LocalModelStepAdapter:
 # --- the builder ---------------------------------------------------------------------------
 
 
-def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
+def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> dict[str, Any]:
+    """What to run for the request. It has no use for the step's temporary directory."""
     backend = request["backend"]
     call = {
         "address": backend["address"],
@@ -59,7 +60,6 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
         "gentle_seconds": GENTLE_SECONDS,
         "term_seconds": TERM_SECONDS,
         "cleanup_empty_files": [],
-        "cleanup_directories": [],
     }
 
 
