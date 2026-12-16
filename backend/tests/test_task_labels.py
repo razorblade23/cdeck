@@ -123,9 +123,7 @@ def test_setting_ready_for_human_leaves_the_track(client: TestClient, tmp_path: 
     assert result["track"] == "small"
 
 
-def test_the_board_shows_labels_in_every_column_and_not_the_issue_labels(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_the_board_shows_labels_in_every_column(client: TestClient, tmp_path: Path) -> None:
     pid = make_project(client, tmp_path)["id"]
     later = make_task(client, pid, "a")
     now = make_task(client, pid, "b", column="now")
@@ -136,7 +134,6 @@ def test_the_board_shows_labels_in_every_column_and_not_the_issue_labels(
 
     assert names(shown["later"][0]) == ["one"]
     assert names(shown["now"][0]) == ["two"]
-    assert shown["later"][0]["issue_labels"] is None
 
 
 def test_deleting_a_task_takes_its_labels_with_it(client: TestClient, tmp_path: Path) -> None:
@@ -147,7 +144,7 @@ def test_deleting_a_task_takes_its_labels_with_it(client: TestClient, tmp_path: 
     assert client.get(f"/api/tasks/{task['id']}").status_code == 404
 
 
-def test_adding_a_label_a_live_trigger_watches_starts_no_run_and_writes_nothing_to_github(
+def test_adding_a_label_a_live_trigger_names_begins_its_run_and_writes_nothing_to_github(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
     project = synced_project(client, github, tmp_path, 1)
@@ -159,6 +156,6 @@ def test_adding_a_label_a_live_trigger_watches_starts_no_run_and_writes_nothing_
     sync(client, project["id"])
 
     assert names(task_of(client, project, 1)) == ["needs-triage"]
-    assert runs_of(client, project) == []
+    assert len(runs_of(client, project)) == 1
     assert github.writes == writes_before == []
     assert github.labels_of(REPO, 1) == ()

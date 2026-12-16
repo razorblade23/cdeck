@@ -486,6 +486,16 @@ export function useTaskLabels(taskId: number) {
   return { add, remove }
 }
 
+export type LabelTrigger = components['schemas']['LabelTrigger']
+
+/** The Labels that a live Trigger names for the Task's Project, with the Workflow each begins. */
+export function useLabelTriggers(taskId: number) {
+  return useQuery({
+    queryKey: ['tasks', taskId, 'label-triggers'],
+    queryFn: () => apiGet<LabelTrigger[]>(`/tasks/${taskId}/label-triggers`),
+  })
+}
+
 /** Put a Task under a Parent Task, move it to another, or take it out (null), as your own act. */
 export function useSetParent(taskId: number) {
   const queryClient = useQueryClient()

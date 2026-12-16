@@ -35,13 +35,11 @@ from cdeck.board.tasks import (
     update_linked_task,
 )
 from cdeck.board.unlinking import linked_tasks, make_local
-from cdeck.board.workflow_listing import validation_context
 from cdeck.board.worktrees import remove_done_worktree
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, IssueLinks, Snapshot
 from cdeck.session_host import SessionHost
-from cdeck.workflows import triggers
 from cdeck.workflows.read_paths import ReadPathPolicy
 
 logger = logging.getLogger(__name__)
@@ -96,9 +94,9 @@ def sync_project(
     Worktrees of the Tasks moved to Done are attempted even then. `changed` is for
     `remove_done_worktree`, whose attempt may outlast the Sync. It is also called before anything
     but such a refusal is raised, as the board may have changed. Once a Sync is over, even a failed
-    one, `begin_triggered(project_id)` carries the label gains it saw into Runs (ADR-0018); what it
-    raises is logged. `read_paths` is what Workflow files are held to when their Triggers are looked
-    up.
+    one, `begin_triggered(project_id)` carries the Label firings still waiting into Runs, those
+    whose Issue could not be read before (ADR-0036); what it raises is logged. Sync itself reads no
+    labels and fires nothing; `read_paths` is no longer used by it.
     """
     project = get_project(session, project_id)
     ensure_not_archived(project)
@@ -312,50 +310,26 @@ def _apply(
     if outdated:
         return _status_of(project), []
     finished: list[int] = []
-    detector = triggers.Detector(
-        session,
-        project,
-        triggers.live_triggers(project.name, validation_context(session, read_paths)),
-        utcnow(),
-        read_at,
-    )
     try:
         still_open = {issue.number: issue for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
-        detector.forget_removed((*snapshot.open_issues, *snapshot.closed))
         for task in _children_first(linked_tasks(session, project_id), closed):
             # A Task linked after the fetch began is newer than the snapshot: leave it be.
             if tracked.get(task.issue_number) != task.id:
                 continue
             if task.issue_number in still_open:
                 issue = still_open[task.issue_number]
-                stored = None if task.issue_labels is None else list(task.issue_labels)
                 update_linked_task(session, task, issue)
                 _copy_once(session, task, issue.labels)
-                detector.see(
-                    task.id, issue.number, issue.title, issue.body or "", issue.labels, stored
-                )
                 _see_open(session, task)
             elif task.issue_number in closed:
                 issue = closed[task.issue_number]
-                stored = None if task.issue_labels is None else list(task.issue_labels)
                 update_linked_task(session, task, issue)
                 _copy_once(session, task, issue.labels)
                 column = task.column
                 _close(session, task, issue)
                 if column != "done" and task.column == "done":
                     finished.append(task.id)
-                # Only once its close is recorded, as that drops the gain with a note on the Card.
-                if task.issue_state == "closed":
-                    detector.see(
-                        task.id,
-                        issue.number,
-                        issue.title,
-                        issue.body or "",
-                        issue.labels,
-                        stored,
-                        closed=True,
-                    )
             elif task.issue_number in snapshot.gone:
                 make_local(session, task)
         finished += merged_pull_requests.finish_merged(session, project_id, repo, merges)
@@ -365,12 +339,6 @@ def _apply(
         skip |= numbers_of_unlinked_publications(session, project_id, snapshot.open_issues)
         new = [issue for issue in snapshot.open_issues if issue.number not in skip]
         add_linked_tasks(session, project_id, sorted(new, key=lambda issue: issue.number))
-        session.flush()  # the new Tasks have ids now
-        added = {t.issue_number: t.id for t in linked_tasks(session, project_id)}
-        for issue in sorted(new, key=lambda issue: issue.number):
-            detector.see(
-                added[issue.number], issue.number, issue.title, issue.body or "", issue.labels, []
-            )
         copy_links(session, project_id, links)
         project.last_synced_at = utcnow()
         project.last_sync_error = None

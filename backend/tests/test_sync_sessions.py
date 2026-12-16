@@ -111,10 +111,11 @@ def test_a_task_closed_as_not_planned_still_receives_its_issues_latest_text(
 
     [kept] = board(client, project["id"])["done"]
     assert (kept["title"], kept["body"]) == ("Not doing this", "Why not")
-    assert kept["issue_labels"] == ["wontfix"]
+    assert [x["name"] for x in kept["labels"]] == ["wontfix"]
 
     github.edit_issue(REPO, 1, title="Still not doing this", labels=())
     sync(client, project["id"])
 
     [kept] = board(client, project["id"])["done"]
-    assert (kept["title"], kept["issue_labels"]) == ("Still not doing this", [])
+    assert kept["title"] == "Still not doing this"
+    assert [x["name"] for x in kept["labels"]] == ["wontfix"]  # cdeck's, not the Issue's now

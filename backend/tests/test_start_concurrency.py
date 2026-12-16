@@ -353,17 +353,14 @@ def within_watch(session_host: FakeSessionHost, when: str, request: Meanwhile) -
 
 
 @pytest.mark.parametrize("when", ["during_open", "during_launch"])
-@pytest.mark.parametrize(
-    ("reason", "column"), [("not_planned", "now"), ("completed", "done")], ids=str
-)
-def test_a_sync_during_a_start_neither_removes_the_task_nor_ends_its_session(
+@pytest.mark.parametrize("reason", ["not_planned", "completed"])
+def test_a_sync_during_a_start_finishes_the_task_and_does_not_end_its_session(
     client: TestClient,
     github: FakeGitHub,
     session_host: FakeSessionHost,
     tmp_path: Path,
     when: str,
     reason: str,
-    column: str,
 ) -> None:
     project = make_synced_project(client, tmp_path)
     [task] = open_and_sync(client, github, project, 1)
@@ -376,7 +373,7 @@ def test_a_sync_during_a_start_neither_removes_the_task_nor_ends_its_session(
     # While the Session is being opened the write lock is held, and during the watch it is not.
     assert syncing.got_through is (when == "during_launch")
     assert syncing.response().json()["last_error"] is None
-    [found] = board(client, project["id"])[column]
+    [found] = board(client, project["id"])["done"]
     assert (found["id"], found["has_session"]) == (task["id"], True)
 
 

@@ -252,7 +252,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. What cdeck, an Agent or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. What cdeck, an Agent or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
@@ -347,7 +347,7 @@ To let a Run carry on past an Agent step that failed only because branches or ta
 _Avoid_: Approve (Approval lets a Run begin), ignore
 
 **Trigger**:
-A rule in a Workflow, that a Task gaining a Label you add in cdeck begins a Run without a Dispatch. A Label that an Agent or cdeck set, or that was copied from an Issue, never counts.
+A rule in a Workflow, that a Task gaining a Label you add in cdeck begins a Run without a Dispatch, on a Linked or a Local Task. Adding a Label the Task already has fires only if an Agent, cdeck or the copy of an Issue's labels had set it, which makes it yours. A Label that an Agent or cdeck set, a copied one, or one added on GitHub never counts.
 _Avoid_: Webhook, event
 
 ### Desk

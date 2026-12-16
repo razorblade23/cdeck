@@ -51,6 +51,7 @@ from worktree_helpers import (
     with_worktree,
 )
 
+from cdeck.board.models import Dismissal
 from cdeck.workflows import records
 from cdeck.workflows.models import Attempt, StoppingAgent
 
@@ -379,9 +380,7 @@ def test_a_triggered_run_waits_for_the_cancelled_step_of_the_task_to_stop(
     stopping = stopping_of(client, run, release)
     client.post(f"/api/runs/{run['id']}/cancel")
     stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
-    github.edit_issue(REPO, 1, labels=("go",))
-
-    sync(client, project["id"])
+    client.post(f"/api/tasks/{task['id']}/labels", json={"name": "go"})
     client.app.state.runs.look()
 
     latest = client.get(f"/api/tasks/{task['id']}/runs").json()
@@ -553,16 +552,13 @@ def test_a_refused_deletion_dismisses_no_issue(
     client.post(f"/api/runs/{run['id']}/cancel")
     assert_refused_as_stopping(delete(client, task["id"]))
 
-    # Were the Issue dismissed, it would not come back once Sync had removed its Task.
     stopping.stop()
-    github.close_issue(REPO, 1, "not_planned")
-    assert issues_with_a_task(client, project) == []
-    github.reopen_issue(REPO, 1)
-
+    with Session(client.app.state.engine) as db:
+        assert list(db.exec(select(Dismissal))) == []
     assert issues_with_a_task(client, project) == [1]
 
 
-def test_sync_keeps_a_task_it_would_remove_until_its_cancelled_step_has_stopped(
+def test_sync_finishes_a_task_and_keeps_its_worktree_while_its_cancelled_step_is_stopping(
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -582,14 +578,9 @@ def test_sync_keeps_a_task_it_would_remove_until_its_cancelled_step_has_stopped(
     status = sync(client, project["id"])
 
     assert status["last_error"] is None
-    assert client.get(f"/api/tasks/{task['id']}").status_code == 200
+    assert client.get(f"/api/tasks/{task['id']}").json()["column"] == "done"
     assert worktree.is_dir()
-
     stopping.stop()
-    sync(client, project["id"])
-
-    assert client.get(f"/api/tasks/{task['id']}").status_code == 404
-    assert not worktree.exists()
 
 
 def test_a_project_is_not_archived_nor_its_directory_changed_until_the_step_has_stopped(

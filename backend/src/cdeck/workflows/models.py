@@ -278,32 +278,18 @@ class StoppingAgent(SQLModel, table=True):
     changes_files: bool = Field(default=True, sa_column_kwargs={"server_default": true()})
 
 
-class OwnLabel(SQLModel, table=True):
-    """A label cdeck's own Issue step wrote (ADR-0018). While this record stands, seeing the
-    label on the Issue is no gain. A Sync drops it once it sees the label on the open Issue of a
-    Linked Task, taking it into the baseline, or sees the Issue without it, having begun to read
-    after `written_at`.
-    """
-
-    id: int | None = Field(default=None, primary_key=True)
-    project_id: int = Field(index=True)
-    issue_number: int
-    label: str  # case folded: GitHub does not tell labels apart by case
-    created_at: datetime = Field(default_factory=utcnow)  # before the write
-    written_at: datetime | None = None  # when the write succeeded; None until it is known to have
-
-
 class TriggerFiring(SQLModel, table=True):
-    """A label gain Sync saw that a live Trigger names, not yet carried into a Run or dropped. It
-    holds the Issue text as Sync read it at detection (ADR-0018); the Comments are read when the
-    Run begins. It exists so that a gain is not lost between the Sync and the Run.
+    """A Label you added in cdeck that a live Trigger names, not yet carried into a Run or dropped
+    (ADR-0036). It holds the Task's title and body as cdeck held them when you added the Label, and
+    `detected_at` is that moment: what a Run leaves out is whatever came after it. It is saved
+    with the Label, so that a gain is neither lost nor doubled by a restart.
     """
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(index=True)
     task_id: int
-    issue_number: int
-    label: str  # as the Issue has it
+    issue_number: int | None = None  # of the Linked Task's Issue; None for a Local Task
+    label: str  # as you wrote it
     workflow_id: str
     detected_at: datetime
     title: str

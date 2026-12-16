@@ -56,6 +56,10 @@ export function SettingsPanel({ source, onClose }: { source: Source; onClose: ()
         )}
 
         <h3>Trigger</h3>
+        <p className="muted">
+          Begins a Run when you add this Label to a Task in cdeck. A Label added on GitHub, or set
+          by an Agent or a Workflow, never does.
+        </p>
         {trigger.reason !== null ? (
           <FieldProblem reason={trigger.reason} />
         ) : trigger.value ? (

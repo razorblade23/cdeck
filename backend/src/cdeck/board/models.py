@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal, get_args
 
 from pydantic import BaseModel
-from sqlalchemy import JSON, Column, Index, text
+from sqlalchemy import Index, text
 from sqlmodel import AutoString, Field, SQLModel
 
 ColumnName = Literal["now", "next", "later", "done"]
@@ -172,7 +172,6 @@ class Task(SQLModel, table=True):
     # When the Issue was closed, as of the last close Sync acted on. It says nothing unless the
     # Issue was last seen closed, and is empty there for a close recorded before it was kept.
     issue_closed_at: datetime | None = None
-    issue_labels: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     issue_url: str | None = None
     # Whether the Issue's labels were copied onto the Task as Labels; cleared when it is unlinked.
     labels_copied: bool = False

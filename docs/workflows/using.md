@@ -431,29 +431,28 @@ becomes
   comment: "{{ triage.comment }}"
 ```
 
-The labels a Task step writes are cdeck's own: they are on the Task, not on the Issue in GitHub, and nothing needs creating in the repository. A [Trigger](#triggers) still reads the labels on the Issue until Triggers read cdeck's own, so a step that relabelled an Issue to begin another Run no longer does.
+The labels a Task step writes are cdeck's own: they are on the Task, not on the Issue in GitHub, and nothing needs creating in the repository. A Trigger fires only on a Label you add yourself, so a step that labels a Task never begins another Run.
 
 A Run that began with the old file and is between steps when you upgrade fails at the old Issue step with the same explanation, and writes nothing to GitHub. Its page and record open as before. Fix the file and Dispatch again. Runs that have ended keep their record, including the Issues an old creating step made.
 
 ## Triggers
 
-A Trigger begins a Run without a Dispatch when an Issue gains a label. It is set in the [Workflow file](spec.md#triggers-adr-0018):
+A Trigger begins a Run without a Dispatch when you add its Label to a Task in cdeck. It is set in the [Workflow file](spec.md#triggers-adr-0036-adr-0018):
 
 ```yaml
 trigger:
   label: needs-triage
 ```
 
-> **Anyone's label counts.** cdeck does not check who added it, so a collaborator, a bot, an Action or an Issue template that adds the label begins a Run on text you have not seen. Only labels that cdeck's own Issue steps wrote are ignored. Name a label that only you add.
+> **Only your own Label in cdeck fires.** A label added on GitHub, by anyone, never begins a Run: cdeck does not read an Issue's labels after copying them once. Nor does a Label that an Agent, a Task step, a Track or an Issue closing set. That is what keeps a Run, which reads text others may have written, from beginning without you.
 
-- The label is noticed by Sync, so a Run begins at the next one, however long after. A label added and removed between two Syncs is never seen.
-- Only gaining the label fires. One already there when the Project was last synced, or found by the Project's first Sync, does nothing. To run again, remove it, let a Sync see that, and add it back. The same goes for a label that cdeck wrote: removed and added back before any Sync, it does not fire. If cdeck never noted that its write succeeded (an earlier cdeck wrote the label, or cdeck stopped just after writing), your first adding may not fire either.
-- Only an open Issue of a Linked Task begins a Run. Linking a Task to an Issue that already has the label fires nothing, and a Dismissed Issue never fires.
-- The Run holds the title and body as that Sync read them, and the Comments as they are when the Run begins.
-- Several gains at once each get a Run, which [queue](#queued-runs) in Issue-number order.
-- A gain on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, is dropped, not queued. So is a gain on a closed Issue. The Task's Card then shows a quiet note under its Run line, naming the label and why no Run began; press its **×** to dismiss it. Add the label again to try again.
+- Add the Label in the Task's Labels list, Linked or Local. The Run begins straight away, without waiting for a Sync. Where the picker offers a Label that a live Trigger names, it says which Workflow adding it begins.
+- If the Task already has the Label from an Agent, cdeck or the copy of its Issue's labels, the Labels list offers **Make it yours (begins the Workflow)**: one action that makes it yours and fires. A Label that is already yours does nothing; remove it and add it again to run again.
+- The Run holds the title and body as cdeck held them when you added the Label, and leaves out Comments and Notes written or edited after that. For a Linked Task the Issue is read as the Run begins: if its title or body were edited since, no Run begins and the Card's note says why.
+- Several Labels added each get a Run, which [queue](#queued-runs) in the order added. A restart between adding a Label and its Run beginning loses nothing and begins one Run.
+- A Label on a Task that has an unfinished Run, is in Done or is Blocked, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued. The Task's Card then shows a quiet note under its Run line, naming the Label and why no Run began; press its **×** to dismiss it. Add the Label again to try again.
 
-The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**. Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works. An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for labels already stored.
+The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**. Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works. An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for Labels already there.
 
 ## Plan limits
 

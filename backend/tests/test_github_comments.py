@@ -93,6 +93,23 @@ def test_every_page_is_read_and_hidden_comments_are_only_counted(gh: Answer) -> 
     assert not any("mutation" in arg for arg in first + second)
 
 
+def test_a_comments_edit_time_is_read_and_is_none_for_one_never_edited(gh: Answer) -> None:
+    edited = node("edited", 1) | {"lastEditedAt": "2026-03-01T05:00:00Z"}
+    gh(page([edited, node("plain", 2) | {"lastEditedAt": None}, node("old", 3)]))
+
+    found = read().visible
+
+    assert [c.edited_at for c in found] == [datetime(2026, 3, 1, 5, tzinfo=UTC), None, None]
+
+
+def test_the_query_asks_for_the_edit_time(gh: Answer) -> None:
+    calls = gh(page([node("one", 1)]))
+
+    read()
+
+    assert any("lastEditedAt" in arg for arg in calls()[0])
+
+
 def test_comments_come_oldest_first(gh: Answer) -> None:
     gh(page([node("newer", 5), node("older", 1)]))
 

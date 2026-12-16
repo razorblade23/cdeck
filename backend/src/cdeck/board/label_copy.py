@@ -3,8 +3,8 @@
 A Task's Labels are cdeck's own. When its Issue first comes onto the board, by Sync or by a hand
 Link, the Issue's labels become Labels of origin `copied`, and `Task.labels_copied` records it.
 After that the two sets are separate. Unlinking clears the mark, so a Task Linked to another
-Issue gets that Issue's labels, as by any hand Link. The copy touches no Trigger: Triggers read
-`Task.issue_labels`, not Labels.
+Issue gets that Issue's labels, as by any hand Link.
+The copy fires no Trigger: only your own adding of a Label does.
 """
 
 from collections.abc import Sequence

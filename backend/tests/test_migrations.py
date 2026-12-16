@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, inspect, text
 from test_projects import make_project
 from test_tasks import make_task
-from test_triggers import triggered
 
 from cdeck.config import Settings
 from cdeck.db import MIGRATIONS_DIR, make_engine
@@ -131,7 +130,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0062"]
+    assert _version(engine) == ["0063"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -279,31 +278,6 @@ def _database_with_a_label_cdeck_wrote(url: str, working_dir: Path) -> None:
             )
         )
     engine.dispose()
-
-
-def test_a_label_recorded_before_write_times_were_kept_is_dropped_only_once_seen_on_the_issue(
-    tmp_path: Path, workflows: Path
-) -> None:
-    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
-    _database_with_a_label_cdeck_wrote(url, tmp_path)
-    triggered(workflows, "triage")
-    github = FakeGitHub()
-    github.open_issue("octo/p", 1, "issue 1")
-
-    with TestClient(
-        create_app(Settings(database_url=url), github=github, session_host=FakeSessionHost())
-    ) as client:
-
-        def runs_after_a_sync_seeing(*labels: str) -> int:
-            github.edit_issue("octo/p", 1, labels=labels)
-            assert client.post("/api/projects/1/sync").json()["last_error"] is None
-            [task] = client.get("/api/projects/1/board").json()["later"]
-            return len(client.get(f"/api/tasks/{task['id']}/runs").json())
-
-        assert runs_after_a_sync_seeing() == 0  # without the label: the record stays
-        assert runs_after_a_sync_seeing("needs-triage") == 0  # taken for cdeck's write
-        assert runs_after_a_sync_seeing() == 0
-        assert runs_after_a_sync_seeing("needs-triage") == 1
 
 
 def test_tasks_from_before_tracks_are_untriaged(tmp_path: Path) -> None:
@@ -931,6 +905,70 @@ def test_the_run_blockers_migration_keeps_the_one_blocker_a_run_had_as_its_first
 
     _migrate(engine, "0060", down=True)
     assert "runblocker" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_the_trigger_migration_drops_the_label_copies_and_pending_firings_and_keeps_numbers(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0062")
+    assert "issue_labels" in _columns(engine, "task")
+    with engine.begin() as conn:
+        _insert(conn, "project", id=1, name="p", working_dir="/x")
+        _insert(
+            conn,
+            "task",
+            id=5,
+            project_id=1,
+            title="t",
+            issue_number=3,
+            issue_labels='["bug"]',
+            labels_copied=0,
+        )
+        _insert(conn, "ownlabel", project_id=1, issue_number=3, label="bug")
+        _insert(
+            conn,
+            "triggerfiring",
+            project_id=1,
+            task_id=5,
+            issue_number=3,
+            label="bug",
+            workflow_id="w",
+            title="t",
+            body="",
+        )
+
+    _migrate(engine, "0063")
+
+    tables = inspect(engine).get_table_names()
+    assert "ownlabel" not in tables
+    assert "issue_labels" not in _columns(engine, "task")
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from triggerfiring")).scalar() == 0
+        assert conn.execute(text("select count(*) from task")).scalar() == 1
+        sql = conn.execute(text("select sql from sqlite_master where name = 'task'")).scalar()
+    assert "AUTOINCREMENT" in sql.upper()
+    with engine.begin() as conn:  # a firing on a Local Task has no Issue number
+        _insert(
+            conn,
+            "triggerfiring",
+            project_id=1,
+            task_id=5,
+            issue_number=None,
+            label="bug",
+            workflow_id="w",
+            title="t",
+            body="",
+        )
+        _insert(conn, "task", project_id=1, title="new")
+        conn.execute(text("delete from task where id = 6"))
+        _insert(conn, "task", project_id=1, title="newer")
+        assert conn.execute(text("select max(id) from task")).scalar() == 7  # 6 not reused
+
+    _migrate(engine, "0062", down=True)
+    assert "ownlabel" in inspect(engine).get_table_names()
+    assert "issue_labels" in _columns(engine, "task")
     engine.dispose()
 
 
