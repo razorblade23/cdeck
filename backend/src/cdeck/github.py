@@ -567,7 +567,7 @@ def _parse_merged(node: dict[str, Any]) -> MergedPullRequest:
 
 def _parse_comment(node: dict[str, Any]) -> Comment:
     author = node["author"]
-    created_at = datetime.fromisoformat(node["createdAt"]).astimezone(UTC)
+    created_at = _parse_time(node["createdAt"])
     edited = node.get("lastEditedAt")
-    edited_at = datetime.fromisoformat(edited).astimezone(UTC) if edited else None
+    edited_at = _parse_time(edited) if edited else None
     return Comment(author["login"] if author else None, created_at, node["body"], edited_at)

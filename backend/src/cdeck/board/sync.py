@@ -63,16 +63,13 @@ def read_status(session: Session, project_id: int) -> SyncStatus:
 _turns: dict[tuple[int, str], Lock] = {}
 
 
-def _turn_to_sync(project_id: int, repo: str) -> Lock:
+def hold_sync_turn(project_id: int, repo: str) -> Lock:
     """The lock that makes Syncs of one Project take turns, from reading GitHub to applying.
 
     It is per repo, so a repo's first Sync never waits for a read of the old one, whose result
-    will be discarded.
+    will be discarded. Public for what must not overlap a Sync, such as Publishing.
     """
     return _turns.setdefault((project_id, repo.casefold()), Lock())
-
-
-hold_sync_turn = _turn_to_sync  # for what must not overlap a Sync, such as Publishing
 
 
 def sync_project(
@@ -101,7 +98,7 @@ def sync_project(
     finished: list[int] = []
     try:
         try:
-            with _turn_to_sync(project_id, repo):
+            with hold_sync_turn(project_id, repo):
                 try:
                     status, finished = _read_and_apply(session, github, git, project_id, repo)
                 except Exception as error:

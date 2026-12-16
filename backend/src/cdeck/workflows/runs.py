@@ -2683,15 +2683,10 @@ class Runs:
                     "base_unavailable", f"The branch {branch} could not be read: {error}"
                 ) from error
             if not held or branch is None or tip is None:
-                of = (
-                    f"T-{child.task_id}"
-                    if child.issue_number is None
-                    else f"Issue #{child.issue_number}"
-                )
                 raise _BadCombine(
                     "base_unavailable",
-                    f"The branch {branch or '(none)'} of {of} no longer holds the commit its Run "
-                    "Completed with.",
+                    f"The branch {branch or '(none)'} of {_named(child)} no longer holds the "
+                    "commit its Run Completed with.",
                 )
             found.append(_ChildTip(index, child, branch, tip))
         try:

@@ -7,7 +7,8 @@ rest is passed over. Step limits and `changes_files` are not compared.
 from collections.abc import Iterator, Mapping
 from typing import Any, NamedTuple
 
-from cdeck.workflows import files, triggers
+from cdeck.board import labels
+from cdeck.workflows import files
 
 _SWITCHES = (("web_tools", "web tools"), ("unix_sockets", "Unix sockets"))
 
@@ -128,11 +129,7 @@ def _trigger_changes(before: Any, after: Any) -> Iterator[str]:
     if enabled and before.get("enabled", True) is False:
         yield "The Trigger is switched on."
     old = before.get("label")
-    if (
-        isinstance(label, str)
-        and isinstance(old, str)
-        and triggers.fold(label) != triggers.fold(old)
-    ):
+    if isinstance(label, str) and isinstance(old, str) and labels.fold(label) != labels.fold(old):
         yield f"The Trigger's label changes from {old!r} to {label!r}."
 
 

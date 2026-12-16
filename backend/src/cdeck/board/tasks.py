@@ -13,7 +13,6 @@ from cdeck.board import (
     now_holds,
     parent_rules,
     pending_links,
-    task_graph,
     task_tree,
 )
 from cdeck.board.errors import InvalidInput, RuleViolation
@@ -488,7 +487,8 @@ def create_task(
         parent_id=parent_id,
         parent_finish=ParentFinish(host, finish_children),
     )
-    task_graph.add_new_blockers(session, task.id, blocker_ids)
+    for blocker_id in blocker_ids:
+        blockers.put_blocker(session, task.id, blocker_id)
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
     session.refresh(task)
