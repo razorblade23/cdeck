@@ -170,15 +170,33 @@ def run(directory: str, adapter_path: str) -> None:
         adapter = _load(adapter_path)
         spec = adapter.build(request, directory, temporary)
         # Said once the adapter is known, so that cdeck knows whether a message could go in.
-        takes_messages = callable(getattr(adapter, "message", None))
-        status["steering"] = takes_messages
+        status["steering"] = callable(getattr(adapter, "message", None))
         _write_json(path("status.json"), status)
     except Exception as error:  # whatever it was, the step ends with a reason
         if temporary:
             shutil.rmtree(temporary, ignore_errors=True)
         _write_json(path("outcome.json"), _failed(f"The step could not be set up: {error}"))
         return
+    try:
+        outcome = _carry_out(directory, adapter, request, spec, status)
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+    _write_json(path("outcome.json"), outcome)
 
+
+def _carry_out(
+    directory: str,
+    adapter: ModuleType,
+    request: dict[str, Any],
+    spec: dict[str, Any],
+    status: dict[str, Any],
+) -> dict[str, Any]:
+    """Run the Agent as the adapter's spec says, to its end, and return the outcome."""
+
+    def path(name: str) -> str:
+        return os.path.join(directory, name)
+
+    takes_messages = status["steering"]
     stop = threading.Event()
     stop_reason = ["stopped"]  # what `judge` is told ended the step, if an event ended it
     with (
@@ -203,9 +221,7 @@ def run(directory: str, adapter_path: str) -> None:
             )
         except OSError as error:
             _clean_up(spec)
-            shutil.rmtree(temporary, ignore_errors=True)
-            _write_json(path("outcome.json"), _failed(f"The Agent could not be run: {error}"))
-            return
+            return _failed(f"The Agent could not be run: {error}")
 
         close_on = spec.get("close_stdin_on")
         lock = threading.Lock()  # for `events` and `waiting`, never held while stdin is written
@@ -372,7 +388,6 @@ def run(directory: str, adapter_path: str) -> None:
 
     exit_code = process.returncode
     _clean_up(spec)
-    shutil.rmtree(temporary, ignore_errors=True)
     try:
         outcome = adapter.judge(
             _read_lines(path("raw.jsonl")),
@@ -386,7 +401,7 @@ def run(directory: str, adapter_path: str) -> None:
     status["exit_code"] = exit_code
     status["ended_at"] = _now()
     _write_json(path("status.json"), status)
-    _write_json(path("outcome.json"), outcome)
+    return outcome
 
 
 if __name__ == "__main__":

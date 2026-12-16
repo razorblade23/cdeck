@@ -229,7 +229,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - **A step's private directory (ADR-0019).** The supervisor makes a temporary directory for each Attempt, `cdeck-step-*` in the system temporary directory (normally `/tmp`), and writes its path in the Attempt's `status.json` as `temporary_directory` before anything else is set up.
   - It is there and not in cdeck's data directory because a socket's path has a low length limit, so the path must be short, and because commands may not read the rest of `/tmp`, so what is in it is the step's alone.
   - The supervisor removes it as the step ends, or fails to be set up, before it writes the outcome.
-  - If the supervisor was killed (out of memory, say) cdeck removes it: when it finds the Attempt interrupted, when a cancelled step has stopped, when the Task's Runs are deleted, and once at startup, for every Attempt record on disk.
+  - If the supervisor was killed (out of memory, say) cdeck removes it: when it finds the Attempt interrupted, when a cancelled step has stopped, when the Task's Runs are deleted, and once at startup, for every Attempt record on disk. The Agent may outlive its supervisor for a while and write there as it is removed, so what could not be removed whole is tried again at each look, up to 100 times. An Attempt from before cdeck recorded the path names none, so a directory left by one is yours to remove, or goes at a reboot.
   - It is never removed while its supervisor lives, and cdeck removes only a directory that an Attempt record of its own names, never one found by looking in `/tmp`, which other programs, even another cdeck, share.
 
 #### Codex Agent steps (ADR-0030)

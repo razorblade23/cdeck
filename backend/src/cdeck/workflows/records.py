@@ -27,6 +27,12 @@ _children: list[subprocess.Popen] = []
 # another process until it is reaped, so one that polls as running still has its own.
 _children_lock = threading.Lock()
 
+# Temporary directories of killed supervisors that could not be removed whole, each with how many
+# more times to try: one that never can be, as for its permissions, is not walked for ever.
+_unremoved: dict[Path, int] = {}
+REMOVAL_RETRIES = 100
+_unremoved_lock = threading.Lock()
+
 
 def runs_directory() -> Path:
     return Path(data_dir.data_directory()) / "runs"
@@ -111,36 +117,61 @@ def supervisor_alive(pid: int | None, directory: Path) -> bool:
     return str(directory).encode() in command.split(b"\0")  # a whole argument of it
 
 
-def remove_left_temporary(directory: Path) -> None:
+def remove_left_temporary_directory(directory: Path) -> None:
     """Remove the temporary directory that the supervisor of this Attempt made and left, because
     it was killed before it could. Only the one this Attempt's `status.json` names, and only if
     it is named as the supervisor names them and the supervisor is gone: never a path found by
-    looking in the system's temporary directory, which other programs share.
+    looking in the system's temporary directory, which other programs share. A failure is logged,
+    not raised, and tried again (see `retry_removals`).
     """
-    status = read_json(directory, "status.json")
-    if status is None:
-        return
-    left, pid = status.get("temporary_directory"), status.get("pid")
-    if not isinstance(left, str) or not isinstance(pid, int) or isinstance(pid, bool):
-        return
-    path = Path(left)
-    if not path.is_absolute() or not path.name.startswith(supervisor.TEMPORARY_PREFIX):
-        return
-    if supervisor_alive(pid, directory):
-        return
+    try:
+        status = read_json(directory, "status.json") or {}
+        left, pid = status.get("temporary_directory"), status.get("pid")
+        if not isinstance(left, str) or not isinstance(pid, int):
+            return
+        path = Path(left)
+        if not path.is_absolute() or not path.name.startswith(supervisor.TEMPORARY_PREFIX):
+            return
+        if not supervisor_alive(pid, directory):
+            _remove(path)
+    except Exception:
+        logger.exception("Removing the temporary directory the step in %s left", directory)
+
+
+def _remove(path: Path) -> None:
+    """Remove it, or note it to be tried again if some of it is still there."""
     shutil.rmtree(path, ignore_errors=True)
+    with _unremoved_lock:
+        tries = _unremoved.pop(path, REMOVAL_RETRIES)
+        if not path.exists():
+            return
+        if tries:
+            _unremoved[path] = tries - 1
+        else:
+            logger.warning("Could not remove %s, which a killed supervisor left", path)
 
 
-def remove_all_left_temporary() -> None:
-    """Do so for every Attempt record in the runs directory, going by its files and not the
-    database, which does not hold the record of a deleted Task's step that was still stopping. One
-    that can't be read does not stop the rest.
+def retry_removals() -> None:
+    """Try again to remove what could not be: the Agent of a killed supervisor may go on for a
+    while, writing in its temporary directory as it is removed.
     """
-    for directory in sorted(runs_directory().glob("*/step-*")):
-        try:
-            remove_left_temporary(directory)
-        except Exception:
-            logger.exception("Removing what a step left in %s", directory)
+    with _unremoved_lock:
+        paths = list(_unremoved)
+    for path in paths:
+        _remove(path)
+
+
+def remove_all_left_temporary_directories() -> None:
+    """Remove what any Attempt's killed supervisor left, going by the records on disk and not the
+    database, which does not hold the record of a deleted Task's step that was still stopping.
+    """
+    try:
+        directories = sorted(runs_directory().glob("*/step-*"))
+    except Exception:
+        logger.exception("Listing the records of Attempts")
+        return
+    for directory in directories:
+        remove_left_temporary_directory(directory)
 
 
 def read_json(directory: Path, name: str) -> dict[str, Any] | None:

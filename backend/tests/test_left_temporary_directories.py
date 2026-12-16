@@ -88,6 +88,25 @@ def test_looking_at_a_step_whose_supervisor_was_killed_fails_it_and_removes_its_
     assert not temporary.exists()
 
 
+def test_a_directory_that_could_not_be_removed_whole_is_tried_again_at_the_next_look(
+    client: TestClient, left: Path, tmp_path: Path
+) -> None:
+    a_dead_attempt(tmp_path / "gone", left)
+    held = left / "held"
+    held.mkdir()
+    (held / "file").write_text("x")
+    held.chmod(0o500)  # as if the Agent left behind were still writing in it
+    try:
+        records.remove_all_left_temporary_directories()
+        assert left.exists()
+    finally:
+        held.chmod(0o700)
+
+    client.app.state.runs.look()
+
+    assert not left.exists()
+
+
 def test_startup_removes_the_directory_a_killed_supervisor_left(
     client: TestClient, task: dict, claude: Path
 ) -> None:
@@ -95,7 +114,7 @@ def test_startup_removes_the_directory_a_killed_supervisor_left(
     run = dispatched(client, task["id"], "triage")
     temporary = killed(client, run)
 
-    client.app.state.runs.remove_left_temporary_directories()
+    records.remove_all_left_temporary_directories()
 
     assert not temporary.exists()
     assert get_run(client, run["id"])["state"] == "running"  # looking is for the observer
@@ -127,7 +146,7 @@ def test_startup_removes_the_directory_of_a_deleted_tasks_killed_supervisor(
     os.kill(stopping._pid, signal.SIGKILL)
     wait_until(lambda: not stopping.alive(), seconds=20)
 
-    client.app.state.runs.remove_left_temporary_directories()
+    records.remove_all_left_temporary_directories()
 
     assert not temporary.exists()
 
@@ -157,7 +176,7 @@ def test_a_running_steps_directory_survives_looking_and_startup_and_the_step_suc
     temporary = left_by(run)
 
     client.app.state.runs.look()
-    client.app.state.runs.remove_left_temporary_directories()
+    records.remove_all_left_temporary_directories()
 
     assert temporary.is_dir()
     release.touch()
@@ -198,7 +217,7 @@ def test_only_what_a_record_names_is_removed(
     wrong_name.mkdir()
     a_dead_attempt(tmp_path / "two", wrong_name)
 
-    client.app.state.runs.remove_left_temporary_directories()
+    records.remove_all_left_temporary_directories()
 
     assert not left.exists()
     assert unnamed.is_dir()
@@ -214,7 +233,7 @@ def test_a_record_that_cannot_be_read_does_not_stop_the_others(
     other.mkdir()
     a_dead_attempt(tmp_path / "ok", other)
 
-    client.app.state.runs.remove_left_temporary_directories()
+    records.remove_all_left_temporary_directories()
 
     assert left.exists()
     assert not other.exists()
@@ -223,7 +242,7 @@ def test_a_record_that_cannot_be_read_does_not_stop_the_others(
 def test_a_missing_runs_directory_is_fine(client: TestClient) -> None:
     shutil.rmtree(records.runs_directory(), ignore_errors=True)
 
-    client.app.state.runs.remove_left_temporary_directories()
+    records.remove_all_left_temporary_directories()
 
 
 @pytest.mark.file_database
