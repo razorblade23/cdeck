@@ -14,6 +14,7 @@ from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import listed, write_workflow
 
+from cdeck.board.notes import NOTE_MAX_LENGTH
 from cdeck.workflows.models import Run, Step
 
 HEAD = "version: 1\nprojects: [mine]\nsteps:\n"
@@ -179,3 +180,39 @@ def test_cdecks_note_is_named_as_cdecks_in_show_export_and_a_later_runs_task_tex
     assert "cdeck, " in shown and "Looked at Fix it." in shown
     assert "### cdeck, " in exported
     assert "Note by cdeck:\nLooked at Fix it." in call["stdin"]
+
+
+def long_note_workflow(length: int) -> str:
+    return HEAD + (
+        f"  - id: record\n    type: task\n    add: [triaged]\n    note: '{'x' * length}'\n"
+    )
+
+
+def test_a_task_step_whose_note_is_exactly_the_limit_stores_the_whole_text(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    task = local_task(client, tmp_path)
+    write_workflow(workflows, "long", long_note_workflow(NOTE_MAX_LENGTH))
+
+    run = finished(client, dispatched(client, task["id"], "long")["id"])
+
+    assert run["state"] == "completed"
+    assert [n["text"] for n in notes_of(client, task["id"])] == ["x" * NOTE_MAX_LENGTH]
+
+
+def test_a_task_step_whose_note_is_over_the_limit_fails_and_writes_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    task = local_task(client, tmp_path)
+    write_workflow(workflows, "long", long_note_workflow(NOTE_MAX_LENGTH + 1))
+
+    run = finished(client, dispatched(client, task["id"], "long")["id"])
+
+    [step] = run["steps"]
+    assert (run["state"], step["state"], step["failure_reason"]) == (
+        "failed",
+        "failed",
+        "note_too_long",
+    )
+    assert notes_of(client, task["id"]) == []
+    assert labels_of(client, task["id"]) == []

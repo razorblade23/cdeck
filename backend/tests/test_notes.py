@@ -6,6 +6,8 @@ from helpers import open_and_sync
 from task_ids import forget_the_task_sequence
 from test_tasks import make_task
 
+from cdeck.board.notes import NOTE_MAX_LENGTH
+
 AGENT = {"X-Cdeck-Author": "agent"}
 
 
@@ -129,3 +131,34 @@ def test_notes_survive_an_unlink_and_never_reach_github(
     assert cleared.status_code == 200, cleared.text
     assert [n["text"] for n in notes_of(client, task["id"])] == ["private"]
     assert github.comments(project["github_repo"], 7).visible == comments_before
+
+
+def test_a_note_may_be_as_long_as_the_limit_on_add_and_on_edit(
+    client: TestClient, project: dict
+) -> None:
+    task = make_task(client, project["id"])
+    longest = "x" * NOTE_MAX_LENGTH
+
+    added = add(client, task["id"], longest)
+    assert added.status_code == 201, added.text
+    edited = client.patch(f"/api/notes/{added.json()['id']}", json={"text": "y" * NOTE_MAX_LENGTH})
+
+    assert edited.status_code == 200, edited.text
+    assert [n["text"] for n in notes_of(client, task["id"])] == ["y" * NOTE_MAX_LENGTH]
+
+
+def test_a_note_one_character_over_the_limit_is_refused_and_changes_nothing(
+    client: TestClient, project: dict
+) -> None:
+    task = make_task(client, project["id"])
+    note = add(client, task["id"], "short").json()
+    too_long = "x" * (NOTE_MAX_LENGTH + 1)
+
+    added = add(client, task["id"], too_long)
+    edited = client.patch(f"/api/notes/{note['id']}", json={"text": too_long})
+
+    for response in (added, edited):
+        assert response.status_code == 422
+        assert response.json()["reason"] == "note_too_long"
+        assert response.json()["message"] == "A Note takes at most 200,000 characters."
+    assert [n["text"] for n in notes_of(client, task["id"])] == ["short"]
