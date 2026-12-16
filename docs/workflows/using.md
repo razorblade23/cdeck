@@ -112,7 +112,7 @@ Under a Delegate step the timeline lists its [Child Runs](#child-runs), each wit
 Above the timeline, a fold named **Evidence** shows what cdeck chooses for what the Run is, whatever the Workflow file says. It reads nothing until you open it, and then once: the page's refreshing does not read it again.
 
 - **At a Gate**: the Delegate list or the Track change, the spec and Comments of a Linked Task's Issue, with a warning if the Issue changed since you approved it, and the [Plan limit](#plan-limits) readings.
-- **Asking**: the questions, and the Issue text with the same warning.
+- **Asking**: the questions, and the Task's text, Notes included, with the same warning.
 - **Failed**: the reason and the limits the Step ran under. **Retry** and **Accept** stay pinned at the bottom.
 - **Any other Run that reached a Step that changes files**, running or ended: the files its Task's branch changes against the default branch, each with the lines added and removed and the totals; the latest Agent step's summary; Plan limit readings; and **Open Pull request**, or the link to the Pull request GitHub shows for the branch.
 

@@ -1,4 +1,5 @@
 /** What the Dispatch sheet, the Run page and the Card say of Runs, as pure functions. */
+import { taskNumber } from '../tasks/taskNumber.ts'
 
 const STATE_LABEL: Record<string, string> = {
   queued: 'Queued',
@@ -480,6 +481,8 @@ const CANCELLED_BY: Record<string, string> = {
   user: 'Cancelled by you.',
   task_done: 'Cancelled because its Task went to Done.',
   task_deleted: 'Cancelled because its Task was deleted.',
+  given_up:
+    'Given up: its Task was finished after it Failed, so the Run of its parent goes on without it.',
   blocker_cancelled: 'Cancelled because the Child Run it builds on was Cancelled.',
 }
 
@@ -714,14 +717,18 @@ export type CombineView = { branch: string; combined: string[]; leftOut: string[
 
 type CombineSource = { type: string; output?: { [key: string]: unknown } | null }
 
-type CombineEntry = { issue_number?: number | null; title?: string }
+type CombineEntry = { issue_number?: number | null; task_id?: number | null; title?: string }
 
-const combineLine = (c: CombineEntry) =>
-  `${c.issue_number != null ? `#${c.issue_number} ` : ''}${c.title ?? ''}`.trim()
+/** A Linked Task as `#12 title`, a Local one as `T-3 title`, as the Combine step's own text says. */
+const combineLine = (c: CombineEntry) => {
+  const number =
+    c.issue_number != null ? `#${c.issue_number}` : c.task_id != null ? taskNumber(c.task_id) : ''
+  return `${number} ${c.title ?? ''}`.trim()
+}
 
 /**
  * The branch a Combine step merged onto, the Child Tasks it combined and the ones it left out, each
- * as `#number title`; null for any other step, and for a Combine step with no result yet.
+ * as `#number title`, or `T-id title` for a Local Task; null for any other step, and for a Combine step with no result yet.
  */
 export function combineView(step: CombineSource): CombineView | null {
   const output = step.output

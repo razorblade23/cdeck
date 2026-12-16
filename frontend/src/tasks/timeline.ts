@@ -35,3 +35,8 @@ export function mergeTimeline(
 export function noteAuthor(note: Pick<Note, 'author'>): string {
   return note.author === 'agent' ? 'Agent' : note.author === 'cdeck' ? 'cdeck' : 'You'
 }
+
+/** Who wrote a Note, in a sentence: "Note by …". Any author but an Agent and cdeck is you. */
+export function noteByWhom(note: { author: string }): string {
+  return note.author === 'agent' ? 'an Agent' : note.author === 'cdeck' ? 'cdeck' : 'you'
+}

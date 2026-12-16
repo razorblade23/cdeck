@@ -229,7 +229,7 @@ def test_retry_on_a_local_task_needs_the_text_they_approve(
     note(client, task["id"], "added after the failure")
     stale = client.post(
         f"/api/runs/{run['id']}/retry",
-        json={"approved": client.get(f"/api/runs/{run['id']}/issue").json() | {"notes": []}},
+        json={"approved": client.get(f"/api/runs/{run['id']}/text").json() | {"notes": []}},
     )
 
     assert (retried.status_code, retried.json()["reason"]) == (422, "approval_required")

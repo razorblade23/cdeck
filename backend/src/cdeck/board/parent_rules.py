@@ -22,7 +22,7 @@ from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_tree import Node, TaskTree
 from cdeck.git import Git
 from cdeck.session_host import SessionHost
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 # What a request that would finish a Parent Task may say to do with its open Child Tasks.
 ChildrenAnswer = Literal["wontfix"]

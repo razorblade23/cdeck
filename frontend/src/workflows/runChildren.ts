@@ -1,5 +1,6 @@
 import type { components } from '../api/schema'
 import type { Task } from '../tasks/api'
+import { taskNumber } from '../tasks/taskNumber.ts'
 
 export type RunChildrenPlan = components['schemas']['RunChildrenPlanRead']
 export type PlannedChild = components['schemas']['PlannedChildRead']
@@ -17,7 +18,6 @@ export function canRunChildren(task: Pick<Task, 'column' | 'has_unfinished_run' 
   )
 }
 
-const taskNumber = (id: number) => `T-${id}`
 
 /** The Workflow the dialog starts on: the one picked if it is still offered, else the first. */
 export function chosenWorkflow(plan: Pick<RunChildrenPlan, 'workflows'>, picked: string | null) {

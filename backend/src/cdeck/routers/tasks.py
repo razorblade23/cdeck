@@ -45,7 +45,7 @@ from cdeck.routers.deps import (
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
 from cdeck.workflows.models import Run
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 router = APIRouter(tags=["tasks"])
 
@@ -62,7 +62,7 @@ class LabelRead(BaseModel):
     run_id: int | None = None  # the Run that set it, for origin `cdeck`
 
 
-class ChildRead(BaseModel):
+class TaskChoiceRead(BaseModel):
     """A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from."""
 
     id: int
@@ -118,8 +118,8 @@ class TaskRead(BaseModel):
     parent_id: int | None = None  # its Parent Task, in the same Project
     parent_title: str | None = None  # the title of its Parent Task
     ancestor_ids: list[int] = []  # every Task above it, the top one first
-    ancestors: list[ChildRead] = []  # the same Tasks with their titles and Columns
-    children: list[ChildRead] = []  # its Child Tasks, oldest first
+    ancestors: list[TaskChoiceRead] = []  # the same Tasks with their titles and Columns
+    children: list[TaskChoiceRead] = []  # its Child Tasks, oldest first
     child_progress: ChildProgress | None = None  # None for a Task with no Child Tasks
     inside: InsideRead | None = None  # None for a Task with no Child Tasks
     blocked_child_ids: list[int] = []  # of its Child Tasks, those that are Blocked
@@ -374,12 +374,13 @@ def _tree_fields(
             "parent_title": parent and parent.title,
             "ancestor_ids": tree.ancestors(task_id),
             "ancestors": [
-                ChildRead(id=a.id, title=a.title, column=a.column)
+                TaskChoiceRead(id=a.id, title=a.title, column=a.column)
                 for a in (tree.node(i) for i in tree.ancestors(task_id))
                 if a
             ],
             "children": [
-                ChildRead(id=c.id, title=c.title, column=c.column) for c in tree.children(task_id)
+                TaskChoiceRead(id=c.id, title=c.title, column=c.column)
+                for c in tree.children(task_id)
             ],
             "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
             "inside": inside and InsideRead(**asdict(inside)),
@@ -578,24 +579,24 @@ def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: Sessi
     return _read_task(tasks.update_task(session, task_id, changes), host)
 
 
-@router.get("/tasks/{task_id}/parent-choices", response_model=list[ChildRead])
+@router.get("/tasks/{task_id}/parent-choices", response_model=list[TaskChoiceRead])
 def get_parent_choices(task_id: int, session: SessionDep):
     """Every open Task of the Task's Project that may be its parent: not one under it, nor one
     that the rule for blockers refuses.
     """
     return [
-        ChildRead(id=c.id, title=c.title, column=c.column)
+        TaskChoiceRead(id=c.id, title=c.title, column=c.column)
         for c in parent_choices(session, tasks.read_task(session, task_id))
     ]
 
 
-@router.get("/tasks/{task_id}/blocker-choices", response_model=list[ChildRead])
+@router.get("/tasks/{task_id}/blocker-choices", response_model=list[TaskChoiceRead])
 def get_blocker_choices(task_id: int, session: SessionDep):
     """Every Task of the Task's Project that may be its blocker: not itself, one above or below
     it, one it is Blocked by already, nor one that would make them Blocked by each other.
     """
     return [
-        ChildRead(id=c.id, title=c.title, column=c.column)
+        TaskChoiceRead(id=c.id, title=c.title, column=c.column)
         for c in blocker_choices(session, tasks.read_task(session, task_id))
     ]
 

@@ -11,7 +11,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, sync_later_by_number
-from run_helpers import approved_text, dispatch, get_run, retry_run
+from run_helpers import approved_text, dispatch, finished, get_run, retry_run
 from sqlmodel import Session
 from test_combine_steps import ended, step_of
 from test_delegate_steps import (
@@ -21,6 +21,7 @@ from test_delegate_steps import (
     children_of,
     hang,
 )
+from test_join_steps import settle
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import write_workflow
@@ -268,6 +269,19 @@ def test_it_is_refused_where_the_parent_has_an_unfinished_run(
     assert begin(client, parent["id"], plan).json()["reason"] == "run_unfinished"
 
 
+def test_it_is_refused_where_the_parent_task_is_blocked(client: TestClient, project: dict) -> None:
+    parent, _ = family(client, project, None)
+    first = make_task(client, project["id"], "first this")
+    block(client, parent["id"], first["id"])
+
+    plan = plan_of(client, parent["id"])
+
+    assert plan["refusal"]["reason"] == "task_blocked"
+    response = begin(client, parent["id"], plan)
+    assert response.status_code == 409
+    assert response.json()["reason"] == "task_blocked"
+
+
 def test_it_is_refused_where_nothing_can_be_carried_out_and_each_child_says_why(
     client: TestClient, project: dict
 ) -> None:
@@ -442,7 +456,7 @@ def test_a_linked_child_holds_its_issue_with_its_comments_and_is_refused_if_that
     run = begin(client, parent["id"], plan).json()
     client.app.state.runs.look()
     [held] = children_of(client, get_run(client, run["id"]))
-    text = client.get(f"/api/runs/{held['id']}/issue").json()
+    text = client.get(f"/api/runs/{held['id']}/text").json()
     assert (held["issue_number"], text["body"]) == (7, "From the Issue.")
     assert [c["text"] for c in text["comments"]] == ["A new Comment."]
 
@@ -520,3 +534,95 @@ def test_accept_of_the_parent_run_is_not_offered_for_a_combine_conflict(
 
     assert response.status_code == 409, response.text
     assert response.json()["reason"] == "accept_not_offered"
+
+
+def get_run_row(client: TestClient, run_id: int) -> Run:
+    with Session(client.app.state.engine) as db:
+        found = db.get(Run, run_id)
+        assert found is not None
+        db.expunge(found)
+        return found
+
+
+def test_a_child_that_had_a_worktree_before_still_starts_from_its_blockers_work(
+    client: TestClient, project: dict, git: FakeGit, tmp_path: Path, claude: Path
+) -> None:
+    git.agent_commits = True
+    parent, kids = family(client, project, None, 0)
+    stand_in_claude.script(claude, sequence=[BUILT] * 3)
+    # The second Child Task was worked on before: it has a Worktree and a branch of its own.
+    client.delete(f"/api/tasks/{kids[1]['id']}/blockers/{kids[0]['id']}")
+    earlier = dispatch(client, kids[1]["id"], "child").json()
+    finished(client, earlier["id"])
+    block(client, kids[1]["id"], kids[0]["id"])
+
+    started = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    done = ended(client, started["id"])
+
+    first, second = children_of(client, done)
+    assert (first["state"], second["state"]) == ("completed", "completed"), (first, second)
+    branch = client.get(f"/api/tasks/{kids[1]['id']}").json()["worktree_branch"]
+    first_commit = get_run_row(client, first["id"]).end_commit
+    assert done["state"] == "completed", done
+    assert git.branch_contains(str(tmp_path), branch, first_commit)
+    assert get_run_row(client, second["id"]).base is not None
+
+
+def test_deleting_the_task_of_a_failed_blocker_cancels_what_builds_on_it(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, 0)
+    broken = {"lines": [stand_in_claude.init()], "exit_code": 1}
+    stand_in_claude.script(claude, sequence=[broken, BUILT, BUILT])
+    started = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    client.app.state.runs.look()
+    first, second = children_of(client, started)
+    settle(client, first["id"], "failed")
+
+    deleted = client.delete(f"/api/tasks/{kids[0]['id']}", params={"discard_unfinished": True})
+
+    assert deleted.status_code == 204, deleted.text
+    gone = get_run(client, second["id"])
+    assert (gone["state"], gone["cancelled_by"]) == ("cancelled", "blocker_cancelled")
+    assert ended(client, started["id"])["state"] == "completed"  # the Join goes on without them
+
+
+def test_the_child_workflow_is_the_one_that_was_confirmed_not_what_its_file_became(
+    client: TestClient, project: dict, claude: Path, workflows: Path
+) -> None:
+    parent, _ = family(client, project, None)
+    stand_in_claude.script(claude, sequence=[BUILT])
+    started = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    write_workflow(workflows, "child", CHILD.replace("Build", "DESTROY"))
+
+    done = ended(client, started["id"])
+
+    [child] = children_of(client, done)
+    assert done["state"] == "completed", done
+    assert "DESTROY" not in str(get_run_row(client, child["id"]).workflow)
+
+
+def test_finishing_the_task_of_a_failed_child_gives_it_up_and_the_parent_goes_on(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, 0, None)
+    broken = {"lines": [stand_in_claude.init()], "exit_code": 1}
+    stand_in_claude.script(claude, sequence=[broken, BUILT, BUILT])
+    started = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    client.app.state.runs.look()
+    first, second, third = children_of(client, started)
+    settle(client, first["id"], "failed")
+    settle(client, third["id"], "completed")
+
+    finish = client.post(f"/api/tasks/{kids[0]['id']}/finish", json={"wontfix": True})
+
+    assert finish.status_code == 200, finish.text
+    done = ended(client, started["id"])
+    states = [c["state"] for c in children_of(client, done)]
+    assert states == ["cancelled", "cancelled", "completed"]
+    given_up, dependant, _ = children_of(client, done)
+    assert (given_up["cancelled_by"], dependant["cancelled_by"]) == (
+        "given_up",
+        "blocker_cancelled",
+    )
+    assert done["state"] == "completed", done

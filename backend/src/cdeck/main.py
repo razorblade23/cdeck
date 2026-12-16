@@ -145,7 +145,6 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
         app.state.session_host,
         app.state.git,
         app.state.changes.publish,
-        app.state.read_paths,
         app.state.runs.begin_triggered,
     )
     run = partial(sync.run_timer, background, settings.sync_interval_seconds)
@@ -355,7 +354,6 @@ def create_app(
                 app.state.session_host,
                 app.state.git,
                 lambda: app.state.changes.publish(),
-                app.state.read_paths,
                 lambda project_id: app.state.runs.begin_triggered(project_id),
             ),
             project_id,

@@ -28,7 +28,7 @@ def add_and_fire(
     """
     gained = labels.add_label(db, task_id, name, author)
     task = get_task(db, task_id)
-    live = live_for(db, task, context).get(triggers.fold(name.strip())) if gained else None
+    live = live_for(db, task, context).get(labels.fold(name.strip())) if gained else None
     if live is not None:
         db.add(
             TriggerFiring(

@@ -5,6 +5,7 @@ then looks, now and when it is back up, at what the supervisor has recorded. A R
 Card, counts toward the WIP limit or stops a Session, so nothing here touches those.
 """
 
+import json
 import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping
@@ -174,12 +175,6 @@ FAILURE_TEXT = {
 
 # The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
 _CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine")
-
-
-def unfinished_task_ids(db: Session) -> set[int]:
-    """The ids of the Tasks that have an unfinished Run."""
-    query = select(Run.task_id).where(col(Run.state).in_(UNFINISHED_RUN_STATES))
-    return set(db.exec(query))
 
 
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
@@ -614,7 +609,7 @@ class Runs:
             return task, None, ("label_gone", "The Label was taken off again.")
         if task.column == "done" or task.issue_state == "closed":
             return task, None, ("task_done", "The Task is in Done.")
-        if task.id in unfinished_task_ids(db):
+        if task.id in occupancy.unfinished_task_ids(db):
             return task, None, ("already_has_a_run", "The Task has an unfinished Run.")
         held = blockers.open_blockers(db, task.id)
         if held:
@@ -758,7 +753,7 @@ class Runs:
     def _check_task(self, db: Session, task: Task) -> None:
         if task.column == "done":
             raise RuleViolation("task_done", "No Run begins on a Task in Done.")
-        if task.id in unfinished_task_ids(db):
+        if task.id in occupancy.unfinished_task_ids(db):
             raise _already_has_a_run()
 
     # --- Cancel --------------------------------------------------------------------------
@@ -826,8 +821,8 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         task = get_task(db, run.task_id)
         text = None
-        if run.issue_number is not None:
-            if task.issue_number != run.issue_number:
+        if task.issue_number is not None or run.issue_number is not None:
+            if task_text.issue_moved(run, task):
                 raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
@@ -840,7 +835,7 @@ class Runs:
             approval.check_approved(text, approved)
         if run.state != "failed":
             raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
-        if task.issue_number != run.issue_number:
+        if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
         steps = list(
@@ -1294,11 +1289,12 @@ class Runs:
 
     def _stack_blockers(self, db: Session, run: Run, task: Task, step: Step) -> bool:
         """Before a step that changes files, make the Worktree of a Child Run that builds on
-        several Child Runs hold them all, and set its `base` after them. False, the step failed,
+        Child Runs hold all of them, the first included, whether cdeck made it for this Run or it
+        was there before, and set its `base` after them. False, the step failed,
         if they do not merge. Merges while the caller holds the write lock, as a Combine step
         does, so a Cancel never meets half a merge.
         """
-        if len(run_blockers.blockers_of(db, run)) < 2:
+        if not run_blockers.blockers_of(db, run):
             return True
         if task.worktree_path is None or task.worktree_branch is None:
             return True
@@ -2335,8 +2331,8 @@ class Runs:
         self._acceptable_step(db, run)
         task = get_task(db, run.task_id)
         text = None
-        if run.issue_number is not None:
-            if task.issue_number != run.issue_number:
+        if task.issue_number is not None or run.issue_number is not None:
+            if task_text.issue_moved(run, task):
                 raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
@@ -2348,7 +2344,7 @@ class Runs:
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
         step = self._acceptable_step(db, run)
-        if task.issue_number != run.issue_number:
+        if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
         task_text.hold_text(run, text)
@@ -2687,15 +2683,10 @@ class Runs:
                     "base_unavailable", f"The branch {branch} could not be read: {error}"
                 ) from error
             if not held or branch is None or tip is None:
-                of = (
-                    f"T-{child.task_id}"
-                    if child.issue_number is None
-                    else f"Issue #{child.issue_number}"
-                )
                 raise _BadCombine(
                     "base_unavailable",
-                    f"The branch {branch or '(none)'} of {of} no longer holds the commit its Run "
-                    "Completed with.",
+                    f"The branch {branch or '(none)'} of {_named(child)} no longer holds the "
+                    "commit its Run Completed with.",
                 )
             found.append(_ChildTip(index, child, branch, tip))
         try:
@@ -2749,7 +2740,7 @@ class Runs:
     def _listed_children(
         self, db: Session, run: Run, delegate_key: str
     ) -> list[tuple[int, Run | None]]:
-        """`_children_of`, each with its place in the list the Sub-issues were made from."""
+        """`_children_of`, each with its place in the list the Child Tasks were made from."""
         step = db.exec(select(Step).where(Step.run_id == run.id, Step.key == delegate_key)).one()
         found: list[tuple[int, Run | None]] = []
         for began in (step.output or {}).get("runs", []):
@@ -2796,7 +2787,12 @@ class Runs:
         task = get_task(db, run.task_id)
         project = get_project(db, task.project_id)
         name = definition["workflow"]
-        workflow = files.read(name, self._validation_context(db))
+        context = self._validation_context(db)
+        if (held_document := definition.get("workflow_document")) is not None:
+            # Run children holds the Workflow as it was when you confirmed.
+            workflow = files.check(name, json.dumps(held_document), context)
+        else:
+            workflow = files.read(name, context)
         if workflow is None:
             raise _BadDelegation("child_workflow_unusable", f"There is no Workflow {name!r}.")
         if workflow.error is not None:
@@ -2819,7 +2815,7 @@ class Runs:
                 "child_workflow_unusable",
                 f"Workflow {name!r} declares `track`, and a Child Run may not change Track.",
             )
-        busy = unfinished_task_ids(db)
+        busy = occupancy.unfinished_task_ids(db)
         children = []
         for made in listed:
             index = made["index"]
@@ -2843,9 +2839,7 @@ class Runs:
                 raise _BadDelegation("child_workflow_unusable", f"For {name}: {reason}")
             title, body, blocked_by = items[index]
             held = own[index].held if own is not None else None
-            children.append(
-                _ChildPlan(index, child_task.id, title, body, _as_blockers(blocked_by), held)
-            )
+            children.append(_ChildPlan(index, child_task.id, title, body, blocked_by, held))
         placed = {child.index for child in children}
         for child in children:
             if any(blocker not in placed for blocker in child.blockers):
@@ -2878,11 +2872,11 @@ class Runs:
         begun: dict[int, int] = {}  # each Child Run's id, by its place in the list
         for child in plan.children:
             task = get_task(db, child.task_id)
+            # What was approved at the Gate is the title and body, and no Notes: any Note the Task
+            # has since was not read at that Answer. Run children holds the Notes it showed.
             text = child.held or {
-                **task_text.approved_fields(child.title, child.body, None, None),
-                "task_notes": [
-                    {"author": a, "text": t} for a, t in task_text.notes_of(db, task.id)
-                ],
+                **task_text.approved_fields(child.title, child.body),
+                "task_notes": [],
             }
             started = Run(
                 task_id=task.id,
@@ -3033,15 +3027,6 @@ class _Delegation:
     workflow: files.WorkflowFile
     gate: Step | None  # the Gate whose Answer approves each Child Run; None for Run children
     children: list[_ChildPlan]
-
-
-def _as_blockers(given: int | tuple[int, ...] | None) -> tuple[int, ...]:
-    """The places in the list of the items an item builds on, as a list gives them: one place or
-    none, or all.
-    """
-    if given is None:
-        return ()
-    return given if isinstance(given, tuple) else (given,)
 
 
 @dataclass(frozen=True)

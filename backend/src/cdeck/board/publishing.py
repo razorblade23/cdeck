@@ -2,6 +2,8 @@
 it (ADR-0036).
 
 Only the title and body go to GitHub, and the Issue's own text replaces the Task's from then on.
+Where an earlier try made an Issue whose text is not the Task's, the preview shows the Issue's text
+as what the Task will have, and Publishing keeps the Task's own as a Note by cdeck before Linking.
 The Task keeps everything else, and the Issue's labels are not copied over its Labels. A hidden
 marker ends the body (`publish_marker`), so a try that stopped between creating the Issue and
 Linking it is finished by the next, which finds the Issue by it and creates no second.
@@ -14,9 +16,9 @@ from dataclasses import dataclass
 
 from sqlmodel import Session
 
-from cdeck.board import publish_marker
+from cdeck.board import notes, publish_marker
 from cdeck.board.errors import RuleViolation, UpstreamFailure
-from cdeck.board.models import Task
+from cdeck.board.models import Note, Task
 from cdeck.board.projects import ensure_not_archived, get_project, require_repo, same_repo
 from cdeck.board.sync import hold_sync_turn
 from cdeck.board.tasks import get_task, link_issue
@@ -35,6 +37,9 @@ class Preview:
     mentions: list[str]  # `@name` in the text, which would notify somebody on GitHub
     task_references: list[str]  # `T-42` in the text, which means nothing there
     existing_issue_number: int | None  # an Issue an earlier try made, which Publishing Links
+    replaces_text: (
+        bool  # its text is not the Task's: title and body are the Issue's, kept as a Note
+    )
 
 
 def _publishable(session: Session, task_id: int) -> tuple[Task, str]:
@@ -61,17 +66,21 @@ def _earlier_issue(github: GitHub, repo: str, task: Task) -> Issue | None:
 
 
 def _preview_of(task: Task, repo: str, earlier: Issue | None) -> Preview:
-    body = publish_marker.body_to_send(task)
-    text = f"{task.title}\n{task.body or ''}"
-    existing = earlier.number if earlier is not None else None
+    replaces = earlier is not None and publish_marker.differs_from(task, earlier)
+    if earlier is not None and replaces:
+        title, body = earlier.title, earlier.body or ""
+    else:
+        title, body = task.title, publish_marker.body_to_send(task)
+    text = f"{title}\n{body}"
     return Preview(
         repo=repo,
-        title=task.title,
+        title=title,
         body=body,
-        digest=publish_marker.digest_of(task, repo, existing),
+        digest=publish_marker.digest_of(task, repo, earlier),
         mentions=publish_marker.mentions_in(text),
         task_references=publish_marker.task_references_in(text),
-        existing_issue_number=existing,
+        existing_issue_number=earlier.number if earlier is not None else None,
+        replaces_text=replaces,
     )
 
 
@@ -124,9 +133,21 @@ def publish_task(session: Session, github: GitHub, task_id: int, digest: str) ->
                 f"{repo}. Publish again to Link it, or change the repo back.",
                 project_id=task.project_id,
             )
+        if preview.replaces_text:
+            session.add(Note(task_id=task.id, author=notes.CDECK, text=_kept_text(task, issue)))
         link_issue(session, task, issue, copy_labels=False)
         task.links_read = True  # a new Issue has no links, and the Task's own stay
         session.add(task)
         session.commit()
         session.refresh(task)
         return task
+
+
+def _kept_text(task: Task, issue: Issue) -> str:
+    """The Task's own text, as a Note, before the Issue's replaces it."""
+    body = (task.body or "").strip()
+    return (
+        f"This Task was Linked to Issue #{issue.number}, which an earlier try of Publish made "
+        f"with other text. Its own text before that:\n\n{task.title}"
+        + (f"\n\n{body}" if body else "")
+    )

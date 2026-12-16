@@ -6,7 +6,7 @@ The plan is left in cdeck, not in the repository's Issues: each item becomes a L
 
 ## The idea
 
-A large Task goes in, already routed here by [Triage](README.md#triageyaml). It is first grilled: an Agent asks you rounds of questions, each with a recommended answer, until the design is settled, much as `/grill-with-docs` does in a conversation. A spec is written from your answers, then the sub-issues from the spec, mirroring `/to-spec`, `/to-tickets` and `/implement-spec`. What comes out is one branch that holds the work of every sub-issue, ready for you to review and open as one Pull request. Each sub-issue is built on its own branch first, and a Combine step merges them. If the grilling shows the Issue isn't large after all, the Agent escalates to another Track instead.
+A large Task goes in, already routed here by [Triage](README.md#triageyaml). It is first grilled: an Agent asks you rounds of questions, each with a recommended answer, until the design is settled, much as `/grill-with-docs` does in a conversation. A spec is written from your answers, then the Child Tasks from the spec, mirroring `/to-spec`, `/to-tickets` and `/implement-spec`. What comes out is one branch that holds the work of every Child Task, ready for you to review and open as one Pull request. Each Child Task is built on its own branch first, and a Combine step merges them. If the grilling shows the Task isn't large after all, the Agent escalates to another Track instead.
 
 Your attention goes to three places only:
 
@@ -36,7 +36,7 @@ Triage is its own Workflow, `triage.yaml`. Triage routes a small Issue to the `s
 
 ## The files
 
-Two files, both in `~/.config/cdeck/workflows/`, and three skills in `~/.claude/skills/`: [`breakdown-grill`](skills/breakdown-grill/SKILL.md), [`breakdown-spec`](skills/breakdown-spec/SKILL.md) and [`breakdown-tickets`](skills/breakdown-tickets/SKILL.md), automation-adapted copies of the `mattpocock-skills` ones (MIT, see [`skills/LICENSE`](skills/LICENSE)). They are read-only: the grill step returns the glossary terms and ADRs it would write in `decisions` rather than writing them, and the spec lists them for the Sub-issues that introduce them. Each Child Run keeps `/implement`. `implement.yaml` is what each Child Run carries out on its Sub-issue: one `/implement` Agent step whose prompt tells it to commit its work (a Child Run that commits nothing Fails with `nothing_committed`), and a Notify. It has no Delegate step. `breakdown.yaml` is the parent, shown here shortened (the file has the full prompts and outputs):
+Two files, both in `~/.config/cdeck/workflows/`, and three skills in `~/.claude/skills/`: [`breakdown-grill`](skills/breakdown-grill/SKILL.md), [`breakdown-spec`](skills/breakdown-spec/SKILL.md) and [`breakdown-tickets`](skills/breakdown-tickets/SKILL.md), automation-adapted copies of the `mattpocock-skills` ones (MIT, see [`skills/LICENSE`](skills/LICENSE)). They are read-only: the grill step returns the glossary terms and ADRs it would write in `decisions` rather than writing them, and the spec lists them for the Child Tasks that introduce them. Each Child Run keeps `/implement`. `implement.yaml` is what each Child Run carries out on its Child Task: one `/implement` Agent step whose prompt tells it to commit its work (a Child Run that commits nothing Fails with `nothing_committed`), and a Notify. It has no Delegate step. `breakdown.yaml` is the parent, shown here shortened (the file has the full prompts and outputs):
 
 ```yaml
 version: 1

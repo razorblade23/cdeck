@@ -14,7 +14,7 @@ write lock from texts read before it.
 import hashlib
 import json
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session, col, select
@@ -32,7 +32,8 @@ from cdeck.db import lock_out_other_changes
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
 from cdeck.workflows import approval, files, task_text
-from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run
+from cdeck.workflows.models import Run
+from cdeck.workflows.occupancy import unfinished_task_ids
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.validation_context import ValidationContext
 
@@ -59,7 +60,7 @@ class PlannedChild:
 
     task_id: int
     title: str
-    text: approval.IssueText
+    text: approval.TaskText
     labels: tuple[str, ...]
     blocked_by: tuple[int, ...]  # the Child Tasks of the set it builds on, by Task id
 
@@ -86,12 +87,6 @@ class Plan:
     workflows: list[Offered]  # with the last choice first
     refusal: tuple[str, str] | None  # a code and the words for it
     digest: str
-    texts: dict[int, approval.IssueText] = field(default_factory=dict)
-
-
-def unfinished_run_ids(db: Session) -> set[int]:
-    """The ids of the Tasks that have an unfinished Run."""
-    return set(db.exec(select(Run.task_id).where(col(Run.state).in_(UNFINISHED_RUN_STATES))))
 
 
 def _in_order(ids: list[int], waits: Mapping[int, list[int]]) -> list[int]:
@@ -121,7 +116,7 @@ def candidates(
     tasks = {t.id: t for t in db.exec(select(Task).where(col(Task.id).in_(ids)))}
     held = labels.read_labels(db, ids)
     claimed = claims.claimed_task_ids(db, claim_keys)
-    running = unfinished_run_ids(db)
+    running = unfinished_task_ids(db)
     kept: list[Task] = []
     out: list[LeftOut] = []
     for node in children:
@@ -148,9 +143,9 @@ def candidates(
 
 def read_texts(
     db: Session, github: GitHub, tasks: list[Task]
-) -> dict[int, approval.IssueText | str]:
+) -> dict[int, approval.TaskText | str]:
     """The text of each Linked Task as GitHub has it now, or why it can't be read."""
-    found: dict[int, approval.IssueText | str] = {}
+    found: dict[int, approval.TaskText | str] = {}
     for task in tasks:
         if task.issue_number is None or task.id is None:
             continue
@@ -159,18 +154,6 @@ def read_texts(
         except DomainError as error:
             found[task.id] = error.message
     return found
-
-
-def _local_text(db: Session, task: Task) -> approval.IssueText:
-    assert task.id is not None
-    return approval.IssueText(
-        number=None,
-        url=None,
-        title=task.title,
-        body=task.body or "",
-        comments=(),
-        notes=task_text.notes_of(db, task.id),
-    )
 
 
 def _digest(
@@ -201,7 +184,7 @@ def plan(
     live: Collection[int],
     claim_keys: dict[int, str] | None,
     context: ValidationContext,
-    texts: Mapping[int, approval.IssueText | str],
+    texts: Mapping[int, approval.TaskText | str],
 ) -> Plan:
     """What Run children would carry out on the Parent Task now. `texts` are the texts of the
     Linked Child Tasks as `read_texts` read them; one missing is left out as unread.
@@ -214,7 +197,7 @@ def plan(
     for task in kept:
         assert task.id is not None
         if task.issue_number is None:
-            text: approval.IssueText | str = _local_text(db, task)
+            text: approval.TaskText | str = task_text.local_text(db, task)
         else:
             text = texts.get(task.id, "Its Issue was not read.")
         if isinstance(text, str):
@@ -271,7 +254,6 @@ def plan(
         offered,
         refusal,
         _digest(ordered, left_out, every),
-        {c.task_id: c.text for c in ordered},
     )
 
 
@@ -289,8 +271,11 @@ def _refusal(
             "parallel_sessions_off",
             "Run children needs Parallel Sessions, which are off in this Project.",
         )
-    if parent.id in unfinished_run_ids(db):
+    if parent.id in unfinished_task_ids(db):
         return ("run_unfinished", "This Task already has an unfinished Run.")
+    assert parent.id is not None
+    if held := blocker_rules.open_blockers(db, parent.id):
+        return ("task_blocked", f"The Task is Blocked by {blocker_rules.describe(held)}.")
     if not children:
         return ("nothing_to_run", "No Child Task can be carried out.")
     if not offered:
@@ -322,9 +307,12 @@ def _offered(
 # --- The Run's definition ------------------------------------------------------------------
 
 
-def definition(workflow_id: str, children: list[PlannedChild]) -> dict[str, Any]:
-    """The Workflow the Run carries, which holds the children as approved: the Delegate step
-    takes them and their texts from here.
+def definition(
+    workflow_id: str, document: dict[str, Any], children: list[PlannedChild]
+) -> dict[str, Any]:
+    """The Workflow the Run carries, which holds the children as approved and the child Workflow
+    as it was when you confirmed: the Delegate step takes them and their texts from here, and the
+    Child Runs carry out that Workflow, whatever its file has become.
     """
     index = {c.task_id: n for n, c in enumerate(children)}
     return {
@@ -334,6 +322,7 @@ def definition(workflow_id: str, children: list[PlannedChild]) -> dict[str, Any]
                 "id": DELEGATE_ID,
                 "type": "delegate",
                 "workflow": workflow_id,
+                "workflow_document": document,
                 "children": [
                     {
                         "index": n,
@@ -442,16 +431,21 @@ def begin(
             "workflow_not_offered",
             f"{workflow_id!r} is not a Workflow that can run on all of these Child Tasks.",
         )
+    chosen = files.read(workflow_id, validation_context(db, read_paths))
+    if chosen is None or chosen.document is None:
+        raise RuleViolation(
+            "workflow_not_offered", f"{workflow_id!r} is not a Workflow that can be carried out."
+        )
     if linked != (parent_text is not None) or (
         parent_text is not None and parent.issue_number != parent_text.number
     ):
         raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
-    text = parent_text or _local_text(db, parent)
+    text = parent_text or task_text.local_text(db, parent)
     run = Run(
         task_id=task_id,
         workflow_id=WORKFLOW_ID,
         workflow_name=WORKFLOW_NAME,
-        workflow=definition(workflow_id, found.children),
+        workflow=definition(workflow_id, chosen.document, found.children),
         **task_text.held_text(text),
         **track_workflow.run_fields(parent),
     )

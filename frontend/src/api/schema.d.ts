@@ -1163,7 +1163,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/runs/{run_id}/issue-change": {
+    "/api/runs/{run_id}/text-change": {
         parameters: {
             query?: never;
             header?: never;
@@ -1175,7 +1175,7 @@ export interface paths {
          * @description Whether the Task's title, body, Notes or the Issue's Comments differ from the Run's copy,
          *     which a Gate or an Asking Run shows as a warning that does not block its Answer.
          */
-        get: operations["get_issue_change_api_runs__run_id__issue_change_get"];
+        get: operations["get_issue_change_api_runs__run_id__text_change_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1184,7 +1184,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/runs/{run_id}/issue": {
+    "/api/runs/{run_id}/text": {
         parameters: {
             query?: never;
             header?: never;
@@ -1196,7 +1196,7 @@ export interface paths {
          * @description The Task's text as it is now, which Retrying or Accepting the Run would approve. It asks
          *     nothing of the Workflow file: both carry on with the Run's own copy.
          */
-        get: operations["get_run_issue_api_runs__run_id__issue_get"];
+        get: operations["get_run_issue_api_runs__run_id__text_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1766,12 +1766,19 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** ApprovedNote */
+        ApprovedNote: {
+            /** Author */
+            author: string;
+            /** Text */
+            text: string;
+        };
         /**
-         * ApprovedIssue
+         * ApprovedText
          * @description The Task's text as the user was shown it, which they approve by Dispatching: the Issue's
          *     title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes.
          */
-        ApprovedIssue: {
+        ApprovedText: {
             /** Title */
             title: string;
             /** Body */
@@ -1786,13 +1793,6 @@ export interface components {
              * @default []
              */
             notes: components["schemas"]["ApprovedNote"][];
-        };
-        /** ApprovedNote */
-        ApprovedNote: {
-            /** Author */
-            author: string;
-            /** Text */
-            text: string;
         };
         /**
          * AskingRead
@@ -1989,6 +1989,16 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * ChildItemRead
+         * @description One Child Task a creating step will make, as it will be made.
+         */
+        ChildItemRead: {
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+        };
         /** ChildNoteRead */
         ChildNoteRead: {
             /** Author */
@@ -2002,21 +2012,6 @@ export interface components {
             done: number;
             /** Total */
             total: number;
-        };
-        /**
-         * ChildRead
-         * @description A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from.
-         */
-        ChildRead: {
-            /** Id */
-            id: number;
-            /** Title */
-            title: string;
-            /**
-             * Column
-             * @enum {string}
-             */
-            column: "now" | "next" | "later" | "done";
         };
         /**
          * ChildRunItem
@@ -2103,7 +2098,7 @@ export interface components {
             /** Workflow Name */
             workflow_name: string;
             /** Items */
-            items: components["schemas"]["IssueItemRead"][];
+            items: components["schemas"]["ChildItemRead"][];
             /** Problem */
             problem: string | null;
         };
@@ -2315,16 +2310,6 @@ export interface components {
         IssueChangeRead: {
             /** Changed */
             changed: boolean | null;
-        };
-        /**
-         * IssueItemRead
-         * @description One Child Task a creating step will make, as it will be made.
-         */
-        IssueItemRead: {
-            /** Title */
-            title: string;
-            /** Body */
-            body: string;
         };
         /** LabelAdd */
         LabelAdd: {
@@ -2596,12 +2581,12 @@ export interface components {
              * Ancestors
              * @default []
              */
-            ancestors: components["schemas"]["ChildRead"][];
+            ancestors: components["schemas"]["TaskChoiceRead"][];
             /**
              * Children
              * @default []
              */
-            children: components["schemas"]["ChildRead"][];
+            children: components["schemas"]["TaskChoiceRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             inside?: components["schemas"]["InsideRead"] | null;
             /**
@@ -2873,6 +2858,8 @@ export interface components {
             task_references: string[];
             /** Existing Issue Number */
             existing_issue_number: number | null;
+            /** Replaces Text */
+            replaces_text: boolean;
         };
         /** PublishRequest */
         PublishRequest: {
@@ -2964,7 +2951,7 @@ export interface components {
         };
         /** RunAccept */
         RunAccept: {
-            approved?: components["schemas"]["ApprovedIssue"] | null;
+            approved?: components["schemas"]["ApprovedText"] | null;
         };
         /** RunAnswer */
         RunAnswer: {
@@ -3003,7 +2990,7 @@ export interface components {
         RunDispatch: {
             /** Workflow Id */
             workflow_id: string;
-            approved?: components["schemas"]["ApprovedIssue"] | null;
+            approved?: components["schemas"]["ApprovedText"] | null;
             /** Model */
             model?: string | null;
             /** Model Agent */
@@ -3114,7 +3101,7 @@ export interface components {
         RunRetry: {
             /** @default {} */
             limits: components["schemas"]["RaisedLimits"];
-            approved?: components["schemas"]["ApprovedIssue"] | null;
+            approved?: components["schemas"]["ApprovedText"] | null;
         };
         /**
          * RunSummary
@@ -3156,7 +3143,7 @@ export interface components {
             steps: components["schemas"]["OutlineStep"][];
             /** Agents */
             agents: string[];
-            approved: components["schemas"]["ApprovedIssue"] | null;
+            approved: components["schemas"]["ApprovedText"] | null;
         };
         /** SkillRead */
         SkillRead: {
@@ -3237,6 +3224,21 @@ export interface components {
             last_synced_at: string | null;
             /** Last Error */
             last_error: string | null;
+        };
+        /**
+         * TaskChoiceRead
+         * @description A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from.
+         */
+        TaskChoiceRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
         };
         /** TaskCreate */
         TaskCreate: {
@@ -3361,12 +3363,12 @@ export interface components {
              * Ancestors
              * @default []
              */
-            ancestors: components["schemas"]["ChildRead"][];
+            ancestors: components["schemas"]["TaskChoiceRead"][];
             /**
              * Children
              * @default []
              */
-            children: components["schemas"]["ChildRead"][];
+            children: components["schemas"]["TaskChoiceRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             inside?: components["schemas"]["InsideRead"] | null;
             /**
@@ -3535,7 +3537,7 @@ export interface components {
         };
         /** TrackRunDispatch */
         TrackRunDispatch: {
-            approved?: components["schemas"]["ApprovedIssue"] | null;
+            approved?: components["schemas"]["ApprovedText"] | null;
             /** Model */
             model?: string | null;
             /** Model Agent */
@@ -4416,7 +4418,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChildRead"][];
+                    "application/json": components["schemas"]["TaskChoiceRead"][];
                 };
             };
             /** @description Validation Error */
@@ -4447,7 +4449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChildRead"][];
+                    "application/json": components["schemas"]["TaskChoiceRead"][];
                 };
             };
             /** @description Validation Error */
@@ -6124,7 +6126,7 @@ export interface operations {
             };
         };
     };
-    get_issue_change_api_runs__run_id__issue_change_get: {
+    get_issue_change_api_runs__run_id__text_change_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -6155,7 +6157,7 @@ export interface operations {
             };
         };
     };
-    get_run_issue_api_runs__run_id__issue_get: {
+    get_run_issue_api_runs__run_id__text_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -6172,7 +6174,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApprovedIssue"];
+                    "application/json": components["schemas"]["ApprovedText"];
                 };
             };
             /** @description Validation Error */

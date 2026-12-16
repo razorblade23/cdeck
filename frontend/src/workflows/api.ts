@@ -9,7 +9,7 @@ import {
   getEvidence,
   getIssueChange,
   getRunChildren,
-  getRunIssue,
+  getRunText,
   replyToAsking,
   resumeAttempt,
   retryRun,
@@ -24,7 +24,7 @@ import type { components } from '../api/schema'
 export type WorkflowEntry = components['schemas']['WorkflowRead']
 export type WorkflowOverview = components['schemas']['WorkflowOverviewRead']
 export type WorkflowSheet = components['schemas']['SheetRead']
-export type ApprovedIssue = components['schemas']['ApprovedIssue']
+export type ApprovedTaskText = components['schemas']['ApprovedText']
 export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
@@ -91,7 +91,7 @@ export function useTrackRun(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: {
-      approved: ApprovedIssue | null
+      approved: ApprovedTaskText | null
       /** The chosen model with its Agent, or null (or left out) for Default. */
       model?: DispatchModel | null
     }) => runOnTrack(taskId, vars),
@@ -105,7 +105,7 @@ export function useDispatch(taskId: number) {
   return useMutation({
     mutationFn: (vars: {
       workflowId: string
-      approved: ApprovedIssue | null
+      approved: ApprovedTaskText | null
       /** The chosen model with its Agent, or null (or left out) for Default. */
       model?: DispatchModel | null
     }) => dispatchRun(taskId, vars),
@@ -225,7 +225,7 @@ export function useRetry(runId: number) {
   return useMutation({
     mutationFn: (vars: {
       limits: RaisedLimits
-      approved: ApprovedIssue | null
+      approved: ApprovedTaskText | null
     }) => retryRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
@@ -238,7 +238,7 @@ export function useRetry(runId: number) {
 export function useAccept(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { approved: ApprovedIssue | null }) => acceptRun(runId, vars),
+    mutationFn: (vars: { approved: ApprovedTaskText | null }) => acceptRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }
@@ -301,11 +301,10 @@ export function useEvidence(runId: number, enabled: boolean) {
  * The Issue text Retrying or Accepting a Run would approve, whatever became of its Workflow file.
  * Read once as the dock opens, as the Dispatch sheet is: the text on screen is what is sent.
  */
-export function useRunIssue(runId: number, enabled: boolean) {
+export function useRunText(runId: number) {
   return useQuery({
-    queryKey: [SHEET_KEY, 'run-issue', runId],
-    queryFn: () => getRunIssue(runId),
-    enabled,
+    queryKey: [SHEET_KEY, 'run-text', runId],
+    queryFn: () => getRunText(runId),
     // Not even invalidating every query, as other actions here do, reads it again.
     staleTime: 'static',
     gcTime: 0,

@@ -91,7 +91,6 @@ def get_first_sync(
     github: GitHubDep,
     host: SessionHostDep,
     git: GitDep,
-    read_paths: ReadPathsDep,
 ) -> Callable[[int], None]:
     """Schedules a Project's first Sync to run once the response is sent."""
     state = request.app.state
@@ -101,7 +100,6 @@ def get_first_sync(
         host,
         git,
         state.changes.publish,
-        read_paths,
         state.runs.begin_triggered,
     )
     return partial(background.add_task, sync.sync_in_background, syncing)
@@ -206,9 +204,6 @@ def sync_project(
     git: GitDep,
     changed: ChangedDep,
     runs: RunsDep,
-    read_paths: ReadPathsDep,
 ):
     """Sync now. A failed Sync is reported in the returned status, not as an HTTP error."""
-    return sync.sync_project(
-        session, github, host, git, changed, read_paths, project_id, runs.begin_triggered
-    )
+    return sync.sync_project(session, github, host, git, changed, project_id, runs.begin_triggered)

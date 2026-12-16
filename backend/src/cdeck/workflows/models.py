@@ -72,7 +72,8 @@ class Run(SQLModel, table=True):
     task_notes: list[dict[str, Any]] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
-    # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when Sync saw it.
+    # Set where a Trigger began the Run (ADR-0018): the label that was gained, and when you added it
+    # in cdeck.
     trigger_label: str | None = None
     trigger_detected_at: datetime | None = None
     # Of a Child Run (ADR-0024): the Run whose Delegate step began it and that step's id, and its

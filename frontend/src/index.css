@@ -316,6 +316,14 @@
   white-space: nowrap;
 }
 
+/* The buttons of a Label's row stay together: the row wraps them as one group. */
+.label-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 :where(.task-panel:not(.fits-phone)) {
   border: 1px solid var(--line);
   border-radius: var(--panel-radius);
@@ -4861,4 +4869,20 @@ input.switch:disabled {
 .choice small {
   display: block;
   color: var(--muted);
+}
+
+/* The message of a file's error or a failed Step: its line breaks kept, and the YAML it asks you to
+   write set apart, in monospace, with a button to copy it. */
+.problem-text {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.problem-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.problem-text code {
+  font-family: var(--font-mono, ui-monospace, monospace);
 }

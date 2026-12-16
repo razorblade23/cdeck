@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import { ProblemText } from '../workflows/ProblemText'
 import { panelSlot } from '../workflows/errorPlace'
 import { stepCard } from '../workflows/stepCard'
 import type { TreeStep } from '../workflows/stepTree'
@@ -27,7 +28,9 @@ export function StepPanel({
       {/* Fields of its own for each Step, so that none carries over what another was told. */}
       <div key={JSON.stringify([step.path, step.id])} className="run-stack">
         {source.error && !panelSlot(source.error) && (
-          <small className="workflow-problem">{source.error.message}</small>
+          <small className="workflow-problem">
+            <ProblemText message={source.error.message} />
+          </small>
         )}
         <Fields source={source} step={step} />
       </div>

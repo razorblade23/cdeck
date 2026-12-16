@@ -11,6 +11,7 @@ const preview = (changes: Partial<PublishPreview> = {}): PublishPreview => ({
   mentions: [],
   task_references: [],
   existing_issue_number: null,
+  replaces_text: false,
   ...changes,
 })
 
@@ -27,9 +28,24 @@ test('mentions and Task references are each pointed out', () => {
   assert.match(warnings[1], /T-42/)
 })
 
+test('one Task reference means nothing and several mean nothing', () => {
+  assert.match(publishWarnings(preview({ task_references: ['T-1'] }))[0], /T-1 means nothing/)
+  assert.match(
+    publishWarnings(preview({ task_references: ['T-1', 'T-2'] }))[0],
+    /T-1, T-2 mean nothing/,
+  )
+})
+
 test('an Issue an earlier try made is pointed out', () => {
   const [warning] = publishWarnings(preview({ existing_issue_number: 7 }))
   assert.match(warning, /#7/)
+  assert.doesNotMatch(warning, /Note/)
+})
+
+test('an earlier Issue with other text says its text is what the Task will have', () => {
+  const [warning] = publishWarnings(preview({ existing_issue_number: 7, replaces_text: true }))
+  assert.match(warning, /what the Task will have/)
+  assert.match(warning, /Note by cdeck/)
 })
 
 test('only the refusal for an outdated preview means to read it again', () => {

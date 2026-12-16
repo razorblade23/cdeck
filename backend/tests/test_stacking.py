@@ -160,3 +160,40 @@ def test_a_blocker_whose_branch_lost_its_commit_is_unavailable(world: World) -> 
 
     assert raised.value.reason == "base_unavailable"
     assert second.commit != gone.commit
+
+
+def test_a_worktree_that_was_there_before_gets_the_first_blocker_too(world: World) -> None:
+    first, _ = blocker(world, "first")
+    made = world.adapter.add_worktree(str(world.repository), "child", None)
+    path = Path(made.path)
+    own = _own_file(path, "own")
+
+    base = settle(world, path, None, first)
+
+    head = world.repositories.head_of(path)
+    assert base == head != own
+    assert first.commit and world.adapter.commit_contains(str(path), head, first.commit)
+    assert world.adapter.commit_contains(str(path), head, own)
+    assert settle(world, path, base, first) is None
+
+
+def test_a_worktree_that_already_holds_every_blocker_gets_its_tip_as_the_base(
+    world: World,
+) -> None:
+    first, _ = blocker(world, "first")
+    path, start = child_on(world, first)
+    own = _own_file(path, "own")
+
+    assert settle(world, path, None, first) == own != start
+
+
+def test_a_dirty_worktree_that_was_there_before_is_refused(world: World) -> None:
+    first, _ = blocker(world, "first")
+    made = world.adapter.add_worktree(str(world.repository), "child", None)
+    path = Path(made.path)
+    (path / "notes.txt").write_text("not yet committed")
+
+    with pytest.raises(StackingFailed) as raised:
+        settle(world, path, None, first)
+
+    assert raised.value.reason == "worktree_dirty"

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, delete, select
 
 from cdeck.board import (
     blockers,
@@ -13,7 +13,6 @@ from cdeck.board import (
     now_holds,
     parent_rules,
     pending_links,
-    task_graph,
     task_tree,
 )
 from cdeck.board.errors import InvalidInput, RuleViolation
@@ -40,7 +39,8 @@ from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
 from cdeck.workflows import cancelling, created_tasks
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows.models import TriggerNote
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 DONE_WINDOW = timedelta(days=14)
 HANDOFF_NOTE_MAX_LENGTH = 500  # characters
@@ -182,7 +182,7 @@ def _make_room_in_now(
     entering: Task | None,
     swap_out_task_id: int | None,
     swap_destination: str | None,
-    agent_name: str,
+    agent_name: str | None,
     parent_finish: ParentFinish | None = None,
 ) -> Swap | None:
     """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
@@ -237,10 +237,10 @@ def _place_done(session: Session, task: Task) -> None:
     place_task(session, task, "done")
 
 
-def _slot_held(agent_name: str) -> RuleViolation:
+def _slot_held(agent_name: str | None) -> RuleViolation:
     return RuleViolation(
         "now_slot_held",
-        f"A slot in Now is held for a Task whose {agent_name} is still starting. "
+        f"A slot in Now is held for a Task whose {agent_name or 'Agent'} is still starting. "
         "Try again in a few seconds.",
     )
 
@@ -254,13 +254,14 @@ def add_task(
     position: int | None = None,
     source_idea_id: int | None = None,
     *,
-    agent_name: str,
+    agent_name: str | None = None,
     parent_id: int | None = None,
 ) -> Task:
     """Add a Task to a Column (bottom unless `position` is given), under `parent_id` if given and
     already checked by the caller, without committing.
 
-    Now is counted across all Projects, and a full one refuses the Task. Callers own the
+    Now is counted across all Projects, and a full one refuses the Task, naming `agent_name`, the
+    Agent whose Session holds a slot there, which only a Task added to Now needs. Callers own the
     transaction, so several Tasks can be added all-or-nothing.
     """
     task, _ = _add_task(
@@ -288,7 +289,7 @@ def _add_task(
     swap_destination: str | None = None,
     position: int | None = None,
     source_idea_id: int | None = None,
-    agent_name: str,
+    agent_name: str | None = None,
     parent_id: int | None = None,
     parent_finish: ParentFinish | None = None,
 ) -> tuple[Task, Swap | None]:
@@ -441,6 +442,7 @@ def _delete_rows(session: Session, task: Task) -> None:
     blockers.delete_for(session, task.id)
     claims.delete_for(session, task.id)
     created_tasks.forget(session, task.id)
+    session.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task.id))  # type: ignore[call-overload]
     session.delete(task)
 
 
@@ -486,7 +488,8 @@ def create_task(
         parent_id=parent_id,
         parent_finish=ParentFinish(host, finish_children),
     )
-    task_graph.add_new_blockers(session, task.id, blocker_ids)
+    for blocker_id in blocker_ids:
+        blockers.put_blocker(session, task.id, blocker_id)
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
     session.refresh(task)
@@ -866,6 +869,7 @@ def place_task(
     if column == "done" and source != "done":
         task.finished_at = finished_at or utcnow()
         cancelling.cancel_unfinished_runs(session, task.id, cancelling.TASK_DONE)
+        cancelling.give_up_failed_runs(session, task.id)
         claims.end_for(session, [task.id])
     elif column != "done":
         task.finished_at = None

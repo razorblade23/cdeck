@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { openRun, useBackToClose } from '../navigation'
+import { taskNumber } from '../tasks/taskNumber'
+import { noteByWhom } from '../tasks/timeline'
 import { useBeginRunChildren, useRunChildrenPlan } from './api'
 import { closeRunChildren, useRunChildrenTarget, type RunChildrenTarget } from './overlays'
 import {
@@ -93,6 +95,10 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
                   {planSummary(found)} You approve the text below exactly as it is shown; what is
                   added or changed afterwards is not in the Run.
                 </p>
+                <p className="muted">
+                  The work is combined on the Parent Task’s branch, for you to review as one Pull
+                  request.
+                </p>
                 <ol className="run-outline">
                   {found.children.map((child) => (
                     <ChildItem key={child.task_id} child={child} />
@@ -155,7 +161,7 @@ function ChildItem({ child }: { child: PlannedChild }) {
       <details>
         <summary>
           <strong>
-            T-{child.task_id} {child.title}
+            {taskNumber(child.task_id)} {child.title}
           </strong>
           {on && <small className="muted"> {on}</small>}
         </summary>
@@ -165,7 +171,7 @@ function ChildItem({ child }: { child: PlannedChild }) {
           </pre>
           {child.notes.map((note, index) => (
             <figure key={`note-${index}`} className="run-comment" aria-label="Note">
-              <figcaption>Note by {note.author === 'agent' ? 'an Agent' : 'you'}</figcaption>
+              <figcaption>Note by {noteByWhom(note)}</figcaption>
               <pre className="run-plain">{note.text}</pre>
             </figure>
           ))}

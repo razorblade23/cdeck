@@ -12,21 +12,15 @@ holds both, and otherwise the Combine step finished before the merge. One that l
 merge, was left out, Cancelled or made later stays open.
 """
 
-from datetime import UTC, datetime
 from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board.models import Task
+from cdeck.board.models import Task, as_utc
 from cdeck.git import Git, GitError
 from cdeck.github import MergedPullRequest
 from cdeck.workflows.combining import entries
 from cdeck.workflows.models import Run, Step
-
-
-def as_utc(moment: datetime) -> datetime:
-    """The moment with its zone: SQLite hands times back without one, having saved them as UTC."""
-    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
 
 
 def children_in_pull_request(

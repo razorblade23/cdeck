@@ -16,7 +16,13 @@ from sqlmodel import Session, col, select
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Task
 from cdeck.workflows import records
-from cdeck.workflows.models import Attempt, Run, Step, StoppingAgent
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step, StoppingAgent
+
+
+def unfinished_task_ids(db: Session) -> set[int]:
+    """The ids of the Tasks that have an unfinished Run."""
+    query = select(Run.task_id).where(col(Run.state).in_(UNFINISHED_RUN_STATES))
+    return set(db.exec(query))
 
 
 def is_stopping(agent: StoppingAgent) -> bool:

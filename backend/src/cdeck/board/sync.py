@@ -8,7 +8,7 @@ the Worktree of a Task it moved to Done is removed, if it can be (see `remove_do
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from threading import Event, Lock
 
 from sqlalchemy import Engine
@@ -17,7 +17,7 @@ from sqlmodel import Session
 from cdeck.board import merged_pull_requests, parent_rules
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.link_copy import copy_links, wanted_numbers
-from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.models import Project, Task, as_utc, utcnow
 from cdeck.board.not_planned import ABANDONING_REASONS, mark_wontfix, take_back_wontfix
 from cdeck.board.projects import (
     ensure_not_archived,
@@ -40,7 +40,6 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, IssueLinks, Snapshot
 from cdeck.session_host import SessionHost
-from cdeck.workflows.read_paths import ReadPathPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -53,8 +52,7 @@ class SyncStatus:
 
 def _status_of(project: Project) -> SyncStatus:
     synced = project.last_synced_at
-    # SQLite hands times back without a zone; they were saved as UTC.
-    return SyncStatus(synced and synced.replace(tzinfo=UTC), project.last_sync_error)
+    return SyncStatus(synced and as_utc(synced), project.last_sync_error)
 
 
 def read_status(session: Session, project_id: int) -> SyncStatus:
@@ -65,16 +63,13 @@ def read_status(session: Session, project_id: int) -> SyncStatus:
 _turns: dict[tuple[int, str], Lock] = {}
 
 
-def _turn_to_sync(project_id: int, repo: str) -> Lock:
+def hold_sync_turn(project_id: int, repo: str) -> Lock:
     """The lock that makes Syncs of one Project take turns, from reading GitHub to applying.
 
     It is per repo, so a repo's first Sync never waits for a read of the old one, whose result
-    will be discarded.
+    will be discarded. Public for what must not overlap a Sync, such as Publishing.
     """
     return _turns.setdefault((project_id, repo.casefold()), Lock())
-
-
-hold_sync_turn = _turn_to_sync  # for what must not overlap a Sync, such as Publishing
 
 
 def sync_project(
@@ -83,7 +78,6 @@ def sync_project(
     host: SessionHost,
     git: Git,
     changed: Callable[[], object],
-    read_paths: ReadPathPolicy,
     project_id: int,
     begin_triggered: Callable[[int], object] | None = None,
 ) -> SyncStatus:
@@ -96,7 +90,7 @@ def sync_project(
     but such a refusal is raised, as the board may have changed. Once a Sync is over, even a failed
     one, `begin_triggered(project_id)` carries the Label firings still waiting into Runs, those
     whose Issue could not be read before (ADR-0036); what it raises is logged. Sync itself reads no
-    labels and fires nothing; `read_paths` is no longer used by it.
+    labels and fires nothing.
     """
     project = get_project(session, project_id)
     ensure_not_archived(project)
@@ -104,11 +98,9 @@ def sync_project(
     finished: list[int] = []
     try:
         try:
-            with _turn_to_sync(project_id, repo):
+            with hold_sync_turn(project_id, repo):
                 try:
-                    status, finished = _read_and_apply(
-                        session, github, git, read_paths, project_id, repo
-                    )
+                    status, finished = _read_and_apply(session, github, git, project_id, repo)
                 except Exception as error:
                     logger.exception("Sync of Project %s failed", project_id)
                     session.rollback()
@@ -136,7 +128,6 @@ def _read_and_apply(
     session: Session,
     github: GitHub,
     git: Git,
-    read_paths: ReadPathPolicy,
     project_id: int,
     repo: str,
 ) -> tuple[SyncStatus, list[int]]:
@@ -156,9 +147,7 @@ def _read_and_apply(
         return _record_failure(session, project_id, repo, str(error)), []
     links = _read_links(session, github, project_id, repo, snapshot)
     merges = merged_pull_requests.read_merges(github, repo, asked)
-    return _apply(
-        session, git, read_paths, project_id, repo, snapshot, tracked, read_at, links, merges
-    )
+    return _apply(session, git, project_id, repo, snapshot, tracked, read_at, links, merges)
 
 
 def _read_links(
@@ -195,8 +184,6 @@ class BackgroundSync:
     git: Git
     # Called once a Sync is over, and after a Worktree's removal that outlasted it.
     changed: Callable[[], object]
-    # What Workflow files are held to, as a file that is not valid has no live Trigger.
-    read_paths: ReadPathPolicy
     # Carries the label gains a Sync saw into Runs, given the Project (ADR-0018).
     begin_triggered: Callable[[int], object] | None = None
 
@@ -220,7 +207,6 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
                 background.host,
                 background.git,
                 background.changed,
-                background.read_paths,
                 project_id,
                 background.begin_triggered,
             )
@@ -289,7 +275,6 @@ def _record_failure(session: Session, project_id: int, repo: str, message: str) 
 def _apply(
     session: Session,
     git: Git,
-    read_paths: ReadPathPolicy,
     project_id: int,
     repo: str,
     snapshot: Snapshot,
@@ -411,7 +396,8 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
     Tasks are not finished with it, and its Card says its Issue is closed.
 
     The Task is finished as by any close; closed as not planned or as a duplicate it also gets
-    `wontfix`, as cdeck's, and it is never removed.
+    `wontfix`, as cdeck's, and it is never removed. One closed anew as completed loses a `wontfix`
+    that cdeck set at an earlier close.
     """
     recorded_closed = task.issue_state == "closed"
     if recorded_closed:
@@ -419,8 +405,7 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
             task.issue_closed_at = issue.closed_at
             session.add(task)
             return
-        # SQLite hands times back without a zone; they were saved as UTC.
-        if task.issue_closed_at.replace(tzinfo=UTC) == issue.closed_at:
+        if as_utc(task.issue_closed_at) == issue.closed_at:
             return
     task.issue_state = "closed"
     task.issue_closed_at = issue.closed_at
@@ -435,3 +420,5 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
         task.sqlmodel_update({"finished_at": issue.closed_at, "updated_at": utcnow()})
     if issue.reason in ABANDONING_REASONS:
         mark_wontfix(session, task)
+    else:  # closed anew as completed: the `wontfix` of an earlier close no longer holds
+        take_back_wontfix(session, task)

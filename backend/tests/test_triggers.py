@@ -16,7 +16,7 @@ from test_tasks import board
 from workflow_helpers import listed, write_workflow
 
 from cdeck.board.models import Note, Task
-from cdeck.workflows.models import Run, TriggerFiring
+from cdeck.workflows.models import Run, TriggerFiring, TriggerNote
 
 GATE = """\
 version: 1
@@ -208,7 +208,7 @@ def test_a_label_you_add_begins_a_run_at_once_holding_the_text_as_it_was(
     stored = held(client, run["id"])
     assert (stored.issue_title, stored.issue_body) == ("issue 1", "It breaks.")
     assert stored.issue_comments == [{"author": "ann", "text": "Seen on 2.0"}]
-    assert client.get(f"/api/runs/{run['id']}/issue-change").json() == {"changed": False}
+    assert client.get(f"/api/runs/{run['id']}/text-change").json() == {"changed": False}
 
 
 def test_a_label_you_add_to_a_local_task_begins_a_run_holding_its_title_and_body(
@@ -594,6 +594,23 @@ def test_a_label_on_a_task_with_an_unfinished_run_is_dropped_with_a_note_and_not
     assert (note["label"], note["reason"]) == ("needs-triage", "already_has_a_run")
     client.post(f"/api/runs/{first['id']}/answer", json={"answer": "go"})  # not queued behind it
     assert [r["id"] for r in runs_of(client, project)] == [first["id"]]
+
+
+def test_deleting_a_task_deletes_its_notes(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    triggered(workflows, "triage")
+    triggered(workflows, "other", "second")
+    task = local_task(client, project)
+    add(client, task["id"], "needs-triage")
+    add(client, task["id"], "second")
+    assert notes_of(client, task["id"])
+
+    assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+
+    with Session(client.app.state.engine) as db:
+        assert db.exec(select(TriggerNote)).all() == []
 
 
 def test_a_note_is_dismissed_and_gone(client: TestClient, tmp_path: Path, workflows: Path) -> None:

@@ -10,20 +10,14 @@ from collections.abc import Iterable
 from sqlmodel import Session, col, select
 
 from cdeck.board import claims
-from cdeck.board.blockers import Blockers, TaskBlocker
+from cdeck.board.blockers import Blockers
 from cdeck.board.errors import InvalidInput, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.board.task_tree import TaskTree
 from cdeck.session_host import SessionHost, SessionHostError, keys_of
-from cdeck.workflows.runs import unfinished_task_ids
-
-
-def add_new_blockers(session: Session, task_id: int, blocker_ids: Iterable[int]) -> None:
-    """Make a Task just made Blocked by these Tasks, without committing."""
-    for blocker_id in blocker_ids:
-        session.add(TaskBlocker(task_id=task_id, blocker_id=blocker_id))
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 
 def list_tasks(

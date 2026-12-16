@@ -17,9 +17,9 @@ from dataclasses import dataclass, field
 from sqlmodel import Session, col, select
 
 from cdeck.board import merge_finishes_children, parent_rules
-from cdeck.board.merge_finishes_children import as_utc
-from cdeck.board.models import Task
+from cdeck.board.models import Task, as_utc
 from cdeck.board.projects import same_repo
+from cdeck.board.task_tree import TaskTree
 from cdeck.board.tasks import place_task
 from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError, MergedPullRequest
@@ -94,17 +94,8 @@ def _deepest_first(session: Session, project_id: int, tasks: list[Task]) -> list
     """The Tasks with those below another first, so that a Parent Task whose Child Tasks were
     merged in the same Sync finds them in Done.
     """
-    rows = session.exec(select(Task.id, Task.parent_id).where(Task.project_id == project_id))
-    parents = {task_id: parent_id for task_id, parent_id in rows}
-
-    def depth(task_id: int) -> int:
-        seen, level = {task_id}, 0
-        while (task_id := parents.get(task_id)) is not None and task_id not in seen:
-            seen.add(task_id)
-            level += 1
-        return level
-
-    return sorted(tasks, key=lambda task: (-depth(task.id), task.id))
+    tree = TaskTree.load(session, [project_id])
+    return sorted(tasks, key=lambda task: (-len(tree.ancestors(task.id)), task.id))
 
 
 def finish_for_merge(session: Session, task: Task, merged: MergedPullRequest) -> None:

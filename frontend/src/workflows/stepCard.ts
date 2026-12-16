@@ -42,8 +42,8 @@ function essentials(step: TreeStep): StepCardView['facts'] {
       return [fact('Comments', step.comment ?? '')].filter((f) => f.value)
     case 'task':
       return [
-        fact('Adds labels', listed(step.add, '')),
-        fact('Removes labels', listed(step.remove, '')),
+        fact('Adds Labels', listed(step.add, '')),
+        fact('Removes Labels', listed(step.remove, '')),
         fact('Note', step.note ?? ''),
       ].filter((f) => f.value)
     case 'notify':

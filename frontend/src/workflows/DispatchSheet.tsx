@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useDialogProps } from "../dialogProps";
 import { DispatchModelPicker } from "../tasks/ModelPicker";
+import { noteByWhom } from "../tasks/timeline";
 import type { DispatchModel } from "../tasks/modelChoices";
 import { openRun, useBackToClose } from "../navigation";
-import { useDispatch, useSheet, useTrackRun, type ApprovedIssue } from "./api";
+import { useDispatch, useSheet, useTrackRun, type ApprovedTaskText } from "./api";
 import {
   closeDispatchSheet,
   useDispatchSheetTarget,
@@ -146,7 +147,7 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
 }
 
 /** The text of the Task as the Run will be given it, which is what Dispatching approves. */
-export function ApprovedText({ approved }: { approved: ApprovedIssue | null }) {
+export function ApprovedText({ approved }: { approved: ApprovedTaskText | null }) {
   if (!approved) {
     return (
       <p className="muted">
@@ -172,7 +173,7 @@ export function ApprovedText({ approved }: { approved: ApprovedIssue | null }) {
       {approved.notes?.map((note, index) => (
         <figure key={`note-${index}`} className="run-comment" aria-label="Note">
           <figcaption>
-            Note by {note.author === "agent" ? "an Agent" : "you"}
+            Note by {noteByWhom(note)}
           </figcaption>
           <pre className="run-plain">{note.text}</pre>
         </figure>

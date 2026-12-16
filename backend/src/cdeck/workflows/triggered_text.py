@@ -8,14 +8,14 @@ begun.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 from sqlmodel import Session
 
 from cdeck.board import notes
-from cdeck.board.errors import RuleViolation, UpstreamFailure
-from cdeck.github import Comment, GitHub, GitHubError
+from cdeck.board.errors import RuleViolation
+from cdeck.board.models import as_utc
+from cdeck.github import Comment, GitHub
 from cdeck.workflows import approval, task_text
 from cdeck.workflows.models import TriggerFiring
 
@@ -35,22 +35,8 @@ def read_issue(github: GitHub, repo: str, number: int) -> IssueRead:
     """Read the open Issue and its Comments with their times. Raises UpstreamFailure if they can't
     be read, and RuleViolation if the Issue is not open.
     """
-    try:
-        snapshot = github.snapshot(repo, [number])
-        issue = next((i for i in snapshot.open_issues if i.number == number), None)
-        if issue is None:
-            raise RuleViolation(
-                "issue_not_open", f"Issue #{number} is not open, so no Run can begin on it."
-            )
-        comments = github.comments(repo, number, approval.COMMENTS_TIME_LIMIT_SECONDS)
-    except GitHubError as error:
-        raise UpstreamFailure("github_unreadable", str(error)) from error
-    return IssueRead(number, issue.url, issue.title, issue.body or "", comments.visible)
-
-
-def _aware(moment: datetime) -> datetime:
-    # SQLite hands times back without a zone; they were saved as UTC.
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    issue, comments = approval.read_open_issue(github, repo, number)
+    return IssueRead(number, issue.url, issue.title, issue.body or "", comments)
 
 
 def held_fields(db: Session, firing: TriggerFiring, issue: IssueRead | None) -> dict[str, Any]:
@@ -58,15 +44,15 @@ def held_fields(db: Session, firing: TriggerFiring, issue: IssueRead | None) -> 
     as read now. Raises RuleViolation `issue_changed` where its title or body are not those the
     firing holds.
     """
-    added = _aware(firing.detected_at)
+    added = as_utc(firing.detected_at)
     held_notes = tuple(
         (note.author, note.text)
         for note in notes.list_notes(db, firing.task_id)
-        if _aware(note.created_at) <= added
-        and (note.edited_at is None or _aware(note.edited_at) <= added)
+        if as_utc(note.created_at) <= added
+        and (note.edited_at is None or as_utc(note.edited_at) <= added)
     )
     if issue is None:
-        text = approval.IssueText(
+        text = approval.TaskText(
             number=None,
             url=None,
             title=firing.title,
@@ -85,7 +71,7 @@ def held_fields(db: Session, firing: TriggerFiring, issue: IssueRead | None) -> 
         for c in issue.comments
         if c.created_at <= added and (c.edited_at is None or c.edited_at <= added)
     )
-    text = approval.IssueText(
+    text = approval.TaskText(
         number=issue.number,
         url=issue.url,
         title=issue.title,

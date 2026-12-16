@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Note } from './api.ts'
-import { mergeTimeline, noteAuthor } from './timeline.ts'
+import { mergeTimeline, noteAuthor, noteByWhom } from './timeline.ts'
 
 const note = (
   id: number,
@@ -75,4 +75,10 @@ test('at the same time, a Comment goes before Notes, which keep their order', ()
 test('an author is shown as You or Agent', () => {
   assert.equal(noteAuthor({ author: 'user' }), 'You')
   assert.equal(noteAuthor({ author: 'agent' }), 'Agent')
+})
+
+test('a Note says it was written by you, an Agent or cdeck in a sentence', () => {
+  assert.equal(noteByWhom({ author: 'user' }), 'you')
+  assert.equal(noteByWhom({ author: 'agent' }), 'an Agent')
+  assert.equal(noteByWhom({ author: 'cdeck' }), 'cdeck')
 })

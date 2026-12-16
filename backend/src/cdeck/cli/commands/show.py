@@ -3,6 +3,7 @@
 import argparse
 from typing import Any
 
+from cdeck import note_author
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
 from cdeck.cli.project_tasks import label_names, place_name
@@ -116,7 +117,7 @@ def _note_lines(notes: list[dict[str, Any]]) -> list[str]:
         return ["Notes: none"]
     lines = [f"Notes ({len(notes)}):"]
     for note in notes:
-        who = {"agent": "an Agent", "cdeck": "cdeck"}.get(note["author"], "you")
+        who = note_author.words(note["author"])
         edited = ", edited" if note["edited_at"] else ""
         lines += ["", f"{who}, {note['created_at']}{edited}:", *_indented(note["text"])]
     return lines

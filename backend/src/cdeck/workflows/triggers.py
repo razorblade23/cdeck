@@ -7,16 +7,12 @@ no label on GitHub does. This module tells a Workflow's Trigger live, disabled o
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 
+from cdeck.board import labels
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.validation_context import ValidationContext
 
 LIVE, DISABLED, CLASHING = "live", "disabled", "clashing"
-
-
-def fold(label: str) -> str:
-    """GitHub does not tell labels apart by case."""
-    return label.casefold()
 
 
 def states(workflows: Iterable[WorkflowFile]) -> dict[str, str]:
@@ -30,7 +26,7 @@ def states(workflows: Iterable[WorkflowFile]) -> dict[str, str]:
     for workflow in triggered:
         if workflow.trigger_enabled:
             assert workflow.trigger_label is not None
-            by_label[fold(workflow.trigger_label)].append(workflow)
+            by_label[labels.fold(workflow.trigger_label)].append(workflow)
     result = {w.id: DISABLED for w in triggered if not w.trigger_enabled}
     for group in by_label.values():
         for workflow in group:
@@ -57,4 +53,8 @@ def live_triggers(project_name: str, context: ValidationContext) -> dict[str, Wo
     found = files.read_all(context)
     named = [w for w in found if w.names_project(project_name)]
     state = states(named)
-    return {fold(w.trigger_label): w for w in named if state.get(w.id) == LIVE and w.trigger_label}
+    return {
+        labels.fold(w.trigger_label): w
+        for w in named
+        if state.get(w.id) == LIVE and w.trigger_label
+    }

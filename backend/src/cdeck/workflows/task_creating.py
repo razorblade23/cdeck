@@ -19,7 +19,6 @@ from cdeck.board.models import Task
 from cdeck.workflows import created_tasks
 
 DEFAULT_MAX = 8
-AGENT = "cdeck"
 
 
 class BadItems(Exception):
@@ -123,7 +122,6 @@ def _create(db: Session, task: Task, item: Item) -> Task:
         item.title,
         item.body or None,
         "later",
-        agent_name=AGENT,
         parent_id=task.id,
     )
 

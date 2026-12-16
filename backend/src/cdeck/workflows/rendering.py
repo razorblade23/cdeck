@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from cdeck import note_author
 from cdeck.workflows.combining import entry_text
 from cdeck.workflows.files import CONTEXT_REFERENCES, REFERENCE
 from cdeck.workflows.records import CarriedMessage
@@ -35,7 +36,7 @@ def task_text(
     if _visible(body):
         parts.append(_visible(body))
     for note in notes or []:
-        who = {"agent": "an Agent", "cdeck": "cdeck"}.get(note.get("author"), "the user")
+        who = note_author.words(note.get("author"), you="the user")
         parts.append(f"Note by {who}:\n{_visible(note.get('text'))}")
     for comment in comments or []:
         author = comment.get("author") or "a deleted account"

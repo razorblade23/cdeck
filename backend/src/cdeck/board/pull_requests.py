@@ -17,7 +17,7 @@ from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import occupancy
 from cdeck.workflows.combining import completed_combine, entries, entry_text
 from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 
 @dataclass(frozen=True)

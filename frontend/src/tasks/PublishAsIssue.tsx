@@ -30,13 +30,25 @@ function PublishDialog({ taskId, onClose }: { taskId: number; onClose: () => voi
   const warnings = shown ? publishWarnings(shown) : []
 
   return (
-    <dialog open aria-label="Publish as Issue" {...dialogProps}>
+    <dialog
+      open
+      aria-label="Publish as Issue"
+      {...dialogProps}
+      style={{
+        ...dialogProps.style,
+        ...(dialogProps.className === undefined && {
+          width: 'min(40rem, calc(100% - 1rem))',
+          maxHeight: 'calc(100% - 2rem)',
+          overflowY: 'auto',
+        }),
+      }}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()
           if (shown) publish.mutate(shown.digest, { onSuccess: onClose })
         }}
-        style={{ display: 'grid', gap: 8, minWidth: 'min(32rem, 100%)' }}
+        style={{ display: 'grid', gap: 8 }}
       >
         <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Publish as Issue</h2>
         {preview.error && (
@@ -48,9 +60,18 @@ function PublishDialog({ taskId, onClose }: { taskId: number; onClose: () => voi
         {shown && (
           <>
             <p className="muted" style={{ margin: 0 }}>
-              Creates an Issue in <strong>{shown.repo}</strong> with only this title and body, and
-              Links the Task to it. GitHub owns the text from then on; Labels, Notes and the rest
-              stay in cdeck.
+              {shown.existing_issue_number === null ? (
+                <>
+                  Creates an Issue in <strong>{shown.repo}</strong> with only this title and body,
+                  and Links the Task to it.
+                </>
+              ) : (
+                <>
+                  Links the Task to Issue #{shown.existing_issue_number} in{' '}
+                  <strong>{shown.repo}</strong>, which an earlier try made. Nothing is sent.
+                </>
+              )}{' '}
+              GitHub owns the text from then on; Labels, Notes and the rest stay in cdeck.
             </p>
             <div style={{ display: 'grid', gap: 2 }}>
               <strong>Title</strong>

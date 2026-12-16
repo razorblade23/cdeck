@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { ProblemText } from '../workflows/ProblemText'
 import { mayLeave } from '../leaveGuard'
 import { STAY, useBackToClose } from '../navigation'
 import { placeError } from '../workflows/errorPlace'
@@ -159,7 +160,7 @@ function Draft({
       />
       {!editable && <p role="alert">{file.unsaveable_reason}</p>}
       {editable && (
-        <p
+        <div
           className="workflow-check"
           aria-live="polite"
           data-state={checkState}
@@ -171,11 +172,13 @@ function Draft({
               Not valid: see the Step <code>{placed.step.id}</code> below.
             </span>
           ) : error ? (
-            <span className="workflow-problem">{error}</span>
+            <span className="workflow-problem">
+              <ProblemText message={error} />
+            </span>
           ) : (
             <span className="muted">{check.checking ? 'Checking…' : 'Valid'}</span>
           )}
-        </p>
+        </div>
       )}
       {file.text !== null && (
         <>
@@ -280,9 +283,13 @@ function Draft({
       {refusal && (
         <div className="run-stack" role="alert">
           <span className="workflow-problem">
-            {refusal.kind === 'invalid' || refusal.kind === 'widening'
-              ? `Not saved: ${refusal.message}`
-              : refusal.message}
+            <ProblemText
+              message={
+                refusal.kind === 'invalid' || refusal.kind === 'widening'
+                  ? `Not saved: ${refusal.message}`
+                  : refusal.message
+              }
+            />
           </span>
           {refusal.changes && <WideningList changes={refusal.changes} />}
           <div className="run-row">
