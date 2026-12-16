@@ -55,7 +55,8 @@ def at(step: list | None, *field: str | int) -> dict:
         # By the schema.
         (STEPS + GATE + "  - {id: n, type: notify, message: 5}\n", at([1], "message")),
         (STEPS + "  - {id: n, type: notify}\n", at([0], "message")),
-        (STEPS + "  - {id: a, type: issue}\n", at([0])),
+        (STEPS + "  - {id: a, type: issue}\n", at([0], "comment")),
+        (STEPS + "  - {id: a, type: issue, add: [x], comment: Hi}\n", at([0], "add")),
         (STEPS + "  - {id: a, type: notify, message: Hi, oops: 1}\n", at([0])),
         (STEPS + "  - {id: a, type: agent, limits: {turns: 0}}\n", at([0], "limits", "turns")),
         (branched("{id: n, type: notify, message: 5}"), at([1, 1, 0], "message")),
@@ -81,7 +82,7 @@ def at(step: list | None, *field: str | int) -> dict:
             HEAD + "grants: {g: {read: [/opt/x, ~/.ssh]}}\nsteps:\n" + GATE,
             at(None, "grants", "g", "read", 1),
         ),
-        (STEPS + "  - {id: a, type: issue, remove: [x, '{{ issue }}']}\n", at([0], "remove", 1)),
+        (STEPS + "  - {id: a, type: task, remove: [x, '{{ issue }}']}\n", at([0], "remove", 1)),
         (
             STEPS + "  - {id: a, type: agent, output: {type: object, properties: 1}}\n",
             at([0], "output", "properties"),

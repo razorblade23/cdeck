@@ -8,7 +8,7 @@ from fake_git import FakeGit
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished, get_run
 from sqlmodel import Session, select
-from test_creating_issue_validation import CREATE, GATE, HEAD, PLAN
+from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_gate_steps import answer
 from test_projects import make_project
 from test_tasks import make_task
@@ -317,7 +317,7 @@ def test_a_creating_task_step_a_list_can_reach_without_a_gate_is_refused(
 ) -> None:
     project = make_project(client, tmp_path, "mine")
     task = make_task(client, project["id"])
-    text = HEAD + PLAN + CREATE.replace("type: issue", "type: task")
+    text = HEAD + PLAN + CREATE
     write_workflow(workflows, "flow", text)
 
     [entry] = listed(client, task["id"])
@@ -331,7 +331,7 @@ def test_a_creating_task_step_after_a_gate_is_valid(
 ) -> None:
     project = make_project(client, tmp_path, "mine")
     task = make_task(client, project["id"])
-    write_workflow(workflows, "flow", HEAD + PLAN + GATE + CREATE.replace("issue", "task"))
+    write_workflow(workflows, "flow", HEAD + PLAN + GATE + CREATE)
 
     [entry] = listed(client, task["id"])
 

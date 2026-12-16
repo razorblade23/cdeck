@@ -1,6 +1,6 @@
 # Breaking down big Tasks
 
-How a Breakdown takes one big Task, a Linked Task or a Local one, to one reviewed, combined branch, with you answering rounds of questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. The Child Tasks are made by a Task step with `create` ([ADR-0036](../adr/0036-cdeck-owns-the-work-and-github-is-an-intake.md); the Issue step that makes Sub-issues on GitHub is [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md)), and the Child Runs are in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
+How a Breakdown takes one big Task, a Linked Task or a Local one, to one reviewed, combined branch, with you answering rounds of questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. The Child Tasks are made by a Task step with `create` ([ADR-0036](../adr/0036-cdeck-owns-the-work-and-github-is-an-intake.md), which took over from the Issue step that made Sub-issues on GitHub, [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md)), and the Child Runs are in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
 
 The plan is left in cdeck, not in the repository's Issues: each item becomes a Local Task under the Task the Run is on, with the blockers the plan gave it, and so has no Card of its own on the board while it is in Later. The spec is added as a Note on the Task, which stays in cdeck. Nothing is written to GitHub.
 
@@ -14,7 +14,7 @@ Your attention goes to three places only:
 2. **The spec Gate.** You read what will be built before anything is planned on it.
 3. **The plan Gate.** You read the list of Child Tasks before any of them is created or worked on. Your `go` here is the Approval for every Child Run (ADR-0024).
 
-Everything else, including labelling, noting the spec, creating Child Tasks, running the children in order and waiting for them, happens without you. What doesn't change is the safety model. Agent steps stay sandboxed with no GitHub access (ADR-0013), a Task step writes to cdeck only, and only Issue steps write to GitHub (ADR-0010, widened by ADR-0023), only you open Pull requests (ADR-0020), and the Plan limits cap the volume (ADR-0017).
+Everything else, including labelling, noting the spec, creating Child Tasks, running the children in order and waiting for them, happens without you. What doesn't change is the safety model. Agent steps stay sandboxed with no GitHub access (ADR-0013), a Task step writes to cdeck only, and only an Issue step's comment is written to GitHub (ADR-0010, narrowed by ADR-0036), only you open Pull requests (ADR-0020), and the Plan limits cap the volume (ADR-0017).
 
 ## The stages
 

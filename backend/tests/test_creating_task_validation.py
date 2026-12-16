@@ -1,4 +1,4 @@
-"""What makes the `create:` of an Issue step valid: its list, the Gate before it and its fields."""
+"""What makes the `create:` of a Task step valid: its list, the Gate before it and its fields."""
 
 from pathlib import Path
 
@@ -25,11 +25,11 @@ PLAN_WITH_ENUM = PLAN.replace("note: {type: string}", "kind: {type: string, enum
     "required: [items, note]", "required: [items, kind]"
 )
 GATE = "  - {id: ok, type: gate, message: Create them, answers: [go, no]}\n"
-CREATE = "  - id: make\n    type: issue\n    create: {from: plan.items}\n"
+CREATE = "  - id: make\n    type: task\n    create: {from: plan.items}\n"
 
 
 def create(fields: str = "from: plan.items") -> str:
-    return f"  - id: make\n    type: issue\n    create: {{{fields}}}\n"
+    return f"  - id: make\n    type: task\n    create: {{{fields}}}\n"
 
 
 def entry_of(client: TestClient, tmp_path: Path, workflows: Path, text: str) -> dict:
@@ -123,19 +123,3 @@ def test_a_creating_step_with_a_wrong_field_is_refused_with_the_reason(
 
     assert entry["usable"] is False
     assert complaint in entry["unusable_reason"]
-
-
-def test_a_creating_step_does_nothing_else(
-    client: TestClient, tmp_path: Path, workflows: Path
-) -> None:
-    text = (
-        HEAD
-        + PLAN
-        + GATE
-        + "  - id: make\n    type: issue\n    comment: hi\n    create: {from: plan.items}\n"
-    )
-
-    entry = entry_of(client, tmp_path, workflows, text)
-
-    assert entry["usable"] is False
-    assert "does not allow" in entry["unusable_reason"]

@@ -928,7 +928,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           <p className="run-step-note">
             combined onto <strong>{combined.branch}</strong>
           </p>
-          <ul aria-label="Combined Sub-issues">
+          <ul aria-label="Combined Child Tasks">
             {combined.combined.map((text) => (
               <li key={text}>{text}</li>
             ))}
@@ -936,7 +936,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           {combined.leftOut.length > 0 && (
             <>
               <p className="muted">left out, Cancelled</p>
-              <ul aria-label="Left-out Sub-issues">
+              <ul aria-label="Left-out Child Tasks">
                 {combined.leftOut.map((text) => (
                   <li key={text}>{text}</li>
                 ))}

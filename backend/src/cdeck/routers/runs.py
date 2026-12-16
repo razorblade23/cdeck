@@ -180,7 +180,7 @@ class StepRead(BaseModel):
 
 
 class IssueItemRead(BaseModel):
-    """One Issue a creating step will write, as it will be written."""
+    """One Child Task a creating step will make, as it will be made."""
 
     title: str
     body: str
@@ -188,13 +188,14 @@ class IssueItemRead(BaseModel):
 
 class DelegationRead(BaseModel):
     """What cdeck itself shows at a Gate that a Delegate step names in `approved_by`, whatever the
-    Gate's message says: the Workflow the Child Runs will carry out and the Issues they work on.
+    Gate's message says: the Workflow the Child Runs will carry out and the Child Tasks they work
+    on.
     """
 
     workflow_id: str
     workflow_name: str
     items: list[IssueItemRead]
-    problem: str | None  # why the list can't be written, where it can't
+    problem: str | None  # why the list can't be made into Tasks, where it can't
 
 
 class TrackChangeRead(BaseModel):

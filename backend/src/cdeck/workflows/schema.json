@@ -219,47 +219,12 @@
     "issue": {
       "type": "object",
       "additionalProperties": false,
+      "required": ["comment"],
+      "description": "Comments on the Issue of the Run's Task, so that a reporter can be asked for something. It does nothing else: Labels and Child Tasks are written by a Task step.",
       "properties": {
         "id": true,
         "type": true,
-        "add": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-        "remove": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-        "comment": { "type": "string", "minLength": 1 },
-        "create": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["from"],
-          "properties": {
-            "from": {
-              "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$",
-              "description": "An array field, `<agent step>.<field>`, that an earlier Agent step requires in its `output`. Each item is {title, body, blocked_by?}, where blocked_by is the index of one earlier item."
-            },
-            "add": {
-              "type": "array",
-              "minItems": 1,
-              "items": { "type": "string", "minLength": 1 },
-              "description": "Labels cdeck puts on every Issue it creates. They are literal, and never fire a Trigger."
-            },
-            "max": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "The most items the list may hold, 8 unless said. A longer list fails the step before anything is written."
-            }
-          },
-          "description": "Creates each item of an approved list as a Sub-issue of the Run's Issue. A Gate must lie on every path from the Agent step to this one."
-        }
-      },
-      "anyOf": [
-        { "required": ["add"] },
-        { "required": ["remove"] },
-        { "required": ["comment"] },
-        { "required": ["create"] }
-      ],
-      "if": { "required": ["create"] },
-      "then": {
-        "properties": { "add": false, "remove": false, "comment": false },
-        "description": "A creating step does nothing else."
+        "comment": { "type": "string", "minLength": 1 }
       }
     },
     "task": {
@@ -324,7 +289,7 @@
         "type": true,
         "tasks": {
           "$ref": "#/$defs/name",
-          "description": "The id of an earlier Issue step that creates Sub-issues: each becomes a Task that a Child Run begins on."
+          "description": "The id of an earlier Task step with `create`: each Child Task it makes is one a Child Run begins on."
         },
         "workflow": {
           "type": "string",

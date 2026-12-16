@@ -237,7 +237,6 @@ def test_an_issue_step_caught_halfway_by_a_restart_is_run_again_without_writing_
     git: FakeGit,
     push_sender: FakePushSender,
 ) -> None:
-    github.define_labels(REPO, "needs-info")
     github.open_issue(REPO, 1, "issue 1", labels=("triage",))
     project = make_synced_project(client, tmp_path)
     [task] = open_and_sync(client, github, project, 1)
@@ -255,4 +254,3 @@ def test_an_issue_step_caught_halfway_by_a_restart_is_run_again_without_writing_
     assert done["state"] == "completed"
     assert [w[0] for w in github.writes].count("post_comment") == 1
     assert len(github.comments(REPO, 1).visible) == 1
-    assert github.labels_of(REPO, 1) == ("needs-info",)

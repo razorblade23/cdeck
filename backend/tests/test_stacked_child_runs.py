@@ -6,12 +6,11 @@ from pathlib import Path
 
 import pytest
 import stand_in_claude
+from creating_helpers import blocked_flow_items
 from fake_git import FakeGit
-from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import finished, get_run
-from test_creating_issue_steps import blocked_flow_items
 from test_delegate_steps import (
     SUMMARY,
     answer,
@@ -22,7 +21,6 @@ from test_delegate_steps import (
 )
 from test_join_steps import JOIN, output_of, settle
 from test_run_cancelling import wait_for_supervisor_to_end
-from test_sync import REPO
 
 BUILT = {"lines": [stand_in_claude.init(), stand_in_claude.result(SUMMARY)]}
 BROKEN = {"lines": [stand_in_claude.init()], "exit_code": 1}
@@ -30,11 +28,9 @@ BROKEN = {"lines": [stand_in_claude.init()], "exit_code": 1}
 STACKED = blocked_flow_items(None, 0, None)
 
 
-def begin(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path, *calls
-) -> dict:
+def begin(client: TestClient, tmp_path: Path, workflows: Path, claude: Path, *calls) -> dict:
     """The Parent Run, whose Child Runs have just been begun, on the stacked list."""
-    _, run = delegating(client, github, tmp_path, workflows, claude, *calls, plan=STACKED)
+    _, run = delegating(client, tmp_path, workflows, claude, *calls, plan=STACKED)
     assert answer(client, run["id"], "go").status_code == 200
     return finished(client, run["id"])
 
@@ -44,10 +40,10 @@ def tip_of(git: FakeGit, tmp_path: Path, branch: str) -> str:
 
 
 def test_a_child_waits_for_its_blocker_and_holds_up_no_other_run(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     # The first piece fails, so the second, which builds on it, cannot start.
-    parent = begin(client, github, tmp_path, workflows, claude, BROKEN, BUILT)
+    parent = begin(client, tmp_path, workflows, claude, BROKEN, BUILT)
     first, second, third = children_of(client, parent)
 
     assert second["queued_for"] == "blocker"
@@ -64,13 +60,12 @@ def test_a_child_waits_for_its_blocker_and_holds_up_no_other_run(
 
 def test_a_stacked_child_gets_its_worktree_from_its_blockers_tip_and_the_base_is_recorded(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    parent = begin(client, github, tmp_path, workflows, claude)
+    parent = begin(client, tmp_path, workflows, claude)
 
     done = [finished(client, c["id"], timeout=60) for c in children_of(client, parent)]
 
@@ -88,7 +83,6 @@ def test_a_stacked_child_gets_its_worktree_from_its_blockers_tip_and_the_base_is
 @pytest.mark.parametrize("change", ["deleted", "reset"])
 def test_a_stacked_child_fails_with_no_fallback_if_its_blockers_branch_is_gone_or_lost_its_tip(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
@@ -96,7 +90,7 @@ def test_a_stacked_child_fails_with_no_fallback_if_its_blockers_branch_is_gone_o
     claude: Path,
     change: str,
 ) -> None:
-    parent = begin(client, github, tmp_path, workflows, claude)
+    parent = begin(client, tmp_path, workflows, claude)
     first, second, _ = children_of(client, parent)
     session_host.open(second["task_id"])  # holds the second back until the branch is changed
     assert finished(client, first["id"], timeout=60)["state"] == "completed"
@@ -120,14 +114,13 @@ def test_a_stacked_child_fails_with_no_fallback_if_its_blockers_branch_is_gone_o
 
 def test_a_child_that_completes_with_nothing_ahead_of_the_default_branch_fails(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
     git.commits_on_add = False  # the Agent commits nothing
-    parent = begin(client, github, tmp_path, workflows, claude)
+    parent = begin(client, tmp_path, workflows, claude)
     first = children_of(client, parent)[0]
 
     failed = finished(client, first["id"], timeout=60)
@@ -141,14 +134,13 @@ def test_a_child_that_completes_with_nothing_ahead_of_the_default_branch_fails(
 
 def test_a_stacked_child_that_adds_nothing_to_its_blockers_branch_fails(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     session_host: FakeSessionHost,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    parent = begin(client, github, tmp_path, workflows, claude)
+    parent = begin(client, tmp_path, workflows, claude)
     first, second, _ = children_of(client, parent)
     session_host.open(second["task_id"])
     assert finished(client, first["id"], timeout=60)["state"] == "completed"
@@ -165,14 +157,13 @@ def test_a_stacked_child_that_adds_nothing_to_its_blockers_branch_fails(
 
 
 def chain(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> tuple[dict, list[dict]]:
     """A Parent Run At a Join over a chain: the first piece hangs, the second builds on it and the
     third on the second.
     """
     _, run = delegating(
         client,
-        github,
         tmp_path,
         workflows,
         claude,
@@ -188,9 +179,9 @@ def chain(
 
 
 def test_cancelling_a_blocker_cancels_the_children_stacked_on_it_down_the_chain_and_the_join_ends(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    run, (first, second, third) = chain(client, github, tmp_path, workflows, claude)
+    run, (first, second, third) = chain(client, tmp_path, workflows, claude)
     assert get_run(client, third["id"])["queued_for"] == "blocker"
 
     assert client.post(f"/api/runs/{first['id']}/cancel").status_code == 200
@@ -208,9 +199,9 @@ def test_cancelling_a_blocker_cancels_the_children_stacked_on_it_down_the_chain_
 
 
 def test_deleting_a_waiting_blockers_task_cancels_the_child_stacked_on_it_too(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    run, (first, second, third) = chain(client, github, tmp_path, workflows, claude)
+    run, (first, second, third) = chain(client, tmp_path, workflows, claude)
 
     # The first piece is running, so its Task can't go; the second waits, and its Task can.
     deleted = client.delete(f"/api/tasks/{second['task_id']}")
@@ -225,29 +216,12 @@ def test_deleting_a_waiting_blockers_task_cancels_the_child_stacked_on_it_too(
 
 
 def test_a_failed_blocker_still_holds_its_child_which_is_not_cancelled(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    parent = begin(client, github, tmp_path, workflows, claude, BROKEN, BUILT)
+    parent = begin(client, tmp_path, workflows, claude, BROKEN, BUILT)
     first, second, _ = children_of(client, parent)
 
     assert finished(client, first["id"], timeout=60)["state"] == "failed"
 
     second = get_run(client, second["id"])
     assert (second["state"], second["cancelled_by"]) == ("queued", None)
-
-
-def test_a_stacked_child_whose_issue_is_edited_while_it_waits_notes_it_when_it_begins(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    parent = begin(client, github, tmp_path, workflows, claude, BUILT, BUILT, BUILT)
-    first, second, third = children_of(client, parent)
-    assert second["queued_for"] == "blocker"
-    assert second["issue_edit_note"] is None
-    github.edit_issue(REPO, second["issue_number"], body="Changed while it waited.")
-
-    for child in (first, second, third):
-        finished(client, child["id"], timeout=60)
-
-    notes = [get_run(client, c["id"])["issue_edit_note"] for c in (first, second, third)]
-    assert notes[0] is None and notes[2] is None
-    assert "edited after cdeck wrote it" in notes[1]

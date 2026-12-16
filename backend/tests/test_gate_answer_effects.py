@@ -5,7 +5,6 @@ and the effect `GET /api/runs/{id}` reports for each (#448).
 from pathlib import Path
 
 import pytest
-from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, get_run
@@ -149,7 +148,7 @@ def test_the_gate_carries_the_track_the_workflow_and_its_gate_count(
 
 @pytest.mark.usefixtures("children_commit")
 def test_at_a_delegates_gate_the_effect_is_derived_for_the_answer_that_goes_on(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     flow = """\
   - id: decided
@@ -157,7 +156,7 @@ def test_at_a_delegates_gate_the_effect_is_derived_for_the_answer_that_goes_on(
     value: ok.answer
     cases:
       go:
-        - {id: make, type: issue, create: {from: plan.subtasks}}
+        - {id: make, type: task, create: {from: plan.subtasks}}
         - {id: hand, type: delegate, tasks: make, workflow: child, approved_by: ok}
     otherwise: []
 """
@@ -172,13 +171,13 @@ def test_at_a_delegates_gate_the_effect_is_derived_for_the_answer_that_goes_on(
     head, _, _ = original.partition("  - id: make")
     base.PARENT = head + flow
     try:
-        _, run = delegating(client, github, tmp_path, workflows, claude, plan=items)
+        _, run = delegating(client, tmp_path, workflows, claude, plan=items)
     finally:
         base.PARENT = original
 
     by_answer = effects(run)
     assert by_answer["go"] == (
-        "Creates 3 Sub-issues and begins a Child Run of Child flow on each, one at a time. "
+        "Creates 3 Child Tasks and begins a Child Run of Child flow on each, one at a time. "
         "2 build on an earlier one, as a stack."
     )
     assert by_answer["no"] is None
@@ -186,12 +185,12 @@ def test_at_a_delegates_gate_the_effect_is_derived_for_the_answer_that_goes_on(
 
 @pytest.mark.usefixtures("children_commit")
 def test_a_delegates_gate_without_a_condition_gives_every_answer_the_effect(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    _, run = delegating(client, github, tmp_path, workflows, claude)
+    _, run = delegating(client, tmp_path, workflows, claude)
 
     expected = (
-        "Creates 3 Sub-issues and begins a Child Run of Child flow on each, one at a time. "
+        "Creates 3 Child Tasks and begins a Child Run of Child flow on each, one at a time. "
         "None build on an earlier one."
     )
     assert effects(run) == {"go": expected, "no": expected}

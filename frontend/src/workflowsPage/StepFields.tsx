@@ -73,32 +73,13 @@ export function TaskFields({ source, step }: Props<'task'>) {
 
 export function IssueFields({ source, step }: Props<'issue'>) {
   return (
-    <>
-      <ListField
-        source={source}
-        path={[...step.path, 'add']}
-        label="Labels to add"
-        item="Label to add"
-        values={step.add}
-        optional
-      />
-      <ListField
-        source={source}
-        path={[...step.path, 'remove']}
-        label="Labels to remove"
-        item="Label to remove"
-        values={step.remove}
-        optional
-      />
-      <TextField
-        source={source}
-        path={[...step.path, 'comment']}
-        label="Comment"
-        value={step.comment}
-        optional
-        multiline
-      />
-    </>
+    <TextField
+      source={source}
+      path={[...step.path, 'comment']}
+      label="Comment"
+      value={step.comment}
+      multiline
+    />
   )
 }
 
@@ -106,7 +87,7 @@ export function IssueFields({ source, step }: Props<'issue'>) {
 export function DelegateFields({ step }: Props<'delegate'>) {
   return (
     <small className="muted">
-      Sub-issues from {step.tasks || 'Not set'}, run on {step.workflow || 'Not set'}, approved by{' '}
+      Child Tasks from {step.tasks || 'Not set'}, run on {step.workflow || 'Not set'}, approved by{' '}
       {step.approvedBy || 'Not set'}. Edit it in the YAML view.
     </small>
   )

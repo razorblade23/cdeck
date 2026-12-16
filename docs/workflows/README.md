@@ -27,10 +27,10 @@ The examples are not self-contained. Before a first Run:
 2. **Set the skills up for your repository.** `/triage` reads how your repository's issue tracker
    and labels are set up. Run `/setup-matt-pocock-skills` once in a Claude Code session in the
    Project's checkout.
-3. **Create the labels.** The labels `bug`, `enhancement`, `needs-triage`, `needs-info` and
-   `ready-for-agent` must exist in the repository, for example with
-   `gh label create needs-triage --repo owner/name`. An Issue step that names a missing label
-   fails before it writes anything; what earlier steps wrote stays.
+3. **Labels need no setup.** `bug`, `enhancement`, `needs-triage`, `needs-info` and
+   `ready-for-agent` are cdeck's own Labels on the Task: Task steps add and remove them in cdeck,
+   so nothing is created in the repository and nothing is written to the Issue's labels. Only the
+   comments are posted to GitHub.
 4. **Fix the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`
    and `implement.yaml` names one machine's Node install (`~/.nvm/versions/node/v24.11.0`). Point
    it at yours, such as the directory `dirname $(dirname $(which node))` prints.
@@ -62,8 +62,9 @@ Its other outcomes:
 - `needs_info`: the Run is [Asking](using.md#asking): you are asked the questions in `comment` in
   cdeck, each with a recommended answer. Your Answer runs the step again, and the rest of the
   Workflow acts on what it returns then. Carry on without answering and a Condition on `category`
-  adds `bug` or `enhancement`, an Issue step posts the questions, removes `needs-triage` and adds
-  `needs-info`, a Notify step tells you, and the Run is Completed.
+  adds the Label `bug` or `enhancement` to the Task, a Task step removes `needs-triage` and adds
+  `needs-info`, an Issue step posts the questions, a Notify step tells you, and the Run is
+  Completed.
 - `wontfix`, `blocked`: a Notification only.
 
 A reply to questions posted on the Issue is a new Issue Comment. Dispatch the Workflow again for a
@@ -105,8 +106,8 @@ branch whatever the outcome, and never pushes, so you can open a Pull request. I
 [`small.yaml`](small.yaml): a read-only `brief` Agent step writes an agent brief, which may ask you
 questions (`needs_info`). The Run then stops At a Gate and asks whether to post the brief and
 implement it. Answer `no` and nothing is written to GitHub: the Run is Completed. Answer `go` and a
-Condition on `category` adds `bug` or `enhancement`, an Issue step posts the brief, removes
-`needs-triage` and adds `ready-for-agent`, and then the `/implement` Agent step runs with the brief
+Condition on `category` adds the Label `bug` or `enhancement`, a Task step removes
+`needs-triage` and adds `ready-for-agent`, an Issue step posts the brief, and then the `/implement` Agent step runs with the brief
 in its prompt through `{{ brief.brief }}`; it commits what it changed to the Task's branch whatever
 the outcome, and never pushes. A Notify step reports how it ended. `/implement` may return
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
@@ -156,5 +157,5 @@ The Gate messages use no template filters, so they can't count the list.
 ## implement.yaml
 
 [`implement.yaml`](implement.yaml) is what each Child Run of `breakdown.yaml` carries out on its
-Sub-issue. It declares no `track:`, which is what lets it be a Delegate step's target: a Child Run
+Child Task. It declares no `track:`, which is what lets it be a Delegate step's target: a Child Run
 never changes Track.

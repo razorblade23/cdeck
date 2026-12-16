@@ -39,11 +39,7 @@ function essentials(step: TreeStep): StepCardView['facts'] {
     case 'condition':
       return [fact('Reads', step.value || 'Not set')]
     case 'issue':
-      return [
-        fact('Adds labels', listed(step.add, '')),
-        fact('Removes labels', listed(step.remove, '')),
-        fact('Comments', step.comment ?? ''),
-      ].filter((f) => f.value)
+      return [fact('Comments', step.comment ?? '')].filter((f) => f.value)
     case 'task':
       return [
         fact('Adds labels', listed(step.add, '')),
@@ -59,7 +55,7 @@ function essentials(step: TreeStep): StepCardView['facts'] {
       ]
     case 'delegate':
       return [
-        fact('Sub-issues from', step.tasks || 'Not set'),
+        fact('Child Tasks from', step.tasks || 'Not set'),
         fact('Workflow', step.workflow || 'Not set'),
         fact('Approved by', step.approvedBy || 'Not set'),
       ]

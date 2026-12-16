@@ -17,14 +17,14 @@ test('a card says its kind and the essentials of it', () => {
     facts(`
   - { id: a, type: agent, skill: implement, grants: [node, tests] }
   - { id: c, type: condition, value: a.outcome }
-  - { id: i, type: issue, add: [bug, ready], remove: [triage], comment: Done }
+  - { id: i, type: issue, comment: Done }
   - { id: n, type: notify, message: Look }
   - { id: g, type: gate, message: Go?, answers: [go, no] }
 `),
     [
       ['Agent step', 'Skill: implement', 'Changes files: Yes', 'Grants: node, tests'],
       ['Condition step', 'Reads: a.outcome'],
-      ['Issue step', 'Adds labels: bug, ready', 'Removes labels: triage', 'Comments: Done'],
+      ['Issue step', 'Comments: Done'],
       ['Notify step', 'Message: Look'],
       ['Gate', 'Message: Go?', 'Answers: go, no'],
     ],
@@ -36,13 +36,13 @@ test('a card says what is not set yet, and leaves out what an Issue step does no
     facts(`
   - { id: a, type: agent, changes_files: false }
   - { id: c, type: condition }
-  - { id: i, type: issue, add: [bug] }
+  - { id: i, type: issue }
   - { id: g, type: gate }
 `),
     [
       ['Agent step', 'Skill: None', 'Changes files: No', 'Grants: None'],
       ['Condition step', 'Reads: Not set'],
-      ['Issue step', 'Adds labels: bug'],
+      ['Issue step'],
       ['Gate', 'Message: Not set', 'Answers: Not set'],
     ],
   )
@@ -70,7 +70,7 @@ test('Delegate, Join and Combine cards say what they name', () => {
   - { id: e, type: combine }
 `),
     [
-      ['Delegate step', 'Sub-issues from: make', 'Workflow: implement', 'Approved by: ok'],
+      ['Delegate step', 'Child Tasks from: make', 'Workflow: implement', 'Approved by: ok'],
       ['Join step', 'Waits for: d'],
       ['Combine step', 'Joins: j'],
       ['Combine step', 'Joins: Not set'],

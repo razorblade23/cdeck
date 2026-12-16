@@ -41,7 +41,7 @@ export type StepContent =
   | { kind: 'agent'; skill: string | null; changesFiles: boolean; grants: string[] }
   | { kind: 'model'; backend: string | null; model: string | null }
   | { kind: 'condition'; value: string | null; branches: Branch[] }
-  | { kind: 'issue'; add: string[]; remove: string[]; comment: string | null }
+  | { kind: 'issue'; comment: string | null }
   | { kind: 'task'; add: string[]; remove: string[]; note: string | null }
   | { kind: 'notify'; message: string | null }
   | {
@@ -240,7 +240,7 @@ function readSteps(document: Document): StepList {
       case 'condition':
         return { kind, value: one('value'), branches: branches(map, path, where) }
       case 'issue':
-        return { kind, add: many('add'), remove: many('remove'), comment: one('comment') }
+        return { kind, comment: one('comment') }
       case 'task':
         return { kind, add: many('add'), remove: many('remove'), note: one('note') }
       case 'notify':

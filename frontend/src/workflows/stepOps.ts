@@ -16,12 +16,12 @@ function reshaped(text: string, edit: Edit, open: Path | null): Reshaped {
     : { text: result.text, open, reason: null }
 }
 
-/** The fields a new Step is written with, all empty. An Agent, Issue or Task step needs none. */
+/** The fields a new Step is written with, all empty. An Agent or Task step needs none. */
 const EMPTY_FIELDS = {
   agent: {},
   model: {},
   condition: { value: '', cases: {}, otherwise: [] },
-  issue: {},
+  issue: { comment: '' },
   task: {},
   notify: { message: '' },
   gate: { message: '', answers: [] },

@@ -330,7 +330,7 @@ def test_a_combined_parents_body_closes_every_combined_issue(
 
     assert state(client, parent["id"])["body"] == (
         "Closes #5\nCloses #7\nCloses #9\n\n"
-        "Combined Sub-issues:\n- #7 First part\n- #9 Second part\n\n"
+        "Combined Child Tasks:\n- #7 First part\n- #9 Second part\n\n"
         "Not included:\n- #11 Third part\n\n"
         "Reviewed the stack."
     )
@@ -364,7 +364,7 @@ def test_a_combine_that_left_nothing_out_has_no_not_included_list(
     assert "Not included" not in body
     assert body == (
         "Closes #5\nCloses #7\nCloses #9\n\n"
-        "Combined Sub-issues:\n- #7 First part\n- #9 Second part\n\n"
+        "Combined Child Tasks:\n- #7 First part\n- #9 Second part\n\n"
         "Reviewed the stack."
     )
 

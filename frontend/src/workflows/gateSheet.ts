@@ -48,7 +48,7 @@ export function gateSheet(dock: GateDock): GateSheet {
   }
   for (const delegation of dock.delegations) {
     evidence.push({
-      title: 'Sub-issues to create',
+      title: 'Child Tasks to create',
       lines: delegation.items.map((item) => item.title),
       items: delegation.items,
       problem: delegation.problem,
