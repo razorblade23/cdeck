@@ -4,7 +4,7 @@ Status: accepted, not built. Amends ADR-0018, ADR-0026 and ADR-0036.
 
 Blockers are how you say which Task goes after which, but cdeck refused a Dispatch on a Blocked Task and dropped a Label added to one. You had to come back after every merge to begin the next Task. Now the Run begins its wait at once: you set the blockers, Dispatch each Task, and each starts by itself when its turn comes.
 
-**It is a Queued Run.** A Dispatch, **▷ Run**, a Trigger or a Follow-on Run on a Task that is held by a blocker makes a Run that is Queued and has reached no Step, not even a Gate or a Notify step. All Workflows wait alike, Triage and other read-only ones included. It is the Task's one Unfinished Run and you can Cancel it. It takes no place under any limit and holds up no other Run. Once freed it takes its turn by when it was begun, as any Queued Run does. ADR-0039 says what frees it.
+**It is a Queued Run.** A Dispatch, **▷ Run**, a Trigger or a Follow-on Run on a Task that is held by a blocker makes a Run that is Queued and has reached no Step, not even a Gate or a Notify step. All Workflows wait alike, Triage and other read-only ones included. It is the Task's one Unfinished Run and you can Cancel it. It takes no place under any limit and holds up no other Run. Once freed it takes its turn by when it was begun, as any Queued Run does. ADR-0040 says what frees it.
 
 **It holds what you approved.** The Run keeps the Task's text, Notes and Workflow file as they were when you Dispatched or added the Label (ADR-0013), however long it waits. Its page says if the Task's text has changed since.
 
