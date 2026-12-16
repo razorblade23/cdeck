@@ -2879,11 +2879,11 @@ class Runs:
         begun: dict[int, int] = {}  # each Child Run's id, by its place in the list
         for child in plan.children:
             task = get_task(db, child.task_id)
+            # What was approved at the Gate is the title and body, and no Notes: any Note the Task
+            # has since was not read at that Answer. Run children holds the Notes it showed.
             text = child.held or {
                 **task_text.approved_fields(child.title, child.body, None, None),
-                "task_notes": [
-                    {"author": a, "text": t} for a, t in task_text.notes_of(db, task.id)
-                ],
+                "task_notes": [],
             }
             started = Run(
                 task_id=task.id,
