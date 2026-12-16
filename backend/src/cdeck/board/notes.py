@@ -14,7 +14,8 @@ from cdeck.board.models import Note, utcnow
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 
-NOTE_MAX_LENGTH = 20_000
+# Room for a spec a Workflow notes on its Task, while still stopping runaway output.
+NOTE_MAX_LENGTH = 200_000
 # The author of a Note a Run's Task step wrote, besides you and an Agent.
 CDECK = "cdeck"
 NoteAuthor = Literal["user", "agent", "cdeck"]
@@ -25,7 +26,7 @@ def _clean(text: str) -> str:
     if not text:
         raise InvalidInput("note_empty", "A Note needs some text.")
     if len(text) > NOTE_MAX_LENGTH:
-        raise InvalidInput("note_too_long", f"A Note takes at most {NOTE_MAX_LENGTH} characters.")
+        raise InvalidInput("note_too_long", f"A Note takes at most {NOTE_MAX_LENGTH:,} characters.")
     return text
 
 

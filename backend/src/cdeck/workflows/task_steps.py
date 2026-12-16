@@ -46,7 +46,7 @@ def _checked(text: str | None) -> str:
         raise InvalidInput("note_empty", "The step's Note came out empty.")
     if len(text) > notes.NOTE_MAX_LENGTH:
         raise InvalidInput(
-            "note_too_long", f"A Note takes at most {notes.NOTE_MAX_LENGTH} characters."
+            "note_too_long", f"A Note takes at most {notes.NOTE_MAX_LENGTH:,} characters."
         )
     return text
 
