@@ -6,8 +6,10 @@ Agent's adapter, a module it loads by path, says what to run, how to read what i
 to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`, it reads
 `request.json` in the directory and writes these beside it, which cdeck reads:
 
-- `status.json`: the process id, the start, whether it takes Steering messages (`steering`), and
-  the exit code once the Agent has ended
+- `status.json`: the process id, the start, the step's private temporary directory
+  (`temporary_directory`), whether it takes Steering messages (`steering`), and the exit code once
+  the Agent has ended. The directory is made, and written here, before the adapter's `build` runs,
+  so that cdeck can remove it if this process is killed and never gets to.
 - `raw.jsonl` and `stderr.txt`: what the Agent printed, as it printed it
 - `events.jsonl`: cdeck's own vocabulary of the same, as the adapter's parser gives it
 - `outcome.json`: how the Attempt ended, written last and only once
@@ -25,13 +27,16 @@ Formats only grow. A reader ignores the fields it doesn't know.
 
 The adapter has three functions, and a fourth if the Agent takes messages while it runs:
 
-- `build(request, attempt_directory) -> spec`: a dict with `argv`, `env`, `cwd`, `stdin` (text, or
-  None), `close_stdin_on` (the `kind` of the event that closes stdin once the parser reports it,
-  or None to close it right after `stdin` is written), `poll_seconds` (optional, how often to call
+- `build(request, attempt_directory, temporary) -> spec`: `temporary` is the step's private
+  temporary directory, which the supervisor made (short, and for the step alone: mode 0700) and
+  removes itself, on every path out and before `outcome.json` is written. The spec is a dict with
+  `argv`, `env`, `cwd`, `stdin` (text, or None), `close_stdin_on` (the `kind` of the event that
+  closes stdin once the parser reports it, or None to close it right after `stdin` is written),
+  `poll_seconds` (optional, how often to call
   the adapter's `poll`), `gentle_signal` (a signal's name),
   `gentle_seconds` and `term_seconds` (how long each of the first two stages of ending the step
   waits), `cleanup_empty_files` (paths of empty files the Agent may leave behind, to be removed
-  if they are still empty) and `cleanup_directories`.
+  if they are still empty).
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once, as `stopped` unless it names another reason in `ended_by`, which `judge` is
   then given.
@@ -53,6 +58,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import UTC, datetime
@@ -60,6 +66,7 @@ from types import ModuleType
 from typing import Any
 
 FORMAT = 1
+TEMPORARY_PREFIX = "cdeck-step-"  # what names a step's temporary directory, which cdeck may remove
 CHECK_SECONDS = 0.05  # how often the supervisor looks whether the step is to be ended
 DEFAULT_GENTLE_SECONDS = 30.0
 DEFAULT_TERM_SECONDS = 10.0
@@ -116,8 +123,6 @@ def _clean_up(spec: dict[str, Any]) -> None:
         with contextlib.suppress(OSError):
             if os.path.isfile(path) and os.path.getsize(path) == 0:
                 os.remove(path)
-    for path in spec.get("cleanup_directories", []):
-        shutil.rmtree(path, ignore_errors=True)
 
 
 def _read_lines(path: str) -> list[str]:
@@ -152,19 +157,46 @@ def run(directory: str, adapter_path: str) -> None:
         "exit_code": None,
     }
     _write_json(path("status.json"), status)
+    temporary: str | None = None
     try:
+        # Short, as a socket's path has a low length limit, and private: commands may not read
+        # /tmp. Recorded at once, so that cdeck can remove it if this process is killed.
+        temporary = tempfile.mkdtemp(prefix=TEMPORARY_PREFIX)
+        os.chmod(temporary, 0o700)
+        status["temporary_directory"] = temporary
+        _write_json(path("status.json"), status)
         with open(path("request.json"), encoding="utf-8") as file:
             request = json.load(file)
         adapter = _load(adapter_path)
-        spec = adapter.build(request, directory)
+        spec = adapter.build(request, directory, temporary)
         # Said once the adapter is known, so that cdeck knows whether a message could go in.
-        takes_messages = callable(getattr(adapter, "message", None))
-        status["steering"] = takes_messages
+        status["steering"] = callable(getattr(adapter, "message", None))
         _write_json(path("status.json"), status)
     except Exception as error:  # whatever it was, the step ends with a reason
+        if temporary:
+            shutil.rmtree(temporary, ignore_errors=True)
         _write_json(path("outcome.json"), _failed(f"The step could not be set up: {error}"))
         return
+    try:
+        outcome = _carry_out(directory, adapter, request, spec, status)
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+    _write_json(path("outcome.json"), outcome)
 
+
+def _carry_out(
+    directory: str,
+    adapter: ModuleType,
+    request: dict[str, Any],
+    spec: dict[str, Any],
+    status: dict[str, Any],
+) -> dict[str, Any]:
+    """Run the Agent as the adapter's spec says, to its end, and return the outcome."""
+
+    def path(name: str) -> str:
+        return os.path.join(directory, name)
+
+    takes_messages = status["steering"]
     stop = threading.Event()
     stop_reason = ["stopped"]  # what `judge` is told ended the step, if an event ended it
     with (
@@ -188,9 +220,8 @@ def run(directory: str, adapter_path: str) -> None:
                 start_new_session=True,
             )
         except OSError as error:
-            _write_json(path("outcome.json"), _failed(f"The Agent could not be run: {error}"))
             _clean_up(spec)
-            return
+            return _failed(f"The Agent could not be run: {error}")
 
         close_on = spec.get("close_stdin_on")
         lock = threading.Lock()  # for `events` and `waiting`, never held while stdin is written
@@ -370,7 +401,7 @@ def run(directory: str, adapter_path: str) -> None:
     status["exit_code"] = exit_code
     status["ended_at"] = _now()
     _write_json(path("status.json"), status)
-    _write_json(path("outcome.json"), outcome)
+    return outcome
 
 
 if __name__ == "__main__":

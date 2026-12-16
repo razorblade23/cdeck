@@ -279,22 +279,92 @@ def test_what_a_step_left_behind_is_cleaned_only_if_empty(tmp_path: Path) -> Non
     empty, full = tmp_path / ".gitconfig", tmp_path / ".mcp.json"
     empty.write_text("")
     full.write_text("{}")
-    scratch = tmp_path / "scratch"
-    scratch.mkdir()
-    (scratch / "x").write_text("y")
 
     supervised(
         tmp_path / "attempt",
         {
             "argv": python("pass"),
             "cleanup_empty_files": [str(empty), str(full), str(tmp_path / "missing")],
-            "cleanup_directories": [str(scratch)],
         },
     )
 
     assert not empty.exists()
     assert full.read_text() == "{}"
-    assert not scratch.exists()
+
+
+def recorded_temporary(directory: Path) -> Path:
+    status = records.read_json(directory, "status.json")
+    assert status is not None
+    return Path(status["temporary_directory"])
+
+
+def test_the_step_gets_a_private_temporary_directory_that_is_recorded_while_it_runs_and_gone_after(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    go = tmp_path / "go"
+    script = (
+        "import os, pathlib, time\n"
+        "pathlib.Path(os.environ['STEP_TMP'], 'file').write_text('x')\n"
+        f"while not os.path.exists({str(go)!r}): time.sleep(0.02)\n"
+    )
+    directory.mkdir()
+    records.write_request(directory, {"limits": {"minutes": 1}, "argv": python(script)})
+    records.start_supervisor(directory, str(ADAPTER))
+    deadline = time.monotonic() + 30
+    while True:
+        status = records.read_json(directory, "status.json") or {}
+        temporary = Path(status.get("temporary_directory", "/nowhere"))
+        if (temporary / "file").exists():
+            break
+        assert time.monotonic() < deadline, "the step never ran"
+        time.sleep(0.02)
+
+    assert temporary.name.startswith(supervisor.TEMPORARY_PREFIX)
+    assert temporary.stat().st_mode & 0o777 == 0o700
+    assert records.read_json(directory, "outcome.json") is None
+    go.write_text("")
+    while records.read_json(directory, "outcome.json") is None:
+        assert time.monotonic() < deadline, "no outcome"
+        time.sleep(0.02)
+
+    assert not temporary.exists()
+
+
+def test_the_temporary_directory_is_gone_before_the_outcome_is_written(tmp_path: Path) -> None:
+    directory = tmp_path / "attempt"
+
+    outcome = supervised(directory, {"argv": python("pass")})
+
+    assert outcome["result"] == "succeeded"
+    assert not recorded_temporary(directory).exists()
+
+
+def test_a_step_that_cannot_be_built_or_run_leaves_no_temporary_directory(tmp_path: Path) -> None:
+    supervised(tmp_path / "one", {"fail_build": True, "argv": []})
+    supervised(tmp_path / "two", {"argv": [str(tmp_path / "no-such-program")]})
+
+    for name in ("one", "two"):
+        assert recorded_temporary(tmp_path / name).name.startswith(supervisor.TEMPORARY_PREFIX)
+        assert not recorded_temporary(tmp_path / name).exists()
+
+
+def test_a_temporary_directory_that_cannot_be_made_fails_the_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> str:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(supervisor.tempfile, "mkdtemp", refuse)
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    records.write_request(directory, {"argv": python("pass")})
+
+    supervisor.run(str(directory), str(ADAPTER))
+
+    outcome = records.read_json(directory, "outcome.json")
+    assert outcome is not None and outcome["result"] == "failed"
+    assert "The step could not be set up: No space left on device" in outcome["message"]
 
 
 def test_a_step_that_cannot_be_built_or_run_fails_with_the_reason(tmp_path: Path) -> None:

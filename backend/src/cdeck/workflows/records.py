@@ -4,7 +4,9 @@ files cdeck reads, starting the supervisor and telling whether it still lives.
 
 import contextlib
 import json
+import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -14,6 +16,8 @@ from typing import Any, NamedTuple
 from cdeck import data_dir
 from cdeck.agents import supervisor
 
+logger = logging.getLogger(__name__)
+
 # What the user's Cancel writes in the `cancel` file; anything else is cdeck's own doing.
 USER_CANCEL = "you"
 
@@ -22,6 +26,12 @@ _children: list[subprocess.Popen] = []
 # Held to change the list or poll a child, from whichever thread. A child's id can't be given to
 # another process until it is reaped, so one that polls as running still has its own.
 _children_lock = threading.Lock()
+
+# Temporary directories of killed supervisors that could not be removed whole, each with how many
+# more times to try: one that never can be, as for its permissions, is not walked for ever.
+_unremoved: dict[Path, int] = {}
+REMOVAL_RETRIES = 100
+_unremoved_lock = threading.Lock()
 
 
 def runs_directory() -> Path:
@@ -105,6 +115,63 @@ def supervisor_alive(pid: int | None, directory: Path) -> bool:
     except OSError:
         return False
     return str(directory).encode() in command.split(b"\0")  # a whole argument of it
+
+
+def remove_left_temporary_directory(directory: Path) -> None:
+    """Remove the temporary directory that the supervisor of this Attempt made and left, because
+    it was killed before it could. Only the one this Attempt's `status.json` names, and only if
+    it is named as the supervisor names them and the supervisor is gone: never a path found by
+    looking in the system's temporary directory, which other programs share. A failure is logged,
+    not raised, and tried again (see `retry_removals`).
+    """
+    try:
+        status = read_json(directory, "status.json") or {}
+        left, pid = status.get("temporary_directory"), status.get("pid")
+        if not isinstance(left, str) or not isinstance(pid, int):
+            return
+        path = Path(left)
+        if not path.is_absolute() or not path.name.startswith(supervisor.TEMPORARY_PREFIX):
+            return
+        if not supervisor_alive(pid, directory):
+            _remove(path)
+    except Exception:
+        logger.exception("Removing the temporary directory the step in %s left", directory)
+
+
+def _remove(path: Path) -> None:
+    """Remove it, or note it to be tried again if some of it is still there."""
+    shutil.rmtree(path, ignore_errors=True)
+    with _unremoved_lock:
+        tries = _unremoved.pop(path, REMOVAL_RETRIES)
+        if not path.exists():
+            return
+        if tries:
+            _unremoved[path] = tries - 1
+        else:
+            logger.warning("Could not remove %s, which a killed supervisor left", path)
+
+
+def retry_removals() -> None:
+    """Try again to remove what could not be: the Agent of a killed supervisor may go on for a
+    while, writing in its temporary directory as it is removed.
+    """
+    with _unremoved_lock:
+        paths = list(_unremoved)
+    for path in paths:
+        _remove(path)
+
+
+def remove_all_left_temporary_directories() -> None:
+    """Remove what any Attempt's killed supervisor left, going by the records on disk and not the
+    database, which does not hold the record of a deleted Task's step that was still stopping.
+    """
+    try:
+        directories = sorted(runs_directory().glob("*/step-*"))
+    except Exception:
+        logger.exception("Listing the records of Attempts")
+        return
+    for directory in directories:
+        remove_left_temporary_directory(directory)
 
 
 def read_json(directory: Path, name: str) -> dict[str, Any] | None:

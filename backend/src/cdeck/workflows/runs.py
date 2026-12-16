@@ -1001,6 +1001,7 @@ class Runs:
         on however long cdeck was down. So is what a cancelled step held, once it has stopped.
         """
         records.reap_children()
+        records.retry_removals()
         changed = False
         try:
             changed = self._release_stopped()
@@ -1054,10 +1055,14 @@ class Runs:
         with Session(self._engine) as db:
             if db.exec(select(StoppingAgent.id)).first() is None:
                 return False  # without taking the write lock
+            directories = list(db.exec(select(StoppingAgent.directory)))
             db.rollback()
             lock_out_other_changes(db)
             task_ids = cancelling.forget_stopped(db)
             db.commit()
+            # Once the lock is released, so that a large removal does not hold the database.
+            for directory in directories:
+                records.remove_left_temporary_directory(Path(directory))
             if self._session_host is not None:
                 for task_id in {t for t in task_ids if t is not None}:
                     remove_done_worktree(db, self._session_host, self._git, self._changed, task_id)
@@ -1088,7 +1093,11 @@ class Runs:
                 outcome = records.read_json(directory, "outcome.json")
                 if outcome is None and records.supervisor_alive(attempt.supervisor_pid, directory):
                     return False
-                outcome = outcome or records.read_json(directory, "outcome.json") or _INTERRUPTED
+                outcome = outcome or records.read_json(directory, "outcome.json")
+                if outcome is None:
+                    # Interrupted: what its killed supervisor left is removed before the lock.
+                    records.remove_left_temporary_directory(directory)
+                    outcome = _INTERRUPTED
             lock_out_other_changes(db)
             self._forget_notifications()
             db.refresh(run)

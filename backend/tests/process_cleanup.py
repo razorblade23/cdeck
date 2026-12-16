@@ -64,6 +64,7 @@ def end_processes(tmp_path: Path | None) -> None:
     """
     directory = None if tmp_path is None else f"{tmp_path.resolve()}/"
     running = [process for process in records._children if process.poll() is None]
+    attempts = [Path(process.args[-2]) for process in running]
     for process in running:
         # So that one yet to start its Agent ends it as soon as it has.
         with contextlib.suppress(OSError):
@@ -84,3 +85,6 @@ def end_processes(tmp_path: Path | None) -> None:
             _kill(pid)
         time.sleep(0.02)
     records.reap_children()
+    # One killed above never got to remove its step's temporary directory.
+    for attempt in attempts:
+        records.remove_left_temporary_directory(attempt)

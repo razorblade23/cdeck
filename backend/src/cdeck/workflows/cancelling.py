@@ -151,6 +151,8 @@ def delete_runs(db: Session, task_id: int) -> None:
         for attempt in attempts:
             directory = Path(attempt.directory)
             if not records.supervisor_alive(attempt.supervisor_pid, directory):
+                # Before the record goes, as the path to it is in the record.
+                records.remove_left_temporary_directory(directory)
                 shutil.rmtree(directory, ignore_errors=True)
         # Only if empty: it may hold the record of a deleted Run that had this id, whose
         # supervisor may still be writing it.

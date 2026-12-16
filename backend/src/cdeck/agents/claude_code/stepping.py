@@ -14,7 +14,6 @@ import json
 import os
 import re
 import shutil
-import tempfile
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -82,9 +81,10 @@ class ClaudeCodeStepAdapter:
 # --- the builder ---------------------------------------------------------------------------
 
 
-def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
+def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> dict[str, Any]:
     """What to run for the request: the command, its environment and directory, and what to
-    clean up after it.
+    clean up after it. `temporary` is the step's private directory, which the supervisor made and
+    removes.
     """
     claude = shutil.which("claude")
     if claude is None:
@@ -94,9 +94,6 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
     grants = request.get("grants") or {}
     limits = request.get("limits") or {}
 
-    # Short, as a socket's path has a low length limit, and private: commands may not read /tmp.
-    temporary = tempfile.mkdtemp(prefix="cdeck-step-")
-    os.chmod(temporary, 0o700)
     common = _common_git_directory(directory)
     # A step that may not change files starts in an empty directory of its own and sees the
     # working directory as an added one, which Claude Code is told to keep read-only: made the
@@ -171,7 +168,6 @@ def build(request: dict[str, Any], attempt_directory: str) -> dict[str, Any]:
             *(os.path.join(directory, name) for name in PLACEHOLDERS),
             *(git_locks if common else []),
         ],
-        "cleanup_directories": [temporary],
     }
 
 
@@ -254,7 +250,6 @@ def _personal_skill(skill: str, temporary: str) -> str | None:
             source, plugin / "skills" / skill, symlinks=False, ignore_dangling_symlinks=True
         )
     except (OSError, shutil.Error) as error:
-        shutil.rmtree(temporary, ignore_errors=True)
         raise AdapterError(
             f"The skill {skill!r} in ~/.claude/skills can't be copied: {error}"
         ) from error

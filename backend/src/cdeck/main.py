@@ -55,6 +55,7 @@ from cdeck.routers import (
     workflows,
 )
 from cdeck.session_host import SessionHost, TmuxSessionHost
+from cdeck.workflows import records
 from cdeck.workflows.notifications import RunNotifier
 from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
@@ -255,6 +256,8 @@ def run_observer(app: FastAPI, settings: Settings) -> AbstractContextManager[Non
         return nullcontext()
 
     def run(stop: Event) -> None:
+        # Once, off the start: what a supervisor killed while cdeck was down left in /tmp.
+        records.remove_all_left_temporary_directories()
         while not stop.wait(settings.run_observer_interval_seconds):
             app.state.runs.look()
 

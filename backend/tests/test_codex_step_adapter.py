@@ -7,7 +7,6 @@ functions as the supervisor calls them.
 import ast
 import importlib.util
 import json
-import shutil
 import sys
 import time
 from collections.abc import Iterator
@@ -49,20 +48,23 @@ def repository(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def built(codex: Path, tmp_path: Path) -> Iterator[Any]:
-    """Build a request, returning the spec; clean up after."""
-    specs: list[dict] = []
+    """Build a request, returning the spec. The step's temporary directory, which the supervisor
+    makes, is `build.temporary` (the last one's) and is in tmp_path.
+    """
 
     def build(directory: Path | None = None, **more: Any) -> dict:
-        attempt = tmp_path / f"attempt-{len(specs)}"
+        attempt = tmp_path / f"attempt-{len(builds)}"
         attempt.mkdir()
-        spec = stepping.build(request(directory or tmp_path / "repository", **more), str(attempt))
-        specs.append(spec)
-        return spec
+        temporary = tmp_path / f"temporary-{len(builds)}"
+        temporary.mkdir(mode=0o700)
+        builds.append(temporary)
+        build.temporary = temporary  # type: ignore[attr-defined]
+        return stepping.build(
+            request(directory or tmp_path / "repository", **more), str(attempt), str(temporary)
+        )
 
+    builds: list[Path] = []
     yield build
-    for spec in specs:
-        for path in spec["cleanup_directories"]:
-            shutil.rmtree(path, ignore_errors=True)
 
 
 def overrides(argv: list[str]) -> dict[str, str]:
@@ -282,8 +284,9 @@ def test_codexs_own_program_is_readable_so_that_its_sandbox_can_run_it(
 
     attempt = tmp_path / "attempt"
     attempt.mkdir()
-    spec = stepping.build(request(tmp_path / "repository"), str(attempt))
-    shutil.rmtree(spec["cleanup_directories"][0], ignore_errors=True)
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+    spec = stepping.build(request(tmp_path / "repository"), str(attempt), str(temporary))
 
     assert profile(spec)[str(vendor)] == "read"
     assert str(link) in spec["env"]["PATH"].split(":")  # where its interpreter may be
@@ -300,8 +303,7 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     environment = spec["env"]
     assert set(environment) <= {"HOME", "USER", "LANG", "PATH", "TMPDIR"}
     temporary = environment["TMPDIR"]
-    assert Path(temporary).stat().st_mode & 0o777 == 0o700
-    assert spec["cleanup_directories"] == [temporary]
+    assert temporary == str(built.temporary)
 
 
 def test_a_step_gets_nothing_that_reports_to_a_session(
@@ -321,7 +323,7 @@ def test_without_codex_the_step_cannot_be_set_up(
     monkeypatch.setenv("PATH", str(tmp_path))
 
     with pytest.raises(stepping.AdapterError, match="codex is not installed"):
-        stepping.build(request(tmp_path), str(tmp_path))
+        stepping.build(request(tmp_path), str(tmp_path), str(tmp_path))
 
 
 def test_the_adapter_loads_by_path_and_imports_only_the_standard_library() -> None:
