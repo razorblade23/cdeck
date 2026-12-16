@@ -4,9 +4,11 @@ import type { DispatchModel } from '../tasks/modelChoices'
 import {
   acceptRun,
   answerRun,
+  beginRunChildren,
   dispatchRun,
   getEvidence,
   getIssueChange,
+  getRunChildren,
   getRunIssue,
   replyToAsking,
   resumeAttempt,
@@ -107,6 +109,29 @@ export function useDispatch(taskId: number) {
       /** The chosen model with its Agent, or null (or left out) for Default. */
       model?: DispatchModel | null
     }) => dispatchRun(taskId, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * What Run children would carry out on a Parent Task, read once as the dialog opens and not again
+ * behind the user's back: the plan on screen is what a confirmation approves.
+ */
+export function useRunChildrenPlan(taskId: number) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'run-children', taskId],
+    queryFn: () => getRunChildren(taskId),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** Begin Run children, and give the new Parent Run. */
+export function useBeginRunChildren(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { workflowId: string; digest: string }) => beginRunChildren(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

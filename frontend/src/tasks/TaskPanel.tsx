@@ -15,6 +15,7 @@ import {
 import { Timeline } from './Timeline'
 import { CopyableText } from './CopyableText'
 import { HandoffNoteSection } from './HandoffNote'
+import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { ChildTasksSection } from './ChildTasksSection'
 import { IssueStillOpen } from './IssueStillOpen'
 import { DeleteParentDialog } from './DeleteParentDialog'
@@ -285,6 +286,7 @@ export function TaskPanel({
       )}
       <div className="panel-sections">
         <ChildTasksSection task={task} onOpen={onOpenTask} />
+        <RunChildrenButton task={task} />
         <BlockersSection task={task} onOpen={onOpenTask} />
         <LabelsSection task={task} />
         {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}

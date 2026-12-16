@@ -130,7 +130,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0062"]
+    assert _version(engine) == ["0063"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -912,7 +912,7 @@ def test_the_trigger_migration_drops_the_label_copies_and_pending_firings_and_ke
     tmp_path: Path,
 ) -> None:
     engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
-    _migrate(engine, "0061")
+    _migrate(engine, "0062")
     assert "issue_labels" in _columns(engine, "task")
     with engine.begin() as conn:
         _insert(conn, "project", id=1, name="p", working_dir="/x")
@@ -939,7 +939,7 @@ def test_the_trigger_migration_drops_the_label_copies_and_pending_firings_and_ke
             body="",
         )
 
-    _migrate(engine, "0062")
+    _migrate(engine, "0063")
 
     tables = inspect(engine).get_table_names()
     assert "ownlabel" not in tables
@@ -966,7 +966,25 @@ def test_the_trigger_migration_drops_the_label_copies_and_pending_firings_and_ke
         _insert(conn, "task", project_id=1, title="newer")
         assert conn.execute(text("select max(id) from task")).scalar() == 7  # 6 not reused
 
-    _migrate(engine, "0061", down=True)
+    _migrate(engine, "0062", down=True)
     assert "ownlabel" in inspect(engine).get_table_names()
     assert "issue_labels" in _columns(engine, "task")
+    engine.dispose()
+
+
+def test_the_run_children_migration_adds_and_drops_the_projects_last_choice(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0061")
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" not in columns
+
+    _migrate(engine, "0062")
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" in columns
+
+    _migrate(engine, "0061", down=True)
+    columns = {c["name"] for c in inspect(engine).get_columns("project")}
+    assert "run_children_workflow" not in columns
     engine.dispose()

@@ -57,6 +57,7 @@ from cdeck.workflows import (
     records,
     rendering,
     run_blockers,
+    run_children,
     stacking,
     task_creating,
     task_steps,
@@ -551,6 +552,12 @@ class Runs:
             model_agent=(model_agent or files.CLAUDE_CODE) if model is not None else None,
             **track_workflow.run_fields(task),
         )
+        return self.begin_approved(db, run, task)
+
+    def begin_approved(self, db: Session, run: Run, task: Task) -> int:
+        """Begin a Run that the user approved and that the caller prepared with the write lock
+        held, and return its id. A Dispatch is one; so is Run children (ADR-0037).
+        """
         db.add(run)
         if task.track_awaits_dispatch:  # your Dispatch is what the Task was waiting for
             task.track_awaits_dispatch = False
@@ -2756,21 +2763,29 @@ class Runs:
         steps = list(
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
         )
-        by_key = {s.key: s for s in steps if s.state == "succeeded"}
-        creating, gate = by_key.get(definition["tasks"]), by_key.get(definition["approved_by"])
-        listed = (creating.output or {}).get("items") if creating else None
-        if creating is None or gate is None or not isinstance(listed, list):
-            raise _BadDelegation("children_not_listed", "No Task was created by that step.")
-        creating_definition = _definition(run, creating.key)
-        if (moved := moved_issue_keys.explanation(creating_definition)) is not None:
-            raise _BadDelegation("issue_step_moved", moved)
-        try:
-            items = [
-                (item.title, item.body, item.blocked_by)
-                for item in task_creating.plan(creating_definition["create"], values_of(run, steps))
-            ]
-        except task_creating.BadItems as error:
-            raise _BadDelegation(error.reason, str(error)) from error
+        own = run_children.approved_children(definition)  # Run children holds its own list
+        gate: Step | None = None
+        if own is not None:
+            listed = [{"index": c.index, "task_id": c.task_id} for c in own]
+            items = [(c.title, c.body, c.blockers) for c in own]
+        else:
+            by_key = {s.key: s for s in steps if s.state == "succeeded"}
+            creating, gate = by_key.get(definition["tasks"]), by_key.get(definition["approved_by"])
+            listed = (creating.output or {}).get("items") if creating else None
+            if creating is None or gate is None or not isinstance(listed, list):
+                raise _BadDelegation("children_not_listed", "No Task was created by that step.")
+            creating_definition = _definition(run, creating.key)
+            if (moved := moved_issue_keys.explanation(creating_definition)) is not None:
+                raise _BadDelegation("issue_step_moved", moved)
+            try:
+                items = [
+                    (item.title, item.body, item.blocked_by)
+                    for item in task_creating.plan(
+                        creating_definition["create"], values_of(run, steps)
+                    )
+                ]
+            except task_creating.BadItems as error:
+                raise _BadDelegation(error.reason, str(error)) from error
         task = get_task(db, run.task_id)
         project = get_project(db, task.project_id)
         name = definition["workflow"]
@@ -2806,7 +2821,7 @@ class Runs:
             if (
                 child_task is None
                 or child_task.project_id != project.id
-                or child_task.issue_number is not None
+                or (own is None and child_task.issue_number is not None)
                 or child_task.parent_id != run.task_id
             ):
                 raise _BadDelegation(
@@ -2820,7 +2835,10 @@ class Runs:
             if (reason := unusable_reason(workflow, child_task, project)) is not None:
                 raise _BadDelegation("child_workflow_unusable", f"For {name}: {reason}")
             title, body, blocked_by = items[index]
-            children.append(_ChildPlan(index, child_task.id, title, body, _as_blockers(blocked_by)))
+            held = own[index].held if own is not None else None
+            children.append(
+                _ChildPlan(index, child_task.id, title, body, _as_blockers(blocked_by), held)
+            )
         placed = {child.index for child in children}
         for child in children:
             if any(blocker not in placed for blocker in child.blockers):
@@ -2837,26 +2855,40 @@ class Runs:
         cdeck wrote and the Answer at the Gate. Returns their ids.
         """
         assert plan.workflow.document is not None
-        answer = (plan.gate.output or {}).get("answer")
+        if plan.gate is not None:
+            approval_fields = {
+                "approved_by_gate": plan.gate.key,
+                "approved_answer": (plan.gate.output or {}).get("answer"),
+                "approved_at": plan.gate.finished_at,
+            }
+        else:  # Run children: the confirmation that began the Parent Run
+            approval_fields = {
+                "approved_by_gate": run_children.APPROVED_BY,
+                "approved_answer": run_children.APPROVED_ANSWER,
+                "approved_at": run.created_at,
+            }
         ids = []
         begun: dict[int, int] = {}  # each Child Run's id, by its place in the list
         for child in plan.children:
             task = get_task(db, child.task_id)
+            text = child.held or {
+                **task_text.approved_fields(child.title, child.body, None, None),
+                "task_notes": [
+                    {"author": a, "text": t} for a, t in task_text.notes_of(db, task.id)
+                ],
+            }
             started = Run(
                 task_id=task.id,
                 workflow_id=plan.workflow.id,
                 workflow_name=plan.workflow.name,
                 workflow=plan.workflow.document,
-                **task_text.approved_fields(child.title, child.body, None, None),
-                task_notes=[{"author": a, "text": t} for a, t in task_text.notes_of(db, task.id)],
+                **text,
                 parent_run_id=run.id,
                 parent_step_key=step.key,
                 model=run.model,  # a Child Run runs with the model its parent was given
                 model_agent=run.model_agent,
                 **track_workflow.run_fields(task),
-                approved_by_gate=plan.gate.key,
-                approved_answer=answer,
-                approved_at=plan.gate.finished_at,
+                **approval_fields,
             )
             db.add(started)
             db.flush()
@@ -2985,12 +3017,13 @@ class _ChildPlan:
     title: str  # as cdeck wrote it
     body: str
     blockers: tuple[int, ...]  # the places in the list of those it builds on
+    held: dict[str, Any] | None = None  # the text its Run holds, where the Run itself says
 
 
 @dataclass(frozen=True)
 class _Delegation:
     workflow: files.WorkflowFile
-    gate: Step  # the Gate whose Answer approves each Child Run
+    gate: Step | None  # the Gate whose Answer approves each Child Run; None for Run children
     children: list[_ChildPlan]
 
 
@@ -3022,7 +3055,7 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
     """
     found = []
     for definition in files.walk(run.workflow["steps"]):
-        if definition["type"] != "delegate" or definition["approved_by"] != gate_key:
+        if definition["type"] != "delegate" or definition.get("approved_by") != gate_key:
             continue
         creating = _definition(run, definition["tasks"])
         items: list[tuple[str, str]] = []
@@ -3108,7 +3141,7 @@ def answer_effects(
         effects[TRACK_NO] = f"Leaves the Track at {old} and ends the Run."
         return list(effects.items())
     for definition_of in files.walk(run.workflow["steps"]):
-        if definition_of["type"] != "delegate" or definition_of["approved_by"] != gate_key:
+        if definition_of["type"] != "delegate" or definition_of.get("approved_by") != gate_key:
             continue
         limited = _delegating_answers(run, gate_key, definition_of["id"])
         delegation = next(

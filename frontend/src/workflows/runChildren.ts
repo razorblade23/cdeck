@@ -1,0 +1,55 @@
+import type { components } from '../api/schema'
+import type { Task } from '../tasks/api'
+
+export type RunChildrenPlan = components['schemas']['RunChildrenPlanRead']
+export type PlannedChild = components['schemas']['PlannedChildRead']
+export type LeftOutChild = components['schemas']['LeftOutRead']
+
+/**
+ * Whether a Task offers **Run children**: it is not in Done, has no unfinished Run, and has a Child
+ * Task that is not in Done. Whether any of them can be carried out is what the dialog tells.
+ */
+export function canRunChildren(task: Pick<Task, 'column' | 'has_unfinished_run' | 'children'>) {
+  return (
+    task.column !== 'done' &&
+    !task.has_unfinished_run &&
+    task.children.some((child) => child.column !== 'done')
+  )
+}
+
+const taskNumber = (id: number) => `T-${id}`
+
+/** The Workflow the dialog starts on: the one picked if it is still offered, else the first. */
+export function chosenWorkflow(plan: Pick<RunChildrenPlan, 'workflows'>, picked: string | null) {
+  if (picked !== null && plan.workflows.some((w) => w.id === picked)) return picked
+  return plan.workflows[0]?.id ?? null
+}
+
+/** What a Child Task to be carried out builds on, in words; null where it builds on nothing. */
+export function buildsOn(child: Pick<PlannedChild, 'blocked_by'>): string | null {
+  if (child.blocked_by.length === 0) return null
+  return `Builds on ${child.blocked_by.map(taskNumber).join(', ')}`
+}
+
+/** One Child Task left out, with its reason. */
+export function leftOutLine(item: Pick<LeftOutChild, 'task_id' | 'title' | 'message'>) {
+  return `${taskNumber(item.task_id)} ${item.title}: ${item.message}`
+}
+
+/** The sentence over the lists: what will be carried out, and in what order. */
+export function planSummary(plan: Pick<RunChildrenPlan, 'children' | 'left_out'>): string {
+  const count = plan.children.length
+  const out = plan.left_out.length
+  const start = `${count} Child Task${count === 1 ? '' : 's'} will be carried out, one after another where one builds on another`
+  return out === 0 ? `${start}.` : `${start}. ${out} left out.`
+}
+
+/** Whether the request was refused because what was shown has changed since. */
+export function planChanged(error: unknown): boolean {
+  return (error as { reason?: string } | null)?.reason === 'plan_changed'
+}
+
+/** The button of the dialog: begun, or why not. */
+export function canBegin(plan: RunChildrenPlan | undefined, workflow: string | null) {
+  return plan !== undefined && plan.refusal === null && workflow !== null
+}

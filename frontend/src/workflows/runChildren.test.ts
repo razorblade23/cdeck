@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  buildsOn,
+  canBegin,
+  canRunChildren,
+  chosenWorkflow,
+  leftOutLine,
+  planChanged,
+  planSummary,
+} from './runChildren.ts'
+
+const child = (column: 'now' | 'next' | 'later' | 'done') => ({ id: 1, title: 'x', column })
+
+test('a Parent Task with an open Child Task offers Run children', () => {
+  const base = { column: 'later' as const, has_unfinished_run: false }
+  assert.equal(canRunChildren({ ...base, children: [child('later'), child('done')] }), true)
+  assert.equal(canRunChildren({ ...base, children: [child('done')] }), false)
+  assert.equal(canRunChildren({ ...base, children: [] }), false)
+})
+
+test('it is not offered in Done or while the Task has an unfinished Run', () => {
+  const children = [child('later')]
+  assert.equal(
+    canRunChildren({ column: 'done', has_unfinished_run: false, children }),
+    false,
+  )
+  assert.equal(
+    canRunChildren({ column: 'later', has_unfinished_run: true, children }),
+    false,
+  )
+})
+
+test('the dialog starts on the picked Workflow if it is offered, else on the first', () => {
+  const plan = { workflows: [{ id: 'a', name: 'A', description: null }, { id: 'b', name: 'B', description: null }] }
+  assert.equal(chosenWorkflow(plan, 'b'), 'b')
+  assert.equal(chosenWorkflow(plan, 'gone'), 'a')
+  assert.equal(chosenWorkflow(plan, null), 'a')
+  assert.equal(chosenWorkflow({ workflows: [] }, null), null)
+})
+
+test('what a Child Task builds on is named, or nothing', () => {
+  assert.equal(buildsOn({ blocked_by: [] }), null)
+  assert.equal(buildsOn({ blocked_by: [4, 7] }), 'Builds on T-4, T-7')
+})
+
+test('a Child Task left out is listed with its number, title and reason', () => {
+  assert.equal(
+    leftOutLine({ task_id: 3, title: 'Docs', message: 'It is in Done.' }),
+    'T-3 Docs: It is in Done.',
+  )
+})
+
+test('the summary counts what is carried out and what is left out', () => {
+  assert.match(planSummary({ children: [{} as never], left_out: [] }), /^1 Child Task will/)
+  assert.match(
+    planSummary({ children: [{} as never, {} as never], left_out: [{} as never] }),
+    /^2 Child Tasks will.* 1 left out\.$/,
+  )
+})
+
+test('only a refused plan_changed is told from another failure', () => {
+  assert.equal(planChanged({ reason: 'plan_changed' }), true)
+  assert.equal(planChanged({ reason: 'nothing_to_run' }), false)
+  assert.equal(planChanged(null), false)
+})
+
+test('it begins only from a plan with no refusal and a Workflow chosen', () => {
+  const plan = { refusal: null } as never
+  assert.equal(canBegin(plan, 'a'), true)
+  assert.equal(canBegin(plan, null), false)
+  assert.equal(canBegin({ refusal: { reason: 'x', message: 'y' } } as never, 'a'), false)
+  assert.equal(canBegin(undefined, 'a'), false)
+})

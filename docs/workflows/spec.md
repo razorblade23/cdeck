@@ -97,6 +97,8 @@ A Delegate step begins a **Child Run** of another Workflow on each Child Task th
 - **Commits.** cdeck never commits: the child Workflow's Agent step does. A Child Run that would Complete with no commit ahead of its base (the default branch, or `base`, which for a Child Run on several blockers is the commit after they were merged in) is Failed instead, with `nothing_committed` on its last Agent step, and a Retry runs that step again.
 - **Cancel.** Cancelling a Parent Run cancels its unfinished Child Runs, with the same reason. Cancelling a Child Run leaves its Parent Run going. Deleting the Parent Run's Task cancels the children and leaves them with no Parent Run.
 
+A Parent Run that [Run children](run-children.md) begins has a Delegate step of its own kind. It names no creating Task step and no Gate (`tasks` and `approved_by` are left out): it holds the children, their text, order and blockers itself, as approved in the dialog, and your confirmation there is the Approval of every Child Run. cdeck supplies that definition in code. It is no file, so nothing Dispatches it by name and no file can shadow it.
+
 ### Joining (ADR-0024)
 
 A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so that a Step after it, such as a review, can run over the whole stack.
