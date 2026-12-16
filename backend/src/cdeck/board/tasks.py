@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, delete, select
 
 from cdeck.board import (
     blockers,
@@ -40,6 +40,7 @@ from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
 from cdeck.workflows import cancelling, created_tasks
+from cdeck.workflows.models import TriggerNote
 from cdeck.workflows.runs import unfinished_task_ids
 
 DONE_WINDOW = timedelta(days=14)
@@ -441,6 +442,7 @@ def _delete_rows(session: Session, task: Task) -> None:
     blockers.delete_for(session, task.id)
     claims.delete_for(session, task.id)
     created_tasks.forget(session, task.id)
+    session.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task.id))  # type: ignore[call-overload]
     session.delete(task)
 
 

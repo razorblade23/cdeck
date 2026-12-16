@@ -21,6 +21,7 @@ from test_delegate_steps import (
     children_of,
     hang,
 )
+from test_join_steps import settle
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import write_workflow
@@ -552,3 +553,21 @@ def test_a_child_that_had_a_worktree_before_still_starts_from_its_blockers_work(
     assert done["state"] == "completed", done
     assert git.branch_contains(str(tmp_path), branch, first_commit)
     assert get_run_row(client, second["id"]).base is not None
+
+
+def test_deleting_the_task_of_a_failed_blocker_cancels_what_builds_on_it(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, 0)
+    broken = {"lines": [stand_in_claude.init()], "exit_code": 1}
+    stand_in_claude.script(claude, sequence=[broken, BUILT, BUILT])
+    started = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    client.app.state.runs.look()
+    first, second = children_of(client, started)
+    settle(client, first["id"], "failed")
+
+    deleted = client.delete(f"/api/tasks/{kids[0]['id']}", params={"discard_unfinished": True})
+
+    assert deleted.status_code == 204, deleted.text
+    gone = get_run(client, second["id"])
+    assert (gone["state"], gone["cancelled_by"]) == ("cancelled", "blocker_cancelled")

@@ -98,7 +98,8 @@ def cancel_unfinished_runs(db: Session, task_id: int, by: str) -> None:
 
 
 def delete_runs(db: Session, task_id: int) -> None:
-    """Cancel the Task's unfinished Run and forget all its Runs, with the records of their Attempts
+    """Cancel the Task's unfinished Run, and every unfinished Child Run that builds on one of its
+    Runs, whatever state that had, and forget all its Runs, with the records of their Attempts
     that no supervisor is still writing: one that was told to stop is left its directory. The
     caller owns the transaction.
 
@@ -109,6 +110,9 @@ def delete_runs(db: Session, task_id: int) -> None:
     for run in runs:
         if run.state in UNFINISHED_RUN_STATES:
             cancel_run(db, run, TASK_DELETED)
+        else:
+            # Whatever state it ended in, what builds on its work can't go on without it.
+            cancel_dependants(db, run)
     # A Run's id is given out again, so a Child Run must not keep the id of a Parent Run gone.
     for child in db.exec(
         select(Run).where(col(Run.parent_run_id).in_([run.id for run in runs]))
