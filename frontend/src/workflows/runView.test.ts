@@ -36,6 +36,7 @@ import {
   stepsNotReached,
   planLimitLines,
   queuedReason,
+  queuedShort,
   runStateLabel,
   totalCost,
   trackChangeView,
@@ -1027,5 +1028,28 @@ test('a Card shows the Combine step by name while it runs, and only then', () =>
   assert.equal(
     cardRunLine({ ...summary('completed'), step_key: 'combine' })?.text,
     'Last Run: Completed',
+  )
+})
+
+test('a Run waiting for its Task names the blockers on the Card, and the Run page says it begins nothing', () => {
+  const held = [{ id: 4, title: 'Set up', state: 'open' as const }]
+  assert.equal(queuedShort('task_blocked', held), 'waiting for T-4 Set up')
+  assert.notEqual(queuedShort('task_blocked', held), queuedShort('cap'))
+  assert.match(queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: held }) ?? '', /Blocked.*T-4 Set up/)
+  const line = cardRunLine({
+    run_id: 1,
+    state: 'queued',
+    step_key: null,
+    queued_for: 'task_blocked',
+    held_by: held,
+  })
+  assert.equal(line?.text, 'Queued · waiting for T-4 Set up')
+})
+
+test('a Queued Run freed but not yet begun is never said to wait for a free place', () => {
+  assert.equal(queuedReason({ state: 'queued', queued_for: null }), null)
+  assert.equal(
+    cardRunLine({ run_id: 1, state: 'queued', step_key: null, queued_for: null })?.text,
+    'Queued',
   )
 })

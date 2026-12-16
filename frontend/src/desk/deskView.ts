@@ -208,7 +208,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
 export function inProgressRows(items: InProgressRun[], now: number = Date.now()): DeskRow[] {
   return items.map((item) => {
     const row = runRow('in-progress', item, runDetails(item))
-    const waiting = item.state === 'queued' ? queuedShort(item.queued_for) : null
+    const waiting = item.state === 'queued' ? queuedShort(item.queued_for, item.held_by) : null
     const line = activityLine(
       item.activity_line
         ? { state: 'running', activity_line: item.activity_line, activity_at: item.activity_at }

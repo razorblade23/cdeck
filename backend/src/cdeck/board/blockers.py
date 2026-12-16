@@ -14,11 +14,12 @@ so a wait that comes back to a Task through the tree is a loop too.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import Index
 from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
 
-from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
+from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
 from cdeck.board.task_lookup import get_task
@@ -50,6 +51,17 @@ class Blocker:
     @property
     def open(self) -> bool:
         return self.column != "done"
+
+
+@dataclass(frozen=True)
+class Hold:
+    """A Task that holds a Run of another Task back (ADR-0039). `open` is a blocker not in Done;
+    `unmerged` is one in Done whose work is not yet in the default branch.
+    """
+
+    id: int
+    title: str
+    state: Literal["open", "unmerged"]
 
 
 class Blockers:
@@ -104,6 +116,12 @@ class Blockers:
     def open_blockers(self, task_id: int) -> list[Blocker]:
         """The blockers of the Task that are not in Done: what keeps it Blocked."""
         return [b for b in self.blockers_of(task_id) if b.open]
+
+    def holding(self, task_id: int) -> list[Hold]:
+        """The Tasks that hold the Task's Run back, in the order the blockers were made: the one
+        answer to whether a Run may begin its first Step. Apart from what Blocked means.
+        """
+        return [Hold(b.id, b.title, "open") for b in self.open_blockers(task_id)]
 
     def is_blocked(self, task_id: int) -> bool:
         return bool(self.open_blockers(task_id))
@@ -204,17 +222,14 @@ def open_blockers(session: Session, task_id: int) -> list[Blocker]:
     return Blockers.load(session, [task.project_id]).open_blockers(task_id)
 
 
+def holding(session: Session, task_id: int) -> list[Hold]:
+    """The Tasks that hold back a Run of one Task, as `Blockers.holding` says."""
+    task = get_task(session, task_id)
+    return Blockers.load(session, [task.project_id]).holding(task_id)
+
+
 def describe(blockers: Iterable[Blocker]) -> str:
     return ", ".join(f"T-{b.id} {b.title}" for b in blockers)
-
-
-def check_free(session: Session, task_id: int) -> None:
-    """Refuse, with the open blockers named, a Run on a Blocked Task."""
-    held = open_blockers(session, task_id)
-    if held:
-        raise RuleViolation(
-            "task_blocked", f"T-{task_id} is Blocked, until it is in Done: {describe(held)}."
-        )
 
 
 def _check_blocker_task(session: Session, project_id: int, blocker_id: int) -> None:

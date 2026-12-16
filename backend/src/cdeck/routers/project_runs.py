@@ -6,10 +6,13 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlmodel import col, select
 
+from cdeck.board import blockers
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.routers.deps import SessionDep
+from cdeck.workflows import queue_wait
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run, Step, WaitingFor, in_start_order
+from cdeck.workflows.queue_wait import HeldBy
 
 router = APIRouter(tags=["runs"])
 
@@ -34,6 +37,8 @@ class ProjectRun(BaseModel):
     # Of a Queued Run: what it waits for, and when a Plan limit that holds it resets.
     queued_for: WaitingFor | None
     queued_reset: str | None
+    # Of a Queued Run with `queued_for` `task_blocked`: the Tasks it waits for.
+    held_by: list[HeldBy]
     # Of a Queued Run: its place in the Queue, from 1, in the order the Runs will start. The one
     # source of that order; None for a Run that is not Queued.
     queue_position: int | None
@@ -67,12 +72,14 @@ def list_project_runs(project_id: int, session: SessionDep):
         select(Step).where(col(Step.run_id).in_([run.id for run in runs])).order_by(Step.position)
     ):
         latest[step.run_id] = step
+    loaded = blockers.Blockers.load(session, [project_id])
     position = 0
     reads = []
     for run in runs:
         step = latest.get(run.id)
         queued = run.state == "queued"
         position += queued
+        held = queue_wait.held_by(run, step is not None, loaded)
         reads.append(
             ProjectRun(
                 run_id=run.id,
@@ -84,8 +91,13 @@ def list_project_runs(project_id: int, session: SessionDep):
                 step_key=step.key if step else None,
                 created_at=run.created_at,
                 finished_at=run.finished_at,
-                queued_for=step.waiting_for if step and queued else None,
+                queued_for="task_blocked"
+                if held
+                else step.waiting_for
+                if step and queued
+                else None,
                 queued_reset=step.waiting_reset if step and queued else None,
+                held_by=held,
                 queue_position=position if queued else None,
             )
         )

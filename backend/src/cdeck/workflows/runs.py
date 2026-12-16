@@ -56,6 +56,7 @@ from cdeck.workflows import (
     moved_issue_keys,
     occupancy,
     plan_hold,
+    queue_wait,
     records,
     rendering,
     run_blockers,
@@ -533,7 +534,6 @@ class Runs:
         if task.issue_number != (text.number if text else None):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
-        blockers.check_free(db, task_id)
         if text is None:  # a Local Task's text is cdeck's own, read now that changes are locked out
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
@@ -1087,6 +1087,8 @@ class Runs:
                 return self._carry_out_issue_step(db, run, pending)
             if attempt is None and (waiting := self._waiting_step(db, run)) is not None:
                 return self._start_waiting(db, run, waiting)
+            if attempt is None and queue_wait.waits_for_task(db, run):
+                return False  # still held by its Task's blockers
             outcome = None
             if attempt is not None:
                 directory = Path(attempt.directory)
@@ -1367,10 +1369,7 @@ class Runs:
         `definition` no place.
         """
         older_task = get_task(db, older.task_id)
-        step = self._waiting_step(db, older)
-        older_definition = (
-            local_steps.carried_out_by(_definition(older, step.key), step) if step else None
-        )
+        older_definition = self._coming_definition(db, older)
         limit = _limit_of(definition)
         older_limit = _limit_of(older_definition) if older_definition else None
         if limit == "local" or older_limit == "local":
@@ -1405,20 +1404,33 @@ class Runs:
     def _limit_of_kind(self, limit: str) -> int:
         return self._read_only_step_limit if limit == "read_only" else self._agent_step_limit
 
+    def _coming_definition(self, db: Session, run: Run) -> dict[str, Any] | None:
+        """The definition of the Agent step or Model step a Queued Run waits to start. For a Run
+        freed from its Task's blockers that has not reached a Step yet, that is its first Step if
+        it is one, so that a younger Run begun before the observer's next look does not take the
+        place it could use.
+        """
+        step = self._waiting_step(db, run)
+        if step is not None:
+            return local_steps.carried_out_by(_definition(run, step.key), step)
+        if run.state != "queued" or run.parent_run_id is not None:
+            return None
+        if db.exec(select(Step.id).where(col(Step.run_id) == run.id)).first() is not None:
+            return None
+        if queue_wait.waits_for_task(db, run):
+            return None
+        first = _next_definition(run.workflow["steps"], [])
+        return first if first is not None and first["type"] in ATTEMPT_STEP_TYPES else None
+
     def _could_start(self, db: Session, run: Run) -> bool:
         """Whether nothing of its own keeps the Queued Run's step from starting."""
-        step = self._waiting_step(db, run)
-        if step is None:
+        definition = self._coming_definition(db, run)
+        if definition is None:
             return False
         task = get_task(db, run.task_id)
-        if (
-            self._held_up_by(
-                db, run, task, local_steps.carried_out_by(_definition(run, step.key), step)
-            )
-            is not None
-        ):
+        if self._held_up_by(db, run, task, definition) is not None:
             return False
-        if not _changes_files(_definition(run, step.key)):
+        if not _changes_files(definition):
             return True
         project = get_project(db, task.project_id)
         if not project.parallel_sessions:
@@ -1499,6 +1511,8 @@ class Runs:
         steps = list(
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
         )
+        if not steps and queue_wait.waits_for_task(db, run):
+            return  # Queued with no Step, until its Task's blockers are all in Done (ADR-0039)
         while True:
             definition = _next_definition(run.workflow["steps"], steps)
             if definition is None:

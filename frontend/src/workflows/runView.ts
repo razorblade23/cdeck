@@ -1,5 +1,6 @@
 /** What the Dispatch sheet, the Run page and the Card say of Runs, as pure functions. */
 import { taskNumber } from '../tasks/taskNumber.ts'
+import { blockerNames } from '../tasks/blockers.ts'
 
 const STATE_LABEL: Record<string, string> = {
   queued: 'Queued',
@@ -22,12 +23,18 @@ export const runStateLabel = (state: string) => STATE_LABEL[state] ?? state
 export const runListLabel = (state: string) =>
   state === 'asking' ? 'Has questions' : runStateLabel(state)
 
+/** A Task a Queued Run waits for, before its first Step. */
+export type HeldTask = { id: number; title: string; state: 'open' | 'unmerged' }
+
+const heldNames = (held: readonly HeldTask[]) => blockerNames(held)
+
 type SummarySource = {
   run_id: number
   state: string
   step_key: string | null
   queued_for?: string | null
   queued_reset?: string | null
+  held_by?: HeldTask[]
   parent_run_id?: number | null
   child_run_count?: number
   issue_edit_note?: string | null
@@ -67,18 +74,31 @@ const QUEUED_SHORT: Record<string, string> = {
   worktree: 'waiting for its Worktree',
   plan_limit: 'waiting for the Plan limits',
   blocker: 'waiting for the Child Run it builds on',
+  task_blocked: 'waiting for its blockers',
 }
 
 /** A short reason a Queued Run waits, for the Card; null where none was recorded. */
-export const queuedShort = (queuedFor: string | null | undefined) =>
-  (queuedFor && QUEUED_SHORT[queuedFor]) || null
+export function queuedShort(
+  queuedFor: string | null | undefined,
+  heldBy?: readonly HeldTask[],
+): string | null {
+  if (queuedFor === 'task_blocked' && heldBy && heldBy.length > 0) {
+    return `waiting for ${heldNames(heldBy)}`
+  }
+  return (queuedFor && QUEUED_SHORT[queuedFor]) || null
+}
 
 /**
  * Why a Queued Run waits, as a sentence for the Run page; a Plan limit says when it resets. Null
  * where the Run isn't Queued or no reason was recorded.
  */
 export function queuedReason(
-  run: { state: string; queued_for?: string | null; queued_reset?: string | null },
+  run: {
+    state: string
+    queued_for?: string | null
+    queued_reset?: string | null
+    held_by?: readonly HeldTask[]
+  },
   formatTime: (utc: string) => string = (utc) => new Date(utc).toLocaleString(),
 ): string | null {
   if (run.state !== 'queued') return null
@@ -97,6 +117,11 @@ export function queuedReason(
       return "Queued: waiting for the Task's Worktree to be made."
     case 'blocker':
       return 'Queued: it builds on another Child Run, and starts once that one has Completed. If that one is Cancelled, this is Cancelled too; if it Fails, this waits for its Retry.'
+    case 'task_blocked': {
+      const held = run.held_by ?? []
+      const names = held.length > 0 ? `: ${heldNames(held)}` : ''
+      return `Queued: the Task is Blocked and nothing has begun. The Run starts, in its turn, once every blocker is in Done${names}.`
+    }
     case 'plan_limit': {
       const reset = run.queued_reset ? ` The limit resets at ${formatTime(run.queued_reset)}.` : ''
       return `Queued: a Plan limit is at or above the threshold you set. It starts once the limits fall below it.${reset}`
@@ -128,7 +153,7 @@ export function cardRunLine(run: SummarySource | undefined): CardRunLine | null 
     case 'queued':
     case 'running': {
       const step = run.step_key ?? runStateLabel(run.state)
-      const why = run.state === 'queued' ? queuedShort(run.queued_for) : null
+      const why = run.state === 'queued' ? queuedShort(run.queued_for, run.held_by) : null
       return { runId, tone: 'active', text: why ? `${step} · ${why}` : step }
     }
     case 'asking':

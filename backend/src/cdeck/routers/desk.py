@@ -9,12 +9,13 @@ from pydantic import BaseModel
 from sqlmodel import Session as Db
 from sqlmodel import col, select
 
-from cdeck.board import sessions
+from cdeck.board import blockers, sessions
 from cdeck.board.models import Project, Task, Track
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
-from cdeck.workflows import activity, cancelling
+from cdeck.workflows import activity, cancelling, queue_wait
 from cdeck.workflows.models import Run, Step, WaitingFor
+from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import TRACK_GATE_KEY, asking_attempt, reached_file_changing_step
 
 router = APIRouter(tags=["desk"])
@@ -77,6 +78,8 @@ class InProgressRun(RunItem):
     # Of a Queued Run, what it waits for, and for a Plan limit when that resets.
     queued_for: WaitingFor | None
     queued_reset: str | None
+    # Of a Run with `queued_for` `task_blocked`: the Tasks it waits for.
+    held_by: list[HeldBy]
     # The Activity line of the Run's running Agent step (ADR-0034) and when it was made (UTC).
     activity_line: str | None = None
     activity_at: str | None = None
@@ -180,23 +183,29 @@ def _track_change(run: Run, steps: list[Step]) -> dict | None:
     return steps[-1].definition["track_change"]
 
 
-def _queued_for(run: Run, steps: list[Step]) -> tuple[str | None, str | None]:
+def _queued_for(run: Run, steps: list[Step], held: list[HeldBy]) -> tuple[str | None, str | None]:
     """What a Queued Run waits for, and when a Plan limit resets. A Run with no Step yet waits
-    for its blocker, or else for a free place under the Agent step cap.
+    for its Task's blockers, or its blocker, or else for a free place under the Agent step cap;
+    except a Run of a Task, freed but not yet looked at by the observer, which waits for nothing.
     """
     if run.state != "queued":
         return None, None
+    if held:
+        return "task_blocked", None
     waiting = [s for s in steps if s.waiting_for]
     if waiting:
         return waiting[-1].waiting_for, waiting[-1].waiting_reset
     if steps:
         return None, None
-    return ("blocker" if run.blocked_by_run_id is not None else "cap"), None
+    if run.blocked_by_run_id is not None:
+        return "blocker", None
+    return ("cap" if run.parent_run_id is not None else None), None
 
 
 def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProgressRun]:
     """Queued, Running and At a Join Runs, but never a `trivial` one or a Child Run."""
     items = []
+    loaded: dict[int, blockers.Blockers] = {}
     for run, task, project in latest:
         if (
             run.state not in ("queued", "running", "at_join")
@@ -205,7 +214,10 @@ def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProg
         ):
             continue
         steps = _steps(db, run)
-        queued_for, queued_reset = _queued_for(run, steps)
+        if project.id not in loaded:
+            loaded[project.id] = blockers.Blockers.load(db, [project.id])
+        held = queue_wait.held_by(run, bool(steps), loaded[project.id])
+        queued_for, queued_reset = _queued_for(run, steps, held)
         line, line_at = activity.running_line(db, run.id)
         items.append(
             InProgressRun(
@@ -215,6 +227,7 @@ def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProg
                 children=_children(db, run),
                 queued_for=queued_for,
                 queued_reset=queued_reset,
+                held_by=held,
             )
         )
     return items

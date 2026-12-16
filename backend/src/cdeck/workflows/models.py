@@ -16,7 +16,15 @@ RunState = Literal[
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
 WaitingFor = Literal[
-    "stopping", "cap", "read_only_cap", "ceiling", "session", "worktree", "plan_limit", "blocker"
+    "stopping",
+    "cap",
+    "read_only_cap",
+    "ceiling",
+    "session",
+    "worktree",
+    "plan_limit",
+    "blocker",
+    "task_blocked",
 ]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 

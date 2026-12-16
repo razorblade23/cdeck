@@ -3,6 +3,7 @@ import { useDialogProps } from "../dialogProps";
 import { DispatchModelPicker } from "../tasks/ModelPicker";
 import { noteByWhom } from "../tasks/timeline";
 import type { DispatchModel } from "../tasks/modelChoices";
+import { blockerNames } from "../tasks/blockers";
 import { openRun, useBackToClose } from "../navigation";
 import { useDispatch, useSheet, useTrackRun, type ApprovedTaskText } from "./api";
 import {
@@ -109,6 +110,13 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
                 ))}
               </ol>
             </section>
+            {sheet.data.held_by.length > 0 && (
+              <p role="note" className="muted">
+                Its Task is Blocked. The Run waits in the Queue, with nothing
+                begun, for {blockerNames(sheet.data.held_by)}, and starts by
+                itself once every blocker is in Done.
+              </p>
+            )}
             <ApprovedText approved={sheet.data.approved} />
             <div className="run-stack">
               <DispatchModelPicker

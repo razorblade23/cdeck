@@ -2210,6 +2210,21 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * HeldBy
+         * @description A Task that holds a waiting Run back, as the API shows it.
+         */
+        HeldBy: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "unmerged";
+        };
         /** IdeaCreate */
         IdeaCreate: {
             /** Text */
@@ -2282,9 +2297,11 @@ export interface components {
             /** Children */
             children: components["schemas"]["ChildRunItem"][];
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
             /** Activity Line */
             activity_line?: string | null;
             /** Activity At */
@@ -2796,9 +2813,11 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
             /** Queue Position */
             queue_position: number | null;
         };
@@ -3073,9 +3092,11 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
             /** Cancelled By */
             cancelled_by: string | null;
             /** Steps */
@@ -3119,9 +3140,11 @@ export interface components {
             /** Step Key */
             step_key: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
             /** Finished At */
             finished_at: string | null;
             /** Parent Run Id */
@@ -3144,6 +3167,8 @@ export interface components {
             /** Agents */
             agents: string[];
             approved: components["schemas"]["ApprovedText"] | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
         };
         /** SkillRead */
         SkillRead: {
