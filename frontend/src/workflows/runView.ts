@@ -480,6 +480,8 @@ const CANCELLED_BY: Record<string, string> = {
   user: 'Cancelled by you.',
   task_done: 'Cancelled because its Task went to Done.',
   task_deleted: 'Cancelled because its Task was deleted.',
+  given_up:
+    'Given up: its Task was finished after it Failed, so the Run of its parent goes on without it.',
   blocker_cancelled: 'Cancelled because the Child Run it builds on was Cancelled.',
 }
 

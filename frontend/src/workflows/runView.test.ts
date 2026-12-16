@@ -881,6 +881,13 @@ test('a Child Run cancelled for its blocker says so, and a waiting one says what
   assert.match(waiting, /Fails, this waits for its Retry/)
 })
 
+test('a Failed Child Run given up says why', () => {
+  assert.match(
+    cancelledNote({ state: 'cancelled', cancelled_by: 'given_up' }) ?? '',
+    /Given up: its Task was finished after it Failed/,
+  )
+})
+
 test('the composer shows only while the Attempt can be steered and no message is Pending', () => {
   assert.equal(steeringComposer({ can_steer: true, steering: null }), true)
   assert.equal(steeringComposer({ can_steer: true, steering: 'delivered' }), true)

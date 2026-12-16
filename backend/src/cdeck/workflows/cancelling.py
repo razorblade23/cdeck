@@ -28,6 +28,8 @@ USER = "user"
 TASK_DONE = "task_done"
 TASK_DELETED = "task_deleted"
 OTHER = "other"  # a Run whose step was ended by a `cancel` file not saying the user wrote it
+# A Failed Child Run whose Task was finished without it: the Parent Run goes on without it.
+GIVEN_UP = "given_up"
 # A stacked Child Run whose blocker was Cancelled, and so can never build on it (ADR-0024).
 BLOCKER_CANCELLED = "blocker_cancelled"
 
@@ -88,6 +90,25 @@ def unfinished_run_of(db: Session, task_id: int) -> Run | None:
     """The Task's unfinished Run, if it has one."""
     query = select(Run).where(Run.task_id == task_id, col(Run.state).in_(UNFINISHED_RUN_STATES))
     return db.exec(query).first()
+
+
+def give_up_failed_runs(db: Session, task_id: int) -> None:
+    """Cancel the Task's Failed Child Runs whose Parent Run is unfinished, and so, as for any
+    Cancelled one, what builds on them: the Task is finished without them, so the Parent Run's
+    Join is not to wait for a Retry that is refused. The caller owns the transaction.
+    """
+    failed = db.exec(
+        select(Run).where(
+            Run.task_id == task_id, Run.state == "failed", col(Run.parent_run_id).is_not(None)
+        )
+    ).all()
+    for run in failed:
+        parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
+        if parent is None or parent.state not in UNFINISHED_RUN_STATES:
+            continue
+        run.state, run.cancelled_by, run.finished_at = "cancelled", GIVEN_UP, utcnow()
+        db.add(run)
+        cancel_dependants(db, run)
 
 
 def cancel_unfinished_runs(db: Session, task_id: int, by: str) -> None:

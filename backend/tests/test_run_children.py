@@ -584,6 +584,7 @@ def test_deleting_the_task_of_a_failed_blocker_cancels_what_builds_on_it(
     assert deleted.status_code == 204, deleted.text
     gone = get_run(client, second["id"])
     assert (gone["state"], gone["cancelled_by"]) == ("cancelled", "blocker_cancelled")
+    assert ended(client, started["id"])["state"] == "completed"  # the Join goes on without them
 
 
 def test_the_child_workflow_is_the_one_that_was_confirmed_not_what_its_file_became(
@@ -599,3 +600,29 @@ def test_the_child_workflow_is_the_one_that_was_confirmed_not_what_its_file_beca
     [child] = children_of(client, done)
     assert done["state"] == "completed", done
     assert "DESTROY" not in str(get_run_row(client, child["id"]).workflow)
+
+
+def test_finishing_the_task_of_a_failed_child_gives_it_up_and_the_parent_goes_on(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, 0, None)
+    broken = {"lines": [stand_in_claude.init()], "exit_code": 1}
+    stand_in_claude.script(claude, sequence=[broken, BUILT, BUILT])
+    started = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    client.app.state.runs.look()
+    first, second, third = children_of(client, started)
+    settle(client, first["id"], "failed")
+    settle(client, third["id"], "completed")
+
+    finish = client.post(f"/api/tasks/{kids[0]['id']}/finish", json={"wontfix": True})
+
+    assert finish.status_code == 200, finish.text
+    done = ended(client, started["id"])
+    states = [c["state"] for c in children_of(client, done)]
+    assert states == ["cancelled", "cancelled", "completed"]
+    given_up, dependant, _ = children_of(client, done)
+    assert (given_up["cancelled_by"], dependant["cancelled_by"]) == (
+        "given_up",
+        "blocker_cancelled",
+    )
+    assert done["state"] == "completed", done

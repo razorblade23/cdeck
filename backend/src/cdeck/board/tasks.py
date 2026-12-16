@@ -868,6 +868,7 @@ def place_task(
     if column == "done" and source != "done":
         task.finished_at = finished_at or utcnow()
         cancelling.cancel_unfinished_runs(session, task.id, cancelling.TASK_DONE)
+        cancelling.give_up_failed_runs(session, task.id)
         claims.end_for(session, [task.id])
     elif column != "done":
         task.finished_at = None
