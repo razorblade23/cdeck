@@ -28,6 +28,12 @@ export type HeldTask = { id: number; title: string; state: 'open' | 'unmerged' }
 
 const heldNames = (held: readonly HeldTask[]) => blockerNames(held)
 
+/** `T-4`, or `T-4 and 2 more`: the Card's and Desk's short way to say which Tasks hold a Run. */
+const heldShort = (held: readonly HeldTask[]) =>
+  held.length === 1
+    ? taskNumber(held[0].id)
+    : `${taskNumber(held[0].id)} and ${held.length - 1} more`
+
 type SummarySource = {
   run_id: number
   state: string
@@ -83,7 +89,7 @@ export function queuedShort(
   heldBy?: readonly HeldTask[],
 ): string | null {
   if (queuedFor === 'task_blocked' && heldBy && heldBy.length > 0) {
-    return `waiting for ${heldNames(heldBy)}`
+    return `waiting for ${heldShort(heldBy)}`
   }
   return (queuedFor && QUEUED_SHORT[queuedFor]) || null
 }
