@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { openRun, useBackToClose } from '../navigation'
+import { noteByWhom } from '../tasks/timeline'
 import { useBeginRunChildren, useRunChildrenPlan } from './api'
 import { closeRunChildren, useRunChildrenTarget, type RunChildrenTarget } from './overlays'
 import {
@@ -165,7 +166,7 @@ function ChildItem({ child }: { child: PlannedChild }) {
           </pre>
           {child.notes.map((note, index) => (
             <figure key={`note-${index}`} className="run-comment" aria-label="Note">
-              <figcaption>Note by {note.author === 'agent' ? 'an Agent' : 'you'}</figcaption>
+              <figcaption>Note by {noteByWhom(note)}</figcaption>
               <pre className="run-plain">{note.text}</pre>
             </figure>
           ))}

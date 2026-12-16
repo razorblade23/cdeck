@@ -51,7 +51,7 @@ class ApprovedComment(BaseModel):
 
 
 class ApprovedNote(BaseModel):
-    author: str  # "user" or "agent"
+    author: str  # "user", "agent" or "cdeck"
     text: str
 
 

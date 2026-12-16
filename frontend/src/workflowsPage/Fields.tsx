@@ -2,6 +2,7 @@
  * The fields of the editor's panel. Each shows what the file's text says and writes what you type
  * back into it, so the text is the only draft there is.
  */
+import { ProblemText } from '../workflows/ProblemText'
 import { Fragment, useId, useState } from 'react'
 import { errorAt, type PlacedError } from '../workflows/errorPlace'
 import { addItem, removeItem, setText } from '../workflows/fieldEdits'
@@ -181,7 +182,7 @@ export function NumberField(props: NumberProps) {
 export function FieldError({ id, source }: { id?: string; source: Source }) {
   return (
     <small id={id} className="workflow-problem">
-      {source.error?.message}
+      <ProblemText message={source.error?.message ?? ''} />
     </small>
   )
 }
