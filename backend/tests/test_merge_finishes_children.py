@@ -1,0 +1,218 @@
+"""Merging the Pull request of a Parent Task's branch finishes the Child Tasks whose work a Combine
+step put on it, and then the Parent Task if none is left open (ADR-0036, ADR-0037).
+"""
+
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+import stand_in_claude
+from fake_git import FakeGit
+from fake_github import FakeGitHub
+from fastapi.testclient import TestClient
+from helpers import moved
+from run_helpers import get_run
+from test_combine_steps import combining, ended, go, step_of
+from test_delegate_steps import CHILD, children_commit, children_of  # noqa: F401
+from test_projects import make_project
+from test_run_children import BUILT, begin, family, label, plan_of
+from test_sync import REPO, sync
+from test_tasks import make_task
+from workflow_helpers import write_workflow
+from worktree_helpers import updated
+
+from cdeck.board.models import utcnow
+
+
+@pytest.fixture
+def project(client: TestClient, tmp_path: Path, workflows: Path, github: FakeGitHub) -> dict:
+    github.add_repo(REPO)
+    found = make_project(client, tmp_path, "mine", github_repo=REPO)
+    write_workflow(workflows, "child", CHILD)
+    return updated(client, found["id"], parallel_sessions=True)
+
+
+def task_of(client: TestClient, task: dict) -> dict:
+    return client.get(f"/api/tasks/{task['id']}").json()
+
+
+def columns(client: TestClient, *tasks: dict) -> list[str]:
+    return [task_of(client, t)["column"] for t in tasks]
+
+
+def run_children(client: TestClient, parent: dict, claude: Path, count: int) -> dict:
+    stand_in_claude.script(claude, sequence=[BUILT] * count)
+    started = begin(client, parent["id"], plan_of(client, parent["id"]))
+    assert started.status_code == 201, started.text
+    done = ended(client, started.json()["id"])
+    assert done["state"] == "completed", done
+    return done
+
+
+def merge(client: TestClient, github: FakeGitHub, git: FakeGit, tmp_path: Path, parent: dict, **k):
+    """Merge a Pull request of the Parent Task's branch whose head is the branch's tip."""
+    branch = task_of(client, parent)["worktree_branch"]
+    head = git.branches_of(tmp_path)[branch]
+    url = github.merge_pull_request(REPO, branch, 90, head_commit=head, **k)
+    return url
+
+
+def test_the_merge_finishes_the_combined_children_and_then_the_parent(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None, 0)
+    run_children(client, parent, claude, 2)
+    url = merge(client, github, git, tmp_path, parent)
+
+    assert sync(client, project["id"])["last_error"] is None
+
+    assert columns(client, *kids, parent) == ["done", "done", "done"]
+    assert task_of(client, kids[0])["merged_pull_request_url"] == url
+    assert task_of(client, parent)["merged_pull_request_url"] == url
+    assert task_of(client, parent)["finished_at"] is not None
+
+
+def test_a_child_made_later_stays_open_and_so_does_the_parent_which_keeps_its_note(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None, None)
+    run_children(client, parent, claude, 2)
+    later = make_task(client, project["id"], "added later", parent_id=parent["id"])
+    url = merge(client, github, git, tmp_path, parent)
+
+    sync(client, project["id"])
+
+    assert columns(client, *kids, later, parent) == [
+        "done",
+        "done",
+        later["column"],
+        parent["column"],
+    ]
+    assert task_of(client, parent)["merged_pull_request_url"] == url
+    assert task_of(client, later)["merged_pull_request_url"] is None
+
+
+def test_a_child_that_left_done_after_the_merge_stays_open(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None, None)
+    run_children(client, parent, claude, 2)
+    moved(client, kids[0]["id"], "done")
+    moved(client, kids[0]["id"], "later")
+    # Merged before the child was reopened.
+    url = merge(client, github, git, tmp_path, parent, merged_at=utcnow() - timedelta(seconds=1))
+    assert url
+
+    sync(client, project["id"])
+
+    assert task_of(client, kids[0])["column"] == "later"
+    assert task_of(client, kids[1])["column"] == "done"
+    assert task_of(client, parent)["column"] != "done"
+
+
+def test_a_child_combined_after_the_merge_is_not_finished_by_it(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None)
+    run_children(client, parent, claude, 1)
+    branch = task_of(client, parent)["worktree_branch"]
+    # The Pull request was merged at a commit the combined work is not part of.
+    earlier = git.default_base(str(tmp_path))
+    github.merge_pull_request(REPO, branch, 91, head_commit=earlier)
+
+    sync(client, project["id"])
+
+    assert columns(client, kids[0])[0] != "done"
+    assert task_of(client, parent)["column"] != "done"
+
+
+def test_without_the_commits_the_time_of_the_combine_is_compared_with_the_merge(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None)
+    run_children(client, parent, claude, 1)
+    branch = task_of(client, parent)["worktree_branch"]
+    # Merged when the Parent Task was made: before its work was combined.
+    made = datetime.fromisoformat(parent["created_at"])
+    github.merge_pull_request(REPO, branch, 92, created_at=made, merged_at=made)
+
+    sync(client, project["id"])
+
+    assert task_of(client, kids[0])["column"] != "done"
+
+    github.merge_pull_request(REPO, branch, 93)  # now: after the combine
+
+    sync(client, project["id"])
+
+    assert columns(client, kids[0], parent) == ["done", "done"]
+
+
+def test_work_combined_in_more_than_one_run_is_finished_by_the_one_merge(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    parent, [first] = family(client, project, None)
+    run_children(client, parent, claude, 1)
+    second = make_task(client, project["id"], "second round", body="More.", parent_id=parent["id"])
+    label(client, second["id"])
+    run_children(client, parent, claude, 1)
+    merge(client, github, git, tmp_path, parent)
+
+    sync(client, project["id"])
+
+    assert columns(client, first, second, parent) == ["done", "done", "done"]
+
+
+def test_a_breakdown_is_finished_the_same_way(
+    client: TestClient,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    github.add_repo(REPO)
+    run = combining(client, tmp_path, workflows, claude)
+    project = client.get(f"/api/tasks/{run['task_id']}").json()
+    updated(client, project["project_id"], github_repo=REPO)
+    go(client, run)
+    done = ended(client, run["id"])
+    assert done["state"] == "completed", done
+    kids = [
+        c["task_id"] for c in step_of(get_run(client, done["id"]), "combine")["output"]["combined"]
+    ]
+    parent = {"id": done["task_id"]}
+    assert kids
+    merge(client, github, git, tmp_path, parent)
+
+    sync(client, project["id"])
+
+    assert [client.get(f"/api/tasks/{k}").json()["column"] for k in kids] == ["done"] * len(kids)
+    assert task_of(client, parent)["column"] == "done"

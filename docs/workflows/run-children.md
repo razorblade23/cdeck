@@ -38,7 +38,7 @@ Run children begins an ordinary Run on the Parent Task, with the name **Run chil
 
 **Your confirmation is the Approval** of the Parent Run and of every Child Run, which records it as the confirmation of Run children. A Child Run holds the text that was shown. A Linked Child Task holds its Issue as it was read for the dialog, its Comments included, and nothing begins if that changed.
 
-The Combine step's result lists the Child Tasks it combined (`combined`, with each `task_id`), which is how the Child Tasks are known when the combined Pull request is merged.
+The Combine step's result lists the Child Tasks it combined (`combined`, with each `task_id`), which is how the Child Tasks are known when the combined Pull request is merged: that moves them to Done, and then the Parent Task ([Done when the Pull request was merged](../board.md#done-when-the-pull-request-was-merged)).
 
 ## When it is refused
 

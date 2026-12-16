@@ -161,6 +161,12 @@ class Git(Protocol):
         """
         ...
 
+    def has_commit(self, directory: str, commit: str) -> bool:
+        """Whether the repository holds the commit. False for one it lacks, as it may for one
+        another clone made.
+        """
+        ...
+
     def default_branch_holds(self, directory: str, commit: str) -> bool:
         """Whether the commit is on the default branch of `origin`, as of the default branch the
         repository knows (nothing is fetched). False for a commit the repository lacks, and where
@@ -425,6 +431,13 @@ class GitCli:
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         try:
             _query(directory, "merge-base", "--is-ancestor", commit, tip)
+        except GitError:
+            return False
+        return True
+
+    def has_commit(self, directory: str, commit: str) -> bool:
+        try:
+            _query(directory, "cat-file", "-e", f"{commit}^{{commit}}")
         except GitError:
             return False
         return True

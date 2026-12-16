@@ -215,6 +215,15 @@ class FakeGit:
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         return commit in self._history(tip)
 
+    def has_commit(self, directory: str, commit: str) -> bool:
+        root = self._shared(directory)
+        known = {r.head for r in self._repositories.values()}
+        known |= {tip for (repository, _), tip in self.branches.items() if repository == root}
+        known |= {tip for (repository, _), tip in self.tags.items() if repository == root}
+        for table in (self._parents, self._joined):
+            known |= set(table) | set(table.values())
+        return commit in known
+
     def default_branch_holds(self, directory: str, commit: str) -> bool:
         return commit in self._history(self._repositories[self._shared(directory)].head)
 

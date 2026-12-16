@@ -49,6 +49,7 @@ class MergedPullRequest:
     created_at: datetime  # UTC
     merged_at: datetime  # UTC
     head_repo: str | None  # `owner/name` the branch was in; None once that fork was deleted
+    head_commit: str | None = None  # the branch's tip when it was merged, if GitHub still says
 
 
 @dataclass(frozen=True)
@@ -196,7 +197,7 @@ def _merged_query(aliases: dict[str, str]) -> str:
     lookups = "\n".join(
         f"{alias}: pullRequests(headRefName: {json.dumps(branch)}, states: MERGED, "
         f"first: {MERGED_PER_BRANCH}, orderBy: {{field: CREATED_AT, direction: DESC}}) "
-        "{ nodes { url createdAt mergedAt headRepository { nameWithOwner } } }"
+        "{ nodes { url createdAt mergedAt headRefOid headRepository { nameWithOwner } } }"
         for alias, branch in aliases.items()
     )
     return f"""
@@ -559,6 +560,7 @@ def _parse_merged(node: dict[str, Any]) -> MergedPullRequest:
         _parse_time(node["createdAt"]),
         _parse_time(node["mergedAt"]),
         None if head is None else head["nameWithOwner"],
+        node.get("headRefOid") or None,
     )
 
 

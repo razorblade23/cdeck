@@ -272,9 +272,11 @@ class FakeGitHub:
         created_at: datetime | None = None,
         merged_at: datetime | None = None,
         head_repo: str | None = ...,  # type: ignore[assignment]
+        head_commit: str | None = None,
     ) -> str:
         """Have a Pull request from the branch be merged: opened `created_at`, merged `merged_at`
-        (when opened), from `head_repo` (the repo itself unless given, None for a fork gone).
+        (when opened), from `head_repo` (the repo itself unless given, None for a fork gone), with
+        the branch at `head_commit` if given.
         """
         opened = created_at or datetime.now(UTC)
         pull = MergedPullRequest(
@@ -282,6 +284,7 @@ class FakeGitHub:
             opened,
             merged_at or opened,
             repo if head_repo is ... else head_repo,
+            head_commit,
         )
         self._merged.setdefault((repo, branch), []).append(pull)
         return pull.url

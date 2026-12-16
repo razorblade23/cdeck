@@ -52,6 +52,15 @@ def test_a_branch_with_a_quote_is_sent_as_a_string_literal(gh: Answer) -> None: 
     assert 'headRefName: "we\\"ird"' in next(p for p in calls()[0] if "pullRequests" in p)
 
 
+def test_the_commit_the_branch_was_merged_at_is_read_when_given(gh: Answer) -> None:  # noqa: F811
+    gh(answer_of(b0=pulls({**NODE, "headRefOid": "abc123"}), b1=pulls(NODE)))
+
+    found = GhCli().merged_pull_requests("octo/alpha", ["a", "b"])
+
+    assert found["a"][0].head_commit == "abc123"
+    assert found["b"][0].head_commit is None
+
+
 def test_a_deleted_fork_has_no_head_repo(gh: Answer) -> None:  # noqa: F811
     gh(answer_of(b0=pulls({**NODE, "headRepository": None})))
 

@@ -12,6 +12,7 @@ from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, get_run, retry_run
+from sqlmodel import Session
 from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_steps import (
     SUMMARY,
@@ -31,6 +32,7 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.board.turns import turn_to_open
+from cdeck.workflows.models import Run
 
 LINK = "  - {id: wait, type: join, delegate: hand}\n"
 COMBINE = "  - {id: combine, type: combine, join: wait}\n"
@@ -166,6 +168,11 @@ def branch_of_task(client: TestClient, task_id: int) -> str:
     return client.get(f"/api/tasks/{task_id}").json()["worktree_branch"]
 
 
+def end_commit_of(client: TestClient, run_id: int) -> str | None:
+    with Session(client.app.state.engine) as db:
+        return db.get(Run, run_id).end_commit
+
+
 def listed_as_combined(client: TestClient, run: dict, *indexes: int) -> list[dict]:
     """What the step lists of the children at these places in the list."""
     children = children_of(client, run)
@@ -176,6 +183,7 @@ def listed_as_combined(client: TestClient, run: dict, *indexes: int) -> list[dic
             "run_id": children[n]["id"],
             "issue_number": children[n]["issue_number"],
             "title": children[n]["task_title"],
+            "commit": end_commit_of(client, children[n]["id"]),
         }
         for n in indexes
     ]
@@ -564,7 +572,8 @@ def test_a_cancelled_child_is_left_out_and_listed_in_the_shape_of_a_combined_one
     assert done["state"] == "completed", done
     output = step_of(done, "combine")["output"]
     assert output["combined"] == listed_as_combined(client, done, 1, 2)
-    assert output["left_out"] == listed_as_combined(client, done, 0)
+    [left_out] = listed_as_combined(client, done, 0)
+    assert output["left_out"] == [{k: v for k, v in left_out.items() if k != "commit"}]
     tips = tips_of_children(client, git, tmp_path, done)
     assert [commit for _, commit in git.merged] == tips[1:]
 

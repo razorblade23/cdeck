@@ -13,14 +13,15 @@ Parent Task held back is not looked at again.
 
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import parent_rules
+from cdeck.board import merge_finishes_children, parent_rules
+from cdeck.board.merge_finishes_children import as_utc
 from cdeck.board.models import Task
 from cdeck.board.projects import same_repo
 from cdeck.board.tasks import place_task
+from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError, MergedPullRequest
 
 logger = logging.getLogger(__name__)
@@ -57,9 +58,13 @@ def read_merges(github: GitHub, repo: str, asked: dict[int, str]) -> MergeRead:
         return MergeRead()
 
 
-def finish_merged(session: Session, project_id: int, repo: str, read: MergeRead) -> list[int]:
+def finish_merged(
+    session: Session, git: Git, directory: str, project_id: int, repo: str, read: MergeRead
+) -> list[int]:
     """Act on the merges read, on the Project's Tasks asked about, read afresh. Returns the ids of
-    the Tasks moved to Done, whose Worktrees Sync is then to remove.
+    the Tasks moved to Done, whose Worktrees Sync is then to remove. The Child Tasks a Parent
+    Task's merge finishes come first (see `merge_finishes_children`); `directory` is where `git`
+    is asked about the commits.
     """
     if not read.asked:
         return []
@@ -73,6 +78,12 @@ def finish_merged(session: Session, project_id: int, repo: str, read: MergeRead)
         if merged is None or merged.url == task.merged_pull_request_url:
             continue
         was_done = task.column == "done"
+        for child in merge_finishes_children.children_in_pull_request(
+            session, git, directory, task, merged
+        ):
+            finish_for_merge(session, child, merged)
+            if child.column == "done":
+                finished.append(child.id)
         finish_for_merge(session, task, merged)
         if not was_done and task.column == "done":
             finished.append(task.id)
@@ -112,8 +123,8 @@ def finish_for_merge(session: Session, task: Task, merged: MergedPullRequest) ->
 def _newest_of_its_own(
     task: Task, repo: str, candidates: tuple[MergedPullRequest, ...]
 ) -> MergedPullRequest | None:
-    made = _utc(task.created_at)
-    left = None if task.left_done_at is None else _utc(task.left_done_at)
+    made = as_utc(task.created_at)
+    left = None if task.left_done_at is None else as_utc(task.left_done_at)
     own = [
         pull
         for pull in candidates
@@ -122,8 +133,3 @@ def _newest_of_its_own(
         and (left is None or pull.merged_at > left)
     ]
     return max(own, key=lambda pull: pull.merged_at, default=None)
-
-
-def _utc(moment: datetime) -> datetime:
-    # SQLite hands times back without a zone; they were saved as UTC.
-    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
