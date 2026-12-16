@@ -17,8 +17,7 @@ from dataclasses import dataclass, field
 from sqlmodel import Session, col, select
 
 from cdeck.board import merge_finishes_children, parent_rules
-from cdeck.board.merge_finishes_children import as_utc
-from cdeck.board.models import Task
+from cdeck.board.models import Task, as_utc
 from cdeck.board.projects import same_repo
 from cdeck.board.tasks import place_task
 from cdeck.git import Git

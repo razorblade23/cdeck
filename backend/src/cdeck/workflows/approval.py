@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
-from cdeck.github import GitHub, GitHubError
+from cdeck.github import Comment, GitHub, GitHubError, Issue
 
 COMMENTS_TIME_LIMIT_SECONDS = 20
 
@@ -58,8 +58,8 @@ class Approved:
         )
 
 
-def read_issue(github: GitHub, repo: str, number: int) -> IssueText:
-    """The open Issue and its visible Comments as GitHub has them now.
+def read_open_issue(github: GitHub, repo: str, number: int) -> tuple[Issue, tuple[Comment, ...]]:
+    """The open Issue and its visible Comments, with their times, as GitHub has them now.
 
     Raises UpstreamFailure if they can't be read, and RuleViolation if the Issue is not open.
     """
@@ -73,12 +73,21 @@ def read_issue(github: GitHub, repo: str, number: int) -> IssueText:
         comments = github.comments(repo, number, COMMENTS_TIME_LIMIT_SECONDS)
     except GitHubError as error:
         raise UpstreamFailure("github_unreadable", str(error)) from error
+    return issue, tuple(comments.visible)
+
+
+def read_issue(github: GitHub, repo: str, number: int) -> IssueText:
+    """The open Issue and its visible Comments as GitHub has them now, as text to approve.
+
+    Raises UpstreamFailure if they can't be read, and RuleViolation if the Issue is not open.
+    """
+    issue, comments = read_open_issue(github, repo, number)
     return IssueText(
         number=issue.number,
         url=issue.url,
         title=issue.title,
         body=issue.body or "",
-        comments=tuple((c.author, c.body) for c in comments.visible),
+        comments=tuple((c.author, c.body) for c in comments),
     )
 
 

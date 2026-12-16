@@ -8,6 +8,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from cdeck import note_author
+
 MARKER_PREFIX = "# written by cdeck task export: "
 _MARKER = re.compile(r"^# written by cdeck task export: T-([0-9]+)$")
 _MARKER_LOOKS = 6  # the marker is among the first lines of a file, inside its front matter
@@ -97,7 +99,7 @@ def render(task: dict[str, Any], notes: list[dict[str, Any]]) -> str:
     if notes:
         parts.append("## Notes")
         for note in notes:
-            who = {"agent": "an Agent", "cdeck": "cdeck"}.get(note["author"], "you")
+            who = note_author.words(note["author"])
             when = f"{_time(note['created_at'])}"
             if note["edited_at"]:
                 when += f", edited {_time(note['edited_at'])}"

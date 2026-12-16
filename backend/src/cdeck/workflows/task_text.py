@@ -30,20 +30,26 @@ def issue_moved(run: Run, task: Task) -> bool:
     return run.issue_number is not None and task.issue_number != run.issue_number
 
 
+def local_text(db: Session, task: Task) -> approval.IssueText:
+    """A Local Task's text as it is now: its title, body and Notes, all read from cdeck."""
+    assert task.id is not None
+    return approval.IssueText(
+        number=None,
+        url=None,
+        title=task.title,
+        body=task.body or "",
+        comments=(),
+        notes=notes_of(db, task.id),
+    )
+
+
 def read(db: Session, github: GitHub, task: Task) -> approval.IssueText:
     """The Task's text as it is now. For a Linked Task the Issue is read from GitHub, and must be
     open: raises RuleViolation if it is not and UpstreamFailure if it can't be read.
     """
     assert task.id is not None
     if task.issue_number is None:
-        return approval.IssueText(
-            number=None,
-            url=None,
-            title=task.title,
-            body=task.body or "",
-            comments=(),
-            notes=notes_of(db, task.id),
-        )
+        return local_text(db, task)
     repo, number, task_id = (
         require_repo(get_project(db, task.project_id)),
         task.issue_number,

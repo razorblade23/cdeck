@@ -156,18 +156,6 @@ def read_texts(
     return found
 
 
-def _local_text(db: Session, task: Task) -> approval.IssueText:
-    assert task.id is not None
-    return approval.IssueText(
-        number=None,
-        url=None,
-        title=task.title,
-        body=task.body or "",
-        comments=(),
-        notes=task_text.notes_of(db, task.id),
-    )
-
-
 def _digest(
     children: list[PlannedChild],
     left_out: list[LeftOut],
@@ -209,7 +197,7 @@ def plan(
     for task in kept:
         assert task.id is not None
         if task.issue_number is None:
-            text: approval.IssueText | str = _local_text(db, task)
+            text: approval.IssueText | str = task_text.local_text(db, task)
         else:
             text = texts.get(task.id, "Its Issue was not read.")
         if isinstance(text, str):
@@ -452,7 +440,7 @@ def begin(
         parent_text is not None and parent.issue_number != parent_text.number
     ):
         raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
-    text = parent_text or _local_text(db, parent)
+    text = parent_text or task_text.local_text(db, parent)
     run = Run(
         task_id=task_id,
         workflow_id=WORKFLOW_ID,

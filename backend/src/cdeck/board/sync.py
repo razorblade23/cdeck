@@ -8,7 +8,7 @@ the Worktree of a Task it moved to Done is removed, if it can be (see `remove_do
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from threading import Event, Lock
 
 from sqlalchemy import Engine
@@ -17,7 +17,7 @@ from sqlmodel import Session
 from cdeck.board import merged_pull_requests, parent_rules
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.link_copy import copy_links, wanted_numbers
-from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.models import Project, Task, as_utc, utcnow
 from cdeck.board.not_planned import ABANDONING_REASONS, mark_wontfix, take_back_wontfix
 from cdeck.board.projects import (
     ensure_not_archived,
@@ -52,8 +52,7 @@ class SyncStatus:
 
 def _status_of(project: Project) -> SyncStatus:
     synced = project.last_synced_at
-    # SQLite hands times back without a zone; they were saved as UTC.
-    return SyncStatus(synced and synced.replace(tzinfo=UTC), project.last_sync_error)
+    return SyncStatus(synced and as_utc(synced), project.last_sync_error)
 
 
 def read_status(session: Session, project_id: int) -> SyncStatus:
@@ -409,8 +408,7 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
             task.issue_closed_at = issue.closed_at
             session.add(task)
             return
-        # SQLite hands times back without a zone; they were saved as UTC.
-        if task.issue_closed_at.replace(tzinfo=UTC) == issue.closed_at:
+        if as_utc(task.issue_closed_at) == issue.closed_at:
             return
     task.issue_state = "closed"
     task.issue_closed_at = issue.closed_at
