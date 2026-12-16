@@ -45,7 +45,7 @@ from cdeck.routers.deps import (
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
 from cdeck.workflows.models import Run
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 router = APIRouter(tags=["tasks"])
 

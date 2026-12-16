@@ -17,7 +17,7 @@ from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.board.task_tree import TaskTree
 from cdeck.session_host import SessionHost, SessionHostError, keys_of
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 
 def add_new_blockers(session: Session, task_id: int, blocker_ids: Iterable[int]) -> None:

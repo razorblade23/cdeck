@@ -41,7 +41,7 @@ from cdeck.github import Issue
 from cdeck.session_host import SessionHost
 from cdeck.workflows import cancelling, created_tasks
 from cdeck.workflows.models import TriggerNote
-from cdeck.workflows.runs import unfinished_task_ids
+from cdeck.workflows.occupancy import unfinished_task_ids
 
 DONE_WINDOW = timedelta(days=14)
 HANDOFF_NOTE_MAX_LENGTH = 500  # characters

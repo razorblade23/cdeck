@@ -32,7 +32,8 @@ from cdeck.db import lock_out_other_changes
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
 from cdeck.workflows import approval, files, task_text
-from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run
+from cdeck.workflows.models import Run
+from cdeck.workflows.occupancy import unfinished_task_ids
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.validation_context import ValidationContext
 
@@ -88,11 +89,6 @@ class Plan:
     digest: str
 
 
-def unfinished_run_ids(db: Session) -> set[int]:
-    """The ids of the Tasks that have an unfinished Run."""
-    return set(db.exec(select(Run.task_id).where(col(Run.state).in_(UNFINISHED_RUN_STATES))))
-
-
 def _in_order(ids: list[int], waits: Mapping[int, list[int]]) -> list[int]:
     """The ids with every task after those it waits on, and otherwise in the order given."""
     placed: list[int] = []
@@ -120,7 +116,7 @@ def candidates(
     tasks = {t.id: t for t in db.exec(select(Task).where(col(Task.id).in_(ids)))}
     held = labels.read_labels(db, ids)
     claimed = claims.claimed_task_ids(db, claim_keys)
-    running = unfinished_run_ids(db)
+    running = unfinished_task_ids(db)
     kept: list[Task] = []
     out: list[LeftOut] = []
     for node in children:
@@ -287,7 +283,7 @@ def _refusal(
             "parallel_sessions_off",
             "Run children needs Parallel Sessions, which are off in this Project.",
         )
-    if parent.id in unfinished_run_ids(db):
+    if parent.id in unfinished_task_ids(db):
         return ("run_unfinished", "This Task already has an unfinished Run.")
     assert parent.id is not None
     if held := blocker_rules.open_blockers(db, parent.id):

@@ -86,10 +86,14 @@ def cancel_dependants(db: Session, run: Run) -> None:
         cancel_run(db, dependant, BLOCKER_CANCELLED)
 
 
+def _unfinished_runs_of(db: Session, task_id: int):
+    query = select(Run).where(Run.task_id == task_id, col(Run.state).in_(UNFINISHED_RUN_STATES))
+    return db.exec(query)
+
+
 def unfinished_run_of(db: Session, task_id: int) -> Run | None:
     """The Task's unfinished Run, if it has one."""
-    query = select(Run).where(Run.task_id == task_id, col(Run.state).in_(UNFINISHED_RUN_STATES))
-    return db.exec(query).first()
+    return _unfinished_runs_of(db, task_id).first()
 
 
 def give_up_failed_runs(db: Session, task_id: int) -> None:
@@ -113,8 +117,7 @@ def give_up_failed_runs(db: Session, task_id: int) -> None:
 
 def cancel_unfinished_runs(db: Session, task_id: int, by: str) -> None:
     """Cancel the Task's unfinished Run, if it has one."""
-    query = select(Run).where(Run.task_id == task_id, col(Run.state).in_(UNFINISHED_RUN_STATES))
-    for run in db.exec(query).all():
+    for run in _unfinished_runs_of(db, task_id).all():
         cancel_run(db, run, by)
 
 

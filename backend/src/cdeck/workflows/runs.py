@@ -177,12 +177,6 @@ FAILURE_TEXT = {
 _CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine")
 
 
-def unfinished_task_ids(db: Session) -> set[int]:
-    """The ids of the Tasks that have an unfinished Run."""
-    query = select(Run.task_id).where(col(Run.state).in_(UNFINISHED_RUN_STATES))
-    return set(db.exec(query))
-
-
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
     """The grants a Step names, added up: domains and paths together, a switch on if any is,
     and the longest command timeout.
@@ -615,7 +609,7 @@ class Runs:
             return task, None, ("label_gone", "The Label was taken off again.")
         if task.column == "done" or task.issue_state == "closed":
             return task, None, ("task_done", "The Task is in Done.")
-        if task.id in unfinished_task_ids(db):
+        if task.id in occupancy.unfinished_task_ids(db):
             return task, None, ("already_has_a_run", "The Task has an unfinished Run.")
         held = blockers.open_blockers(db, task.id)
         if held:
@@ -759,7 +753,7 @@ class Runs:
     def _check_task(self, db: Session, task: Task) -> None:
         if task.column == "done":
             raise RuleViolation("task_done", "No Run begins on a Task in Done.")
-        if task.id in unfinished_task_ids(db):
+        if task.id in occupancy.unfinished_task_ids(db):
             raise _already_has_a_run()
 
     # --- Cancel --------------------------------------------------------------------------
@@ -2826,7 +2820,7 @@ class Runs:
                 "child_workflow_unusable",
                 f"Workflow {name!r} declares `track`, and a Child Run may not change Track.",
             )
-        busy = unfinished_task_ids(db)
+        busy = occupancy.unfinished_task_ids(db)
         children = []
         for made in listed:
             index = made["index"]
