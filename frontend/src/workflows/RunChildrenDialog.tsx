@@ -94,6 +94,10 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
                   {planSummary(found)} You approve the text below exactly as it is shown; what is
                   added or changed afterwards is not in the Run.
                 </p>
+                <p className="muted">
+                  The work is combined on the Parent Task’s branch, for you to review as one Pull
+                  request.
+                </p>
                 <ol className="run-outline">
                   {found.children.map((child) => (
                     <ChildItem key={child.task_id} child={child} />

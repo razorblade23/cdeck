@@ -316,6 +316,14 @@
   white-space: nowrap;
 }
 
+/* The buttons of a Label's row stay together: the row wraps them as one group. */
+.label-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 :where(.task-panel:not(.fits-phone)) {
   border: 1px solid var(--line);
   border-radius: var(--panel-radius);

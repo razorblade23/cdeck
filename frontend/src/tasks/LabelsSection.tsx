@@ -60,30 +60,32 @@ export function LabelsSection({ task }: { task: Task }) {
                 <small className="label-origin muted" title={labelOriginText(label)}>
                   {labelOriginShort(label)}
                 </small>
-                {label.run_id != null && (
-                  <button type="button" onClick={() => openRun(label.run_id!)}>
-                    Run {label.run_id}
-                  </button>
-                )}
-                {begins && canMakeYours(label) && (
+                <span className="label-buttons">
+                  {label.run_id != null && (
+                    <button type="button" onClick={() => openRun(label.run_id!)}>
+                      Run {label.run_id}
+                    </button>
+                  )}
+                  {begins && canMakeYours(label) && (
+                    <button
+                      type="button"
+                      aria-label={`Make Label ${label.name} yours: begins ${begins}`}
+                      title={`Makes it yours, and begins the Workflow ${begins}`}
+                      disabled={add.isPending}
+                      onClick={() => add.mutate(label.name)}
+                    >
+                      Make it yours (begins {begins})
+                    </button>
+                  )}
                   <button
                     type="button"
-                    aria-label={`Make Label ${label.name} yours: begins ${begins}`}
-                    title={`Makes it yours, and begins the Workflow ${begins}`}
-                    disabled={add.isPending}
-                    onClick={() => add.mutate(label.name)}
+                    aria-label={`Remove Label ${label.name}`}
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(label.name)}
                   >
-                    Make it yours (begins {begins})
+                    Remove
                   </button>
-                )}
-                <button
-                  type="button"
-                  aria-label={`Remove Label ${label.name}`}
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(label.name)}
-                >
-                  Remove
-                </button>
+                </span>
               </li>
             )
           })}
