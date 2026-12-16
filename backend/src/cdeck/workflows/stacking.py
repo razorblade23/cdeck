@@ -5,6 +5,10 @@ the first blocker's and the others are merged in with git, in list order, leavin
 the branch already holds, all or nothing as a Combine step merges. One that only the default
 branch holds is merged in too: the first blocker's branch may have begun before it got there.
 
+A Worktree that was there before the Run, with or without commits of its own, gets the same: every
+blocker's work is merged in, the first one's included, and its `base` is the commit after that, so
+that what the branch held before is not counted as the Run's work.
+
 The Run's `base` is where its own work begins: the commit after its blockers were merged, so that
 merging them never counts as the Run's work. It is recorded when the Worktree is made, at the
 first blocker's commit, and moved to the merged commit once the others are in. A Run whose
@@ -72,14 +76,14 @@ def settle(
     base: str | None,
     blockers: Sequence[BlockerTip],
 ) -> str | None:
-    """Merge into the Worktree's branch the blockers after the first that it does not hold, and
+    """Merge into the Worktree's branch the blockers that it does not hold, and
     return the commit the Run's work begins at, or None if `base` is already that. Raises
     `StackingFailed`, with the branch, index and Worktree as they were, if it can't.
 
     A Worktree with unfinished work is refused before anything is merged or the base is moved:
     cdeck never commits, stashes or discards for the user.
     """
-    needed = blockers[1:]
+    needed = list(blockers)
     try:
         for blocker in needed:
             _check_held(git, directory, blocker)
@@ -87,6 +91,13 @@ def settle(
             git.commit_contains(directory, base, b.commit or "") for b in needed
         ):
             return None
+        if base is None:
+            # A Worktree that was there before the Run: what its branch holds is not the Run's work.
+            head = git.refs(directory).get(f"refs/heads/{branch}")
+            if head is not None and all(
+                git.commit_contains(directory, head, b.commit or "") for b in needed
+            ):
+                return head
         unfinished = git.unfinished_work(worktree)
         if unfinished is not None:
             raise StackingFailed("worktree_dirty", f"The Worktree of {branch}: {unfinished}")

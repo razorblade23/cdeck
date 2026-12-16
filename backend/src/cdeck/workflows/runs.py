@@ -1294,11 +1294,12 @@ class Runs:
 
     def _stack_blockers(self, db: Session, run: Run, task: Task, step: Step) -> bool:
         """Before a step that changes files, make the Worktree of a Child Run that builds on
-        several Child Runs hold them all, and set its `base` after them. False, the step failed,
+        Child Runs hold all of them, the first included, whether cdeck made it for this Run or it
+        was there before, and set its `base` after them. False, the step failed,
         if they do not merge. Merges while the caller holds the write lock, as a Combine step
         does, so a Cancel never meets half a merge.
         """
-        if len(run_blockers.blockers_of(db, run)) < 2:
+        if not run_blockers.blockers_of(db, run):
             return True
         if task.worktree_path is None or task.worktree_branch is None:
             return True

@@ -11,7 +11,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, sync_later_by_number
-from run_helpers import approved_text, dispatch, get_run, retry_run
+from run_helpers import approved_text, dispatch, finished, get_run, retry_run
 from sqlmodel import Session
 from test_combine_steps import ended, step_of
 from test_delegate_steps import (
@@ -520,3 +520,35 @@ def test_accept_of_the_parent_run_is_not_offered_for_a_combine_conflict(
 
     assert response.status_code == 409, response.text
     assert response.json()["reason"] == "accept_not_offered"
+
+
+def get_run_row(client: TestClient, run_id: int) -> Run:
+    with Session(client.app.state.engine) as db:
+        found = db.get(Run, run_id)
+        assert found is not None
+        db.expunge(found)
+        return found
+
+
+def test_a_child_that_had_a_worktree_before_still_starts_from_its_blockers_work(
+    client: TestClient, project: dict, git: FakeGit, tmp_path: Path, claude: Path
+) -> None:
+    git.agent_commits = True
+    parent, kids = family(client, project, None, 0)
+    stand_in_claude.script(claude, sequence=[BUILT] * 3)
+    # The second Child Task was worked on before: it has a Worktree and a branch of its own.
+    client.delete(f"/api/tasks/{kids[1]['id']}/blockers/{kids[0]['id']}")
+    earlier = dispatch(client, kids[1]["id"], "child").json()
+    finished(client, earlier["id"])
+    block(client, kids[1]["id"], kids[0]["id"])
+
+    started = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    done = ended(client, started["id"])
+
+    first, second = children_of(client, done)
+    assert (first["state"], second["state"]) == ("completed", "completed"), (first, second)
+    branch = client.get(f"/api/tasks/{kids[1]['id']}").json()["worktree_branch"]
+    first_commit = get_run_row(client, first["id"]).end_commit
+    assert done["state"] == "completed", done
+    assert git.branch_contains(str(tmp_path), branch, first_commit)
+    assert get_run_row(client, second["id"]).base is not None
