@@ -10,7 +10,7 @@ name: triage
 description: >-
   Triage the Issue with /triage, which only proposes what it would write. When it routes the Issue
   to a Track, the Run ends there and the Track's Workflow begins. Its questions are asked of you in
-  cdeck; carry on without answering and they are posted and the Issue is relabelled needs-info.
+  cdeck; carry on without answering and they are posted and the Task is labelled needs-info.
   Wontfix and blocked only notify you.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]

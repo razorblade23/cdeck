@@ -108,7 +108,7 @@ The Task's Worktree then follows the rules of any Task in [Done](#removal-on-don
 
 Reopening the Issue brings the Task back to the bottom of Later, as for any closed Issue, and takes off the `wontfix` that Sync gave it. One you or an Agent set stays. A Task that was Blocked by it is told, while it is in Done as `wontfix`, that its blocker was dropped, not done.
 
-An Issue reopened and closed again between two Syncs counts as closed anew, which Sync tells by its close time: its Task moves to **Done**, or stays there, finished at the new close time, and closed as not planned or as a duplicate it has `wontfix`. A Linked Task's title, body and labels follow its Issue whether it is open or closed.
+An Issue reopened and closed again between two Syncs counts as closed anew, which Sync tells by its close time: its Task moves to **Done**, or stays there, finished at the new close time, and closed as not planned or as a duplicate it has `wontfix`. A Linked Task's title and body follow its Issue whether it is open or closed.
 
 ## Recreating a deleted Worktree
 

@@ -66,7 +66,7 @@ The Card of a Parent Task also shows what is going on anywhere below it, at any 
 
 A Child Task in Now is a Card like any other: it has a line `Under T-40` and the Parent Task's title, which opens the Parent Task in the panel, counts towards the WIP limit, and, if it has Child Tasks of its own, is a Parent Card as well. **Start** brings an Open Child Task into Now under the usual WIP limit and Swap rules. Moving it out of Now to Next or Later, or Swapping it out, puts it back inside its Parent Task as Open; moving it to Done leaves it there.
 
-A Child Task that is in Now cannot be put in Next or Later by itself, whether by dragging, **Move**, a new Task made there or an Agent: the API refuses with the reason. One that is in Done may be reopened by you with **Move** to Later or Next, where it is Open. Its Parent Task's place decides. Where a Task's parent changes, it moves off or onto the board at a defined place:
+A Child Task that is Open cannot be put in Next or Later by itself, whether by dragging, **Move**, a new Task made there or an Agent: the API refuses with the reason. One that is in Done may be reopened by you with **Move** to Later or Next, where it is Open. Its Parent Task's place decides. Where a Task's parent changes, it moves off or onto the board at a defined place:
 
 - A Task in Next or Later that is put under a parent leaves the board and is Open. One in Now or Done stays where it is.
 - An Open Task taken out of its parent comes onto the board at the bottom of its former parent's Column, or of Later if that was not Next. One in Now or Done stays where it is.

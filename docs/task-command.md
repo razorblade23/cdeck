@@ -26,7 +26,7 @@ Every subcommand but `guide` takes `--project NAME` and `--json`.
 
 - **edit** changes a Local Task's title and text (`--body -` reads standard input). A Linked Task's come from its Issue, so it is refused and says so.
 - **label** adds the Labels named and, with `--remove`, takes Labels off. Setting one of the five Triage labels takes any other off. An Agent's Label never begins a Run through a Trigger.
-- **note** adds a Note, with the text given or read from standard input. **show** prints the Task's Notes after its text, each with whether an Agent or you wrote it.
+- **note** adds a Note, with the text given or read from standard input. **show** prints the Task's Notes after its text, each with whether an Agent, cdeck or you wrote it.
 - **move** puts a Task that is in Later or Next at the bottom of Later or Next, and nothing else: Now and Done are not offered, and a Task that is in Now or in Done is not moved by an Agent.
 - **finish** moves the Task to Done; `--wontfix` also sets the `wontfix` Label. It is refused while another Session is live on the Task, and it never ends a Session. A Session may finish its own Task, and goes on running. A Task with open Child Tasks is refused, with the reason `children_open`: whether to finish them as `wontfix` is for you to say on the board, and an Agent may not. So is a Task with an unfinished Run, since finishing would cancel it (`agent_forbidden`, naming the Run); you may finish it.
 

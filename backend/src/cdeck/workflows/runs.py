@@ -2751,7 +2751,7 @@ class Runs:
     def _listed_children(
         self, db: Session, run: Run, delegate_key: str
     ) -> list[tuple[int, Run | None]]:
-        """`_children_of`, each with its place in the list the Sub-issues were made from."""
+        """`_children_of`, each with its place in the list the Child Tasks were made from."""
         step = db.exec(select(Step).where(Step.run_id == run.id, Step.key == delegate_key)).one()
         found: list[tuple[int, Run | None]] = []
         for began in (step.output or {}).get("runs", []):
