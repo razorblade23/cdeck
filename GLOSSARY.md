@@ -38,8 +38,12 @@ A Task held by one Parent Task of the same Project, whoever put it there: you, a
 _Avoid_: Sub-issue, subtask, child issue
 
 **Blocked**:
-Said of a Task with at least one blocker, another Task of its Project, that is not yet in Done. A Task may have several. Starting a Session on it only warns you; a Run does not begin on it, except a Child Run, which waits in the Queue until the Child Runs of its blockers are Completed.
+Said of a Task with at least one blocker, another Task of its Project, that is not yet in Done. A Task may have several. Starting a Session on it only warns you; a new Run on it waits in the Queue, before its first Step, until every blocker is in Done and none is Unmerged. A Child Run waits instead until the Child Runs of its blockers are Completed.
 _Avoid_: Waiting, stuck
+
+**Unmerged**:
+Said of a Task in Done whose own branch holds work that hasn't reached the default branch, unless you moved it to Done yourself. It no longer makes another Task Blocked, but still holds a Run that waits for it.
+_Avoid_: Unfinished (which is about a Run or a Worktree), not landed
 
 **Claim**:
 A Session's hold on a Task, so that no other Session takes it up. It lapses when that Session ends.
@@ -260,7 +264,7 @@ A Run that is Queued, Running, At a Gate, Asking or At a Join. A Task has at mos
 _Avoid_: Active Run
 
 **Queued**:
-Said of a Run, or its Agent step, that is waiting for its turn to run, or for the Plan limits to fall below the threshold you set.
+Said of a Run, or its Agent step, that is waiting for its turn to run, for its Task's blockers to be in Done and merged, or for the Plan limits to fall below the threshold you set.
 _Avoid_: Pending, waiting
 
 **Queue**:

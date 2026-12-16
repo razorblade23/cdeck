@@ -1,6 +1,6 @@
 # cdeck owns the work, and GitHub is an intake
 
-Status: accepted, all built. Amends ADR-0003, ADR-0010, ADR-0013, ADR-0018, ADR-0020, ADR-0023 and ADR-0026.
+Status: accepted, all built. Amends ADR-0003, ADR-0010, ADR-0013, ADR-0018, ADR-0020, ADR-0023 and ADR-0026. Amended by ADR-0039: a Run on a Blocked Task waits in the Queue instead of being refused.
 
 cdeck was a view on top of GitHub Issues, so a Task was only as capable as its Issue: a Local Task had no labels, no thread and no Workflow that read it, and an Agent preparing work had to write to GitHub. Now every Task carries its own Labels, Notes, Child Tasks, blockers and Claim in cdeck, and Agents reach them through a `cdeck task` command. Issues still arrive by Sync as before.
 

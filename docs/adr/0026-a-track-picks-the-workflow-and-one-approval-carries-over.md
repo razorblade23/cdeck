@@ -2,7 +2,7 @@
 
 Status: accepted.
 
-Amended by ADR-0036: a Track and a Triage label can disagree, and choosing the `human` Track sets `ready-for-human` but not the reverse.
+Amended by ADR-0036: a Track and a Triage label can disagree, and choosing the `human` Track sets `ready-for-human` but not the reverse. Amended by ADR-0039: a Follow-on Run on a Task that is held by a blocker waits in the Queue.
 
 Issues need very different amounts of process, and steering every Run by hand no longer fits how cdeck is used. A Task has a **Track**: `trivial`, `small` or `large`, in that order, or `human`, which stands apart. A Task without one is untriaged. Each Project picks, in a setting stored in cdeck, one Workflow for **Triage** and one for each of `trivial`, `small` and `large`. `human` has none. Gates stay Steps inside those Workflows: the Project setting only says which Workflow a Track runs, so raising trust means picking or editing a Workflow, never switching a Gate off from outside its file.
 
