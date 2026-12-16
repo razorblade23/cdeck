@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { openRun, useBackToClose } from '../navigation'
+import { taskNumber } from '../tasks/taskNumber'
 import { noteByWhom } from '../tasks/timeline'
 import { useBeginRunChildren, useRunChildrenPlan } from './api'
 import { closeRunChildren, useRunChildrenTarget, type RunChildrenTarget } from './overlays'
@@ -160,7 +161,7 @@ function ChildItem({ child }: { child: PlannedChild }) {
       <details>
         <summary>
           <strong>
-            T-{child.task_id} {child.title}
+            {taskNumber(child.task_id)} {child.title}
           </strong>
           {on && <small className="muted"> {on}</small>}
         </summary>

@@ -1003,6 +1003,19 @@ test('a Combine step lists the Cancelled Child Tasks it left out', () => {
   assert.deepEqual(combineView(step)?.leftOut, ['#12 First piece'])
 })
 
+test('a Combine step names a Local Child Task by its number', () => {
+  const step = {
+    type: 'combine',
+    output: {
+      branch: 'cdeck/7-the-big-one',
+      combined: [{ index: 0, task_id: 3, run_id: 4, issue_number: null, title: 'First piece' }],
+      left_out: [{ index: 1, task_id: 5, run_id: 6, title: 'Second piece' }],
+    },
+  }
+  assert.deepEqual(combineView(step)?.combined, ['T-3 First piece'])
+  assert.deepEqual(combineView(step)?.leftOut, ['T-5 Second piece'])
+})
+
 test('only a Combine step with a result has a combined view', () => {
   assert.equal(combineView({ type: 'join', output: { branch: 'x', combined: [] } }), null)
   assert.equal(combineView({ type: 'combine', output: null }), null)

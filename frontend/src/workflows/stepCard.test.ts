@@ -99,7 +99,7 @@ test('a Task step says its Labels and its Note', () => {
   - { id: u, type: task, note: Only }
 `),
     [
-      ['Task step', 'Adds labels: triaged', 'Removes labels: needs-triage', 'Note: Looked'],
+      ['Task step', 'Adds Labels: triaged', 'Removes Labels: needs-triage', 'Note: Looked'],
       ['Task step', 'Note: Only'],
     ],
   )
