@@ -6,7 +6,6 @@ from pathlib import Path
 
 import stand_in_claude
 from fake_git import FakeGit
-from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run
 from test_delegate_steps import children_commit, children_of  # noqa: F401
@@ -50,13 +49,12 @@ def test_a_run_reads_its_project_and_its_workflows_gate_count(
 
 def test_a_child_run_in_its_parents_list_reads_its_branch_base_and_time(
     client: TestClient,
-    github: FakeGitHub,
     git: FakeGit,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
-    parent = begin(client, github, tmp_path, workflows, claude)
+    parent = begin(client, tmp_path, workflows, claude)
     done = [finished(client, c["id"], timeout=60) for c in children_of(client, parent)]
 
     listed = get_run(client, parent["id"])["children"]

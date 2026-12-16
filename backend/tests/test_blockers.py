@@ -9,9 +9,8 @@ from fastapi.testclient import TestClient
 from helpers import moved
 from run_helpers import dispatch
 from test_projects import make_project
-from test_sync import sync
 from test_tasks import board, make_task
-from test_triggers import label, notes_of, runs_of, synced_project, task_of, triggered
+from test_triggers import add, notes_of, runs_of, synced_project, task_of, triggered
 from workflow_helpers import write_workflow
 
 AGENT = {"X-Cdeck-Author": "agent"}
@@ -357,9 +356,8 @@ def test_a_triggers_firing_on_a_blocked_task_is_dropped_with_a_note(
     task = task_of(client, project, 1)
     blocker = make_task(client, project["id"], "first")
     block(client, task["id"], blocker["id"])
-    label(github, 1, "needs-triage")
 
-    sync(client, project["id"])
+    add(client, task["id"], "needs-triage")
 
     assert runs_of(client, project) == []
     [note] = notes_of(client, task["id"])
