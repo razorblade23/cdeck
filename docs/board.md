@@ -60,7 +60,7 @@ The panel reads top to bottom, in one column up to 1199 px:
 4. **Start** or **Resume** as the one large button, or for a live Session its state, **Open terminal** and **Stop**. **Move** stands beside them and changes the Task's Column, as in the [phone layout](phone.md#move). The Agent and model pickers are on the line below.
 5. **The body**, shortened (see below).
 6. **Child Tasks**, with **Run children** (see [Child Tasks in the panel](#child-tasks-in-the-panel)).
-7. **Parent Task**, **Blocked by**, **Labels** and, if the Task has one, its **Worktree**, each a row that unfolds. Folded, the row says in short what is in it: the parent's number and title, how many blockers and how many Tasks it blocks, how many Labels, the branch. **Blocked by** is open at first while the Task is Blocked, and **Worktree** while it holds unfinished work. An error, a warning and the [Pull request](worktrees.md#opening-a-pull-request) show under the row, folded or not.
+7. **Parent Task**, **Blocked by**, **Labels** and, if the Task has one, its **Worktree**, each a row that unfolds. Folded, the row says in short what is in it: the parent's number and title, how many blockers and how many Tasks it blocks, how many Labels, the branch. **Blocked by** is open at first while the Task is Blocked, and **Worktree** while it holds unfinished work. An error, a warning and the [Pull request](worktrees.md#opening-a-pull-request) (with **Merge**, see [Merging a Task](worktrees.md#merging-a-task)) show under the row, folded or not.
 8. Its **Handoff note**, then the timeline of Notes and Comments. Both are always open.
 9. On a Local Task of a Project with a GitHub repo, **Publish as Issue** and **Link to issue**.
 10. **Delete**, at the very end.
@@ -147,6 +147,8 @@ A Sync that closes the Issue of a Parent Task with open Child Tasks, whatever th
 Sync never deletes a Task. An Issue closed as not planned or as a duplicate moves its Task to Done with the `wontfix` Label as cdeck's, keeping its Notes, Labels, blockers and Child Tasks, and a Task it blocked says that its blocker was dropped, not done. Reopening the Issue takes that `wontfix` off again (see [When Sync closes a Task](worktrees.md#when-sync-closes-a-task)). The other way round, a Linked Task you finished in cdeck while its Issue is open says so, on its Card and in its panel, with a link to the Issue: Sync writes nothing to GitHub.
 
 ## Done when the Pull request was merged
+
+A [Merge from cdeck](worktrees.md#merging-a-task) reads the merged Pull request back and finishes the Task by the same code, so what follows holds for it too, and a Sync after it finds nothing left to do.
 
 A Sync moves a Task to Done when a Pull request from its branch was merged, Linked or Local, and finishes it as any other finish does: its Claim ends, the Tasks it blocked are freed, its unfinished Runs are cancelled and its Worktree is removed as for any Done Task (see [Worktrees](worktrees.md#removal-on-done)). A Session still live does not hold the move back, as for an Issue closed as completed. A Pull request closed without merging changes nothing.
 
