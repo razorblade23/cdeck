@@ -243,3 +243,32 @@ def test_a_parent_tasks_merge_frees_a_run_waiting_on_a_child_an_agent_finished(
 
     assert looked(client, run["id"])["state"] == "at_gate"
     assert task_of(client, kids[0])["merged_pull_request_url"] is None  # nothing else recorded
+
+
+def test_a_merge_seen_for_a_parent_task_in_done_finishes_nothing_below_it(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None, None)
+    run_children(client, parent, claude, 2)
+    write_workflow(workflows, "go", GATE.format(project=project["name"]))
+    branch = task_of(client, parent)["worktree_branch"]  # not shown once it is in Done
+    for task in (*kids, parent):
+        finish(client, task["id"], headers=AGENT)
+    moved(client, kids[1]["id"], "later")  # reopened, under a Parent Task that stays in Done
+    waiting = make_task(client, project["id"], "next up")
+    assert block(client, waiting["id"], kids[0]["id"]).status_code == 200
+    run = dispatched(client, waiting["id"], "go")
+    finished_at = task_of(client, parent)["finished_at"]
+    github.merge_pull_request(REPO, branch, 90, head_commit=git.branches_of(tmp_path)[branch])
+
+    sync(client, project["id"])
+
+    assert columns(client, *kids, parent) == ["done", "later", "done"]
+    assert task_of(client, parent)["finished_at"] == finished_at
+    assert looked(client, run["id"])["state"] == "at_gate"

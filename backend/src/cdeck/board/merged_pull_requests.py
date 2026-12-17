@@ -113,7 +113,10 @@ def finish_merged(
         if not finishing and not recording:
             continue
         was_done = task.column == "done"
-        if finishing and newest is not None:
+        if finishing and newest is not None and was_done:
+            # Only recorded: what is open below a Task in Done was left so, or reopened, by you.
+            finish_for_merge(session, task, newest)
+        elif finishing and newest is not None:
             for child in merge_finishes_children.children_in_pull_request(
                 session, git, directory, task, newest
             ):
