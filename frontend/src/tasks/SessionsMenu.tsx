@@ -14,8 +14,8 @@ import { SessionStateMarker } from './SessionStateMarker'
  * that over with `showInPlace`, as for a TerminalLink.
  *
  * In the phone layout the panel spans the width of the `<header>` this must then be in, under it.
- * With `icon`, the button is the layers icon alone, which names itself in a tooltip: for the bars
- * of the Terminal page and the Focus view in the phone layout.
+ * With `icon`, the button is the layers icon alone, which names itself in a tooltip: for the wide
+ * layout's header, and the bars of the Terminal page and the Focus view in the phone layout.
  */
 export function SessionsMenu({
   onClose,
@@ -48,6 +48,7 @@ export function SessionsMenu({
           icon="layers"
           label="Sessions"
           expanded={open}
+          opensBelow
           onClick={() => (open ? close() : setOpen(true))}
         />
       ) : (
@@ -62,10 +63,8 @@ export function SessionsMenu({
       {open && (
         <section
           aria-label="Live Sessions"
-          className={narrow ? 'popover phone-sessions' : 'popover'}
+          className={narrow ? 'popover header-popover phone-sessions' : 'popover header-popover'}
           style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
             ...(narrow ? { left: 8, right: 8 } : { right: 0, width: '24rem', maxWidth: '90vw' }),
             zIndex: LAYERS.sessionsMenu,
             maxHeight: '70vh',

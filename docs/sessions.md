@@ -11,7 +11,7 @@ The Task's last conversation is the one in which a prompt was last sent, even if
 - You stopped the Session from the board just as tmux briefly failed to answer: the Stop goes ahead without storing a conversation you had switched to and sent a prompt in that cdeck hadn't seen yet.
 - The Session reports nothing, as when it was launched by an earlier version of cdeck or hooks are turned off (such as by `disableAllHooks`): Resume then continues the conversation cdeck launched it with.
 
-**Sessions** in the header, with no count, opens a list of every live Session of all Projects, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](terminal.md#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
+**Sessions** in the header, with no count (in a wider window an icon of stacked layers), opens a list of every live Session of all Projects, each with its [Session state](#session-state) and how long that has lasted, **Open terminal** (see [Terminal](terminal.md#terminal)) and its attach command. The commands work in any shell on this machine, including one reached over SSH or mosh, as the same user. **Stop** ends a Session and leaves its Task where it is.
 
 A Task has at most one Session at a time, and so does a Project unless it has [Parallel Sessions](worktrees.md#parallel-sessions) on. With the switch off, a Start or Resume in a busy Project is refused, naming every Task that holds a Session, and offers **Stop it and continue** (**Stop them and continue** if there are several), which after your confirmation stops the Sessions of the Tasks named and opens the new one. If another Task of the Project has got a Session since you were asked, for example from another device, nothing is stopped or opened, and you are asked again about those that hold one then. Your confirmation is for the Tasks, so it also covers a newer Session of a Task named, and one that has ended meanwhile is no obstacle. If the new Session then fails to launch, those stopped stay stopped. Should moving or adding a Task into a full Now on the board ask for a Swap while you are being asked this, the Swap question takes its place, and if it asks while the Start or Resume is still under way, you are not asked this at all: either way, no Session is stopped or opened for that Start or Resume.
 
@@ -87,7 +87,7 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More** in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model** and say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
+**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model** and say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
 
 ### Default Agent
 

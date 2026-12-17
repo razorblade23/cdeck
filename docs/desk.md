@@ -1,6 +1,6 @@
 # Desk
 
-The **Desk** is where cdeck opens, at `/`: one place, across all Projects, for what needs you. The [Board](board.md) is at `/board`; **Desk** and **Board** in the header switch between them. A path cdeck has no page for shows the Desk too.
+The **Desk** is where cdeck opens, at `/`: one place, across all Projects, for what needs you. The [Board](board.md) is at `/board`; **Desk** and **Board** in the header (in the [phone layout](phone.md#bottom-tabs), at the foot of the screen) switch between them, the one open lit. A path cdeck has no page for shows the Desk too.
 
 The Desk has three sections, **Needs you**, **In progress** and **To review**. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading. Each section's heading carries the number of its items, none at zero.
 
@@ -47,7 +47,7 @@ A Parent Run's item, in any section, has a line under it that says how many Chil
 
 Items of an archived Project, its Sessions too, are left out of every section. The **Project** list above the sections filters all three to one Project. It shows all Projects until you choose one, and again after a reload.
 
-The **Desk** button in the header carries the number of Needs you items, across all Projects whatever the filter, and none at zero. The **Sessions** button lists every live Session and carries no count.
+The **Desk** button in the header carries the number of Needs you items, across all Projects whatever the filter, and none at zero. The **Sessions** button, an icon of stacked layers in a wider window, lists every live Session and carries no count.
 
 ## Panes
 

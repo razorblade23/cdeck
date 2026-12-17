@@ -50,6 +50,8 @@
   --selected-bg: color-mix(in srgb, var(--accent) 22%, transparent);
   --state-needs-input-text: #1a1000;
   --backdrop: #0006;
+  /* Around the page that is open in the main navigation, and nothing else. */
+  --page-light: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
 
   color-scheme: dark;
   color: var(--text);
@@ -196,7 +198,8 @@
 
 /* The looks of cdeck's surfaces. :where() again, so that the phone layout's rules win. */
 
-/* The board's header, and the wide layout's wordmark in it. */
+/* The header of the Desk, the Board and the Workflows page, and the wide layout's wordmark in it.
+   Its parts are with the main navigation below. */
 :where(.app-header) {
   background: var(--header-bg);
   border-bottom: 1px solid var(--line);
@@ -2759,18 +2762,25 @@ button.run-track-reason[aria-expanded='true'] {
   width: 5.5rem;
 }
 
-/* The Workflows page: its header, its tabs (a segmented control on a phone), and the Runs as cards. */
-.workflows-header {
+/* The Workflows page: its title and Project switcher (in a header of its own on a phone), its tabs
+   (a segmented control on a phone), and the Runs as cards. As tall with the switcher as without. */
+.workflows-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
-  padding: 0.75rem 2rem;
+  min-height: 2.125rem;
+  margin-bottom: 1.25rem;
 }
 
-.workflows-header[data-phone] {
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
+.workflows-head h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+.workflows-head .project-switcher {
+  height: 2.125rem;
+  font-size: 0.875rem;
 }
 
 .workflows-title {
@@ -2778,16 +2788,6 @@ button.run-track-reason[aria-expanded='true'] {
   font-size: 1.05rem;
   font-weight: 700;
   line-height: 1.2;
-}
-
-.workflows-header .project-switcher {
-  max-width: 100%;
-  text-overflow: ellipsis;
-}
-
-.workflows-header[data-phone] .project-switcher {
-  flex: 1 1 0;
-  min-width: 0;
 }
 
 .workflows-main {
@@ -3451,7 +3451,7 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
 
   /* Above the bottom tabs, which cover the foot of the window. */
   .has-bottom-tabs .workflow-save {
-    bottom: calc(3.75rem + env(safe-area-inset-bottom));
+    bottom: calc(4rem + env(safe-area-inset-bottom));
   }
 
   .workflow-card > button,
@@ -3686,6 +3686,318 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   font-size: 0.85em;
 }
 
+/* ---------------------------------------------------------------------------------------------
+   The main navigation: the header of the Desk, the Board and the Workflows page (AppHeader), its
+   menus, and the phone layout's bottom tabs.
+   --------------------------------------------------------------------------------------------- */
+
+/* The light: a violet edge, tint and glow around the page that is open, and nothing else. One per
+   group of buttons, which NavLight lays behind the button with aria-current and lets glide to the
+   next. A menu's button, and the row in it, hold still and wear it themselves. */
+.nav-light,
+.app-header .icon-button[aria-current],
+.app-header .header-menu > button[aria-current],
+.menu-row[aria-current] {
+  color: var(--text);
+  background-color: var(--selected-bg);
+  border: 1px solid var(--accent);
+  box-shadow: var(--page-light);
+}
+
+.nav-light {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border-radius: var(--control-radius);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+
+.nav-light[data-on] {
+  opacity: 1;
+}
+
+.nav-light[data-glide] {
+  transition:
+    transform 200ms var(--ease-out),
+    width 200ms var(--ease-out),
+    height 200ms var(--ease-out),
+    opacity 140ms ease-out;
+}
+
+/* Shadows and tints vanish, and buttons get a ground of their own: the edge lies over them. */
+@media (forced-colors: active) {
+  .nav-light {
+    z-index: 2;
+    background: none;
+  }
+
+  .nav-light,
+  .app-header .icon-button[aria-current],
+  .app-header .header-menu > button[aria-current],
+  .menu-row[aria-current] {
+    border: 3px solid Highlight;
+  }
+}
+
+.app-header[data-layout] {
+  display: flex;
+  align-items: center;
+}
+
+/* Wraps between its groups only, the switcher giving way first. */
+.app-header[data-layout='wide'] {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 0.5625rem 2rem;
+}
+
+.app-header[data-layout='phone'] {
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.header-name {
+  margin-right: auto;
+}
+
+.main-nav {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+  /* Sets Focus view, which is not one of the pages, apart from them. */
+  margin-right: 0.75rem;
+}
+
+/* An icon and a word, with no ground and no edge until hovered. */
+.app-header .nav-button {
+  position: relative; /* over the light */
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.125rem;
+  padding: 0 0.65rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  transition:
+    color 120ms ease-out,
+    background-color 120ms ease-out,
+    transform 120ms var(--ease-out);
+}
+
+.app-header .nav-button[aria-current] {
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .app-header .nav-button:hover {
+    color: var(--text);
+  }
+
+  .app-header .nav-button:not([aria-current]):hover {
+    background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+}
+
+/* Where there is room, a focus ring (2px, 2px off) stays clear of the light beside it. */
+@media (min-width: 768px) {
+  .main-nav {
+    gap: 0.375rem;
+  }
+}
+
+/* Capture idea, there with touch input, needs its room in a tablet's one row, with a Desk count
+   of three digits too. */
+@media (min-width: 601px) and (max-width: 1199px) and (pointer: coarse) {
+  .app-header[data-layout='wide'] {
+    column-gap: 0.5rem;
+  }
+
+  .main-nav {
+    gap: 0.25rem;
+    margin-right: 0.5rem;
+  }
+
+  .app-header .nav-button {
+    gap: 0.3rem;
+    padding-inline: 0.4rem;
+    font-size: 0.8125rem;
+  }
+}
+
+/* Asks for little room, so that the header doesn't wrap for it, and takes what there is. */
+.project-switcher-room {
+  display: flex;
+  flex: 1 1 5.5rem;
+  min-width: 0;
+  max-width: 24rem;
+}
+
+.project-switcher {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.app-header[data-layout='wide'] .project-switcher {
+  height: 2.125rem;
+  font-size: 0.875rem;
+}
+
+.header-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.header-end > * > .icon-button {
+  min-width: 2.125rem;
+  height: 2.125rem;
+}
+
+.header-menu {
+  position: relative;
+  flex: none;
+}
+
+/* The phone layout: words, as tall as other controls to tap, on one line. */
+.app-header[data-layout='phone'] > button,
+.app-header[data-layout='phone'] > div > button,
+.app-header[data-layout='phone'] .project-switcher {
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+}
+
+.app-header[data-layout='phone'] > button,
+.app-header[data-layout='phone'] > div > button {
+  flex: none;
+  padding-inline: 0.5rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.app-header[data-layout='phone'] > .project-switcher-room {
+  flex-basis: 0;
+  max-width: none;
+}
+
+.app-header[data-layout='phone'] .project-switcher {
+  flex: 1;
+}
+
+.app-header .with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* What opens from a control of the header, under it. */
+.header-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  animation: header-popover-in 140ms var(--ease-out);
+}
+
+@keyframes header-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* More and Menu: a flat list of rows, as Move's Columns are. */
+.menu-rows {
+  display: grid;
+  gap: 0.125rem;
+  width: max-content;
+  min-width: 12rem;
+  padding: 0.25rem;
+}
+
+.menu-rows hr {
+  width: 100%;
+  margin: 0.25rem 0;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.app-header .menu-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+  text-align: left;
+  border-radius: calc(var(--panel-radius) - 0.25rem - 1px);
+}
+
+.menu-row:not([aria-current]) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.menu-row .icon {
+  color: var(--muted);
+}
+
+.menu-row[aria-current] .icon {
+  color: var(--label-text);
+}
+
+@media (hover: hover) {
+  .menu-row:not([aria-current]):hover {
+    background-color: var(--selected-bg);
+    border-color: transparent;
+  }
+}
+
+/* The Notifications controls, open in the phone layout's Menu. */
+.menu-block {
+  width: 16rem;
+  max-width: 75vw;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 600px) {
+  .app-header .menu-row,
+  .menu-block button {
+    min-height: 2.75rem;
+  }
+
+  .app-header .menu-row {
+    font-size: 1rem;
+  }
+
+  .menu-row .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-light,
+  .nav-light[data-glide] {
+    transition: none;
+  }
+
+  .header-popover {
+    animation: none;
+  }
+}
+
 /* The phone layout's bottom tabs: Desk | Board | Workflows, pinned below the page. */
 .bottom-tabs {
   position: fixed;
@@ -3699,14 +4011,60 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   border-top: 1px solid var(--line);
 }
 
-/* A tap target on a phone: 44px (the bar is then about 58px tall). */
-.bottom-tabs button {
-  min-height: 2.75rem;
+/* An icon over a word, over the light. A tap target on a phone: 48px (the bar is then about 62px
+   tall). */
+.bottom-tabs > button {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.125rem;
+  min-height: 3rem;
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  transition:
+    color 120ms ease-out,
+    background-color 120ms ease-out,
+    transform 120ms var(--ease-out);
 }
 
-.bottom-tabs button[aria-current='page'] {
-  border-color: var(--accent, currentColor);
-  font-weight: 600;
+.bottom-tabs > button[aria-current='page'] {
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .bottom-tabs > button:hover {
+    color: var(--text);
+  }
+
+  .bottom-tabs > button:not([aria-current]):hover {
+    background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+}
+
+.bottom-tab-icon {
+  position: relative;
+  display: flex;
+}
+
+.bottom-tab-icon > .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Beside the icon and out of the flow, so that a count moves neither the icon nor the word. */
+.bottom-tab-icon > .desk-count {
+  position: absolute;
+  left: calc(100% + 0.25rem);
+  top: 50%;
+  translate: 0 -50%;
+  line-height: 1.125rem;
 }
 
 /* Room for the tabs under the page's last line. */
@@ -4844,11 +5202,11 @@ input.switch:disabled {
 }
 
 /* A pressed button gives a little, as a key does. */
-:is(.page, .view-bar, .task-title-row, .terminal-controls, .empty-now) :is(button, .icon-button):active:not(:disabled, [aria-disabled='true']) {
+:is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now) :is(button, .icon-button):active:not(:disabled, [aria-disabled='true']) {
   transform: scale(0.97);
 }
 
-:is(.page, .view-bar, .task-title-row, .terminal-controls, .empty-now) button {
+:is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now) button {
   transition:
     background-color 120ms ease-out,
     border-color 120ms ease-out,
@@ -5608,7 +5966,7 @@ input.switch:disabled {
     transition: none;
   }
 
-  :is(.page, .view-bar, .task-title-row, .terminal-controls, .empty-now) :is(button, .icon-button):active {
+  :is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now) :is(button, .icon-button):active {
     transform: none;
   }
 
