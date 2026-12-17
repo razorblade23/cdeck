@@ -3226,6 +3226,14 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
 .run-page.fits-phone .run-dock[data-kind='gate'] {
   flex: 1 1 0;
   max-height: none;
+  /* With little height (a small screen, the keyboard open) the sheet keeps a little room and the
+     note and Answers are scrolled to in the dock; where they fit, the sheet scrolls and they stay
+     pinned at the foot. */
+  overflow-y: auto;
+}
+
+.run-page.fits-phone .run-dock[data-kind='gate'] .run-gate-sheet {
+  min-height: 5rem;
 }
 
 /* Everything pressed in a dock is a tap target: Accept, a Gate's Answers, Retry from a Step. */

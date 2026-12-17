@@ -3,6 +3,7 @@ import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import { LAYERS } from '../layers'
 import { COLUMNS, type ColumnName, type Task } from './api'
+import { movableColumns } from './moveColumns'
 
 /** What a Card or panel needs to offer **Move**. */
 export type Moving = {
@@ -42,20 +43,20 @@ export function MoveButton({
 }) {
   const [open, setOpen] = useState(false)
   const move = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!open || icon) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      move.current?.focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, icon])
   if (icon) return <MoveMenu task={task} moving={moving} open={open} setOpen={setOpen} />
   const size = tappable ? TAPPABLE : undefined
+  const names = movableColumns(task)
+  const offered = COLUMNS.filter((c) => names.includes(c.name))
   return (
-    <div style={{ display: 'grid', justifyItems: 'start', gap: '0.5rem' }}>
+    <div
+      style={{ display: 'grid', justifyItems: 'start', gap: '0.5rem' }}
+      // Escape is **Move**'s only while the focus is on it or its Columns.
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return
+        setOpen(false)
+        move.current?.focus()
+      }}
+    >
       <button
         ref={move}
         type="button"
@@ -70,7 +71,7 @@ export function MoveButton({
       </button>
       {open && (
         <div role="group" aria-label="Move to" className="move-to">
-          {COLUMNS.map((column) => {
+          {offered.map((column) => {
             const here = column.name === task.column
             return (
               <button

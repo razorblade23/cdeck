@@ -26,13 +26,11 @@ export function SwapDialog({ nowTasks, onConfirm, onCancel }: Props) {
         style={{ display: 'grid', gap: 8 }}
       >
         <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Now is full. Swap one out?</h2>
-        {nowTasks.map((task, i) => (
+        {nowTasks.map((task) => (
           <label key={task.id}>
             <input
               type="radio"
               name="swap-out"
-              // The dialog takes the keyboard's focus, as the one asking to Stop a Session does.
-              autoFocus={i === 0}
               checked={outId === task.id}
               onChange={() => setOutId(task.id)}
             />{' '}
@@ -54,7 +52,9 @@ export function SwapDialog({ nowTasks, onConfirm, onCancel }: Props) {
           <button type="submit" data-variant="primary" disabled={outId === null}>
             Swap
           </button>
-          <button type="button" onClick={onCancel}>
+          {/* The dialog takes the keyboard's focus. It can open while Enter is pressed or typing goes
+              on, so the focus is on the choice that does nothing: a second Enter or a space confirms nothing. */}
+          <button type="button" autoFocus onClick={onCancel}>
             Cancel
           </button>
         </div>
