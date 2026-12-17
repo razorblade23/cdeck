@@ -34,7 +34,9 @@ import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
 import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { WorkflowMenu } from '../workflows/WorkflowMenu'
 import { offersWorkflow } from '../workflows/workflowButton'
+import { BlockedMap } from './BlockedMap'
 import { blockedByNumbers } from './blockers'
+import type { BoardView } from './BoardViewSwitch'
 import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen, usePanelPlacement } from '../layout'
@@ -83,6 +85,8 @@ export function Board(props: {
   /** Called once that Task has been taken to open, so that it isn't opened again later. */
   onInitialOpened: () => void
   onOpenInProject: (projectId: number, taskId: number) => void
+  /** Its Cards, or the map of the Blocked Tasks in their place. */
+  view: BoardView
   /** The Labels chosen to narrow the board to; none shows it all. */
   labelFilter: string[]
   onClearLabelFilter: () => void
@@ -90,6 +94,7 @@ export function Board(props: {
   const { projectId } = props
   const [allDone, setAllDone] = useState(false)
   const filtering = props.labelFilter.length > 0
+  const showsMap = props.view === 'blocked'
   const asked = useBoard(projectId, allDone, filtering)
   // Kept up beside it, to go back to when the whole of Done can't be read.
   const limited = useBoard(projectId, false, filtering)
@@ -313,7 +318,7 @@ export function Board(props: {
   if (!data) {
     return (
       <p className="board-status" role="alert">
-        Could not load the board.
+        {showsMap ? 'Could not load the Blocked Tasks.' : 'Could not load the board.'}
       </p>
     )
   }
@@ -382,11 +387,25 @@ export function Board(props: {
       />
     )}
     {filtering && !fillsPage && (
-      <FilterNotice chosen={props.labelFilter} onClear={props.onClearLabelFilter} />
+      <FilterNotice
+        chosen={props.labelFilter}
+        groups={showsMap}
+        onClear={props.onClearLabelFilter}
+      />
+    )}
+    {showsMap && (
+      <BlockedMap
+        projectId={projectId}
+        labelFilter={props.labelFilter}
+        openedTaskId={openedTask?.id}
+        onOpenTask={goToTask}
+        hidden={fillsPage}
+      />
     )}
     {/* In the phone layout nothing may widen the page, a Card dragged sideways included. While a
-        Task fills the page it is out of sight but mounted, with what is typed and chosen in it. */}
-    <div className="board" data-phone={narrow || undefined} hidden={fillsPage}>
+        Task fills the page, or the map is shown, it is out of sight but mounted, with what is typed
+        and chosen in it. */}
+    <div className="board" data-phone={narrow || undefined} hidden={fillsPage || showsMap}>
       <Column
         projectId={projectId}
         name="now"
@@ -478,17 +497,25 @@ export function Board(props: {
   )
 }
 
-/** Puts the focus on the Task's Card, if it has one on the Board. Returns whether it did. */
+/**
+ * Puts the focus on the Task's Card, or in the Blocked view on its item, if it has one on the Board.
+ * Returns whether it did.
+ */
 function focusCard(taskId: number | null): boolean {
-  const card = document.querySelector<HTMLElement>(`.card[data-task-id="${taskId}"] .card-title`)
-  card?.focus({ preventScroll: true })
-  return card !== null
+  const map = document.querySelector('.blocked-map')
+  const title = map
+    ? map.querySelector<HTMLElement>(`[data-task-id="${taskId}"] .blocked-title`)
+    : document.querySelector<HTMLElement>(`.card[data-task-id="${taskId}"] .card-title`)
+  title?.focus({ preventScroll: true })
+  return title !== null
 }
 
 /**
  * Has the Task that `fills` the page start at its top, with the focus on its title, and the Board
  * come back scrolled as it was, with the focus on the Task's Card, or on that of the Task first
- * opened. Where only the window's width has changed, the focus stays where it is, in view.
+ * opened. Where only the window's width has changed, the focus stays where it is, in view. At the
+ * other widths, where the Board stays as it is under the panel, the Blocked view gets the focus back
+ * from a panel that closes with it.
  */
 function useFillingPage(openedId: number | null, fills: boolean) {
   const scrolledTo = useRef(0)
@@ -509,7 +536,14 @@ function useFillingPage(openedId: number | null, fills: boolean) {
     const was = last.current
     last.current = { openedId, fills }
     if (was.openedId === null) firstOpened.current = openedId
-    if (!fills && !was.fills) return
+    if (!fills && !was.fills) {
+      const closed = openedId === null && was.openedId !== null
+      const lost = document.activeElement === document.body
+      if (closed && lost && document.querySelector('.blocked-map')) {
+        if (!focusCard(was.openedId)) focusCard(firstOpened.current)
+      }
+      return
+    }
     window.scrollTo(0, fills ? 0 : scrolledTo.current)
     const panel = document.querySelector('.task-panel')
     if (openedId !== null && openedId === was.openedId) {

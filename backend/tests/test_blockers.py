@@ -399,3 +399,29 @@ def test_a_task_moved_out_of_done_is_offered_as_a_blocker_again(
     moved(client, other, "next")
 
     assert choices_of(client, task) == [other]
+
+
+def test_the_board_counts_the_blocked_tasks_not_in_done(client: TestClient, tmp_path: Path) -> None:
+    pid = project(client, tmp_path)
+    other = project(client, tmp_path, name="other")
+    first, second, third = (make_task(client, pid, name) for name in ("first", "second", "third"))
+    parent = make_task(client, pid, "parent")
+    child = client.post(
+        f"/api/projects/{pid}/tasks", json={"title": "child", "parent_id": parent["id"]}
+    ).json()
+    assert board(client, pid)["blocked_total"] == 0
+
+    # Two blockers make one Blocked Task, and a Child Task without a Card counts too.
+    for blocker in (first, second):
+        block(client, third["id"], blocker["id"])
+    block(client, child["id"], first["id"])
+    assert board(client, pid)["blocked_total"] == 2
+    assert board(client, other)["blocked_total"] == 0
+
+    # Still Blocked by the second one.
+    moved(client, first["id"], "done")
+    assert board(client, pid)["blocked_total"] == 1
+
+    # A Blocked Task in Done waits for nothing.
+    moved(client, third["id"], "done")
+    assert board(client, pid)["blocked_total"] == 0

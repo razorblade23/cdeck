@@ -38,7 +38,7 @@ export function deskNavCount(items: NeedsYouItem[] | undefined) {
   return { text: String(n), label: `${n} ${n === 1 ? 'item needs' : 'items need'} you` }
 }
 
-const SESSION_LABELS = { needs_input: 'Needs input', ready: 'Ready', working: 'Working' }
+export const SESSION_LABELS = { needs_input: 'Needs input', ready: 'Ready', working: 'Working' }
 
 /**
  * How a row's state is coloured, as the Board's Card colours a Run: `failed` and `gate` need you,
@@ -60,7 +60,7 @@ const RUN_TONES: Record<string, RowTone> = {
 /** The tone of a Run's state. */
 export const runTone = (state: string): RowTone => RUN_TONES[state] ?? 'quiet'
 
-const SESSION_TONES: Record<NeedsYouSession['session_state'], RowTone> = {
+export const SESSION_TONES: Record<NeedsYouSession['session_state'], RowTone> = {
   needs_input: 'gate',
   ready: 'done',
   working: 'active',

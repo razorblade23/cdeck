@@ -13,6 +13,7 @@ const board = (): Board =>
     later: [],
     done: [card(3, 'done')],
     done_total: 30,
+    blocked_total: 0,
   }) as unknown as Board
 
 test('a Child Task moved out of Now is not drawn in Next: it goes back inside its parent', () => {

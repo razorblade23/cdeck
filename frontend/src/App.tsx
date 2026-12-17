@@ -29,6 +29,7 @@ import { ProjectSwitcher } from './projects/ProjectSwitcher'
 import { Board, type BoardHandle } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
 import { LabelFilter } from './tasks/LabelFilter'
+import { BoardViewSwitch, type BoardView } from './tasks/BoardViewSwitch'
 import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
@@ -67,6 +68,7 @@ export default function App() {
   const board = useRef<BoardHandle>(null)
   // Per Project, until cleared or the page is reloaded.
   const [labelFilters, setLabelFilters] = useState<Record<number, string[]>>({})
+  const [boardViews, setBoardViews] = useState<Record<number, BoardView>>({})
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
@@ -208,6 +210,12 @@ export default function App() {
             {current.name} <IdeaBadge projectId={current.id} onOpen={() => show('inbox')} />
           </h1>
           <div className="board-actions">
+            <BoardViewSwitch
+              projectId={current.id}
+              filtering={(labelFilters[current.id] ?? []).length > 0}
+              view={boardViews[current.id] ?? 'cards'}
+              onChange={(view) => setBoardViews((all) => ({ ...all, [current.id]: view }))}
+            />
             <LabelFilter
               projectId={current.id}
               chosen={labelFilters[current.id] ?? []}
@@ -224,6 +232,7 @@ export default function App() {
           initialOpenTaskId={openTaskId}
           onInitialOpened={() => setOpenTaskId(null)}
           onOpenInProject={openTaskIn}
+          view={boardViews[current.id] ?? 'cards'}
           labelFilter={labelFilters[current.id] ?? []}
           onClearLabelFilter={() => setLabelFilters((all) => ({ ...all, [current.id]: [] }))}
         />

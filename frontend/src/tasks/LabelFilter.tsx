@@ -75,11 +75,19 @@ function LabelChoices({
   )
 }
 
-/** Says the board is filtered, in both layouts, with the way to end it. */
-export function FilterNotice(props: { chosen: string[]; onClear: () => void }) {
+/**
+ * Says the board is filtered, in both layouts, with the way to end it. The Blocked view keeps whole
+ * `groups` of Tasks, so that no chain is cut.
+ */
+export function FilterNotice(props: { chosen: string[]; groups: boolean; onClear: () => void }) {
   return (
     <p className="board-filter-notice" role="status">
-      <span>Filtered by {props.chosen.join(', ')}: only Tasks with every one of these Labels.</span>
+      <span>
+        Filtered by {props.chosen.join(', ')}:{' '}
+        {props.groups
+          ? 'only groups with a Task that has every one of these Labels.'
+          : 'only Tasks with every one of these Labels.'}
+      </span>
       <button type="button" onClick={props.onClear}>
         Clear filter
       </button>

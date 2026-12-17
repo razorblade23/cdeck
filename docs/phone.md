@@ -38,6 +38,10 @@ In the phone layout the board is one Column wide, with nothing to scroll sideway
 
 Cards and what is on them work as on a wider window, with bigger controls to tap, and each Card also has [**Move**](#move). With a mouse, a Card drags between Now and the Column you are viewing, as only those show. By touch, [hold a Card to drag it](#hold-to-drag) up or down its own Column.
 
+### The Blocked view
+
+The switch **Cards | Blocked** is a full row under the Project's name. The [Blocked view](board.md#the-blocked-view) is one column that only scrolls down. Each group starts with the Tasks to begin with, and what each holds up follows under it, indented, with a line down the left side. A Task with several blockers stands once, under the one that comes last, and after the others where that can be. The indent stops at three levels; from there **Blocked by** says what waits for what. The next step's button is as wide as the item, and it, the titles and the Task numbers are all big enough to tap.
+
 ## Move
 
 In the [phone layout](#phone-layout), each Card has a **Move** button, which changes a Task's Column. The [Task panel](#task-panel-and-dialogs) has one at every width, beside **Start** or **Resume**. Tap it, then **Now**, **Next**, **Later** or **Done**; the Task's own Column is ticked and can't be picked. On a Card the Columns open in a menu over the Cards below; tapping **Move** again, tapping anywhere else or pressing Escape closes it and leaves the Task where it is. In the panel the Columns open under the row **Move** is in, and tapping **Move** again closes them, as does Escape while the keyboard's focus is on **Move** or on them; elsewhere Escape does nothing to them. An Open Child Task is not offered Next, which the server would refuse, so it has Now, Later (ticked) and Done. Why a **Move** of the panel was refused is shown under those controls, at every width. Picking a Column or closing them leaves keyboard focus on **Move**. In the phone layout its buttons are big enough to tap; in a wider window they are the size of the panel's other buttons.

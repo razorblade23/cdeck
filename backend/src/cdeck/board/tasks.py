@@ -100,7 +100,8 @@ def read_board(
     `DONE_LIMIT` Cards unless `all_done` is set, and `done_total` is how many it has in all. Child
     Tasks have no Card outside Now, so they are left out unless `with_children` asks for them, in
     the Column they are stored in. Those in Done take none of the Cards' places: they are given as
-    far back as the last of those Cards.
+    far back as the last of those Cards. `blocked_total` is how many of the Project's Tasks not in
+    Done are Blocked, Child Tasks always included.
     """
     ensure_not_archived(get_project(session, project_id))
     query = (
@@ -127,6 +128,7 @@ def read_board(
         select(func.count()).select_from(Task).where(*_done_cards(project_id))
     ).one()
     board["done"] = _done_tasks(session, project_id, all_done, with_children)
+    board["blocked_total"] = blockers.count_blocked(session, project_id)
     return board
 
 
