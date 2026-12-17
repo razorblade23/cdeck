@@ -1,9 +1,9 @@
 // The `.ts` extension lets node's test runner load this file.
-import { apiGet, apiPost } from '../api/client.ts'
-import type { DispatchModel } from '../tasks/modelChoices.ts'
-import type { ApprovedTaskText, AskingReply, Evidence, Run } from './api'
-import type { RunChildrenPlan } from './runChildren.ts'
-import type { RaisedLimits } from './runView'
+import { apiGet, apiPost } from "../api/client.ts";
+import type { DispatchModel } from "../tasks/modelChoices.ts";
+import type { ApprovedTaskText, AskingReply, Evidence, Run } from "./api";
+import type { RunChildrenPlan } from "./runChildren.ts";
+import type { RaisedLimits } from "./runView";
 
 // The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds.
 
@@ -11,16 +11,19 @@ import type { RaisedLimits } from './runView'
 export const dispatchRun = (
   taskId: number,
   vars: {
-    workflowId: string
-    approved: ApprovedTaskText | null
-    model?: DispatchModel | null
+    workflowId: string;
+    approved: ApprovedTaskText | null;
+    model?: DispatchModel | null;
   },
 ) =>
   apiPost<Run>(`/tasks/${taskId}/runs`, {
     workflow_id: vars.workflowId,
     approved: vars.approved,
-    ...(vars.model != null && { model: vars.model.model, model_agent: vars.model.agent }),
-  })
+    ...(vars.model != null && {
+      model: vars.model.model,
+      model_agent: vars.model.agent,
+    }),
+  });
 
 /** `▷ Run`: Dispatch the Workflow picked for the Task's Track. A chosen model goes with it. */
 export const runOnTrack = (
@@ -29,49 +32,70 @@ export const runOnTrack = (
 ) =>
   apiPost<Run>(`/tasks/${taskId}/track-run`, {
     approved: vars.approved,
-    ...(vars.model != null && { model: vars.model.model, model_agent: vars.model.agent }),
-  })
+    ...(vars.model != null && {
+      model: vars.model.model,
+      model_agent: vars.model.agent,
+    }),
+  });
 
 export const retryRun = (
   runId: number,
   vars: {
-    limits: RaisedLimits
-    approved: ApprovedTaskText | null
+    limits: RaisedLimits;
+    approved: ApprovedTaskText | null;
   },
-) => apiPost<Run>(`/runs/${runId}/retry`, vars)
+) => apiPost<Run>(`/runs/${runId}/retry`, vars);
 
-export const acceptRun = (runId: number, vars: { approved: ApprovedTaskText | null }) =>
-  apiPost<Run>(`/runs/${runId}/accept`, vars)
+export const acceptRun = (
+  runId: number,
+  vars: { approved: ApprovedTaskText | null },
+) => apiPost<Run>(`/runs/${runId}/accept`, vars);
 
-export const answerRun = (runId: number, vars: { answer: string; note: string | null }) =>
-  apiPost<Run>(`/runs/${runId}/answer`, vars)
+export const answerRun = (
+  runId: number,
+  vars: { answer: string; note: string | null },
+) => apiPost<Run>(`/runs/${runId}/answer`, vars);
 
 export const replyToAsking = (runId: number, vars: AskingReply) =>
-  apiPost<Run>(`/runs/${runId}/asking`, vars)
+  apiPost<Run>(`/runs/${runId}/asking`, vars);
 
-export const steerRun = (runId: number, vars: { attemptId: number; text: string }) =>
-  apiPost<Run>(`/runs/${runId}/steer`, { attempt_id: vars.attemptId, text: vars.text })
+export const steerRun = (
+  runId: number,
+  vars: { attemptId: number; text: string },
+) =>
+  apiPost<Run>(`/runs/${runId}/steer`, {
+    attempt_id: vars.attemptId,
+    text: vars.text,
+  });
 
 export const getIssueChange = (runId: number) =>
-  apiGet<{ changed: boolean | null }>(`/runs/${runId}/text-change`)
+  apiGet<{ changed: boolean | null }>(`/runs/${runId}/text-change`);
 
 export const getOldBranch = (runId: number) =>
-  apiGet<{ blockers: { id: number; title: string }[] }>(`/runs/${runId}/old-branch`)
+  apiGet<{ blockers: { id: number; title: string }[] }>(
+    `/runs/${runId}/old-branch`,
+  );
 
-export const getEvidence = (runId: number) => apiGet<Evidence>(`/runs/${runId}/evidence`)
+export const getEvidence = (runId: number) =>
+  apiGet<Evidence>(`/runs/${runId}/evidence`);
 
-export const getRunText = (runId: number) => apiGet<ApprovedTaskText>(`/runs/${runId}/text`)
+export const getRunText = (runId: number) =>
+  apiGet<ApprovedTaskText>(`/runs/${runId}/text`);
 
 export const resumeAttempt = (runId: number, attemptId: number) =>
-  apiPost(`/runs/${runId}/attempts/${attemptId}/resume`, {})
+  apiPost(`/runs/${runId}/attempts/${attemptId}/resume`, {});
 
 /** What Run children would carry out on a Parent Task now, with the digest to send back. */
 export const getRunChildren = (taskId: number) =>
-  apiGet<RunChildrenPlan>(`/tasks/${taskId}/run-children`)
+  apiGet<RunChildrenPlan>(`/tasks/${taskId}/run-children`);
 
 /** Begin Run children with the Workflow chosen, approving the plan the digest stands for. */
-export const beginRunChildren = (taskId: number, vars: { workflowId: string; digest: string }) =>
+export const beginRunChildren = (
+  taskId: number,
+  vars: { workflowId: string; digest: string; merge: boolean },
+) =>
   apiPost<Run>(`/tasks/${taskId}/run-children`, {
     workflow_id: vars.workflowId,
     digest: vars.digest,
-  })
+    merge: vars.merge,
+  });

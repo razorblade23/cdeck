@@ -52,6 +52,13 @@ class RefusalRead(BaseModel):
     message: str
 
 
+class MergeUnavailableRead(BaseModel):
+    """Why the Run can't Merge when all children are done: a code and the words for it."""
+
+    reason: str
+    message: str
+
+
 class RunChildrenPlanRead(BaseModel):
     """What Run children would do now. `digest` is what beginning it must send back."""
 
@@ -61,12 +68,14 @@ class RunChildrenPlanRead(BaseModel):
     left_out: list[LeftOutRead]
     workflows: list[OfferedWorkflowRead]  # the last choice first
     refusal: RefusalRead | None
+    merge_unavailable: MergeUnavailableRead | None  # None: Merge can be chosen
     digest: str
 
 
 class RunChildrenBegin(BaseModel):
     workflow_id: str
     digest: str
+    merge: bool = False  # Merge when all children are done
 
 
 @router.get("/tasks/{task_id}/run-children", response_model=RunChildrenPlanRead)
@@ -110,6 +119,13 @@ def read_plan(
             if found.refusal
             else None
         ),
+        merge_unavailable=(
+            MergeUnavailableRead(
+                reason=found.merge_unavailable[0], message=found.merge_unavailable[1]
+            )
+            if found.merge_unavailable
+            else None
+        ),
         digest=found.digest,
     )
 
@@ -133,6 +149,6 @@ def begin_run_children(
     refused with `plan_changed` if they are not what the digest was made from.
     """
     run_id = run_children.begin(
-        runs, session, github, host, read_paths, task_id, body.workflow_id, body.digest
+        runs, session, github, host, read_paths, task_id, body.workflow_id, body.digest, body.merge
     )
     return read_run(session, _get_run(session, run_id), runs)

@@ -51,6 +51,7 @@ LABEL = "ready-for-agent"
 DELEGATE_ID = "delegate"
 JOIN_ID = "join"
 COMBINE_ID = "combine"
+MERGE_ID = "merge"
 NOTIFY_ID = "notify"
 
 
@@ -87,6 +88,10 @@ class Plan:
     workflows: list[Offered]  # with the last choice first
     refusal: tuple[str, str] | None  # a code and the words for it
     digest: str
+    # Whether the Run may Merge when all children are done, else a code and the words for why not.
+    # It is no refusal: the Run can still be begun without Merge. Not in the digest: it is your
+    # choice, and `begin` looks at it again.
+    merge_unavailable: tuple[str, str] | None = None
 
 
 def _in_order(ids: list[int], waits: Mapping[int, list[int]]) -> list[int]:
@@ -254,7 +259,31 @@ def plan(
         offered,
         refusal,
         _digest(ordered, left_out, every),
+        _merge_unavailable(project, left_out),
     )
+
+
+def _merge_unavailable(project: Project, left_out: list[LeftOut]) -> tuple[str, str] | None:
+    """Why the Run can't Merge when all children are done, if it can't: a Project with no GitHub
+    repo, one that doesn't let Runs merge without you, or a Child Task left out for another reason
+    than being in Done (a Merge would leave it out of what is merged).
+    """
+    if project.github_repo is None:
+        return ("no_repo", "The Project has no GitHub repo, so there is nothing to merge into.")
+    if not project.merge_without_you:
+        return (
+            "switch_off",
+            "The Project does not let Runs merge without you. Turn on Let Runs merge without "
+            "you in Edit project.",
+        )
+    for out in left_out:
+        if out.reason != "in_done":
+            return (
+                "child_left_out",
+                f"T-{out.task_id} {out.title} is left out, and a Merge would leave it out of "
+                f"the Pull request. {out.message}",
+            )
+    return None
 
 
 def _refusal(
@@ -308,13 +337,14 @@ def _offered(
 
 
 def definition(
-    workflow_id: str, document: dict[str, Any], children: list[PlannedChild]
+    workflow_id: str, document: dict[str, Any], children: list[PlannedChild], merge: bool = False
 ) -> dict[str, Any]:
     """The Workflow the Run carries, which holds the children as approved and the child Workflow
     as it was when you confirmed: the Delegate step takes them and their texts from here, and the
     Child Runs carry out that Workflow, whatever its file has become.
     """
     index = {c.task_id: n for n, c in enumerate(children)}
+    merging: list[dict[str, Any]] = [{"id": MERGE_ID, "type": "merge"}] if merge else []
     return {
         "name": WORKFLOW_NAME,
         "steps": [
@@ -337,6 +367,7 @@ def definition(
             },
             {"id": JOIN_ID, "type": "join", "delegate": DELEGATE_ID},
             {"id": COMBINE_ID, "type": "combine", "join": JOIN_ID},
+            *merging,
             {
                 "id": NOTIFY_ID,
                 "type": "notify",
@@ -396,14 +427,20 @@ def begin(
     task_id: int,
     workflow_id: str,
     digest: str,
+    merge: bool = False,
 ) -> int:
     """Begin the Run on the Parent Task that carries out the children the preview showed with
     this digest, each Child Run on the Workflow chosen, and return its id. The plan is worked out
     again with other changes locked out, from the Issues read just before, and the Run begins only
     if it is the one that was shown.
 
+    With `merge`, the Run has a Merge step after the Combine step. Whether it may is worked out
+    again here with the rest, under the lock: the Project's switch may have been turned off since
+    the plan was shown.
+
     Raises RuleViolation for what stops it: `parallel_sessions_off`, `run_unfinished`,
-    `nothing_to_run`, `no_workflow`, `workflow_not_offered` and `plan_changed`.
+    `nothing_to_run`, `no_workflow`, `workflow_not_offered`, `plan_changed` and
+    `merge_unavailable`.
     """
     parent = get_task(db, task_id)
     live, keys = live_task_ids(host), claims.keys_of(host)
@@ -431,6 +468,8 @@ def begin(
             "workflow_not_offered",
             f"{workflow_id!r} is not a Workflow that can run on all of these Child Tasks.",
         )
+    if merge and found.merge_unavailable is not None:
+        raise RuleViolation("merge_unavailable", found.merge_unavailable[1])
     chosen = files.read(workflow_id, validation_context(db, read_paths))
     if chosen is None or chosen.document is None:
         raise RuleViolation(
@@ -445,7 +484,7 @@ def begin(
         task_id=task_id,
         workflow_id=WORKFLOW_ID,
         workflow_name=WORKFLOW_NAME,
-        workflow=definition(workflow_id, chosen.document, found.children),
+        workflow=definition(workflow_id, chosen.document, found.children, merge),
         **task_text.held_text(text),
         **track_workflow.run_fields(parent),
     )

@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiDelete, apiGet, apiPost } from '../api/client'
-import type { DispatchModel } from '../tasks/modelChoices'
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiDelete, apiGet, apiPost } from "../api/client";
+import type { DispatchModel } from "../tasks/modelChoices";
 import {
   acceptRun,
   answerRun,
@@ -16,28 +16,28 @@ import {
   retryRun,
   runOnTrack,
   steerRun,
-} from './runRequests'
-import { SLOW_POLL_MS, STEERING_POLL_MS } from '../polling'
-import { steeringPending, type RaisedLimits } from './runView'
-import { notesByTask } from './triggerNotes'
-import type { components } from '../api/schema'
+} from "./runRequests";
+import { SLOW_POLL_MS, STEERING_POLL_MS } from "../polling";
+import { steeringPending, type RaisedLimits } from "./runView";
+import { notesByTask } from "./triggerNotes";
+import type { components } from "../api/schema";
 
-export type WorkflowEntry = components['schemas']['WorkflowRead']
-export type WorkflowOverview = components['schemas']['WorkflowOverviewRead']
-export type WorkflowSheet = components['schemas']['SheetRead']
-export type ApprovedTaskText = components['schemas']['ApprovedText']
-export type Run = components['schemas']['RunRead']
-export type RunStep = components['schemas']['StepRead']
-export type RunAttempt = components['schemas']['AttemptRead']
-export type Evidence = components['schemas']['EvidenceRead']
-export type AskingReply = components['schemas']['AskingReply']
-export type TrackPickRead = components['schemas']['TrackPickRead']
-export type RunSummary = components['schemas']['RunSummary']
-export type TriggerNote = components['schemas']['TriggerNoteRead']
-export type ProjectRun = components['schemas']['ProjectRun']
+export type WorkflowEntry = components["schemas"]["WorkflowRead"];
+export type WorkflowOverview = components["schemas"]["WorkflowOverviewRead"];
+export type WorkflowSheet = components["schemas"]["SheetRead"];
+export type ApprovedTaskText = components["schemas"]["ApprovedText"];
+export type Run = components["schemas"]["RunRead"];
+export type RunStep = components["schemas"]["StepRead"];
+export type RunAttempt = components["schemas"]["AttemptRead"];
+export type Evidence = components["schemas"]["EvidenceRead"];
+export type AskingReply = components["schemas"]["AskingReply"];
+export type TrackPickRead = components["schemas"]["TrackPickRead"];
+export type RunSummary = components["schemas"]["RunSummary"];
+export type TriggerNote = components["schemas"]["TriggerNoteRead"];
+export type ProjectRun = components["schemas"]["ProjectRun"];
 
 /** Queries under this key are not read again when the server says something changed. */
-export const SHEET_KEY = 'dispatch-sheet'
+export const SHEET_KEY = "dispatch-sheet";
 
 /**
  * The Workflows a Task's `▷ Workflow` menu lists, read from their files when asked. Pass `false`
@@ -45,23 +45,23 @@ export const SHEET_KEY = 'dispatch-sheet'
  */
 export function useWorkflows(taskId: number, enabled: boolean) {
   return useQuery({
-    queryKey: ['tasks', taskId, 'workflows'],
+    queryKey: ["tasks", taskId, "workflows"],
     queryFn: () => apiGet<WorkflowEntry[]>(`/tasks/${taskId}/workflows`),
     enabled,
     // Files are read when listed, so a menu opened again lists them afresh.
     staleTime: 0,
     gcTime: 0,
-  })
+  });
 }
 
 /** Every Workflow file, whatever the Project, read from the files when the tab is opened. */
 export function useAllWorkflows() {
   return useQuery({
-    queryKey: ['workflows'],
-    queryFn: () => apiGet<WorkflowOverview[]>('/workflows'),
+    queryKey: ["workflows"],
+    queryFn: () => apiGet<WorkflowOverview[]>("/workflows"),
     staleTime: 0,
     gcTime: 0,
-  })
+  });
 }
 
 /**
@@ -71,47 +71,49 @@ export function useAllWorkflows() {
 export function useSheet(taskId: number, workflowId: string) {
   return useQuery({
     queryKey: [SHEET_KEY, taskId, workflowId],
-    queryFn: () => apiGet<WorkflowSheet>(`/tasks/${taskId}/workflows/${workflowId}/sheet`),
+    queryFn: () =>
+      apiGet<WorkflowSheet>(`/tasks/${taskId}/workflows/${workflowId}/sheet`),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-  })
+  });
 }
 
 /** What `▷ Run` would do for each Task of a Project, read from the picked files now. */
 export function useTrackPicks(projectId: number) {
   return useQuery({
-    queryKey: ['projects', projectId, 'track-picks'],
-    queryFn: () => apiGet<TrackPickRead[]>(`/projects/${projectId}/track-picks`),
+    queryKey: ["projects", projectId, "track-picks"],
+    queryFn: () =>
+      apiGet<TrackPickRead[]>(`/projects/${projectId}/track-picks`),
     staleTime: 0,
-  })
+  });
 }
 
 /** `▷ Run`: Dispatch the Workflow picked for the Task's Track, approving the text shown. */
 export function useTrackRun(taskId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: {
-      approved: ApprovedTaskText | null
+      approved: ApprovedTaskText | null;
       /** The chosen model with its Agent, or null (or left out) for Default. */
-      model?: DispatchModel | null
+      model?: DispatchModel | null;
     }) => runOnTrack(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /** Dispatch a Workflow on a Task, approving the text the sheet showed, and give the new Run. */
 export function useDispatch(taskId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: {
-      workflowId: string
-      approved: ApprovedTaskText | null
+      workflowId: string;
+      approved: ApprovedTaskText | null;
       /** The chosen model with its Agent, or null (or left out) for Default. */
-      model?: DispatchModel | null
+      model?: DispatchModel | null;
     }) => dispatchRun(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /**
@@ -120,83 +122,91 @@ export function useDispatch(taskId: number) {
  */
 export function useRunChildrenPlan(taskId: number) {
   return useQuery({
-    queryKey: [SHEET_KEY, 'run-children', taskId],
+    queryKey: [SHEET_KEY, "run-children", taskId],
     queryFn: () => getRunChildren(taskId),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-  })
+  });
 }
 
 /** Begin Run children, and give the new Parent Run. */
 export function useBeginRunChildren(taskId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { workflowId: string; digest: string }) => beginRunChildren(taskId, vars),
+    mutationFn: (vars: {
+      workflowId: string;
+      digest: string;
+      merge: boolean;
+    }) => beginRunChildren(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /** The latest Run of each Task of a Project that has had one, for the Cards. */
 export function useRunSummaries(projectId: number) {
   return useQuery({
-    queryKey: ['projects', projectId, 'run-summaries'],
+    queryKey: ["projects", projectId, "run-summaries"],
     queryFn: () => apiGet<RunSummary[]>(`/projects/${projectId}/run-summaries`),
-    select: (found) => new Map(found.map((summary) => [summary.task_id, summary])),
-  })
+    select: (found) =>
+      new Map(found.map((summary) => [summary.task_id, summary])),
+  });
 }
 
 /** The notes dropped label gains left on a Project's Tasks, by Task, for the Cards. */
 export function useTriggerNotes(projectId: number) {
   return useQuery({
-    queryKey: ['projects', projectId, 'trigger-notes'],
-    queryFn: () => apiGet<TriggerNote[]>(`/projects/${projectId}/trigger-notes`),
+    queryKey: ["projects", projectId, "trigger-notes"],
+    queryFn: () =>
+      apiGet<TriggerNote[]>(`/projects/${projectId}/trigger-notes`),
     select: notesByTask,
-  })
+  });
 }
 
 /** Dismiss a note from its Card. */
 export function useDismissTriggerNote() {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (noteId: number) => apiDelete(`/trigger-notes/${noteId}`),
     onSettled: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /** A Project's Runs, grouped on the Workflows page; its Queued Runs say their order. */
 export function useProjectRuns(projectId: number) {
   return useQuery({
-    queryKey: ['projects', projectId, 'runs'],
+    queryKey: ["projects", projectId, "runs"],
     queryFn: () => apiGet<ProjectRun[]>(`/projects/${projectId}/runs`),
-  })
+  });
 }
 
 /** A Run, read every 2 s while a running Attempt of it has a Steering message Pending. */
 export function useRun(runId: number) {
   return useQuery({
-    queryKey: ['runs', runId],
+    queryKey: ["runs", runId],
     queryFn: () => apiGet<Run>(`/runs/${runId}`),
     refetchInterval: (query) =>
-      query.state.data && steeringPending(query.state.data) ? STEERING_POLL_MS : SLOW_POLL_MS,
-  })
+      query.state.data && steeringPending(query.state.data)
+        ? STEERING_POLL_MS
+        : SLOW_POLL_MS,
+  });
 }
 
 /** Cancel an unfinished Run, which stops its Agent step, and give it as it is then. */
 export function useCancelRun(runId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => apiPost<Run>(`/runs/${runId}/cancel`, undefined),
     onSuccess: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /** A Task's Runs, the newest first. */
 export function useTaskRuns(taskId: number) {
   return useQuery({
-    queryKey: ['tasks', taskId, 'runs'],
+    queryKey: ["tasks", taskId, "runs"],
     queryFn: () => apiGet<Run[]>(`/tasks/${taskId}/runs`),
-  })
+  });
 }
 
 /**
@@ -211,25 +221,25 @@ export function useAttemptLog(
 ) {
   return useQuery({
     refetchInterval: watching ? STEERING_POLL_MS : SLOW_POLL_MS,
-    queryKey: ['runs', runId, 'attempts', attemptId, 'log'],
+    queryKey: ["runs", runId, "attempts", attemptId, "log"],
     queryFn: () =>
       apiGet<{ events: { [key: string]: unknown }[] }>(
         `/runs/${runId}/attempts/${attemptId}/log`,
       ),
     enabled,
-  })
+  });
 }
 
 /** Retry a failed Run from its failed Step, approving the text shown and raising limits. */
 export function useRetry(runId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: {
-      limits: RaisedLimits
-      approved: ApprovedTaskText | null
+      limits: RaisedLimits;
+      approved: ApprovedTaskText | null;
     }) => retryRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /**
@@ -237,20 +247,22 @@ export function useRetry(runId: number) {
  * the text shown. Nothing is restored.
  */
 export function useAccept(runId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { approved: ApprovedTaskText | null }) => acceptRun(runId, vars),
+    mutationFn: (vars: { approved: ApprovedTaskText | null }) =>
+      acceptRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /** Answer the Gate a Run waits at. The Answer is final. */
 export function useAnswer(runId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { answer: string; note: string | null }) => answerRun(runId, vars),
+    mutationFn: (vars: { answer: string; note: string | null }) =>
+      answerRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /**
@@ -259,27 +271,31 @@ export function useAnswer(runId: number) {
  * screen may be stale.
  */
 export function useReplyToAsking(runId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: AskingReply) => replyToAsking(runId, vars),
     onSettled: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /**
  * Whether the Issue differs now from the copy the Run holds, for the warning a Gate shows. Read
  * once as the dock opens, and not again when the server says something changed.
  */
-export function useIssueChange(runId: number, enabled: boolean, round?: number | string) {
+export function useIssueChange(
+  runId: number,
+  enabled: boolean,
+  round?: number | string,
+) {
   return useQuery({
     // An Asking Run's rounds each read it again.
-    queryKey: [SHEET_KEY, 'issue-change', runId, round],
+    queryKey: [SHEET_KEY, "issue-change", runId, round],
     queryFn: () => getIssueChange(runId),
     enabled,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-  })
+  });
 }
 
 /**
@@ -289,13 +305,13 @@ export function useIssueChange(runId: number, enabled: boolean, round?: number |
 export function useOldBranch(runId: number, enabled: boolean, round?: string) {
   return useQuery({
     // Read again when `round` changes, as a blocker is merged or the Run moves on; git isn't polled.
-    queryKey: [SHEET_KEY, 'old-branch', runId, round],
+    queryKey: [SHEET_KEY, "old-branch", runId, round],
     queryFn: () => getOldBranch(runId),
     enabled,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-  })
+  });
 }
 
 /**
@@ -305,13 +321,13 @@ export function useOldBranch(runId: number, enabled: boolean, round?: string) {
  */
 export function useEvidence(runId: number, enabled: boolean) {
   return useQuery({
-    queryKey: [SHEET_KEY, 'evidence', runId],
+    queryKey: [SHEET_KEY, "evidence", runId],
     queryFn: () => getEvidence(runId),
     enabled,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-  })
+  });
 }
 
 /**
@@ -320,13 +336,13 @@ export function useEvidence(runId: number, enabled: boolean) {
  */
 export function useRunText(runId: number) {
   return useQuery({
-    queryKey: [SHEET_KEY, 'run-text', runId],
+    queryKey: [SHEET_KEY, "run-text", runId],
     queryFn: () => getRunText(runId),
     // Not even invalidating every query, as other actions here do, reads it again.
-    staleTime: 'static',
+    staleTime: "static",
     gcTime: 0,
     retry: false,
-  })
+  });
 }
 
 /**
@@ -334,18 +350,19 @@ export function useRunText(runId: number) {
  * the step may have ended.
  */
 export function useSteer(runId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { attemptId: number; text: string }) => steerRun(runId, vars),
+    mutationFn: (vars: { attemptId: number; text: string }) =>
+      steerRun(runId, vars),
     onSettled: () => queryClient.invalidateQueries(),
-  })
+  });
 }
 
 /** Resume an Attempt's conversation in a Session, once its Run has ended. A refusal says why. */
 export function useResumeAttempt(runId: number) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (attemptId: number) => resumeAttempt(runId, attemptId),
     onSettled: () => queryClient.invalidateQueries(),
-  })
+  });
 }

@@ -2607,6 +2607,16 @@ export interface components {
             /** Expected Head */
             expected_head: string;
         };
+        /**
+         * MergeUnavailableRead
+         * @description Why the Run can't Merge when all children are done: a code and the words for it.
+         */
+        MergeUnavailableRead: {
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
+        };
         /** ModelRead */
         ModelRead: {
             /** Id */
@@ -3191,6 +3201,11 @@ export interface components {
             workflow_id: string;
             /** Digest */
             digest: string;
+            /**
+             * Merge
+             * @default false
+             */
+            merge: boolean;
         };
         /**
          * RunChildrenPlanRead
@@ -3208,6 +3223,7 @@ export interface components {
             /** Workflows */
             workflows: components["schemas"]["OfferedWorkflowRead"][];
             refusal: components["schemas"]["RefusalRead"] | null;
+            merge_unavailable: components["schemas"]["MergeUnavailableRead"] | null;
             /** Digest */
             digest: string;
         };
