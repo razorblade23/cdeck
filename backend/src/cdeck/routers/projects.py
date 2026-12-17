@@ -42,6 +42,7 @@ class ProjectRead(BaseModel):
     parallel_sessions: bool
     merge_method: str
     merge_without_you: bool
+    wait_for_checks: bool
     colour: str | None
     track_workflows: TrackWorkflows
     # Why a pick was emptied (a Workflow file renamed or deleted); until the picks are next saved.
@@ -64,6 +65,8 @@ class ProjectUpdate(BaseModel):
     merge_method: str | None = None  # merge, squash or rebase; needs a GitHub repo
     # Whether a Merge step of a Run may merge; turning it on needs a GitHub repo.
     merge_without_you: bool | None = None
+    # Whether a Merge step waits for checks; needs a GitHub repo to be changed.
+    wait_for_checks: bool | None = None
     colour: str | None = None
     # Only the picks present are changed; null clears one.
     track_workflows: TrackWorkflows | None = None

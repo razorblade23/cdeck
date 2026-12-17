@@ -130,7 +130,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0067"]
+    assert _version(engine) == ["0068"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -1031,4 +1031,24 @@ def test_the_merge_step_migration_leaves_every_project_unable_to_merge_without_y
     _migrate(engine, "0066", down=True)
     assert "merge_without_you" not in set(_columns(engine, "project"))
     assert "finish_owed" not in set(_columns(engine, "step"))
+    engine.dispose()
+
+
+def test_the_wait_for_checks_migration_leaves_every_project_waiting(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0067")
+    with engine.begin() as conn:
+        _insert(conn, "project", id=1, name="p", working_dir="/x")
+
+    _migrate(engine, "0068")
+
+    with engine.connect() as conn:
+        assert conn.execute(text("select wait_for_checks from project")).scalar() == 1
+    assert {"checks_wait_started_at", "checks_looked_at", "checks_seen"} <= set(
+        _columns(engine, "step")
+    )
+
+    _migrate(engine, "0067", down=True)
+    assert "wait_for_checks" not in set(_columns(engine, "project"))
+    assert "checks_seen" not in set(_columns(engine, "step"))
     engine.dispose()

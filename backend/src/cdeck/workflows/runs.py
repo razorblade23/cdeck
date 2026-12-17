@@ -30,7 +30,7 @@ from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import backends, default_model, labels, merge_check, merging, track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
+from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, as_utc, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
@@ -218,13 +218,13 @@ FAILURE_TEXT = {
         "A check failed on the commit that would be merged, so nothing was merged. Fix it in a "
         "Session, then Retry: it takes the branch as it then stands."
     ),
-    "merge_checks_running": (
-        "Checks are still running on the commit that would be merged, and this step does not wait "
-        "for them, so nothing was merged. Retry once they have finished."
+    "merge_checks_timeout": (
+        "The checks of the commit that would be merged had not finished after 60 minutes, so "
+        "nothing was merged. Look at them on GitHub, then Retry."
     ),
     "merge_checks_unread": (
-        "The checks of the commit that would be merged could not be read from GitHub, so nothing "
-        "was merged. Retry once GitHub answers."
+        "GitHub could not be asked for the checks of the commit that would be merged in the 60 "
+        "minutes the step waited, so nothing was merged. Retry once GitHub answers."
     ),
     "merge_github_unavailable": (
         "GitHub could not be asked, so nothing was merged. Retry once it answers: it takes the "
@@ -936,6 +936,8 @@ class Runs:
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.output = step.ref_changes = None
         step.fallback_note = None  # a Retry starts on the Step's own Backend
+        step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
+        step.checks_seen = False
         # A Merge step takes the branch as it stands at the Retry as the one accepted: the Retry
         # is your word, after you dealt with what stopped it. Another Step is not yet at an end.
         step.end_commit = self._branch_head(db, run) if step.type == "merge" else None
@@ -2663,7 +2665,11 @@ class Runs:
         """
         assert run.id is not None
         run_id = run.id
+        waiting = step.checks_wait_started_at is not None
+        if waiting and self._looked_lately(step) and self._merge_stands(run_id) is None:
+            return False  # GitHub is asked about the checks no oftener than that
         facts = merge_steps.facts_of(db, run, step)
+        kept = self._kept_wait(step)
         db.commit()  # no transaction stays open while GitHub or git is asked
         outcome: merge_steps.Outcome
         if (skipped := merge_steps.skip_of(facts)) is not None:
@@ -2672,7 +2678,14 @@ class Runs:
             outcome = merge_steps.Failed("merge_github_unavailable", "cdeck has no GitHub to ask.")
         else:
             outcome = merge_steps.carry_out(
-                db, self._git, self._github, facts, run_id, lambda: self._merge_stands(run_id)
+                db,
+                self._git,
+                self._github,
+                facts,
+                run_id,
+                lambda: self._merge_stands(run_id),
+                lambda: utcnow(),
+                kept,
             )
         lock_out_other_changes(db)
         self._forget_what_is_due()
@@ -2688,6 +2701,14 @@ class Runs:
         elif ended or isinstance(outcome, merge_steps.Stopped):
             db.rollback()
             return False
+        elif isinstance(outcome, merge_steps.Waiting):
+            changed = step.checks_wait_started_at is None or step.checks_seen != outcome.wait.seen
+            step.output = outcome.output
+            step.checks_wait_started_at = outcome.wait.started_at
+            step.checks_seen = outcome.wait.seen
+            step.checks_looked_at = utcnow()
+            db.commit()
+            return changed
         elif isinstance(outcome, merge_steps.Skipped):
             step.state, step.finished_at = "skipped", utcnow()
             step.skip_reason = merge_steps.SKIP_TEXT[outcome.reason]
@@ -2698,6 +2719,22 @@ class Runs:
         self._do_what_is_due()
         self._finish_merged_tasks()
         return True
+
+    @staticmethod
+    def _looked_lately(step: Step) -> bool:
+        looked = step.checks_looked_at
+        return looked is not None and utcnow() - as_utc(looked) < merge_steps.LOOK_EVERY
+
+    @staticmethod
+    def _kept_wait(step: Step) -> merge_steps.Wait | None:
+        """What a Merge step that waits for checks kept, None for one that does not wait yet."""
+        output = step.output or {}
+        url, head, method = output.get("pull_request"), output.get("head"), output.get("method")
+        if step.checks_wait_started_at is None or not (
+            isinstance(url, str) and isinstance(head, str) and isinstance(method, str)
+        ):
+            return None
+        return merge_steps.Wait(url, head, method, step.checks_wait_started_at, step.checks_seen)
 
     def _merge_stands(self, run_id: int) -> merge_steps.Skipped | merge_steps.Stopped | None:
         """Read afresh, just before a Merge step writes to GitHub: whether it may still go on, or

@@ -362,20 +362,6 @@ def test_a_failed_check_fails_the_step(scene: Scene, github: FakeGitHub) -> None
     assert "ci / test" in step["failure_message"]
 
 
-def test_checks_still_running_fail_the_step_until_it_learns_to_wait(
-    scene: Scene, github: FakeGitHub
-) -> None:
-    github.set_checks(REPO, scene.head, Checks("running"))
-
-    scene.stopped("merge_checks_running")
-
-
-def test_checks_that_could_not_be_read_fail_the_step(scene: Scene, github: FakeGitHub) -> None:
-    github.checks_failure = "rate limited"
-
-    scene.stopped("merge_checks_unread")
-
-
 def test_the_checks_of_the_commit_that_was_pushed_are_what_counts(
     scene: Scene, github: FakeGitHub
 ) -> None:
@@ -490,11 +476,11 @@ def test_retry_looks_at_everything_else_afresh(
     assert "merge" not in kinds(github)
 
 
-def test_retry_after_checks_that_were_running_merges_once_they_passed(
+def test_retry_after_a_failed_check_merges_once_the_checks_passed(
     client: TestClient, scene: Scene, github: FakeGitHub
 ) -> None:
-    github.set_checks(REPO, scene.head, Checks("running"))
-    scene.stopped("merge_checks_running")
+    github.set_checks(REPO, scene.head, Checks("failed", ("ci",)))
+    scene.stopped("merge_check_failed")
     github.set_checks(REPO, scene.head, Checks("passed"))
 
     assert retry_run(client, scene.run["id"]).status_code == 200

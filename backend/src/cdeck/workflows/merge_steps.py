@@ -4,17 +4,25 @@ it can't tell, or doesn't like, Fails the step and leaves the branch as it is.
 
 `Runs` carries the step out with no transaction open, since GitHub and git's network are asked
 here, and writes what comes of it. This module decides: `facts_of` reads the board, `carry_out`
-asks GitHub and git and says what the step comes to, `Skipped`, `Failed`, `Merged` or `Stopped`.
+asks GitHub and git and says what the step comes to, `Skipped`, `Failed`, `Merged`, `Waiting` or
+`Stopped`.
+
+A step that waits for checks does so between `merging.prepare` and `merging.complete`: the branch
+is pushed and its Pull request ready once, when the wait begins. A later look pushes and opens
+nothing; it reads the checks and, once they allow it, assesses everything afresh just before
+merging (a Merge step that waits looks at checks at most every `LOOK_EVERY`).
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlmodel import Session, col, select
 
 from cdeck.board import merging
 from cdeck.board.errors import DomainError, InvalidInput, RuleViolation, UpstreamFailure
+from cdeck.board.models import as_utc
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git
@@ -38,6 +46,13 @@ SKIP_TEXT = {
         "was Cancelled, so nothing was merged. Look at what was left out, then Merge it yourself."
     ),
 }
+
+# A step asks GitHub about its checks no oftener than this.
+LOOK_EVERY = timedelta(seconds=15)
+# No check has appeared this long after the wait began: there are none, and the step goes on.
+NO_CHECK_AFTER = timedelta(seconds=60)
+# A wait that has lasted this long is given up.
+GIVE_UP_AFTER = timedelta(minutes=60)
 
 # What the detail of a finding is called, where a Merge step puts it in its failure's words.
 _DETAIL_LABEL = {
@@ -69,6 +84,8 @@ class Facts:
     repo: str | None
     switch_on: bool
     method: str
+    branch: str | None
+    wait_for_checks: bool  # read as the step begins, and kept for the attempt
     left_out: bool  # an earlier Combine step of the Run left a Child Task out
     accepted_head: str | None  # where the Task's branch was after the Run's last file change
 
@@ -91,15 +108,40 @@ class Merged:
 
 
 @dataclass(frozen=True)
+class Wait:
+    """What a step that waits for checks kept: the Pull request and the commit it pushed, by what
+    method it merges, when the wait began and whether a check was seen then.
+    """
+
+    url: str
+    head: str
+    method: str
+    started_at: datetime
+    seen: bool
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """The checks are not in: the step waits, with this kept (`Wait`'s fields)."""
+
+    wait: Wait
+
+    @property
+    def output(self) -> dict[str, Any]:
+        return {"pull_request": self.wait.url, "head": self.wait.head, "method": self.wait.method}
+
+
+@dataclass(frozen=True)
 class Stopped:
     """The Run ended meanwhile, by a Cancel: nothing was merged."""
 
 
-Outcome = Skipped | Failed | Merged | Stopped
+Outcome = Skipped | Failed | Merged | Waiting | Stopped
 
 # Asked again just before something is written to GitHub: None if the step may go on, else the
 # outcome it comes to now (the Run was ended, or the Project's switch was turned off).
 Recheck = Callable[[], Skipped | Stopped | None]
+Clock = Callable[[], datetime]
 
 
 def facts_of(db: Session, run: Run, step: Step) -> Facts:
@@ -120,6 +162,8 @@ def facts_of(db: Session, run: Run, step: Step) -> Facts:
         repo=project.github_repo,
         switch_on=project.merge_without_you,
         method=project.merge_method,
+        branch=task.worktree_branch,
+        wait_for_checks=project.wait_for_checks,
         left_out=any(_left_out(s) for s in earlier),
         accepted_head=accepted_head(earlier, step),
     )
@@ -159,16 +203,26 @@ def skip_of(facts: Facts) -> Skipped | None:
 
 
 def carry_out(
-    db: Session, git: Git, github: GitHub, facts: Facts, run_id: int, recheck: Recheck
+    db: Session,
+    git: Git,
+    github: GitHub,
+    facts: Facts,
+    run_id: int,
+    recheck: Recheck,
+    now: Clock,
+    wait: Wait | None = None,
 ) -> Outcome:
     """What a Merge step comes to. Whether the step is Skipped is the caller's to have asked
-    (`skip_of`). No transaction is open when this is called or when it returns.
+    (`skip_of`). No transaction is open when this is called or when it returns. `wait` is what a
+    step that waits for checks kept: given, this is a later look, which pushes and opens nothing.
 
     An answer that the head was merged already comes first: a Retry after the user merged by hand,
     or after a merge whose answer was lost, merges nothing again.
     """
+    if wait is not None:
+        return _look_again(db, git, github, facts, run_id, recheck, now, wait)
     try:
-        found = merging.assess(db, git, github, facts.task_id, own_run=run_id)
+        found = merging.assess(db, git, github, facts.task_id, own_run=run_id, read_checks=False)
     except UpstreamFailure as error:
         return Failed("merge_github_unavailable", error.message)
     except DomainError as error:
@@ -190,12 +244,13 @@ def carry_out(
         return Failed("merge_github_unavailable", error.message)
     except InvalidInput as error:
         return Failed("merge_refused", error.message)
-    if prepared.merged is None:
+    if prepared.merged is None and facts.wait_for_checks:
         # The checks of the very commit that is pushed, which are read after the push.
-        assert found.repo is not None and found.head is not None
-        checks = merging.read_commit_checks(github, found.repo, found.head)
-        if (failure := _checks_failure(checks)) is not None:
-            return failure
+        assert found.repo is not None
+        began = Wait(prepared.url, prepared.head, prepared.method, now(), seen=False)
+        verdict = _judge(github, found.repo, began, now())
+        if not isinstance(verdict, Go):
+            return verdict
         if (stop := recheck()) is not None:
             return stop
     try:
@@ -203,6 +258,113 @@ def carry_out(
     except DomainError as error:
         return Failed("merge_refused", error.message)
     return Merged(merged, output_of(merged))
+
+
+@dataclass(frozen=True)
+class Go:
+    """The checks allow the merge."""
+
+
+def _judge(github: GitHub, repo: str, wait: Wait, at: datetime) -> Go | Failed | Waiting:
+    """Read the checks of the pushed commit and say what they come to at `at`: the checks are
+    read first and the 60 minutes applied after, so checks that passed while cdeck was down count.
+    A check that was seen and is gone is not none. `passed` is what GitHub says of every check it
+    knows now.
+    """
+    checks = merging.read_commit_checks(github, repo, wait.head)
+    age = at - as_utc(wait.started_at)
+    if checks is None:  # GitHub could not be asked: asked again at the next look
+        if age >= GIVE_UP_AFTER:
+            return Failed("merge_checks_unread", None)
+        return Waiting(wait)
+    if checks.state == "failed":
+        return Failed("merge_check_failed", f"Failed: {', '.join(checks.failed)}.")
+    if checks.state == "passed":
+        return Go()
+    seen = wait.seen or checks.state == "running"
+    if checks.state == "none" and not seen and age >= NO_CHECK_AFTER:
+        return Go()  # none appeared: there is no CI
+    if age >= GIVE_UP_AFTER:
+        return Failed("merge_checks_timeout", None)
+    return Waiting(Wait(wait.url, wait.head, wait.method, wait.started_at, seen))
+
+
+def _look_again(
+    db: Session,
+    git: Git,
+    github: GitHub,
+    facts: Facts,
+    run_id: int,
+    recheck: Recheck,
+    now: Clock,
+    wait: Wait,
+) -> Outcome:
+    """A later look of a step that waits: the Run and the switch, then whether it was merged by
+    hand, then the checks. Once they allow it, everything that may have changed meanwhile is
+    assessed afresh and the step merges, or Fails on what it finds.
+    """
+    if (stop := recheck()) is not None:
+        return stop
+    assert facts.repo is not None and facts.branch is not None
+    if (by_hand := _merged_by_hand(github, facts, wait)) is not None:
+        return by_hand
+    verdict = _judge(github, facts.repo, wait, now())
+    if not isinstance(verdict, Go):
+        return verdict
+    try:
+        found = merging.assess(db, git, github, facts.task_id, own_run=run_id, read_checks=False)
+    except UpstreamFailure as error:  # asked again at the next look
+        if now() - as_utc(wait.started_at) >= GIVE_UP_AFTER:
+            return Failed("merge_github_unavailable", error.message)
+        return Waiting(wait)
+    except DomainError as error:
+        return Failed("merge_unavailable", error.message)
+    if not found.available:
+        return Skipped("no_repo")
+    if found.merged is None and (failure := _moved_while_waiting(found, facts, wait)) is not None:
+        return failure
+    if (stop := recheck()) is not None:
+        return stop
+    try:
+        # Nothing is pushed or opened again: only a merge made meanwhile is told of by `prepare`.
+        if found.merged is not None:
+            prepared = merging.prepare(git, github, facts.task_id, found, wait.method)
+        else:
+            prepared = merging.Prepared(wait.url, wait.head, wait.method, None)
+        merged = merging.complete(github, facts.task_id, found, prepared)
+    except DomainError as error:
+        return Failed("merge_refused", error.message)
+    return Merged(merged, output_of(merged))
+
+
+def _merged_by_hand(github: GitHub, facts: Facts, wait: Wait) -> Merged | None:
+    assert facts.repo is not None and facts.branch is not None
+    pull = merging.read_merged(github, facts.repo, facts.branch, wait.url)
+    if pull is None or pull.head_commit != wait.head:
+        return None
+    done = merging.Merged(pull.url, wait.head, wait.method, pull.merge_commit, pull)
+    return Merged(done, output_of(done))
+
+
+def _moved_while_waiting(found: merging.Assessment, facts: Facts, wait: Wait) -> Failed | None:
+    """What changed since the commit was pushed and its checks were awaited."""
+    if (failure := _failure_of(found, facts)) is not None:
+        return failure
+    if found.head != wait.head:
+        return Failed(
+            "merge_branch_moved",
+            f"It was at {wait.head[:12]} when the checks were awaited and is at "
+            f"{(found.head or '')[:12]}.",
+        )
+    pull = found.pull_request
+    if pull is None:
+        return Failed("merge_refused", "The Pull request is no longer open.")
+    if pull.head_commit != wait.head:
+        return Failed(
+            "merge_branch_moved",
+            f"On GitHub the branch is at {pull.head_commit[:12]}, not at {wait.head[:12]}.",
+        )
+    return None
 
 
 def output_of(merged: merging.Merged) -> dict[str, Any]:
@@ -229,17 +391,6 @@ def _failure_of(found: merging.Assessment, facts: Facts) -> Failed | None:
             "merge_branch_moved",
             f"It was at {facts.accepted_head[:12]} and is at {(found.head or '')[:12]}.",
         )
-    return None
-
-
-def _checks_failure(checks: Any) -> Failed | None:
-    """Until a Merge step waits for checks, one that is running or has failed Fails it."""
-    if checks is None:
-        return Failed("merge_checks_unread", None)
-    if checks.state == "failed":
-        return Failed("merge_check_failed", f"Failed: {', '.join(checks.failed)}.")
-    if checks.state == "running":
-        return Failed("merge_checks_running", None)
     return None
 
 

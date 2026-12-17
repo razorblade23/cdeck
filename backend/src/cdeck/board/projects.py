@@ -153,7 +153,8 @@ def update_project(
     on_new_repo: Callable[[int], object] | None = None,
 ) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo,
-    parallel_sessions, colour, merge_method, merge_without_you).
+    parallel_sessions, colour, merge_method, merge_without_you,
+    wait_for_checks).
 
     Parallel Sessions can be on only with a working directory in a git repository, which is looked
     into as the switch is turned on, or the directory changed while it is on. Sessions are left
@@ -213,6 +214,10 @@ def update_project(
             if changes["merge_without_you"] and project.github_repo is None:
                 raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
             project.merge_without_you = changes["merge_without_you"]
+        if "wait_for_checks" in changes:
+            if project.github_repo is None:
+                raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
+            project.wait_for_checks = changes["wait_for_checks"]
         for key in PICK_KEYS:
             if f"{key}_workflow" in changes:
                 setattr(project, f"{key}_workflow", changes[f"{key}_workflow"])
