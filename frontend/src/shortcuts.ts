@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import { deskKeyAction, type DeskKeyAction, type KeyPress } from './desk/deskKeys.ts'
 import { usePanes } from './layout'
 
@@ -33,6 +33,40 @@ export function useShortcut(key: string, onPress: () => void, enabled = true) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [key, onPress, enabled])
+}
+
+// What Escape is for before the page itself: a dialog, quick capture or an open menu.
+const OVER_THE_PAGE = 'dialog[open], [role="dialog"], .popover'
+
+const somethingIsOver = () =>
+  [...document.querySelectorAll(OVER_THE_PAGE)].some((element) => element.checkVisibility())
+
+/**
+ * Calls `onPress` when Escape is pressed while `enabled`, except while typing in a field, and while
+ * a dialog or a menu is open, whether or not Escape closes that. What handles Escape itself, such as
+ * **Move**, stops the event.
+ */
+export function useEscape(onPress: () => void, enabled = true) {
+  const press = useEffectEvent(onPress)
+  useEffect(() => {
+    if (!enabled) return
+    // Looked for before anything else has the event, as one that Escape closes may be gone after.
+    let free = false
+    const before = (e: KeyboardEvent) => {
+      // A key held down closes one thing, not what is under it too.
+      free = e.key === 'Escape' && !e.repeat && !isTyping(e.target) && !somethingIsOver()
+    }
+    const after = (e: KeyboardEvent) => {
+      if (!free || e.key !== 'Escape' || e.defaultPrevented) return
+      press()
+    }
+    window.addEventListener('keydown', before, true)
+    window.addEventListener('keydown', after)
+    return () => {
+      window.removeEventListener('keydown', before, true)
+      window.removeEventListener('keydown', after)
+    }
+  }, [enabled])
 }
 
 function targetKind(target: EventTarget | null): KeyPress['target'] {

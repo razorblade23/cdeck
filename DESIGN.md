@@ -220,12 +220,12 @@ Width alone decides the layout, never the device or its input. The breakpoints l
 | --- | --- |
 | up to 600px | **Phone layout**: one pane, bottom tabs, the Task panel full screen. |
 | 601 to 900px | Two panes. The Task panel (22rem) lies over the board's right edge. |
-| 901 to 1199px | Two panes. The Task panel sits beside the Columns. |
-| 1200px and up | Three panes on the Desk: Desk, Run, Evidence. |
+| 901 to 1199px | Two panes. An open Task takes the Board's place, in one column. |
+| 1200px and up | Three panes on the Desk: Desk, Run, Evidence. An open Task has two columns: what it says, and what you do with it on the right. |
 
 - **Page padding:** 2rem, and 0.75rem in the phone layout.
 - **Rhythm:** 0.5rem between items of a list and between controls, 0.75rem to 1rem between the parts of a panel and between panels, 1.75rem between sections. Inside a group, 0.2rem to 0.375rem.
-- **Widths:** a form page is at most 42rem (Settings 52rem), a Run's page 48rem, a side panel 26rem. The Board and the Desk use the whole width.
+- **Widths:** a form page is at most 42rem (Settings 52rem), a Run's page 48rem, a side panel 26rem. A Task in the Board's place is at most 52rem in one column; in two, 48rem and 22rem with 2rem between them, so 75rem in all, aligned left. Its running text is at most 34rem, about 70 characters, while code, tables and diagrams use the whole column. The Board and the Desk use the whole width.
 - **Grids** fit their columns themselves: `repeat(auto-fit, minmax(min(100%, 20rem), 1fr))`. Prefer this to another breakpoint.
 - **Scrolling:** a page scrolls down only. Wide content (code, tables, diagrams) scrolls inside itself. A scrolling pane sets `overscroll-behavior: contain`.
 - **Long words:** titles, names and paths come from you and from Agents, so let them wrap (`overflow-wrap: anywhere`, `min-width: 0` on grid and flex children) or cut them to one line with an ellipsis. They never widen the page.

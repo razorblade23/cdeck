@@ -1,7 +1,15 @@
 import { CardLabels } from './LabelsSection'
 import { FilterNotice } from './LabelFilter'
 import { filterBoard, filteredCount, hasCard, staysPut } from './labelFilter'
-import { useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from 'react'
 import {
   DndContext,
   useDroppable,
@@ -28,14 +36,17 @@ import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from '.
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen, usePanelPlacement } from '../layout'
 import { pointInRect } from '../panes'
-import { openTerminal, useBackToClose } from '../navigation'
+import { setLeaveGuard } from '../leaveGuard'
+import { STAY, openTerminal, useBackToClose } from '../navigation'
+import { isBoardPath } from '../routes'
+import { useEscape } from '../shortcuts'
 import { useTouchInput } from '../touch'
 import { useProjectColourStyle } from '../projects/api'
 import { HandoffNotePreview } from './HandoffNote'
 import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import { MoveButton, type Moving } from './MoveButton'
-import { useNoteDrafts } from './noteDrafts'
+import { isDraftChanged, useNoteDrafts } from './noteDrafts'
 import { NewSession } from './NewSession'
 import { NewTask } from './NewTask'
 import { ParentCardPart } from './ParentCardPart'
@@ -44,6 +55,7 @@ import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskNumber } from './TaskNumber'
 import { TaskPanel } from './TaskPanel'
 import { TrackControl } from './TrackControl'
+import { useUnsavedText } from './unsavedText'
 import { useSessionOpening, type Refusal } from './useSessionOpening'
 
 const columnDropId = (column: ColumnName) => `column-${column}`
@@ -51,9 +63,22 @@ const columnDropId = (column: ColumnName) => `column-${column}`
 /** A move to Done of a Task with a live Session, waiting to hear whether to Stop it. */
 type PendingDone = { title: string; agent: string; confirm: (stopSession: boolean) => void }
 
+/** What the app's header and links ask of the Board on screen. */
+export type BoardHandle = {
+  /** Open a Task of its Project, unless you choose to stay in the one that is open. */
+  openTask: (taskId: number) => void
+  /** Go back to the Board from the Task that fills the page, if one does, unless you stay. */
+  closePage: () => void
+}
+
+const CLOSE_QUESTION = 'Close this Task and lose your unsaved changes?'
+
 export function Board(props: {
+  ref?: Ref<BoardHandle>
   projectId: number
   initialOpenTaskId: number | null
+  /** Called once that Task has been taken to open, so that it isn't opened again later. */
+  onInitialOpened: () => void
   onOpenInProject: (projectId: number, taskId: number) => void
   /** The Labels chosen to narrow the board to; none shows it all. */
   labelFilter: string[]
@@ -100,11 +125,43 @@ export function Board(props: {
   const [lastListed, setLastListed] = useState<CardTask>()
   if (listedTask && listedTask !== lastListed) setLastListed(listedTask)
   const unlisted = useTask(board.data && !listedTask ? openTaskId : null, lastListed)
-  const openedTask = board.data
+  const readTask = board.data
     ? (listedTask ?? (unlisted.data?.project_id === projectId ? unlisted.data : undefined))
     : undefined
+  // While another Task is read, the one it was opened from stays, so that the Board doesn't show
+  // for a moment between the two.
+  const [lastRead, setLastRead] = useState<CardTask>()
+  const openedFrom = openTaskId === null ? undefined : (readTask ?? lastRead)
+  if (openedFrom !== lastRead) setLastRead(openedFrom)
+  const openedTask = readTask ?? (board.data && unlisted.isPending ? openedFrom : undefined)
+  // Above 900 px the Task takes the Board's place, which stays mounted out of sight.
+  const fillsPage = placement === 'page' && openedTask !== undefined
+  const unsavedText = useUnsavedText()
   // Here, not in the panel, which is remounted when its Task is linked.
-  useBackToClose(() => showPanel(null), openedTask !== undefined)
+  useBackToClose(
+    () => {
+      // Gone back further, to another page: that was asked about already, by the leave guard.
+      if (!isBoardPath(window.location.pathname)) showPanel(null)
+      else if (!goToTask(null)) return STAY
+    },
+    openedTask !== undefined,
+    { fillsPage: true },
+  )
+  useEscape(() => goToTask(null), fillsPage)
+  const mayLoseText = useEffectEvent(askToLoseText)
+  useEffect(() => {
+    if (fillsPage) return setLeaveGuard(() => mayLoseText())
+  }, [fillsPage])
+  useFillingPage(openedTask?.id ?? null, fillsPage)
+
+  useImperativeHandle(props.ref, () => ({
+    openTask: goToTask,
+    closePage: () => {
+      if (fillsPage) goToTask(null)
+    },
+  }))
+  const initialOpened = useEffectEvent(props.onInitialOpened)
+  useEffect(() => initialOpened(), [])
 
   // In the phone layout a Card held by a finger is only reordered, as Move changes its Column: its
   // own Column is all that it can be dropped on.
@@ -185,6 +242,25 @@ export function Board(props: {
     setOpenTaskId(taskId)
   }
 
+  /**
+   * Whether to give up what is typed in the Task that fills the page, asking if there is any. At
+   * the other widths, where you don't close it by accident, it is given up unasked.
+   */
+  function askToLoseText(): boolean {
+    if (!fillsPage) return true
+    const draft = noteDrafts.get(openedTask.id)
+    const unsaved = unsavedText.any() || (draft !== undefined && isDraftChanged(draft))
+    return !unsaved || window.confirm(CLOSE_QUESTION)
+  }
+
+  /** Open another Task, or with null none, unless you choose to stay. Returns whether it did. */
+  function goToTask(taskId: number | null): boolean {
+    if (taskId === openTaskId) return true
+    if (!askToLoseText()) return false
+    showPanel(taskId)
+    return true
+  }
+
   const panelMoving: Moving = {
     pending: move.isPending,
     onMove: (task, column) => moveTask(task, column, BOTTOM, true),
@@ -197,13 +273,13 @@ export function Board(props: {
   }
 
   function openTask(task: CardTask) {
-    if (task.project_id === projectId) showPanel(task.id)
+    if (task.project_id === projectId) goToTask(task.id)
     else props.onOpenInProject(task.project_id, task.id)
   }
 
   function openParent(task: CardTask) {
     if (task.parent_id == null) return
-    if (task.project_id === projectId) showPanel(task.parent_id)
+    if (task.project_id === projectId) goToTask(task.parent_id)
     else props.onOpenInProject(task.project_id, task.parent_id)
   }
 
@@ -220,11 +296,12 @@ export function Board(props: {
   const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
   const moveFailed = move.isError && !isAsked(move.error)
   // A refused **Move** of the panel shows in the panel, right under it, at every width, and only in
-  // the panel of the Task it was for. Where no panel is open it shows at the top.
+  // the panel of the Task it was for. Where no panel is open it shows at the top. A refused drag
+  // shows in a panel that hides the top, but stays with the Board when a Task takes its place.
   const moveErrorInPanel =
     moveFailed &&
     openedTask !== undefined &&
-    (movedFromPanel ? move.variables?.taskId === openedTask.id : placement !== 'beside')
+    (movedFromPanel ? move.variables?.taskId === openedTask.id : placement !== 'page')
   const moveErrorAtTop =
     moveFailed && !moveErrorInPanel && !(movedFromPanel && openedTask !== undefined)
   const moveError = moveFailed && (
@@ -233,23 +310,31 @@ export function Board(props: {
       scrollTo={narrow || (moveErrorInPanel && movedFromPanel)}
     />
   )
-  const alerts = (
-    <>
-      {refusal && <SessionError {...refusal} />}
-      {board.data.sessions_error && (
-        <p role="alert" className="board-alert">
-          Sessions are unavailable: {board.data.sessions_error}
-        </p>
-      )}
-    </>
+  // A refused Start or Resume shows in the panel of the Task it was for, and with the Board while
+  // another's hides that. A panel over the Board leaves Cards to press Start on, and hides the top,
+  // so it shows theirs too, but never with their Start fresh, which would read as its own Task's.
+  const refusalIsOpened = openedTask !== undefined && refusal?.taskId === openedTask.id
+  const refusalInPanel = refusalIsOpened || (openedTask !== undefined && placement === 'over')
+  const sessionError = refusal && (
+    <SessionError
+      error={refusal.error}
+      onStartFresh={refusalInPanel && !refusalIsOpened ? undefined : refusal.onStartFresh}
+    />
   )
-  // A panel full screen or over the board hides part of it, so it shows these itself.
-  const alertsInPanel = placement !== 'beside' && openedTask !== undefined
+  // An open panel hides the top of the board, or all of it, so it shows this itself.
+  const sessionsUnavailable = board.data.sessions_error && (
+    <p role="alert" className="board-alert">
+      Sessions are unavailable: {board.data.sessions_error}
+    </p>
+  )
 
   return (
     <>
-    {moveErrorAtTop && moveError}
-    {!alertsInPanel && alerts}
+    <div hidden={fillsPage}>
+      {moveErrorAtTop && moveError}
+      {!refusalInPanel && sessionError}
+      {!openedTask && sessionsUnavailable}
+    </div>
     <DndContext
       sensors={sensors}
       collisionDetection={collisionDetection}
@@ -271,9 +356,12 @@ export function Board(props: {
         }}
       />
     )}
-    {filtering && <FilterNotice chosen={props.labelFilter} onClear={props.onClearLabelFilter} />}
-    {/* In the phone layout nothing may widen the page, a Card dragged sideways included. */}
-    <div className="board" data-phone={narrow || undefined}>
+    {filtering && !fillsPage && (
+      <FilterNotice chosen={props.labelFilter} onClear={props.onClearLabelFilter} />
+    )}
+    {/* In the phone layout nothing may widen the page, a Card dragged sideways included. While a
+        Task fills the page it is out of sight but mounted, with what is typed and chosen in it. */}
+    <div className="board" data-phone={narrow || undefined} hidden={fillsPage}>
       <Column
         projectId={projectId}
         name="now"
@@ -326,29 +414,78 @@ export function Board(props: {
             />
           ))}
         </ColumnTabs>
-        {openedTask && (
-          <TaskPanel
-            // Remounts if the Task gains or loses its Issue, so the fields start from its text.
-            key={`${openedTask.id}:${openedTask.issue_number}`}
-            task={openedTask}
-            onClose={() => showPanel(null)}
-            opening={opening}
-            moving={panelMoving}
-            noteDrafts={noteDrafts}
-            onOpenTask={showPanel}
-            alerts={
-              <>
-                {moveErrorInPanel && moveError}
-                {alertsInPanel && alerts}
-              </>
-            }
-          />
-        )}
       </div>
     </div>
+    {/* In this one place at every width, so that resizing keeps all that is typed in it. */}
+    {openedTask && (
+      <TaskPanel
+        // Remounts if the Task gains or loses its Issue, so the fields start from its text.
+        key={`${openedTask.id}:${openedTask.issue_number}`}
+        task={openedTask}
+        onClose={() => goToTask(null)}
+        onDeleted={() => showPanel(null)}
+        opening={opening}
+        moving={panelMoving}
+        noteDrafts={noteDrafts}
+        reportUnsaved={unsavedText.report}
+        onOpenTask={goToTask}
+        alerts={
+          <>
+            {moveErrorInPanel && moveError}
+            {refusalInPanel && sessionError}
+            {sessionsUnavailable}
+          </>
+        }
+      />
+    )}
     </DndContext>
     </>
   )
+}
+
+/** Puts the focus on the Task's Card, if it has one on the Board. Returns whether it did. */
+function focusCard(taskId: number | null): boolean {
+  const card = document.querySelector<HTMLElement>(`.card[data-task-id="${taskId}"] .card-title`)
+  card?.focus({ preventScroll: true })
+  return card !== null
+}
+
+/**
+ * Has the Task that `fills` the page start at its top, with the focus on its title, and the Board
+ * come back scrolled as it was, with the focus on the Task's Card, or on that of the Task first
+ * opened. Where only the window's width has changed, the focus stays where it is, in view.
+ */
+function useFillingPage(openedId: number | null, fills: boolean) {
+  const scrolledTo = useRef(0)
+  const last = useRef<{ openedId: number | null; fills: boolean }>({ openedId: null, fills: false })
+  const firstOpened = useRef<number | null>(null)
+
+  useLayoutEffect(() => {
+    if (fills) return
+    // Kept as it goes: once the Task has taken the Board's place, the page is no longer as long.
+    const keep = () => {
+      scrolledTo.current = window.scrollY
+    }
+    window.addEventListener('scroll', keep, { passive: true })
+    return () => window.removeEventListener('scroll', keep)
+  }, [fills])
+
+  useLayoutEffect(() => {
+    const was = last.current
+    last.current = { openedId, fills }
+    if (was.openedId === null) firstOpened.current = openedId
+    if (!fills && !was.fills) return
+    window.scrollTo(0, fills ? 0 : scrolledTo.current)
+    const panel = document.querySelector('.task-panel')
+    if (openedId !== null && openedId === was.openedId) {
+      const focused = document.activeElement
+      if (panel?.contains(focused)) focused?.scrollIntoView({ block: 'nearest' })
+    } else if (openedId !== null) {
+      panel?.querySelector<HTMLElement>('.panel-title-row h2')?.focus({ preventScroll: true })
+    } else if (!focusCard(was.openedId)) {
+      focusCard(firstOpened.current)
+    }
+  }, [openedId, fills])
 }
 
 /**
@@ -513,6 +650,7 @@ function SortableCard({
     <li
       ref={setNodeRef}
       className="card"
+      data-task-id={task.id}
       data-dragging={isDragging || undefined}
       style={{
         ...projectStyle,

@@ -11,6 +11,7 @@ import {
 } from './api'
 import { openRun } from '../navigation'
 import { mergeTimeline, noteAuthor } from './timeline'
+import { useReportUnsaved, type UnsavedText } from './unsavedText'
 
 /**
  * A Task's timeline, oldest first: its Notes, which are only in cdeck and marked so, and, for a
@@ -24,6 +25,7 @@ export function Timeline({
   issueUrl,
   repo,
   headingIcon,
+  reportUnsaved,
 }: {
   taskId: number
   /** None for a Local Task, which has no Comments. */
@@ -34,6 +36,8 @@ export function Timeline({
   repo?: string
   /** Leads the heading, as those of the Task panel are. */
   headingIcon?: IconName
+  /** Told while a new or edited Note has text that is not saved. */
+  reportUnsaved?: UnsavedText['report']
 }) {
   const notes = useNotes(taskId)
   const comments = useComments(taskId, issueNumber)
@@ -107,6 +111,7 @@ export function Timeline({
                 key={`note-${entry.note.id}`}
                 note={entry.note}
                 repo={repo}
+                reportUnsaved={reportUnsaved}
               />
             ) : (
               // The Comments are only ever replaced as a whole, and their items hold no state.
@@ -140,13 +145,21 @@ export function Timeline({
           {hidden} hidden {hidden === 1 ? 'Comment' : 'Comments'} on GitHub
         </p>
       )}
-      <NoteForm taskId={taskId} />
+      <NoteForm taskId={taskId} reportUnsaved={reportUnsaved} />
     </section>
   )
 }
 
 /** One Note: who wrote it and when, marked as only in cdeck, with Edit and Delete. */
-function NoteItem({ note, repo }: { note: Note; repo?: string }) {
+function NoteItem({
+  note,
+  repo,
+  reportUnsaved,
+}: {
+  note: Note
+  repo?: string
+  reportUnsaved?: UnsavedText['report']
+}) {
   const [editing, setEditing] = useState(false)
   const edit = useEditNote()
   const remove = useDeleteNote()
@@ -195,6 +208,7 @@ function NoteItem({ note, repo }: { note: Note; repo?: string }) {
           submitLabel="Save Note"
           pending={edit.isPending}
           error={edit.error?.message}
+          reportUnsaved={reportUnsaved}
           onSubmit={submit}
           onCancel={() => {
             edit.reset()
@@ -228,7 +242,13 @@ function NoteItem({ note, repo }: { note: Note; repo?: string }) {
 }
 
 /** Writing a new Note, which stays in cdeck. */
-function NoteForm({ taskId }: { taskId: number }) {
+function NoteForm({
+  taskId,
+  reportUnsaved,
+}: {
+  taskId: number
+  reportUnsaved?: UnsavedText['report']
+}) {
   const add = useAddNote(taskId)
   const [open, setOpen] = useState(false)
 
@@ -248,6 +268,7 @@ function NoteForm({ taskId }: { taskId: number }) {
       submitLabel="Add Note"
       pending={add.isPending}
       error={add.error?.message}
+      reportUnsaved={reportUnsaved}
       onSubmit={(text) => add.mutate(text, { onSuccess: () => setOpen(false) })}
       onCancel={() => {
         add.reset()
@@ -263,6 +284,7 @@ function NoteEditor({
   submitLabel,
   pending,
   error,
+  reportUnsaved,
   onSubmit,
   onCancel,
 }: {
@@ -271,10 +293,12 @@ function NoteEditor({
   submitLabel: string
   pending: boolean
   error?: string
+  reportUnsaved?: UnsavedText['report']
   onSubmit: (text: string) => void
   onCancel: () => void
 }) {
   const [text, setText] = useState(initial)
+  useReportUnsaved(text.trim() !== initial.trim(), reportUnsaved)
 
   function submit(event: FormEvent) {
     event.preventDefault()

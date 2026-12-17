@@ -47,6 +47,7 @@ export function MoveButton({
       // Escape is **Move**'s only while the focus is on it or its Columns.
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !open) return
+        e.stopPropagation() // so that it doesn't close the Task too
         setOpen(false)
         move.current?.focus()
       }}

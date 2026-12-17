@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import {
   useArchivedProjects,
   useCreateProject,
@@ -18,7 +26,7 @@ import {
 import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
-import { Board } from './tasks/Board'
+import { Board, type BoardHandle } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
 import { LabelFilter } from './tasks/LabelFilter'
 import { SessionsMenu } from './tasks/SessionsMenu'
@@ -52,9 +60,10 @@ export default function App() {
   const [lastId, setLastId] = useState<number | null>(() => picksTarget ?? readLastProjectId())
   const [mode, setMode] = useState<Mode>(picksTarget === null ? 'board' : 'edit')
   useEffect(closeProjectTrackPicks, [])
+  // The Task the next Board mounted is to open with.
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
-  // How many Tasks were asked to be opened, so that the board shows a new one even in its Project.
-  const [openings, setOpenings] = useState(0)
+  // The Board, while it is on screen.
+  const board = useRef<BoardHandle>(null)
   // Per Project, until cleared or the page is reloaded.
   const [labelFilters, setLabelFilters] = useState<Record<number, string[]>>({})
   const narrow = useNarrowScreen()
@@ -82,6 +91,7 @@ export default function App() {
 
   /** Go to the Desk or the Board, from whichever screen is open. */
   function go(path: string) {
+    if (path === BOARD_PATH) board.current?.closePage()
     setMode('board')
     navigate(path)
   }
@@ -101,18 +111,16 @@ export default function App() {
     return true
   }
 
-  /** Jump to another Project's board with a Task's detail panel open (from the Now strip). */
+  /** Open a Task, going to its Project's board if that is not the one on screen. */
   function openTaskIn(projectId: number, taskId: number) {
-    if (!select(projectId)) return
-    setOpenTaskId(taskId)
-    setOpenings((count) => count + 1)
+    if (board.current && current?.id === projectId) board.current.openTask(taskId)
+    else if (select(projectId)) setOpenTaskId(taskId)
   }
 
   // A Task asked for from elsewhere, such as a `T-42` in markdown.
+  const openAsked = useEffectEvent(openTaskIn)
   useEffect(
-    () => onTaskOpening((request) => openTaskIn(request.projectId, request.taskId)),
-    // openTaskIn only sets state and navigates, so the first one stays right.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => onTaskOpening((request) => openAsked(request.projectId, request.taskId)),
     [],
   )
 
@@ -297,9 +305,11 @@ export default function App() {
                 </div>
               </div>
               <Board
-                key={`${current.id}-${openings}`}
+                key={current.id}
+                ref={board}
                 projectId={current.id}
                 initialOpenTaskId={openTaskId}
+                onInitialOpened={() => setOpenTaskId(null)}
                 onOpenInProject={openTaskIn}
                 labelFilter={labelFilters[current.id] ?? []}
                 onClearLabelFilter={() =>

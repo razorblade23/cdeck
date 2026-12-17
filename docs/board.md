@@ -16,7 +16,7 @@ Each Project has a colour. It is assigned automatically, one of six by the order
 
 ## Board layout
 
-A wider window shows **Now** across the top and **Next**, **Later** and **Done** side by side below it. **Now**'s Tasks sit side by side too, the top one on the left, in columns of equal width, and a single Task takes the full width. Where the window has no room for them side by side, they wrap onto further rows. In the phone layout they stay stacked. The Task panel opens beside the Columns above 900 px, over the board from 601 to 900 px and full screen below that: see [Task panel and dialogs](phone.md#task-panel-and-dialogs).
+A wider window shows **Now** across the top and **Next**, **Later** and **Done** side by side below it. **Now**'s Tasks sit side by side too, the top one on the left, in columns of equal width, and a single Task takes the full width. Where the window has no room for them side by side, they wrap onto further rows. In the phone layout they stay stacked. The Task panel takes the Board's place above 900 px (see [In a wide window](#in-a-wide-window)), and opens over the board from 601 to 900 px and full screen below that: see [Task panel and dialogs](phone.md#task-panel-and-dialogs).
 
 Each Column's heading carries the number of its Tasks, none at zero; **Now**'s carries its WIP status instead, in amber when over the target. In the phone layout the tabs carry the counts. An empty Column shows a dashed outline where a Card can be dropped.
 
@@ -52,9 +52,9 @@ What a control opens, such as the pickers, the Track form or the list of Workflo
 
 ## The Task panel
 
-The panel reads top to bottom, at every width:
+The panel reads top to bottom, in one column up to 1199 px:
 
-1. **The path** to the Task, such as `T-40 › T-41`, ending in its own number, with **Close** beside it. Each part of the path opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card. Where the panel is full screen or lies over the board, this row stays at the top as the panel scrolls.
+1. **The path** to the Task, such as `T-40 › T-41`, ending in its own number, with **Close** beside it. Each part of the path opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card. This row stays at the top as you scroll.
 2. **The title**, in full, on a faint tint of the Project's colour. A Local Task has **Edit** (a pencil) beside it.
 3. **The state markers** (see below), that its Issue is still open, and whose Claim it is, with **Release**.
 4. **Start** or **Resume** as the one large button, or for a live Session its state, **Open terminal** and **Stop**. **Move** stands beside them and changes the Task's Column, as in the [phone layout](phone.md#move). The Agent and model pickers are on the line below.
@@ -70,6 +70,23 @@ The panel reads top to bottom, at every width:
 A long body shows its first 8 lines, and **Show all** shows the rest; **Show less** shortens it again. A body that is only a line or two longer shows whole. Following a link into the hidden part shows all of it, and so does reaching that part, or the lines that fade out above it, with the keyboard.
 
 What you fold, unfold or show stays so while the panel is open, through live updates too, and is not remembered: the next time the panel opens it starts afresh. Folding a part keeps what is typed in it.
+
+### In a wide window
+
+Above 900 px, pressing a Card puts its Task in the place of the whole Board, Now included, under the Project's name. The page scrolls, not the panel. The Label filter, **Sync now** and **Archive project** act on the Board, so they go out of sight with it.
+
+- **901 to 1199 px:** one column, in the order above.
+- **From 1200 px:** two columns under the title and what goes with it. The wide one has the body, the Child Tasks, the Handoff note, the Notes and Comments, **Publish as Issue**, **Link to issue** and **Delete**. The one on its right has **Start** or **Resume** with **Move**, why either was refused, and the rows that unfold. The keyboard reaches the right one first.
+
+A Task opens at its top, also when you go to another from the path, a Child Task or a link. **Close**, the browser's back button, Escape and **Board** in the header each go back to the Board, however many Tasks you went through. It is as you left it: the scroll position, the Label filter, **Show all** and a Task half written in a Column. The focus goes to the Task's Card, or if it has none, to the Card you first opened.
+
+- **Escape** does nothing while you type or a list has the focus, nor while a dialog, quick capture or a menu of the header is open. With **Move**'s Columns open and focused it closes only those.
+- **Back** closes an open dialog or quick capture first, and the Task the next time.
+- **Unsaved text** in the title and body form, the Handoff note or a Note is asked about before you close the Task, go to another one or leave the page for another of cdeck's. Deleting the Task asks only its own question. At 900 px and below, closing the panel gives that text up unasked.
+
+Why a drag on the Board was refused stays with the Board, for when you are back. So does why a **Start** or **Resume** of another Task, or a **New session**, was refused: a Task shows only its own, with its **Start fresh**. Resizing the window keeps the Task open with everything typed and unfolded in it.
+
+### State markers
 
 The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar (on the Card only, as the panel says it at its Child Tasks), and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
 

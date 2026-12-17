@@ -232,10 +232,11 @@
   border-left-width: 4px;
 }
 
-/* The Task panel: opaque, and framed where it is beside the board rather than full screen. Its
-   header lies on a tint of the Project's colour, which fades into the panel. Its parts are one
-   column as wide as the panel, whatever they hold. */
+/* The Task panel: opaque, and framed where it is a page rather than full screen. Its header lies on
+   a tint of the Project's colour, which fades into the panel. Its parts are one column as wide as
+   the panel, whatever they hold, or two in a window with room for them. */
 .task-panel {
+  --panel-pad: 1rem;
   --panel-tint: color-mix(in srgb, var(--project-colour) 12%, transparent);
   --panel-motion: 180ms var(--ease-out);
   display: grid;
@@ -252,6 +253,27 @@
 .task-panel[data-placement='over'] {
   border-width: 0 0 0 1px;
   border-radius: 0;
+}
+
+/* In place of the board, aligned left as the app's other pages are. The page scrolls. */
+.task-panel[data-placement='page'] {
+  --panel-pad: 1.5rem;
+  box-sizing: border-box;
+  max-width: 52rem;
+  margin-top: 1.25rem;
+}
+
+/* The wide column's 48rem, the side one's 22rem, and 2rem between them. */
+.task-panel[data-placement='page'][data-columns='2'] {
+  --panel-side: 22rem;
+  --panel-gap: 2rem;
+  max-width: calc(48rem + var(--panel-gap) + var(--panel-side) + 2 * var(--panel-pad) + 2px);
+}
+
+/* What acts on the Board goes out of sight with it. Like it, it stays mounted. */
+main:has(.task-panel[data-placement='page']) .board-actions,
+.board[hidden] {
+  display: none;
 }
 
 .task-panel :is(form, section) {
@@ -301,29 +323,26 @@
   overflow-wrap: anywhere;
 }
 
-.task-panel-head > .board-alert {
+.task-panel-actions > :is(.board-alert, .session-error) {
   margin: 0;
 }
 
-/* The path and Close. Full screen and over the board it stays at the top of the panel, opaque. */
+/* The path and Close. It stays at the top of the panel, or of the window for a page, opaque. */
 .panel-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.5rem 0.5rem 0.25rem 1rem;
+  padding: 0.5rem calc(var(--panel-pad) - 0.5rem) 0.25rem var(--panel-pad);
   background:
     linear-gradient(var(--panel-tint), var(--panel-tint)),
     var(--panel-bg);
 }
 
-.task-panel:is([data-placement='full'], [data-placement='over']) > .panel-top {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-
-.task-panel[data-placement='beside'] > .panel-top {
+.task-panel[data-placement='page'] > .panel-top {
   border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
 }
 
@@ -332,12 +351,102 @@
   color: var(--text);
 }
 
+/* Below the path: the header, the actions, the Body, the Child Tasks, the folded rows and the rest,
+   all side by side in the DOM, in the order they are read in. */
+.task-panel-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: calc(var(--panel-pad) + env(safe-area-inset-bottom));
+}
+
+.task-panel-parts > * {
+  margin: 1.5rem var(--panel-pad) 0;
+}
+
+/* The header's tint, which reaches down behind the actions in one column. */
+.task-panel-parts::before {
+  content: '';
+  grid-area: 1 / 1 / span 2;
+  margin: 0;
+  background: linear-gradient(var(--panel-tint), transparent min(100%, 12rem));
+}
+
 .task-panel-head {
+  position: relative;
+  grid-area: 1 / 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.625rem;
-  padding: 0.25rem 1rem 1.25rem;
-  background: linear-gradient(var(--panel-tint), transparent min(100%, 12rem));
+  margin-block: 0.25rem 0;
+}
+
+/* Start or Resume with Move, and under them what was refused. */
+.task-panel-actions {
+  position: relative;
+  grid-area: 2 / 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+  margin-block: 0.625rem 1.25rem;
+}
+
+.task-panel-actions + * {
+  margin-top: 0;
+}
+
+/* A page has room to spare, which a button, a title or a line of text needn't fill. */
+.task-panel[data-placement='page'] :is(.task-panel-actions, .panel-claim, .link-issue) {
+  max-width: 24rem;
+}
+
+.task-panel[data-placement='page'] .task-text-form {
+  box-sizing: border-box;
+  max-width: 48rem;
+}
+
+.task-panel[data-placement='page'] .panel-title-row h2 {
+  flex: 0 1 auto;
+}
+
+.task-panel[data-placement='page'] .panel-title-row > .icon-button {
+  margin-right: 0;
+}
+
+/* About 70 characters. Code, tables and diagrams take the whole column. */
+.task-panel[data-placement='page'] .markdown > :not(pre, table, .mermaid-diagram) {
+  max-width: 34rem;
+}
+
+/* Two columns: the actions and the folded rows float at the right, one under the other, so that
+   neither column waits for the other. */
+.task-panel[data-columns='2'] > .task-panel-parts {
+  display: flow-root;
+  background: linear-gradient(var(--panel-tint), transparent 8rem);
+}
+
+.task-panel[data-columns='2'] > .task-panel-parts::before {
+  content: none;
+}
+
+.task-panel[data-columns='2'] > .task-panel-parts > * {
+  margin-right: calc(var(--panel-pad) + var(--panel-side) + var(--panel-gap));
+}
+
+.task-panel[data-columns='2'] > .task-panel-parts > .task-panel-head {
+  margin: 0 0 1.25rem;
+  padding: 0.25rem var(--panel-pad) 0;
+}
+
+.task-panel[data-columns='2'] > .task-panel-parts > :is(.task-panel-actions, .fold-rows) {
+  float: right;
+  clear: right;
+  box-sizing: border-box;
+  width: var(--panel-side);
+  margin: 0 var(--panel-pad) 1.5rem 0;
+}
+
+.task-panel[data-columns='2'] > .task-panel-parts > .fold-rows + * {
+  margin-top: 0;
 }
 
 .panel-title-row {
@@ -355,6 +464,11 @@
   line-height: 1.25;
   letter-spacing: -0.01em;
   text-wrap: pretty;
+}
+
+/* Focused only to start reading from, not to be used. */
+.panel-title-row h2:focus {
+  outline: none;
 }
 
 /* Level with the title's first line, and with Close above it. */
@@ -447,14 +561,14 @@ a.panel-primary {
 }
 
 /* While the title and Body are edited, Save is the one primary button. */
-.task-panel-head:has(> .task-text-form) .panel-primary {
+.task-panel-head:has(> .task-text-form) ~ .task-panel-actions .panel-primary {
   color: var(--text);
   background: var(--button-bg);
   border-color: var(--button-border);
 }
 
 @media (hover: hover) {
-  .task-panel-head:has(> .task-text-form) .panel-primary:hover:not(:disabled) {
+  .task-panel-head:has(> .task-text-form) ~ .task-panel-actions .panel-primary:hover:not(:disabled) {
     background: color-mix(in srgb, var(--accent) 12%, var(--button-bg));
     border-color: var(--accent);
     filter: none;
@@ -517,14 +631,6 @@ a.panel-primary {
     opacity: 0;
     transform: translateY(-4px);
   }
-}
-
-/* Below the header: the Body, the Child Tasks, the folded rows and the rest. */
-.task-panel-rest {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.5rem;
-  padding: 0 1rem calc(1rem + env(safe-area-inset-bottom));
 }
 
 /* A heading in the panel, such as Handoff note. The folded rows are quieter. */
@@ -1123,6 +1229,12 @@ a.panel-primary {
 }
 
 .board-alert {
+  overflow-wrap: anywhere;
+}
+
+/* Why a Start or Resume was refused, wherever it was asked for. */
+.session-error {
+  margin: 1em 0;
   overflow-wrap: anywhere;
 }
 
