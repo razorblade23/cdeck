@@ -18,6 +18,7 @@ Parent Task held back is not looked at again.
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sqlmodel import Session, col, or_, select
 
@@ -26,9 +27,10 @@ from cdeck.board.models import Task, as_utc
 from cdeck.board.projects import same_repo
 from cdeck.board.task_tree import TaskTree
 from cdeck.board.tasks import place_task
+from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError, MergedPullRequest
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows import queue_wait
 
 logger = logging.getLogger(__name__)
 
@@ -63,15 +65,8 @@ def branches_to_ask(session: Session, project_id: int) -> dict[int, str]:
 
 def _waiting_blockers(session: Session, project_id: int) -> Iterable[int]:
     """The Unmerged blockers in Done of the Runs waiting in the Queue."""
-    waiting = select(Run.task_id).where(
-        Run.state == "queued",
-        col(Run.parent_run_id).is_(None),
-        col(Run.id).not_in(select(Step.run_id)),
-    )
-    held = select(blockers.TaskBlocker.blocker_id).where(
-        col(blockers.TaskBlocker.task_id).in_(waiting)
-    )
-    return set(blockers.unmerged_in_done(session, [project_id])) & set(session.exec(held))
+    held = set(session.exec(queue_wait.blockers_of_waiting_runs()))
+    return set(blockers.unmerged_in_done(session, [project_id])) & held
 
 
 def read_merges(github: GitHub, repo: str, asked: dict[int, str]) -> MergeRead:
@@ -127,14 +122,68 @@ def finish_merged(
         if into_default is not None:
             record_merge(task, into_default)
             session.add(task)
-            for child in merge_finishes_children.children_in_pull_request(
-                session, git, directory, task, into_default, in_done=True
-            ):
-                record_merge(child, into_default)
-                session.add(child)
         if not was_done and task.column == "done":
             finished.append(task.id)
     return finished
+
+
+def record_for_children_in_done(
+    session: Session, git: Git, directory: str, project_id: int, repo: str, read: MergeRead
+) -> list[int]:
+    """Record a merge into the default branch on the Child Tasks already in Done whose work was in
+    the merged Pull request of a Task asked about, at any depth: those its Combine steps put on
+    its branch, and what each of those held when combined. Nothing else is done to them. Returns
+    the ids recorded.
+
+    Git is asked with no transaction open, so this comes after Sync's own: what is needed is read,
+    git asked, and then the write lock taken and each Task read afresh.
+    """
+    if not read.asked:
+        return []
+    query = select(Task).where(Task.project_id == project_id, col(Task.id).in_(read.asked))
+    merges: list[tuple[int, MergedPullRequest]] = []
+    for task in session.exec(query):
+        if task.worktree_branch != read.asked[task.id]:
+            continue
+        own = _its_own(task, repo, read.found.get(read.asked[task.id], ()))
+        newest = max((pull for pull in own if pull.into_default), key=_merged_at, default=None)
+        if newest is not None:
+            merges.append((task.id, newest))
+    if not merges:
+        session.rollback()
+        return []
+    family = merge_finishes_children.FamilyRead.load(session, project_id)
+    session.rollback()  # git is asked with no transaction open
+    found: list[tuple[int, MergedPullRequest]] = []
+    claimed: set[int] = set()
+    for task_id, pull in merges:
+        boundary = merge_finishes_children.Boundary(pull.head_commit, pull.merged_at)
+        for child_id in family.done_in(git, directory, task_id, boundary):
+            if child_id not in claimed:
+                claimed.add(child_id)
+                found.append((child_id, pull))
+    if not found:
+        return []
+    lock_out_other_changes(session)
+    recorded: list[int] = []
+    for child_id, pull in found:
+        child = session.get(Task, child_id)
+        if (
+            child is None
+            or child.column != "done"
+            or child.merged_pull_request_at is not None
+            or merge_finishes_children.left_done_after_merge(child, pull)
+        ):
+            continue  # it changed since it was read
+        record_merge(child, pull)
+        session.add(child)
+        recorded.append(child_id)
+    session.commit()
+    return recorded
+
+
+def _merged_at(pull: MergedPullRequest) -> datetime:
+    return pull.merged_at
 
 
 def _recorded(task: Task, merged: MergedPullRequest) -> bool:

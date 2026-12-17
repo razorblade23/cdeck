@@ -96,11 +96,14 @@ def sync_project(
     ensure_not_archived(project)
     repo = require_repo(project)
     finished: list[int] = []
+    merges = merged_pull_requests.MergeRead()
     try:
         try:
             with hold_sync_turn(project_id, repo):
                 try:
-                    status, finished = _read_and_apply(session, github, git, project_id, repo)
+                    status, finished, merges = _read_and_apply(
+                        session, github, git, project_id, repo
+                    )
                 except Exception as error:
                     logger.exception("Sync of Project %s failed", project_id)
                     session.rollback()
@@ -108,12 +111,33 @@ def sync_project(
         finally:  # what was applied stands, even if a failure could not be saved
             for task_id in finished:  # after the turn, as git can be slow
                 remove_done_worktree(session, host, git, changed, task_id)
+            _record_merges_below(session, git, project_id, repo, merges)
             _check_merges(session, git, project_id)
             _begin_triggered(begin_triggered, project_id)
     except Exception:
         changed()  # a request that fails publishes nothing
         raise
     return status
+
+
+def _record_merges_below(
+    session: Session,
+    git: Git,
+    project_id: int,
+    repo: str,
+    merges: merged_pull_requests.MergeRead,
+) -> None:
+    """Record the merges read on the Child Tasks in Done that were in them, before the waiting Runs
+    are looked at. It asks git, so it comes after the Sync's transaction; failing fails nothing.
+    """
+    try:
+        directory = get_project(session, project_id).working_dir
+        merged_pull_requests.record_for_children_in_done(
+            session, git, directory, project_id, repo, merges
+        )
+    except Exception:
+        logger.exception("Recording the merges below Project %s's Tasks failed", project_id)
+        session.rollback()
 
 
 def _check_merges(session: Session, git: Git, project_id: int) -> None:
@@ -140,11 +164,12 @@ def _read_and_apply(
     git: Git,
     project_id: int,
     repo: str,
-) -> tuple[SyncStatus, list[int]]:
+) -> tuple[SyncStatus, list[int], merged_pull_requests.MergeRead]:
     """Read `repo` and apply what was read, in the Sync's turn. A GitHub failure is saved in the
     status, and the board stays unchanged.
 
-    Returns what `_apply` does; after a GitHub failure there are no Tasks to act on.
+    Returns what `_apply` does and the merges read; after a GitHub failure there are no Tasks to
+    act on and no merges.
     """
     # Which Task holds each Issue now, before the fetch.
     tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
@@ -154,10 +179,14 @@ def _read_and_apply(
     try:
         snapshot = github.snapshot(repo, tracked.keys())
     except GitHubError as error:
-        return _record_failure(session, project_id, repo, str(error)), []
+        status = _record_failure(session, project_id, repo, str(error))
+        return status, [], merged_pull_requests.MergeRead()
     links = _read_links(session, github, project_id, repo, snapshot)
     merges = merged_pull_requests.read_merges(github, repo, asked)
-    return _apply(session, git, project_id, repo, snapshot, tracked, read_at, links, merges)
+    status, finished = _apply(
+        session, git, project_id, repo, snapshot, tracked, read_at, links, merges
+    )
+    return status, finished, merges
 
 
 def _read_links(

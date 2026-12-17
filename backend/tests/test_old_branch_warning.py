@@ -199,3 +199,17 @@ def test_a_child_run_gives_no_warning(
         db.commit()
 
     assert lacks(client, run) == []
+
+
+def test_a_blocker_you_put_in_done_warns_once_git_finds_its_branch_in_the_default_branch(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    blocker = with_commits(client, git, session_host, project, "blocker")
+    old = with_commits(client, git, session_host, project, "old")
+    _, run = next_up(client, blocker, old)
+    finish(client, blocker["id"])
+    assert lacks(client, run) == []  # nothing says it was merged
+
+    merge_in_git(git, project, blocker)  # no Sync: the local refs are enough
+
+    assert lacks(client, run) == [blocker["id"]]

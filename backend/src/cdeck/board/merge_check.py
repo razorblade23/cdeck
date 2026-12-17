@@ -20,7 +20,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows import queue_wait
 
 logger = logging.getLogger(__name__)
 
@@ -29,15 +29,8 @@ def check_waiting(session: Session, git: Git, project_id: int) -> list[int]:
     """Check the Unmerged blockers in Done that hold a Run waiting in the Queue. Returns the ids
     of those whose stored answer changed.
     """
-    waiting = select(Run.task_id).where(
-        Run.state == "queued",
-        col(Run.parent_run_id).is_(None),
-        col(Run.id).not_in(select(Step.run_id)),
-    )
-    held = select(blockers.TaskBlocker.blocker_id).where(
-        col(blockers.TaskBlocker.task_id).in_(waiting)
-    )
-    return check(session, git, project_id, set(session.exec(held)))
+    wanted = set(session.exec(queue_wait.blockers_of_waiting_runs()))
+    return check(session, git, project_id, wanted)
 
 
 def check_blockers_of(session: Session, git: Git, task_id: int) -> list[int]:
@@ -52,9 +45,9 @@ def check_blockers_of(session: Session, git: Git, task_id: int) -> list[int]:
 def check(session: Session, git: Git, project_id: int, task_ids: Collection[int]) -> list[int]:
     """Check those of the Tasks that sit in Done with a branch of their own, that you did not put
     there and whose Pull request was not seen merged, whatever was stored of them before: a branch
-    that got commits after it was found merged is Unmerged again. Returns the ids of those found
-    merged now. Where git can't be read, or the branch is gone, the stored answer stays as it was,
-    and nothing is raised for git failing.
+    that got commits after it was found merged is Unmerged again. Returns the ids of those whose
+    stored answer changed, either way. Where git can't be read, or the branch is gone, the
+    stored answer stays as it was, and nothing is raised for git failing.
     """
     branches = _to_check(session, project_id, set(task_ids))
     if not branches:
@@ -77,7 +70,7 @@ def check(session: Session, git: Git, project_id: int, task_ids: Collection[int]
     if not answers:
         return []
     lock_out_other_changes(session)
-    found = []
+    changed: list[int] = []
     for task_id, merged in answers.items():
         task = session.get(Task, task_id)
         if task is None or task.column != "done" or task.worktree_branch != branches[task_id]:
@@ -87,9 +80,9 @@ def check(session: Session, git: Git, project_id: int, task_ids: Collection[int]
         if task.branch_in_default != merged:
             task.branch_in_default = merged
             session.add(task)
-            found.append(task_id)
+            changed.append(task_id)
     session.commit()
-    return found
+    return changed
 
 
 def _to_check(session: Session, project_id: int, wanted: set[int]) -> dict[int, str]:

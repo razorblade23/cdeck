@@ -351,7 +351,10 @@ def test_a_check_that_cannot_read_git_or_finds_the_branch_gone_keeps_the_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     blocker = with_commits(client, git, session_host, project, commits=False)
-    finish(client, blocker["id"], headers=AGENT)  # found merged
+    finish(client, blocker["id"], headers=AGENT)
+    first = make_task(client, project["id"], "first")
+    assert block(client, first["id"], blocker["id"]).status_code == 200
+    assert held(dispatched(client, first["id"], "go")) == []  # git is asked now: found merged
     task = make_task(client, project["id"], "after")
     assert block(client, task["id"], blocker["id"]).status_code == 200
 
@@ -410,3 +413,22 @@ def test_the_interval_check_of_a_project_with_no_repo_tells_pages_only_when_it_f
     sync_in_background(background, project["id"])
 
     assert calls == []
+
+
+def test_an_agents_finish_asks_git_nothing_while_no_run_waits_for_the_task(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    blocker = with_commits(client, git, session_host, project)
+    asked: list[str] = []
+    for name in ("refs", "default_base"):
+        original = getattr(git, name)
+
+        def watching(*args, _name=name, _original=original):
+            asked.append(_name)
+            return _original(*args)
+
+        setattr(git, name, watching)
+
+    finish(client, blocker["id"], headers=AGENT)
+
+    assert asked == []

@@ -238,3 +238,24 @@ def test_a_new_dispatch_works_afterwards(
 
     assert again["id"] != run["id"]
     assert get_run(client, again["id"])["state"] == "at_gate"
+
+
+def test_making_an_agents_wontfix_yours_cancels_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, task_id, blocker_id = pair(client, tmp_path)
+    write_workflow(workflows, "go", GATE)
+    block(client, task_id, make_task(client, pid, "still open")["id"])
+    agent = {**AGENT, "X-Cdeck-Session": str(blocker_id)}
+    assert (
+        client.post(
+            f"/api/tasks/{blocker_id}/labels", json={"name": "wontfix"}, headers=agent
+        ).status_code
+        == 200
+    )
+    moved(client, blocker_id, "done")
+    run = dispatched(client, task_id, "go")
+
+    label(client, blocker_id)
+
+    assert get_run(client, run["id"])["state"] == "queued"

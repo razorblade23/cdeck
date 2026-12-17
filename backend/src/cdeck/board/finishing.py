@@ -76,7 +76,7 @@ def finish_task(
     session.commit()
     if moved:
         if author is Author.AGENT:  # only an Agent's finish leaves work that may be unmerged
-            merge_check.check(session, git, task.project_id, [task_id, *finished])
+            merge_check.check_waiting(session, git, task.project_id)
         for done_id in (task_id, *finished):
             remove_done_worktree(session, host, git, changed, done_id)
     return get_task(session, task_id)

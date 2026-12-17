@@ -10,6 +10,9 @@ from sqlmodel import AutoString, Field, SQLModel, col
 
 from cdeck.board.models import Track, TrackSource, utcnow
 
+# The id of the Workflow cdeck makes a Parent Run of Run children from (ADR-0037).
+RUN_CHILDREN_WORKFLOW_ID = "cdeck:run-children"
+
 RunState = Literal[
     "queued", "running", "at_gate", "at_join", "asking", "completed", "failed", "cancelled"
 ]

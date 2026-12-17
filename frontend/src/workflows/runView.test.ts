@@ -1065,13 +1065,21 @@ test('a Run waiting for a merge says "to be merged", and so does the sheet', () 
     'waiting for T-12 and 1 more to be merged',
   )
   assert.equal(queuedShort('task_blocked', [open, ...unmerged]), 'waiting for T-4 and 1 more')
-  assert.match(
-    queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: unmerged }) ?? '',
-    /T-12 Schema is in Done, but its branch is not merged yet/,
-  )
+  const reason = (held: Parameters<typeof heldNote>[0]) =>
+    queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: held }) ?? ''
+  assert.match(reason(unmerged), /waiting for T-12 Schema to be merged\. T-12 Schema is in Done, but its branch is not merged yet/)
+  assert.doesNotMatch(reason(unmerged), /Blocked/)
+  assert.match(reason([...unmerged, { id: 13, title: 'Docs', state: 'unmerged' }]), /T-12 Schema, T-13 Docs are in Done, but their branch/)
+  const mixed = reason([open, ...unmerged])
+  assert.match(mixed, /Blocked.*T-4 Set up/)
+  assert.match(mixed, /T-12 Schema is in Done, but its branch is not merged yet/)
   assert.equal(heldNote([]), null)
   assert.match(heldNote([open]) ?? '', /Blocked by T-4 Set up\. The Run will wait.*Done and merged/)
-  assert.match(heldNote(unmerged) ?? '', /T-12 Schema, which is in Done but whose branch is not merged/)
+  const waiting = heldNote(unmerged) ?? ''
+  assert.match(waiting, /Waiting for T-12 Schema to be merged: T-12 Schema is in Done, but its branch is not merged yet/)
+  assert.doesNotMatch(waiting, /Blocked/)
+  const both = heldNote([open, ...unmerged]) ?? ''
+  assert.match(both, /Blocked by T-4 Set up\. T-12 Schema is in Done, but its branch is not merged yet/)
 })
 
 test('a Queued Run freed but not yet begun is never said to wait for a free place', () => {

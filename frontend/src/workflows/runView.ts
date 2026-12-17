@@ -26,8 +26,6 @@ export const runListLabel = (state: string) =>
 /** A Task a Queued Run waits for, before its first Step. */
 export type HeldTask = { id: number; title: string; state: 'open' | 'unmerged' }
 
-const heldNames = (held: readonly HeldTask[]) => blockerNames(held)
-
 /** `T-4`, or `T-4 and 2 more`: the Card's and Desk's short way to say which Tasks hold a Run. */
 const heldShort = (held: readonly HeldTask[]) => {
   const names =
@@ -37,17 +35,34 @@ const heldShort = (held: readonly HeldTask[]) => {
   return held.every((h) => h.state === 'unmerged') ? `${names} to be merged` : names
 }
 
+const isOrAre = (tasks: readonly unknown[]) => (tasks.length === 1 ? 'is' : 'are')
+const itOrThey = (tasks: readonly unknown[]) => (tasks.length === 1 ? 'it' : 'they')
+const itsOrTheir = (tasks: readonly unknown[]) => (tasks.length === 1 ? 'its' : 'their')
+
+/** The Tasks that hold a Run: the open ones, which Block its Task, and those in Done but unmerged. */
+const splitHeld = (held: readonly HeldTask[]) => ({
+  open: held.filter((h) => h.state === 'open'),
+  unmerged: held.filter((h) => h.state === 'unmerged'),
+})
+
+/** `T-12 Schema is in Done, but its branch is not merged yet.` for the Tasks in Done, unmerged. */
+const unmergedSentence = (unmerged: readonly HeldTask[]) =>
+  `${blockerNames(unmerged)} ${isOrAre(unmerged)} in Done, but ${itsOrTheir(unmerged)} branch is not merged yet.`
+
 /** What the Dispatch sheet says where its Task's blockers would hold the Run; null if none. */
 export function heldNote(held: readonly HeldTask[]): string | null {
   if (held.length === 0) return null
-  const names = blockerNames(held)
-  if (held.every((h) => h.state === 'unmerged')) {
-    return `Blocked by ${names}, which is in Done but whose branch is not merged. The Run will wait, with nothing begun, until it is merged.`
+  const { open, unmerged } = splitHeld(held)
+  if (open.length === 0) {
+    return `Waiting for ${blockerNames(unmerged)} to be merged: ${unmergedSentence(unmerged)} The Run will wait, with nothing begun, until ${itOrThey(unmerged)} ${isOrAre(unmerged)} merged.`
   }
-  return `Blocked by ${names}. The Run will wait, with nothing begun, until it is Done and merged.`
+  if (unmerged.length === 0) {
+    return `Blocked by ${blockerNames(open)}. The Run will wait, with nothing begun, until it is Done and merged.`
+  }
+  return `Blocked by ${blockerNames(open)}. ${unmergedSentence(unmerged)} The Run will wait, with nothing begun, until every one is Done and merged.`
 }
 
-/** The warning on a waiting Run's page that the Task's own branch lacks a merged blocker's work. */
+/** The warning on an unfinished Run's page that its Task's branch lacks a merged blocker's work. */
 export function oldBranchWarning(
   lacking: readonly Pick<HeldTask, 'id' | 'title'>[],
 ): string | null {
@@ -179,13 +194,12 @@ export function queuedReason(
     case 'blocker':
       return 'Queued: it builds on another Child Run, and starts once that one has Completed. If that one is Cancelled, this is Cancelled too; if it Fails, this waits for its Retry.'
     case 'task_blocked': {
-      const held = run.held_by ?? []
-      const names = held.length > 0 ? `: ${heldNames(held)}` : ''
-      const unmerged = held.filter((h) => h.state === 'unmerged')
-      const merge =
-        unmerged.length > 0
-          ? ` ${blockerNames(unmerged)} ${unmerged.length === 1 ? 'is' : 'are'} in Done, but ${unmerged.length === 1 ? 'its' : 'their'} branch is not merged yet.`
-          : ''
+      const { open, unmerged } = splitHeld(run.held_by ?? [])
+      if (open.length === 0 && unmerged.length > 0) {
+        return `Queued: waiting for ${blockerNames(unmerged)} to be merged. ${unmergedSentence(unmerged)} Nothing has begun: the Run starts, in its turn, once ${itOrThey(unmerged)} ${isOrAre(unmerged)} merged.`
+      }
+      const names = open.length > 0 ? `: ${blockerNames(open)}` : ''
+      const merge = unmerged.length > 0 ? ` ${unmergedSentence(unmerged)}` : ''
       return `Queued: the Task is Blocked and nothing has begun. The Run starts, in its turn, once every blocker is in Done and merged${names}.${merge}`
     }
     case 'plan_limit': {
@@ -587,7 +601,7 @@ export function cancelledNote(run: {
 }): string | null {
   if (run.state !== 'cancelled') return null
   if (run.cancelled_by === 'blocker_dropped' && run.dropped_blocker_id != null) {
-    const blocker = `T-${run.dropped_blocker_id} ${run.dropped_blocker_title ?? ''}`.trim()
+    const blocker = `${taskNumber(run.dropped_blocker_id)} ${run.dropped_blocker_title ?? ''}`.trim()
     return (
       `Cancelled because ${blocker} was dropped as wontfix: the work this Run was to build ` +
       'on will never exist. Dispatch again to go on without it.'

@@ -16,7 +16,7 @@ from sqlmodel import Session, col, delete, select
 from cdeck.board.blockers import TaskBlocker
 from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
-from cdeck.workflows import created_tasks, occupancy, records, run_blockers
+from cdeck.workflows import created_tasks, occupancy, queue_wait, records, run_blockers
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Attempt,
@@ -104,15 +104,7 @@ def cancel_runs_waiting_for_dropped(db: Session, blocker: Task) -> None:
     if dropped is None:
         return
     waiting_tasks = select(TaskBlocker.task_id).where(TaskBlocker.blocker_id == blocker.id)
-    has_step = select(Step.id).where(Step.run_id == Run.id).exists()
-    runs = db.exec(
-        select(Run).where(
-            col(Run.task_id).in_(waiting_tasks),
-            Run.state == "queued",
-            col(Run.parent_run_id).is_(None),
-            ~has_step,
-        )
-    ).all()
+    runs = db.exec(queue_wait.waiting_runs().where(col(Run.task_id).in_(waiting_tasks))).all()
     for run in runs:
         run.dropped_blocker_id, run.dropped_blocker_title = blocker.id, blocker.title
         cancel_run(db, run, BLOCKER_DROPPED)
