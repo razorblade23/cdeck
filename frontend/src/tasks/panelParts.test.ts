@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  blockersSummary,
+  bodyIsCut,
+  changedText,
+  childTasksOpenAtFirst,
+  countSummary,
+  parentSummary,
+  splitChildren,
+} from './panelParts.ts'
+
+type Column = 'now' | 'next' | 'later' | 'done'
+const child = (id: number, column: Column) => ({ id, title: `Child ${id}`, column })
+const blocker = (id: number) => ({ id, title: `Task ${id}`, column: 'later' as const, wontfix: false })
+
+test('a Body is cut only when that hides three lines or more', () => {
+  assert.equal(bodyIsCut(3 * 24, 24), false)
+  assert.equal(bodyIsCut(8 * 24, 24), false)
+  assert.equal(bodyIsCut(10 * 24, 24), false)
+  assert.equal(bodyIsCut(11 * 24, 24), true)
+  assert.equal(bodyIsCut(11 * 24 - 0.4, 24), true)
+  assert.equal(bodyIsCut(400 * 24, 24), true)
+})
+
+test('done Child Tasks are kept apart, and the Blocked ones come after the others', () => {
+  const { unfinished, done } = splitChildren({
+    children: [child(1, 'done'), child(2, 'later'), child(3, 'now'), child(4, 'done'), child(5, 'later')],
+    blocked_child_ids: [2],
+  })
+  assert.deepEqual(unfinished.map((c) => c.id), [3, 5, 2])
+  assert.deepEqual(done.map((c) => c.id), [1, 4])
+})
+
+test('the Child Tasks are folded at first only when all are done', () => {
+  assert.equal(childTasksOpenAtFirst({ children: [child(1, 'done'), child(2, 'later')] }), true)
+  assert.equal(childTasksOpenAtFirst({ children: [child(1, 'done'), child(2, 'done')] }), false)
+  assert.equal(childTasksOpenAtFirst({ children: [] }), true)
+})
+
+test('a folded row says what is in it', () => {
+  assert.equal(parentSummary({ parent_id: 40, parent_title: 'The spec' }), 'T-40 The spec')
+  assert.equal(parentSummary({ parent_id: 40, parent_title: null }), 'T-40')
+  assert.equal(parentSummary({ parent_id: null, parent_title: null }), 'None')
+  assert.equal(countSummary(3), '3')
+  assert.equal(countSummary(0), 'None')
+  assert.equal(blockersSummary({ blocked_by: [blocker(1), blocker(2)], blocks: [] }), '2')
+  assert.equal(blockersSummary({ blocked_by: [], blocks: [] }), 'None')
+  assert.equal(
+    blockersSummary({ blocked_by: [], blocks: [blocker(1), blocker(2), blocker(3)] }),
+    'None · blocks 3',
+  )
+})
+
+test('an edit sends only what was changed, a blank Body as none', () => {
+  const from = { title: 'Title', body: 'Body' }
+  assert.equal(changedText(from, { ...from }), null)
+  assert.deepEqual(changedText(from, { title: 'New', body: 'Body' }), { title: 'New' })
+  assert.deepEqual(changedText(from, { title: 'Title', body: 'New' }), { body: 'New' })
+  assert.deepEqual(changedText(from, { title: 'New', body: ' \n' }), { title: 'New', body: null })
+  assert.equal(changedText({ title: 'Title', body: '' }, { title: 'Title', body: '  ' }), null)
+})

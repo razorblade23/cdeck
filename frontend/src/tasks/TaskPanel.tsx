@@ -1,9 +1,12 @@
-import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useAgentName } from '../agents/api'
+import { IconButton } from '../IconButton'
+import { Icon } from '../icons'
 import { LAYERS } from '../layers'
 import { Markdown } from '../markdown/Markdown'
 import { usePanelPlacement } from '../layout'
-import { useProjects } from '../projects/api'
+import { useProjectColourStyle, useProjects } from '../projects/api'
 import {
   unfinishedWorkRefusal,
   useDeleteTask,
@@ -13,10 +16,11 @@ import {
   type Task,
 } from './api'
 import { Timeline } from './Timeline'
+import { ClampedBody } from './ClampedBody'
 import { CopyableText } from './CopyableText'
+import { FoldRow } from './Fold'
 import { HandoffNoteSection } from './HandoffNote'
-import { RunChildrenButton } from '../workflows/RunChildrenButton'
-import { ChildTasksSection } from './ChildTasksSection'
+import { ChildTasksSection, ParentTaskRow } from './ChildTasksSection'
 import { IssueStillOpen } from './IssueStillOpen'
 import { DeleteParentDialog } from './DeleteParentDialog'
 import { BlockersSection } from './BlockersSection'
@@ -24,6 +28,7 @@ import { ClaimSection } from './ClaimSection'
 import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
+import { changedText, type TaskText } from './panelParts'
 import { PublishAsIssue } from './PublishAsIssue'
 import { PullRequestSection } from './PullRequestSection'
 import { StateMarkers } from './StateMarkers'
@@ -45,7 +50,6 @@ type Props = {
 const BESIDE_BOARD: CSSProperties = {
   width: '22rem',
   flexShrink: 0,
-  padding: '1rem',
   overflowWrap: 'anywhere',
 }
 
@@ -61,7 +65,6 @@ const OVER_BOARD: CSSProperties = {
   overflowX: 'hidden',
   overscrollBehavior: 'contain',
   overflowWrap: 'anywhere',
-  padding: '1rem',
 }
 
 const FULL_SCREEN: CSSProperties = {
@@ -69,20 +72,21 @@ const FULL_SCREEN: CSSProperties = {
   inset: 0,
   zIndex: LAYERS.taskPanel,
   overflowY: 'auto',
+  overflowX: 'hidden',
   overscrollBehavior: 'contain',
   overflowWrap: 'anywhere',
-  padding: '1rem',
 }
 
 /**
- * Detail panel: edit a Local Task's title and body (the body shows rendered, with Edit), or delete
- * a Task after confirming. A Linked Task's title and body come from its Issue, so they are
- * read-only, and the body is shown in full, rendered as markdown, with the timeline of the Task's
- * Notes and its Issue's Comments further down. Top to bottom: Start or Resume, Move, the path to
- * the Task and its state markers, its title and body, its Child Tasks, blockers and Labels, its
- * Worktree if it has one, and its Handoff note, which can be edited, then the timeline. In the
- * phone layout it fills the window and scrolls. From 601 to 900 px it lies over the board's right
- * edge.
+ * All there is to one Task. Its header, on a tint of the Project's colour: the path to the Task and
+ * Close, its title, its state markers, and Start or Resume with Move. Then its body, shortened, and
+ * its Child Tasks; its parent, blockers, Labels and Worktree as rows that fold; its Handoff note and
+ * the timeline of its Notes and its Issue's Comments; and Delete at the end.
+ *
+ * A Local Task's title and body are edited in one form, opened with Edit. A Linked Task's come from
+ * its Issue, so they are read-only. In the phone layout the panel fills the window and scrolls.
+ * From 601 to 900 px it lies over the board's right edge. In both, the path and Close stay at the
+ * top. What is folded is not remembered from one opening to the next.
  */
 export function TaskPanel({
   task,
@@ -94,28 +98,21 @@ export function TaskPanel({
   alerts,
 }: Props) {
   const placement = usePanelPlacement()
-  const narrow = placement === 'full'
-  const update = useUpdateTask(task.id)
   const remove = useDeleteTask(task.id)
-  const [title, setTitle] = useState(task.title)
-  const [body, setBody] = useState(task.body ?? '')
-  const [editingBody, setEditingBody] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const titleRow = useRef<HTMLDivElement>(null)
   // The question about a Parent Task's Child Tasks, while it is being asked.
   const [askingChildren, setAskingChildren] = useState<string | null>(null)
   const linked = task.issue_number !== null
   const agent = useAgentName(task.agent)
   const project = useProjects().data?.find((p) => p.id === task.project_id)
+  const projectColour = useProjectColourStyle(task.project_id)
   const canLink = !linked && Boolean(project?.github_repo)
+  const { panel, top } = useScrollPadding(placement !== 'beside')
 
-  function save(event: FormEvent) {
-    event.preventDefault()
-    if (linked) return
-    update.mutate(
-      // The body is sent only when edited: the draft is from when the panel opened, and may be
-      // older than the Task's body.
-      editingBody ? { title, body: body.trim() === '' ? null : body } : { title },
-      { onSuccess: () => setEditingBody(false) },
-    )
+  function closeEditor() {
+    flushSync(() => setEditing(false))
+    titleRow.current?.querySelector('button')?.focus()
   }
 
   function confirmDelete() {
@@ -150,28 +147,41 @@ export function TaskPanel({
     )
   }
 
-  const error = update.error?.message ?? otherError(remove.error)
+  const deleteError = otherError(remove.error)
 
   return (
     <aside
+      ref={panel}
       aria-label="Task details"
-      className={narrow ? 'task-panel fits-phone' : 'task-panel'}
-      style={placement === 'full' ? FULL_SCREEN : placement === 'over' ? OVER_BOARD : BESIDE_BOARD}
+      className={placement === 'full' ? 'task-panel fits-phone' : 'task-panel'}
+      data-placement={placement}
+      style={{
+        ...projectColour,
+        ...(placement === 'full' ? FULL_SCREEN : placement === 'over' ? OVER_BOARD : BESIDE_BOARD),
+      }}
     >
-      <div style={{ display: 'grid' }}>
-        <SessionControls task={task} opening={opening} />
+      <div ref={top} className="panel-top">
+        <TaskPath task={task} onOpen={onOpenTask} />
+        <IconButton icon="close" label="Close" onClick={onClose} />
       </div>
-      <div>
-        <MoveButton task={task} moving={moving} tappable={narrow} />
-      </div>
-      {alerts}
-      <TaskPath task={task} onOpen={onOpenTask} />
-      <StateMarkers task={task} />
-      <IssueStillOpen task={task} />
-      <ClaimSection task={task} />
-      <form onSubmit={save} style={{ display: 'grid', gap: '0.75rem' }}>
+      <div className="task-panel-head">
+        {editing ? (
+          <TaskTextForm task={task} onDone={closeEditor} />
+        ) : (
+          <div ref={titleRow} className="panel-title-row">
+            <h2>{task.title}</h2>
+            {!linked && (
+              <IconButton
+                icon="pencil"
+                label="Edit"
+                detail="The title and body"
+                onClick={() => setEditing(true)}
+              />
+            )}
+          </div>
+        )}
         {linked && (
-          <p style={{ margin: 0, fontSize: '0.85rem' }}>
+          <p className="panel-linked">
             Title and body come from{' '}
             <a href={task.issue_url ?? undefined} target="_blank" rel="noreferrer">
               issue #{task.issue_number}
@@ -179,97 +189,63 @@ export function TaskPanel({
             . Edit them on GitHub.
           </p>
         )}
-        {/* A Linked Task shows the Task itself, so a Sync's changes appear while it is open. */}
-        <label>
-          Title
-          <input
-            value={linked ? task.title : title}
-            onChange={(e) => setTitle(e.target.value)}
-            readOnly={linked}
-            required
-          />
-        </label>
-        {linked || !editingBody ? (
-          // Rendered, not a box, so that all of it shows and only the panel or page scrolls.
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.2rem' }}>
-            <span>Body</span>
+        <StateMarkers task={task} hideProgress />
+        <IssueStillOpen task={task} />
+        <ClaimSection task={task} />
+        <SessionControls
+          task={task}
+          opening={opening}
+          inPanel
+          beside={<MoveButton task={task} moving={moving} />}
+        />
+        {alerts}
+      </div>
+      <div className="task-panel-rest">
+        {!editing && (
+          <section aria-label="Body">
             {task.body ? (
-              <Markdown
-                text={task.body}
-                baseUrl={task.issue_url ?? undefined}
-                repo={project?.github_repo ?? undefined}
-              />
+              <ClampedBody>
+                <Markdown
+                  text={task.body}
+                  baseUrl={task.issue_url ?? undefined}
+                  repo={project?.github_repo ?? undefined}
+                />
+              </ClampedBody>
             ) : (
-              <p style={{ margin: 0 }}>
-                <em>This Task has no body.</em>
-              </p>
+              <p className="panel-empty">This Task has no body.</p>
             )}
-            {!linked && (
-              <button
-                type="button"
-                style={{ justifySelf: 'start' }}
-                onClick={() => {
-                  setBody(task.body ?? '')
-                  setEditingBody(true)
-                }}
-              >
-                Edit
-              </button>
-            )}
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gap: '0.5rem' }}>
-            <label>
-              Body (markdown)
-              <textarea
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                rows={10}
-                autoFocus
-              />
-            </label>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button type="submit" data-variant="primary" disabled={update.isPending}>
-                Save
-              </button>
-              <button
-                type="button"
-                disabled={update.isPending}
-                onClick={() => {
-                  setBody(task.body ?? '')
-                  setEditingBody(false)
-                  update.reset()
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
+          </section>
         )}
-        {error && (
-          <p role="alert" style={{ margin: 0 }}>
-            {error}
-          </p>
-        )}
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          {!linked && !editingBody && (
-            <button type="submit" data-variant="primary" disabled={update.isPending}>
-              Save
-            </button>
-          )}
-          <button type="button" onClick={onClose}>
-            Close
-          </button>
+        <ChildTasksSection task={task} onOpen={onOpenTask} />
+        <div className="fold-rows">
+          <ParentTaskRow task={task} />
+          <BlockersSection task={task} onOpen={onOpenTask} />
+          <LabelsSection task={task} />
+          {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
+        </div>
+        <HandoffNoteSection task={task} drafts={noteDrafts} headingIcon="note" />
+        <Timeline
+          taskId={task.id}
+          issueNumber={task.issue_number}
+          issueUrl={task.issue_url}
+          repo={project?.github_repo ?? undefined}
+          headingIcon="comments"
+        />
+        {canLink && <PublishAsIssue taskId={task.id} />}
+        {canLink && <LinkToIssue taskId={task.id} />}
+        <div className="panel-delete">
+          {deleteError && <p role="alert">{deleteError}</p>}
           <button
             type="button"
             data-variant="danger"
             onClick={confirmDelete}
             disabled={remove.isPending}
           >
+            <Icon name="trash" />
             Delete
           </button>
         </div>
-      </form>
+      </div>
       {askingChildren !== null && (
         <DeleteParentDialog
           question={askingChildren}
@@ -282,32 +258,86 @@ export function TaskPanel({
           }}
         />
       )}
-      <div className="panel-sections">
-        <ChildTasksSection task={task} onOpen={onOpenTask} />
-        <RunChildrenButton task={task} />
-        <BlockersSection task={task} onOpen={onOpenTask} />
-        <LabelsSection task={task} />
-        {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
-        <HandoffNoteSection task={task} drafts={noteDrafts} />
-      </div>
-      <div style={{ marginTop: '1.5rem' }}>
-        <Timeline
-          taskId={task.id}
-          issueNumber={task.issue_number}
-          issueUrl={task.issue_url}
-          repo={project?.github_repo ?? undefined}
-        />
-      </div>
-      {canLink && <PublishAsIssue taskId={task.id} />}
-      {canLink && <LinkToIssue taskId={task.id} />}
     </aside>
   )
 }
 
 /**
- * Where a Task's Worktree is and which branch it was made on, each to copy, whether a Done Task
- * kept it for the unfinished work it holds, and, while the Task has no live Session, **Remove
- * Worktree**, which asks first if that would discard unfinished work.
+ * Keeps what is scrolled into view in the panel out from under its top row, which is stuck there
+ * while `stuck` and as tall as the path in it needs.
+ */
+function useScrollPadding(stuck: boolean) {
+  const panel = useRef<HTMLElement>(null)
+  const top = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const scroller = panel.current
+    const row = top.current
+    if (!stuck || !scroller || !row) return
+    const observer = new ResizeObserver(() => {
+      scroller.style.scrollPaddingTop = `${row.offsetHeight + 8}px`
+    })
+    observer.observe(row)
+    return () => {
+      observer.disconnect()
+      scroller.style.scrollPaddingTop = ''
+    }
+  }, [stuck])
+  return { panel, top }
+}
+
+/**
+ * A Local Task's title and body, to edit together. The draft is from the moment this opens, and
+ * only what is changed in it is saved, so that a newer title or body is not overwritten.
+ */
+function TaskTextForm({ task, onDone }: { task: Task; onDone: () => void }) {
+  const update = useUpdateTask(task.id)
+  const [from] = useState<TaskText>({ title: task.title, body: task.body ?? '' })
+  const [draft, setDraft] = useState(from)
+
+  function save(event: FormEvent) {
+    event.preventDefault()
+    const changes = changedText(from, draft)
+    if (changes === null) onDone()
+    else update.mutate(changes, { onSuccess: onDone })
+  }
+
+  return (
+    <form onSubmit={save} className="task-text-form">
+      <label>
+        Title
+        <input
+          value={draft.title}
+          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          required
+          autoFocus
+        />
+      </label>
+      <label>
+        Body (markdown)
+        <textarea
+          value={draft.body}
+          onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+          rows={10}
+        />
+      </label>
+      {update.error && <p role="alert">{update.error.message}</p>}
+      <div className="form-actions">
+        <button type="submit" data-variant="primary" disabled={update.isPending}>
+          {update.isPending ? 'Saving…' : 'Save'}
+        </button>
+        <button type="button" disabled={update.isPending} onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  )
+}
+
+/**
+ * Where a Task's Worktree is and which branch it was made on, each to copy, and, while the Task has
+ * no live Session, **Remove Worktree**, which asks first if that would discard unfinished work, in a
+ * row that folds. Always in view are whether a Done Task kept it for the unfinished work it holds,
+ * its Pull request, and why it could not be removed.
  */
 function WorktreeSection({ task, path }: { task: Task; path: string }) {
   const remove = useRemoveWorktree(task.id)
@@ -326,12 +356,30 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
   const removeError = otherError(remove.error)
 
   return (
-    <section aria-label="Worktree" style={{ display: 'grid', gap: 4 }}>
-      {task.worktree_unfinished && (
-        <p role="status" className="warning" style={{ margin: 0, fontWeight: 'bold' }}>
-          This Worktree holds unfinished work, so it was kept.
-        </p>
-      )}
+    <FoldRow
+      label="Worktree"
+      icon="branch"
+      name="Worktree"
+      summary={branch ?? path}
+      openAtFirst={task.worktree_unfinished}
+      notice={
+        task.worktree_unfinished && (
+          <p role="status" className="warning worktree-unfinished">
+            This Worktree holds unfinished work, so it was kept.
+          </p>
+        )
+      }
+      always={
+        <>
+          <PullRequestSection
+            taskId={task.id}
+            hasBranch={branch !== null}
+            unfinishedRun={task.has_unfinished_run}
+          />
+          {removeError && <p role="alert">Could not remove the Worktree: {removeError}</p>}
+        </>
+      }
+    >
       <div>
         Worktree directory
         <CopyableText text={path} copyLabel="Copy Worktree directory" />
@@ -341,16 +389,6 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
           Worktree branch
           <CopyableText text={branch} copyLabel="Copy Worktree branch" />
         </div>
-      )}
-      <PullRequestSection
-        taskId={task.id}
-        hasBranch={branch !== null}
-        unfinishedRun={task.has_unfinished_run}
-      />
-      {removeError && (
-        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-          Could not remove the Worktree: {removeError}
-        </p>
       )}
       {task.has_session === false && (
         <button
@@ -362,7 +400,7 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
           {remove.isPending ? 'Removing…' : 'Remove Worktree'}
         </button>
       )}
-    </section>
+    </FoldRow>
   )
 }
 

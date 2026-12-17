@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Icon, type IconName } from '../icons'
 import { Markdown } from '../markdown/Markdown'
 import {
   useAddNote,
@@ -22,6 +23,7 @@ export function Timeline({
   issueNumber,
   issueUrl,
   repo,
+  headingIcon,
 }: {
   taskId: number
   /** None for a Local Task, which has no Comments. */
@@ -30,6 +32,8 @@ export function Timeline({
   issueUrl: string | null
   /** The Project's GitHub repo, which `#123` in the Comments refers to. */
   repo?: string
+  /** Leads the heading, as those of the Task panel are. */
+  headingIcon?: IconName
 }) {
   const notes = useNotes(taskId)
   const comments = useComments(taskId, issueNumber)
@@ -42,8 +46,12 @@ export function Timeline({
 
   return (
     <section aria-label="Timeline" style={{ display: 'grid', gap: '0.5rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div
+        className="timeline-head"
+        style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+      >
         <h3 className="panel-heading">
+          {headingIcon && <Icon name={headingIcon} />}
           {linked ? 'Notes and Comments' : 'Notes'}
         </h3>
         {linked && (

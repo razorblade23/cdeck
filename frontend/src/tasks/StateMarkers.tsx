@@ -21,12 +21,20 @@ export function BlockedMarker({ title }: { title?: string }) {
  * on anywhere below it. Each says what it means in its tooltip. Nothing, not even the row, for a
  * Task with none of these. The same in the phone layout.
  */
-export function StateMarkers({ task }: { task: Task }) {
+export function StateMarkers({
+  task,
+  hideProgress = false,
+}: {
+  task: Task
+  /** Leaves out how many Child Tasks are done, where that is said elsewhere, as in the panel. */
+  hideProgress?: boolean
+}) {
   const blocked = blockedLine(task)
   const claimed = claimLine(task)
   const progress = progressText(task)
   const inside = progress ? insideMarkers(task) : []
-  if (!blocked && !claimed && !progress) return null
+  const showProgress = progress !== null && !hideProgress
+  if (!blocked && !claimed && !showProgress && inside.length === 0) return null
   return (
     <div className="state-markers">
       {blocked && (
@@ -45,7 +53,7 @@ export function StateMarkers({ task }: { task: Task }) {
           Claimed
         </span>
       )}
-      {progress && (
+      {showProgress && (
         <span className="state-marker state-progress" title={`${progress} Child Tasks are in Done`}>
           <span className="state-bar" aria-hidden="true">
             <span style={{ width: `${progressShare(task) * 100}%` }} />

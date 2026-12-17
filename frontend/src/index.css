@@ -233,13 +233,25 @@
 }
 
 /* The Task panel: opaque, and framed where it is beside the board rather than full screen. Its
-   parts are one column as wide as the panel, whatever they hold, spaced alike. */
-:where(.task-panel) {
+   header lies on a tint of the Project's colour, which fades into the panel. Its parts are one
+   column as wide as the panel, whatever they hold. */
+.task-panel {
+  --panel-tint: color-mix(in srgb, var(--project-colour) 12%, transparent);
+  --panel-motion: 180ms var(--ease-out);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: 0.75rem;
   background: var(--panel-bg);
+}
+
+.task-panel:not(.fits-phone) {
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}
+
+.task-panel[data-placement='over'] {
+  border-width: 0 0 0 1px;
+  border-radius: 0;
 }
 
 .task-panel :is(form, section) {
@@ -248,10 +260,12 @@
 }
 
 /* Title, Body and the like: the name over the field, the field as wide as the panel. */
-.task-panel > form > label {
+.task-panel form > label:not(dialog *) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.2rem;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 /* Words stay whole in a label, such as Agent: beside its field. */
@@ -269,35 +283,705 @@
   max-width: 100%;
 }
 
-/* Every heading in the panel (Parent Task, Child Tasks, Blocked by, Labels, Handoff note, Notes)
-   is the same size. */
+/* Sizes of its controls, for those without one of their own. */
+:where(.task-panel :is(button, input, select, textarea):not(dialog *)) {
+  font-size: 0.875rem;
+}
+
+:where(.task-panel button:has(> .icon):not(dialog *)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+:where(.task-panel [role='alert']:not(dialog *)) {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.task-panel-head > .board-alert {
+  margin: 0;
+}
+
+/* The path and Close. Full screen and over the board it stays at the top of the panel, opaque. */
+.panel-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.25rem 1rem;
+  background:
+    linear-gradient(var(--panel-tint), var(--panel-tint)),
+    var(--panel-bg);
+}
+
+.task-panel:is([data-placement='full'], [data-placement='over']) > .panel-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.task-panel[data-placement='beside'] > .panel-top {
+  border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
+}
+
+.panel-top > .icon-button {
+  flex: none;
+  color: var(--text);
+}
+
+.task-panel-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+  padding: 0.25rem 1rem 1.25rem;
+  background: linear-gradient(var(--panel-tint), transparent min(100%, 12rem));
+}
+
+.panel-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.panel-title-row h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+
+/* Level with the title's first line, and with Close above it. */
+.panel-title-row > .icon-button {
+  margin: -0.1rem -0.5rem 0 0;
+}
+
+.panel-linked {
+  margin: -0.25rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* On the panel's own ground, so that it reads on a tint of any colour. */
+.task-panel-head .state-blocked[data-blocked] {
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--danger) 14%, transparent),
+      color-mix(in srgb, var(--danger) 14%, transparent)
+    ),
+    var(--panel-bg);
+}
+
+.panel-claim {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.panel-claim > div {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.panel-claim > div > small {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Start, Resume or the live Session, and Move: one large button that takes the room the others
+   leave, and what belongs to the row on lines of its own. */
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.panel-actions > button,
+.panel-actions > .move-in-row > button,
+.panel-primary {
+  min-height: 2.75rem;
+}
+
+.panel-primary {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+a.panel-primary {
+  color: var(--primary-text);
+  background: var(--primary-bg) border-box;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+}
+
+@media (hover: hover) {
+  a.panel-primary:hover {
+    filter: brightness(0.9);
+  }
+}
+
+.panel-actions > .panel-actions-line,
+.panel-actions > [role='alert'],
+.panel-actions > .move-in-row > .move-to {
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+/* So that Move and its Columns are parts of the row themselves. */
+.move-in-row {
+  display: contents;
+}
+
+.panel-actions .move-to > button {
+  flex: 1 1 auto;
+  min-height: 2.25rem;
+}
+
+.panel-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  color: var(--muted);
+}
+
+.panel-pickers > label {
+  flex: 1 1 auto;
+}
+
+.panel-pickers > small {
+  flex-basis: 100%;
+  font-size: 0.8125rem;
+}
+
+.task-text-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  animation: panel-form-in var(--panel-motion);
+}
+
+.task-text-form input {
+  font-weight: 600;
+}
+
+.task-text-form textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+@keyframes panel-form-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* Below the header: the Body, the Child Tasks, the folded rows and the rest. */
+.task-panel-rest {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  padding: 0 1rem calc(1rem + env(safe-area-inset-bottom));
+}
+
+/* A heading in the panel, such as Handoff note. The folded rows are quieter. */
 .panel-heading {
   margin: 0;
   font-size: 0.95rem;
   font-weight: 600;
 }
 
-/* Child Tasks, blockers, Labels and the Handoff note, with a rule between them. */
-.panel-sections {
-  display: grid;
-  gap: 0.75rem;
+.task-panel h3.panel-heading {
+  font-size: 1rem;
+  font-weight: 700;
 }
 
-.panel-sections > * + * {
-  padding-top: 0.75rem;
+/* Notes and Comments, with Refresh Comments under it where they don't fit on one line. */
+.task-panel .timeline-head {
+  flex-wrap: wrap;
+}
+
+.panel-heading > .icon {
+  margin-right: 0.5rem;
+  vertical-align: -0.175em;
+  color: var(--label-text);
+}
+
+/* A Body cut to its first lines (BODY_LINES), fading into the panel. The room at its sides keeps
+   the focus rings of its links whole. */
+.task-body-clip[data-long] {
+  position: relative;
+  margin-inline: -0.25rem;
+  padding-inline: 0.25rem;
+  overflow: hidden;
+  overflow: clip;
+  interpolate-size: allow-keywords;
+}
+
+.task-body-clip[data-cut] {
+  height: calc(8 * 1.5rem);
+}
+
+.task-body-clip[data-animated] {
+  transition: height var(--panel-motion);
+}
+
+.task-body-clip[data-long]::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 4rem;
+  background: linear-gradient(transparent, var(--panel-bg));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.task-body-clip[data-cut]::after {
+  opacity: 1;
+}
+
+.task-body-clip[data-animated]::after {
+  transition: opacity var(--panel-motion);
+}
+
+.task-body-toggle {
+  margin-top: 0.25rem;
+}
+
+/* An action that stands back, such as Show all: an icon and words, with no edge until used. */
+.quiet-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.4rem;
+  min-height: 2.25rem;
+  margin-left: -0.5rem;
+  padding: 0.3rem 0.625rem 0.3rem calc(0.5rem - 1px);
+  font-weight: 600;
+  color: var(--label-text);
+  background: transparent;
+  border-color: transparent;
+}
+
+@media (hover: hover) {
+  .quiet-button:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-color: transparent;
+  }
+}
+
+/* A part of the panel that folds: its heading is one button across the panel, whose icon is in
+   line with the text around it while its ground reaches further. */
+.fold-heading {
+  margin: 0;
+  font: inherit;
+}
+
+.fold-toggle {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: stretch;
+  gap: 0.5rem;
+  width: calc(100% + 1rem);
+  min-height: 2.5rem;
+  margin-inline: -0.5rem;
+  padding: 0.25rem calc(0.5rem - 1px);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  transition: background-color 120ms ease-out;
+}
+
+.fold-toggle > .icon {
+  color: var(--muted);
+}
+
+.fold-name {
+  white-space: nowrap;
+}
+
+.fold-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 0.875rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* Inside their edge, as what folds would clip the ring of a button this wide. */
+:is(.fold-toggle, .child-row, .quiet-button):focus-visible {
+  outline-offset: -2px;
+}
+
+.fold-chevron {
+  transition: transform var(--panel-motion);
+}
+
+[aria-expanded='true'] > .fold-chevron,
+.task-body-clip:not([data-cut]) + .task-body-toggle > .fold-chevron {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .fold-toggle:hover:not(:disabled),
+  .child-row:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+    border-color: transparent;
+  }
+}
+
+/* What folds grows from no height to its own. It clips while folded, with room at its sides for
+   the focus rings and the hovered rows. */
+.fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--panel-motion);
+}
+
+.fold[data-open] {
+  grid-template-rows: 1fr;
+}
+
+.fold-clip {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin-inline: -0.5rem;
+  padding-inline: 0.5rem;
+  overflow: hidden;
+}
+
+.fold-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  padding-block: 0.25rem;
+}
+
+/* Parent Task, Blocked by, Labels and Worktree: rows with a line between them. */
+.fold-rows {
+  border-block: 1px solid var(--line);
+}
+
+.fold-row {
+  display: grid;
+  padding-block: 0.125rem;
+}
+
+.fold-row + .fold-row {
   border-top: 1px solid var(--line);
+}
+
+.fold-row > .fold .fold-content {
+  padding-block: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+/* What a folded row keeps in view. */
+.fold-row > .fold ~ * {
+  margin: 0.125rem 0 0.625rem;
+}
+
+/* Those set no margin of their own, so that the line under the row doesn't touch them. */
+.fold-row > [role='alert']:last-child {
+  padding-bottom: 0.625rem;
+}
+
+.worktree-unfinished {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* The Child Tasks: the one part that folds with a heading as strong as the others, and how many
+   are done as a bar in it. */
+.child-tasks {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.child-tasks .fold-toggle {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.child-tasks .fold-toggle > .icon:first-child {
+  color: var(--label-text);
+}
+
+.child-tasks .fold-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.child-tasks .state-bar {
+  flex: 1;
+  height: 0.375rem;
+}
+
+.child-tasks .state-bar > span {
+  border-radius: inherit;
+  transition: width var(--panel-motion);
+}
+
+.child-tasks-note {
+  font-size: 0.875rem;
+}
+
+.run-children-button {
+  justify-self: start;
+  margin-block: 0.25rem;
+}
+
+.child-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.child-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: start;
+  justify-content: stretch;
+  gap: 0.5rem;
+  width: calc(100% + 1rem);
+  margin-inline: -0.5rem;
+  padding: 0.5rem calc(0.5rem - 1px);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  transition: background-color 120ms ease-out;
+}
+
+/* As tall as a line of the title, to stay by its first. */
+.child-row > .icon {
+  height: calc(0.9375rem * 1.4);
+  color: var(--muted);
+}
+
+.child-row > .task-number {
+  margin: 0;
+  line-height: calc(0.9375rem * 1.4);
+}
+
+.child-row[data-column='now'] > .icon {
+  color: var(--label-text);
+}
+
+.child-row[data-column='now'] > .child-title {
+  font-weight: 600;
+}
+
+.child-row[data-column='done'] {
+  color: var(--muted);
+}
+
+.child-row > .child-place {
+  max-width: 6rem;
+  font-size: 0.8125rem;
+  line-height: calc(0.9375rem * 1.4);
+  color: var(--muted);
+}
+
+/* A field with Add beside it. */
+.add-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.add-row > :is(input, select) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Blockers, what the Task blocks, and Labels, each with its controls. */
+.related-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The other Task's number, its title over its Column, and Remove. */
+.related-rows > li:not(.label-row) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.related-rows > li:not(.label-row) > button {
+  grid-area: 1 / 3 / span 2;
+}
+
+.related-rows > li:not(.label-row) > button.task-number {
+  grid-column: 1;
+}
+
+.related-rows > li:not(.label-row) > .related-title {
+  grid-area: 1 / 2;
+}
+
+.related-rows > li:not(.label-row) > small {
+  grid-area: 2 / 2;
+}
+
+.related-rows small {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.panel-delete {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+/* In the phone layout everything is big enough to tap. Not a Task named in a text. */
+.task-panel.fits-phone
+  :is(button:not(.task-reference), select, input:not([type='checkbox'], [type='radio']), a.panel-primary):not(dialog *) {
+  min-height: 2.75rem;
+}
+
+.task-panel.fits-phone button:not(.task-reference, .task-number, .fold-toggle, .child-row, dialog *) {
+  min-width: 2.75rem;
+  font-size: 1rem;
+}
+
+.task-panel.fits-phone button.task-number {
+  min-width: 2.75rem;
+}
+
+.task-panel.fits-phone .move-to {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.task-panel.fits-phone .fold-toggle {
+  font-size: 1rem;
+}
+
+.task-panel.fits-phone .icon-button .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* A Pull request's link stands alone, so it is tapped as a button is. */
+.task-panel.fits-phone section[aria-label='Worktree'] a:not(dialog *) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+/* Narrower, so that Start fresh and Move fit beside Resume on most phones. */
+.task-panel.fits-phone .panel-actions > button:not(.panel-primary),
+.task-panel.fits-phone .panel-actions > .move-in-row > button {
+  padding-inline: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+/* Level with the taller controls beside it. */
+.task-panel.fits-phone .panel-top > .task-path {
+  min-height: 2.75rem;
+  align-items: center;
+}
+
+.task-panel.fits-phone .panel-title-row > .icon-button {
+  margin-top: -0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold,
+  .fold-chevron,
+  .task-body-clip[data-animated],
+  .task-body-clip[data-animated]::after,
+  .child-tasks .state-bar > span {
+    transition: none;
+  }
+
+  .task-text-form {
+    animation: none;
+  }
 }
 
 /* The path to a Task, such as T-1 › T-3, over its title. */
 .task-path {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.25rem;
+  min-width: 0;
+  min-height: 1.875rem;
 }
 
 .task-path .task-number {
   margin-right: 0;
+}
+
+/* The Tasks above it, and those that block it or that it blocks, as links. */
+:is(.task-path, .related-rows) button.task-number {
+  margin-right: 0;
+  padding-inline: 0.25rem;
+  font-size: 0.875rem;
+  text-align: left;
+  font-weight: 600;
+  color: var(--link);
+  background: transparent;
+  border-color: transparent;
+}
+
+.task-path > :first-child > button.task-number,
+.related-rows button.task-number {
+  margin-left: calc(-0.25rem - 1px);
+}
+
+@media (hover: hover) {
+  :is(.task-path, .related-rows) button.task-number:hover {
+    text-decoration: underline;
+  }
+}
+
+.task-path > .task-number {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
 }
 
 /* A Label in the panel, who set it (muted, one line, the full time in its tooltip), and Remove. */
@@ -319,15 +1003,11 @@
 
 /* The buttons of a Label's row stay together: the row wraps them as one group. */
 .label-buttons {
+  margin-left: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
-}
-
-:where(.task-panel:not(.fits-phone)) {
-  border: 1px solid var(--line);
-  border-radius: var(--panel-radius);
 }
 
 :where(fieldset) {
