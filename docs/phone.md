@@ -51,7 +51,7 @@ In a wider window the Cards have no **Move**: drag them, by touch [holding them 
 
 ## Hold to drag
 
-By touch, press and hold a Card for a moment, until it fades, then drag it. A swipe that starts on a Card without that pause moves no Card: it scrolls, or in the phone layout changes tab. Holding a Card's Issue link, **Move**, or its Session state and controls picks nothing up; holding one of its [icons](board.md#card-controls) shows what it does instead.
+By touch, press and hold a Card for a moment, until it fades, then drag it. A swipe that starts on a Card without that pause moves no Card: it scrolls, or in the phone layout changes tab. Holding a Card's Issue link, **Move**, or its Session state and controls picks nothing up; holding one of its [icons](board.md#card-controls) shows what it does instead. The lock of a [Blocked](board.md#state-markers) Card picks nothing up either: a tap on it is enough to show the blockers, until you tap elsewhere or scroll, and holding it shows them too.
 
 - In the [phone layout](#phone-layout), dragging reorders a Card within its Column, Now included. To change its Column, use [**Move**](#move).
 - In the wider layout, at any width that gets it, a held Card drags between Columns as with a mouse.

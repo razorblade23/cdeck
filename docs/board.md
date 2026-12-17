@@ -90,7 +90,9 @@ Why a drag on the Board was refused stays with the Board, for when you are back.
 
 ### State markers
 
-The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar (on the Card only, as the panel says it at its Child Tasks), and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
+The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label; in the panel only, as a Card has the lock alone, see below), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar (on the Card only, as the panel says it at its Child Tasks), and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
+
+A Blocked Task's Card has the lock alone, without the word, in a small square at the right end of its first line, so that it takes no row of its own. Hover it, click or tap it, or move the keyboard's focus to it, and it names the blockers that are not in Done by their numbers, such as `Blocked by T-627, T-631`. Pressing it doesn't open the Task, and no drag starts from it.
 
 ## Labels
 
@@ -202,7 +204,7 @@ A Task may have any number of **blockers**, other Tasks of its Project. It is **
 
 A blocker may be any Task of the Project, a sibling under the same parent included, but not the Task itself, one of another Project, one above or below it in the tree (that could never be finished first), or one that is already Blocked by it, directly or through others. A Parent Task counts as waiting for its Child Tasks, so a Blocked-by chain that comes back to a Task through the tree is a loop too, and is refused when a blocker is added, when a Task gets a parent and when a Task is created with a parent and blockers. A link copied from GitHub that would make such a loop is skipped. Setting a parent that would put a Task above or below one it blocks or is Blocked by is refused too. Each refusal says why. The field offers those of the Tasks the rules accept that are not in Done, Child Tasks that have no Card included, from the server (`/api/tasks/{id}/blocker-choices`). The rules accept a Task in Done too, so one may still be set through the API.
 
-A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** is then open at first, with the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done. A Run already waiting for it is Cancelled (see [Queued Runs](workflows/using.md#queued-runs)).
+A Blocked Task's Card has a [lock that names its blockers](#state-markers), and its panel says **Blocked** in the state markers, with **Blocked by** open at first. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done. A Run already waiting for it is Cancelled (see [Queued Runs](workflows/using.md#queued-runs)).
 
 A Blocked Task is not shut out:
 

@@ -272,18 +272,18 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 
 ### Icon buttons
 
-`IconButton` shows an icon alone, muted and with no edge until hovered. It names itself in a tooltip on hover (after 400ms), on keyboard focus, or when held by touch (450ms), and a held press does nothing else. A dot in its corner says a choice other than the default stands. Open (`expanded`), it has the tint and a violet edge, without a glow; with `current` it wears [the light](#navigation), as **More** does while a page in it is open. With `opensBelow` its tooltip keeps out of the way of what it opened. In the wide header it is 2.125rem, as tall as the buttons beside it. `chip-button` is the same control with a short text, as the Track has.
+`IconButton` shows an icon alone, muted and with no edge until hovered. It names itself in a tooltip on hover (after 400ms), on keyboard focus, or when held by touch (450ms), and a held press does nothing else. With `pressShowsTip`, for an icon that only tells something, as the lock of a Blocked Card, a click or a short tap shows the tooltip too, and by touch it stays until a press elsewhere or a scroll. A dot in its corner says a choice other than the default stands. Open (`expanded`), it has the tint and a violet edge, without a glow; with `current` it wears [the light](#navigation), as **More** does while a page in it is open. With `opensBelow` its tooltip keeps out of the way of what it opened. In the wide header it is 2.125rem, as tall as the buttons beside it. `chip-button` is the same control with a short text, as the Track has.
 
 ### Chips
 
 - **Label:** pale violet on a 20% violet tint, no border.
 - **Count:** muted on the raised ground. Violet where it counts what needs you; amber when Now is over its target.
 - **Status:** coloured text and a 45% edge, no ground, as Usable on a Workflow.
-- **State markers** (Blocked, Claimed, `3/8 done`) are not pills, so that they aren't taken for Labels.
+- **State markers** (Blocked, Claimed, `3/8 done`) are not pills, so that they aren't taken for Labels. On a Card, Blocked is the lock alone in a square (1.5rem; 1.75rem in the phone layout, in a 2.75rem area to press), with the same rose icon, 60% edge and 14% tint. Its tooltip names the blockers.
 
 ### Cards and items
 
-- **Card:** a raised item with the Project's 4px stripe on the left. Title, then the Run's line, then one row of icons, then Labels. Its border turns violet while its panel is open.
+- **Card:** a raised item with the Project's 4px stripe on the left. Title, then the state markers, the Run's line, one row of icons and Labels, with 0.375rem between them. A Blocked Card has a lock in its top right corner, level with the first line, which wraps before it. Its border turns violet while its panel is open.
 - **Desk item:** the whole item is one button. Title, then a line of Project, state and details parted by dots, then perhaps a status line with an icon. Under a Parent Run's, a muted line with a chevron, and no raised box, counts its Child Runs by state and shows or hides them.
 - **Row list:** settings framed as one raised list with a line between rows.
 

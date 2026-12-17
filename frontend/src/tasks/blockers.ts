@@ -13,6 +13,13 @@ export function blockerNames(blockers: readonly Pick<Blocker, 'id' | 'title'>[])
   return blockers.map((b) => `${taskNumber(b.id)} ${b.title}`).join(', ')
 }
 
+/** `Blocked by T-3, T-4`: what a Card says of a Blocked Task's open blockers, by number alone. */
+export function blockedByNumbers(task: Pick<Task, 'blocked_by'>): string {
+  return `Blocked by ${openBlockers(task)
+    .map((b) => taskNumber(b.id))
+    .join(', ')}`
+}
+
 /** A parent's Child Tasks with the unblocked ones first, each group in the order given. */
 export function unblockedFirst<T extends { id: number }>(
   children: readonly T[],
@@ -22,7 +29,10 @@ export function unblockedFirst<T extends { id: number }>(
   return [...children.filter((c) => !blocked.has(c.id)), ...children.filter((c) => blocked.has(c.id))]
 }
 
-/** What a Card or the panel says of a Task's blockers, or null when there is nothing to say. */
+/**
+ * What a Task's state marker says of its blockers, by number and title, or null when there is nothing
+ * to say.
+ */
 export function blockedLine(
   task: Pick<Task, 'blocked' | 'blocked_by' | 'freed_by_wontfix'>,
 ): string | null {

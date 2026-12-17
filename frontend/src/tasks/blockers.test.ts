@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blockedLine, blockerNames, openBlockers, unblockedFirst } from './blockers.ts'
+import { blockedByNumbers, blockedLine, blockerNames, openBlockers, unblockedFirst } from './blockers.ts'
 
 const blocker = (id: number, column: 'later' | 'done', wontfix = false) => ({
   id,
@@ -16,6 +16,14 @@ test('only blockers outside Done are open', () => {
     [1],
   )
   assert.equal(blockerNames(openBlockers(task)), 'T-1 t1')
+})
+
+test('a Card names the open blockers by number alone', () => {
+  assert.equal(blockedByNumbers({ blocked_by: [blocker(627, 'later')] }), 'Blocked by T-627')
+  assert.equal(
+    blockedByNumbers({ blocked_by: [blocker(627, 'later'), blocker(3, 'done'), blocker(631, 'later')] }),
+    'Blocked by T-627, T-631',
+  )
 })
 
 test('unblocked Child Tasks come first, each group keeping its order', () => {

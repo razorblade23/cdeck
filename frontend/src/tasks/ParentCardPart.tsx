@@ -5,10 +5,11 @@ import { parentNotes, underParent } from './parentCard'
 import { StateMarkers } from './StateMarkers'
 
 /**
- * What a Card adds for the tree and for blocking: on a Child Task in Now, a button naming the
- * Parent Task it is under, which opens it; the row of state markers (Blocked, Child Tasks done,
- * what is going on below); and, on a Parent Task, what it says about where it stands. Nothing for
- * a Task outside the tree and not Blocked. The same in the phone layout, where it wraps.
+ * What a Card adds for the tree and for its state: on a Child Task in Now, a button naming the
+ * Parent Task it is under, which opens it; the row of state markers (Claimed, Child Tasks done,
+ * what is going on below); and, on a Parent Task, what it says about where it stands. Not that it
+ * is Blocked, which the lock beside the title says. Nothing for a Task with none of these. The same
+ * in the phone layout, where it wraps.
  */
 export function ParentCardPart({
   task,
@@ -35,7 +36,7 @@ export function ParentCardPart({
           <span className="card-under-title">{under.title}</span>
         </button>
       )}
-      <StateMarkers task={task} />
+      <StateMarkers task={task} hideBlocked />
       {notes.map((note) => (
         <small key={note.kind} className="card-parent-note" data-kind={note.kind}>
           {note.text}

@@ -38,7 +38,6 @@ type Common = {
 
 type ButtonProps = Common & {
   href?: undefined
-  onClick: () => void
   /** Can't be used. Still focusable and hovered, so that its tooltip can say why. */
   disabled?: boolean
   expanded?: boolean
@@ -48,7 +47,11 @@ type ButtonProps = Common & {
   current?: boolean
   /** A toggle that is on: `aria-pressed`. Leave out for a control that isn't a toggle. */
   pressed?: boolean
-}
+} & (
+    | { onClick: () => void; pressShowsTip?: undefined }
+    /** It only tells something: a press, a short tap included, shows its tooltip and leaves it. */
+    | { onClick?: undefined; pressShowsTip: true }
+  )
 
 type LinkProps = Common & {
   href: string
@@ -58,11 +61,11 @@ type LinkProps = Common & {
 
 /**
  * A control shown as an icon alone, which names itself in a tooltip: on hover or keyboard focus, or
- * by touch on a press held for a moment, which then doesn't also press it. A link with `href`,
- * otherwise a button.
+ * by touch on a press held for a moment, which then doesn't also press it. With `pressShowsTip` any
+ * press shows it. A link with `href`, otherwise a button.
  */
 export function IconButton(props: ButtonProps | LinkProps) {
-  const tip = useTip()
+  const tip = useTip(props.href === undefined && props.pressShowsTip)
   const detailId = useId()
   const describedBy = props.detail ? detailId : undefined
   const content = (
@@ -123,7 +126,8 @@ export function IconButton(props: ButtonProps | LinkProps) {
         aria-pressed={pressed}
         onClick={(event) => {
           if (tip.swallowClick(event) || disabled) return
-          onClick()
+          if (onClick) onClick()
+          else tip.show()
         }}
       >
         {content}
@@ -133,8 +137,11 @@ export function IconButton(props: ButtonProps | LinkProps) {
   )
 }
 
-/** When a control's tooltip shows, and the handlers that decide it. */
-function useTip() {
+/**
+ * When a control's tooltip shows, and the handlers that decide it. With `pressShows`, a mouse press
+ * doesn't put it away.
+ */
+function useTip(pressShows = false) {
   const anchor = useRef<HTMLElement>(null)
   const [shown, setShown] = useState(false)
   const timer = useRef<number | undefined>(undefined)
@@ -149,6 +156,11 @@ function useTip() {
   const hide = () => {
     window.clearTimeout(timer.current)
     setShown(false)
+  }
+  /** Shows it at once, until something puts it away. */
+  const show = () => {
+    window.clearTimeout(timer.current)
+    setShown(true)
   }
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -178,7 +190,7 @@ function useTip() {
     },
     onPointerDown(event: PointerEvent) {
       if (event.pointerType === 'mouse') {
-        hide()
+        if (!pressShows) hide()
         return
       }
       held.current = false
@@ -224,7 +236,7 @@ function useTip() {
     return true
   }
 
-  return { anchor, shown, handlers, swallowClick }
+  return { anchor, shown, show, handlers, swallowClick }
 }
 
 /** The tooltip itself, over everything, by its control and inside the window. */
@@ -259,7 +271,18 @@ function Tooltip({
         ...(place ? { left: place.left, top: place.top } : { visibility: 'hidden' }),
       }}
     >
-      <span className="tooltip-label">{label}</span>
+      <span className="tooltip-label">
+        {/* A Task's number stays whole where the line wraps, rather than break after its hyphen. */}
+        {label.split(/(\bT-\d+,?)/).map((text, i) =>
+          i % 2 ? (
+            <span key={i} className="tooltip-number">
+              {text}
+            </span>
+          ) : (
+            text
+          ),
+        )}
+      </span>
       {detail && <span className="tooltip-detail">{detail}</span>}
     </span>,
     document.body,
