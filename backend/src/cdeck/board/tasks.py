@@ -1,9 +1,9 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
-from sqlmodel import Session, col, delete, select
+from sqlmodel import Session, col, delete, func, select
 
 from cdeck.board import (
     blockers,
@@ -42,7 +42,7 @@ from cdeck.workflows import cancelling, created_tasks
 from cdeck.workflows.models import TriggerNote
 from cdeck.workflows.occupancy import unfinished_task_ids
 
-DONE_WINDOW = timedelta(days=14)
+DONE_LIMIT = 20  # Cards
 HANDOFF_NOTE_MAX_LENGTH = 500  # characters
 
 
@@ -96,9 +96,11 @@ def read_board(
 ) -> dict[str, Any]:
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
-    Next and Later are in position order. Done is newest finish first, limited to the last 14
-    days unless `all_done` is set. Child Tasks have no Card outside Now, so they are left out
-    unless `with_children` asks for them, in the Column they are stored in.
+    Next and Later are in position order. Done is newest finish first, limited to the last
+    `DONE_LIMIT` Cards unless `all_done` is set, and `done_total` is how many it has in all. Child
+    Tasks have no Card outside Now, so they are left out unless `with_children` asks for them, in
+    the Column they are stored in. Those in Done take none of the Cards' places: they are given as
+    far back as the last of those Cards.
     """
     ensure_not_archived(get_project(session, project_id))
     query = (
@@ -121,15 +123,39 @@ def read_board(
         "cap": WIP_CAP,
         "over_target": len(strip) > WIP_TARGET,
     }
-    done = select(Task).where(Task.project_id == project_id, Task.column == "done")
-    if not with_children:
-        done = done.where(col(Task.parent_id).is_(None))
-    if not all_done:
-        done = done.where(col(Task.finished_at) >= utcnow() - DONE_WINDOW)
-    board["done"] = list(
-        session.exec(done.order_by(col(Task.finished_at).desc(), col(Task.id).desc()))
-    )
+    board["done_total"] = session.exec(
+        select(func.count()).select_from(Task).where(*_done_cards(project_id))
+    ).one()
+    board["done"] = _done_tasks(session, project_id, all_done, with_children)
     return board
+
+
+def _done_cards(project_id: int) -> tuple[Any, ...]:
+    """What makes a Task a Card in the Project's Done: a Child Task there has none."""
+    return (
+        Task.project_id == project_id,
+        Task.column == "done",
+        col(Task.parent_id).is_(None),
+    )
+
+
+def _done_tasks(
+    session: Session, project_id: int, all_done: bool, with_children: bool
+) -> list[Task]:
+    """The Project's Done as `read_board` gives it, newest finish first."""
+    newest_first = (col(Task.finished_at).desc(), col(Task.id).desc())
+    cards = select(Task).where(*_done_cards(project_id)).order_by(*newest_first)
+    if not all_done:
+        cards = cards.limit(DONE_LIMIT + 1)  # one more, to tell whether any are left out
+    found = list(session.exec(cards))
+    shown = found if all_done else found[:DONE_LIMIT]
+    if not with_children:
+        return shown
+    everything = select(Task).where(Task.project_id == project_id, Task.column == "done")
+    if len(found) > len(shown) and (since := shown[-1].finished_at) is not None:
+        child = col(Task.parent_id).is_not(None) & (col(Task.finished_at) >= since)
+        everything = everything.where(col(Task.id).in_([task.id for task in shown]) | child)
+    return list(session.exec(everything.order_by(*newest_first)))
 
 
 def _has_card_outside_now() -> Any:

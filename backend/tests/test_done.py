@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -71,28 +71,126 @@ def test_done_is_newest_first_and_ignores_reordering(
     assert finished(client, tasks["a"]["id"]) == T0
 
 
-def test_done_shows_last_14_days_by_default_and_everything_on_request(
-    client: TestClient, tmp_path: Path, clock
+@pytest.fixture
+def finish(client: TestClient, clock) -> Callable[..., dict]:
+    """Make a Task and finish it, `minutes` after T0."""
+
+    def make(project_id: int, title: str, minutes: int, **extra) -> dict:
+        task = make_task(client, project_id, title, column="later", **extra)
+        clock(T0 + timedelta(minutes=minutes))
+        assert move(client, task["id"], "done", 0).status_code == 200
+        return task
+
+    return make
+
+
+def read(client: TestClient, project_id: int, **asked: bool) -> dict:
+    response = client.get(f"/api/projects/{project_id}/board", params=asked)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def names(numbers: Iterable[int]) -> list[str]:
+    return [f"t{n}" for n in numbers]
+
+
+def test_done_shows_the_last_20_and_everything_on_request(
+    client: TestClient, tmp_path: Path, finish
 ) -> None:
     pid = make_project(client, tmp_path)["id"]
-    old = make_task(client, pid, "old", column="next")
-    edge = make_task(client, pid, "edge", column="next")
-    recent = make_task(client, pid, "recent", column="next")
-    clock(T0 - timedelta(days=20))
-    move(client, old["id"], "done", 0)
-    clock(T0 - timedelta(days=14) + timedelta(minutes=1))
-    move(client, edge["id"], "done", 0)
-    clock(T0 - timedelta(days=1))
-    move(client, recent["id"], "done", 0)
-    clock(T0)
+    for n in range(21):
+        finish(pid, f"t{n}", n)
 
-    assert titles(board(client, pid)["done"]) == ["recent", "edge"]
-    everything = client.get(f"/api/projects/{pid}/board", params={"all_done": "true"}).json()
-    assert titles(everything["done"]) == ["recent", "edge", "old"]
+    state = read(client, pid)
+    assert titles(state["done"]) == names(range(20, 0, -1))
+    assert state["done_total"] == 21
 
-    # As time passes, tasks age out of the default window.
-    clock(T0 + timedelta(days=1))
-    assert titles(board(client, pid)["done"]) == ["recent"]
+    everything = read(client, pid, all_done=True)
+    assert titles(everything["done"]) == names(range(20, -1, -1))
+    assert everything["done_total"] == 21
+
+
+def test_up_to_20_tasks_show_in_done_however_old_they_are(
+    client: TestClient, tmp_path: Path, clock, finish
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    assert read(client, pid)["done_total"] == 0
+    for n in range(20):
+        finish(pid, f"t{n}", n)
+    clock(T0 + timedelta(days=400))
+
+    state = read(client, pid)
+
+    assert titles(state["done"]) == names(range(19, -1, -1))
+    assert state["done_total"] == 20
+
+
+def test_of_tasks_finished_at_once_the_last_made_are_the_newest(
+    client: TestClient, tmp_path: Path, finish
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    for n in range(22):
+        finish(pid, f"t{n}", 0)
+
+    assert titles(read(client, pid)["done"]) == names(range(21, 1, -1))
+    assert titles(read(client, pid, with_children=True)["done"]) == names(range(21, 1, -1))
+
+
+def test_child_tasks_take_none_of_the_20_places_in_done(
+    client: TestClient, tmp_path: Path, finish
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    parent = make_task(client, pid, "parent", column="next")
+    finish(pid, "t0", 0)
+    finish(pid, "old child", 1, parent_id=parent["id"])
+    for n in range(1, 21):
+        finish(pid, f"t{n}", n * 10)
+    finish(pid, "new child", 11, parent_id=parent["id"])
+    finish(pid, "newest child", 500, parent_id=parent["id"])
+
+    cards = names(range(20, 0, -1))
+    state = read(client, pid)
+    assert titles(state["done"]) == cards
+    assert state["done_total"] == 21
+
+    # With the Child Tasks, the same Cards, and those finished since the last of them.
+    state = read(client, pid, with_children=True)
+    assert titles(state["done"]) == ["newest child", *cards[:-1], "new child", "t1"]
+    assert state["done_total"] == 21
+
+    state = read(client, pid, all_done=True, with_children=True)
+    assert titles(state["done"])[-3:] == ["t1", "old child", "t0"]
+    assert len(state["done"]) == 24
+    assert state["done_total"] == 21
+
+
+def test_every_child_task_in_done_is_given_while_all_its_cards_are(
+    client: TestClient, tmp_path: Path, finish
+) -> None:
+    pid = make_project(client, tmp_path)["id"]
+    parent = make_task(client, pid, "parent", column="next")
+    finish(pid, "child", 0, parent_id=parent["id"])
+    for n in range(20):
+        finish(pid, f"t{n}", n + 1)
+
+    state = read(client, pid, with_children=True)
+
+    assert titles(state["done"]) == [*names(range(19, -1, -1)), "child"]
+    assert state["done_total"] == 20
+
+
+def test_done_counts_no_other_projects_tasks(client: TestClient, tmp_path: Path, finish) -> None:
+    (tmp_path / "other").mkdir()
+    pid = make_project(client, tmp_path)["id"]
+    other = make_project(client, tmp_path / "other", name="other")["id"]
+    finish(pid, "mine", 0)
+    for n in range(21):
+        finish(other, f"t{n}", n + 1)
+
+    state = read(client, pid)
+
+    assert titles(state["done"]) == ["mine"]
+    assert state["done_total"] == 1
 
 
 def test_reopening_a_done_task_into_a_full_now_is_refused(
