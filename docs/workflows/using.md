@@ -26,15 +26,16 @@ A Run keeps its own copy of the Workflow file and of the Task's text, so editing
 
 ### On the Card
 
-A Card shows its Task's latest Run, and pressing the line opens the Run's page:
+A Card shows its Task's latest Run in one line under its title, and pressing the line opens the Run's page. The line begins with the Run's state; only a Run that needs you is tinted:
 
 | Run | The Card shows |
 | --- | --- |
-| Queued or Running | The Step it is on, and for a Queued Run what it waits for |
-| [At a Join](#child-runs) | **At a Join** |
-| [Asking](#asking) | A banner, **Has questions** |
-| At a Gate | A banner, **At a Gate** |
-| Failed | A banner, **Failed** |
+| Running | **Running**, in blue, then the Step it is on, such as **Running** · polish |
+| Queued | **Queued**, then the Step it is on and what it waits for, where known, such as **Queued** · polish · waiting for its Worktree |
+| [At a Join](#child-runs) | **At a Join**, in blue |
+| [Asking](#asking) | **Has questions**, tinted amber |
+| At a Gate | **At a Gate**, tinted amber |
+| Failed | **Failed**, tinted rose |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
 
 A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's page, where they are listed.

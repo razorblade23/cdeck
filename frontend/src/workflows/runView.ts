@@ -215,37 +215,66 @@ export function queuedReason(
 export type CardRunLine = {
   runId: number
   /**
-   * `active` while Queued, Running or At a Join; `gate` (At a Gate or Asking) and `failed` are
-   * banners; `quiet` is Last Run.
+   * `working` while Running or At a Join, `queued` while it waits its turn; `gate` (At a Gate or
+   * Asking) and `failed` are tinted, as they need you; `quiet` is Last Run.
    */
-  tone: 'active' | 'gate' | 'failed' | 'quiet'
-  text: string
+  tone: 'working' | 'queued' | 'gate' | 'failed' | 'quiet'
+  /** The icon before the line, none for Last Run. */
+  icon: 'pulse' | 'childTasks' | 'hourglass' | 'needsInput' | 'alert' | null
+  /** The state in words, which leads the line. */
+  state: string
+  /** What follows the state: the Step and why it waits, joined by " · ". Null where there is none. */
+  detail: string | null
 }
 
 /**
- * What a Card says of its Task's latest Run: the name of the Step while it is Queued or Running, a
- * quiet "Last Run" line once it ended, and for a Run that needs you a banner. Nothing for a Task
- * that has had no Run.
+ * What a Card says of its Task's latest Run: its state, then the name of the Step while it is
+ * Queued or Running and why a Queued Run waits; a quiet "Last Run" line once it ended. Nothing for
+ * a Task that has had no Run.
  */
 export function cardRunLine(run: SummarySource | undefined): CardRunLine | null {
   if (!run) return null
   const runId = run.run_id
+  const join = (...parts: (string | null | undefined)[]) =>
+    parts.filter((part): part is string => !!part).join(' · ') || null
   switch (run.state) {
+    case 'running':
+      return {
+        runId,
+        tone: 'working',
+        icon: 'pulse',
+        state: runStateLabel(run.state),
+        detail: join(run.step_key),
+      }
     case 'queued':
-    case 'running': {
-      const step = run.step_key ?? runStateLabel(run.state)
-      const why = run.state === 'queued' ? queuedShort(run.queued_for, run.held_by) : null
-      return { runId, tone: 'active', text: why ? `${step} · ${why}` : step }
-    }
+      return {
+        runId,
+        tone: 'queued',
+        icon: 'hourglass',
+        state: runStateLabel(run.state),
+        detail: join(run.step_key, queuedShort(run.queued_for, run.held_by)),
+      }
     case 'asking':
     case 'at_gate':
-      return { runId, tone: 'gate', text: runListLabel(run.state) }
+      return { runId, tone: 'gate', icon: 'needsInput', state: runListLabel(run.state), detail: null }
     case 'at_join':
-      return { runId, tone: 'active', text: runStateLabel(run.state) }
+      return {
+        runId,
+        tone: 'working',
+        icon: 'childTasks',
+        state: runStateLabel(run.state),
+        detail: null,
+      }
     case 'failed':
-      return { runId, tone: 'failed', text: runStateLabel(run.state) }
+      return { runId, tone: 'failed', icon: 'alert', state: runStateLabel(run.state), detail: null }
     default:
-      return { runId, tone: 'quiet', text: `Last Run: ${runStateLabel(run.state)}` }
+      return {
+        runId,
+        tone: 'quiet',
+        icon: null,
+        state: `Last Run: ${runStateLabel(run.state)}`,
+        detail: null,
+      }
   }
 }
 

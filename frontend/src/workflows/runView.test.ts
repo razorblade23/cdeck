@@ -62,32 +62,57 @@ const summary = (state: string, step_key: string | null = 'triage') => ({
   finished_at: null,
 })
 
-test('a Queued or Running Run puts the name of its Step on the Card', () => {
-  for (const state of ['queued', 'running']) {
-    assert.deepEqual(cardRunLine(summary(state)), {
-      runId: 7,
-      tone: 'active',
-      text: 'triage',
-    })
-  }
+/** The Card's Run line as it reads: its state, then what follows it. */
+const lineText = (run: Parameters<typeof cardRunLine>[0]) => {
+  const line = cardRunLine(run)
+  return line && (line.detail ? `${line.state} · ${line.detail}` : line.state)
+}
+
+test('a Running Run says so on the Card, then the name of its Step', () => {
+  assert.deepEqual(cardRunLine(summary('running')), {
+    runId: 7,
+    tone: 'working',
+    icon: 'pulse',
+    state: 'Running',
+    detail: 'triage',
+  })
 })
 
-test('a Run that has not reached a Step says only that it is Queued', () => {
-  assert.equal(cardRunLine(summary('queued', null))?.text, 'Queued')
+test('a Queued Run says so on the Card, then its Step and why it waits', () => {
+  assert.deepEqual(cardRunLine(summary('queued')), {
+    runId: 7,
+    tone: 'queued',
+    icon: 'hourglass',
+    state: 'Queued',
+    detail: 'triage',
+  })
+  const waiting = { ...summary('queued'), queued_for: 'worktree' }
+  assert.equal(cardRunLine(waiting)?.detail, 'triage · waiting for its Worktree')
+})
+
+test('a Run that has not reached a Step says only that it is Queued, and why where known', () => {
+  assert.equal(cardRunLine(summary('queued', null))?.state, 'Queued')
+  assert.equal(cardRunLine(summary('queued', null))?.detail, null)
+  const waiting = { ...summary('queued', null), queued_for: 'cap' }
+  assert.equal(cardRunLine(waiting)?.detail, 'waiting for a free place')
 })
 
 test('a Run that ended is a quiet Last Run line', () => {
   assert.deepEqual(cardRunLine(summary('completed')), {
     runId: 7,
     tone: 'quiet',
-    text: 'Last Run: Completed',
+    icon: null,
+    state: 'Last Run: Completed',
+    detail: null,
   })
-  assert.equal(cardRunLine(summary('cancelled'))?.text, 'Last Run: Cancelled')
+  assert.equal(cardRunLine(summary('cancelled'))?.state, 'Last Run: Cancelled')
 })
 
-test('a Failed Run is a red banner and one At a Gate an amber one', () => {
+test('a Failed Run is tinted rose and one At a Gate amber, each with its state in words', () => {
   assert.equal(cardRunLine(summary('failed'))?.tone, 'failed')
+  assert.equal(cardRunLine(summary('failed'))?.state, 'Failed')
   assert.equal(cardRunLine(summary('at_gate'))?.tone, 'gate')
+  assert.equal(cardRunLine(summary('at_gate'))?.state, 'At a Gate')
 })
 
 test('a Task that has had no Run has no line', () => {
@@ -100,10 +125,10 @@ test('Run states are named as the glossary does', () => {
   assert.equal(runStateLabel('at_join'), 'At a Join')
 })
 
-test('a Run At a Join is an active line, not a banner, as it waits on no one', () => {
+test('a Run At a Join is a working line, not a tinted one, as it waits on no one', () => {
   const line = cardRunLine(summary('at_join'))
-  assert.equal(line?.tone, 'active')
-  assert.equal(line?.text, 'At a Join')
+  assert.equal(line?.tone, 'working')
+  assert.equal(line?.state, 'At a Join')
 })
 
 test('durations read in seconds, minutes and hours', () => {
@@ -645,11 +670,13 @@ test('an Asking Run is unfinished, named so, and not told of as the last Run', (
   assert.equal(runStateLabel('asking'), 'Asking')
 })
 
-test('an Asking Run is an amber banner reading Has questions', () => {
+test('an Asking Run is an amber line reading Has questions', () => {
   assert.deepEqual(cardRunLine(summary('asking')), {
     runId: 7,
     tone: 'gate',
-    text: 'Has questions',
+    icon: 'needsInput',
+    state: 'Has questions',
+    detail: null,
   })
 })
 
@@ -724,20 +751,20 @@ test('an Attempt with no conversation id offers no Resume', () => {
 
 test('a Queued Run on the Card says what it waits for', () => {
   for (const [queued_for, text] of [
-    ['stopping', 'triage · waiting for a cancelled step to stop'],
-    ['cap', 'triage · waiting for a free place'],
-    ['read_only_cap', 'triage · waiting for a free place for read-only steps'],
-    ['ceiling', 'triage · waiting for a free place across all Projects'],
-    ['session', 'triage · waiting for its Session to end'],
-    ['worktree', 'triage · waiting for its Worktree'],
-    ['plan_limit', 'triage · waiting for the Plan limits'],
+    ['stopping', 'Queued · triage · waiting for a cancelled step to stop'],
+    ['cap', 'Queued · triage · waiting for a free place'],
+    ['read_only_cap', 'Queued · triage · waiting for a free place for read-only steps'],
+    ['ceiling', 'Queued · triage · waiting for a free place across all Projects'],
+    ['session', 'Queued · triage · waiting for its Session to end'],
+    ['worktree', 'Queued · triage · waiting for its Worktree'],
+    ['plan_limit', 'Queued · triage · waiting for the Plan limits'],
   ]) {
-    assert.equal(cardRunLine({ ...summary('queued'), queued_for })?.text, text)
+    assert.equal(lineText({ ...summary('queued'), queued_for }), text)
   }
 })
 
 test('a Running Run says nothing of waiting, whatever the summary holds', () => {
-  assert.equal(cardRunLine({ ...summary('running'), queued_for: 'cap' })?.text, 'triage')
+  assert.equal(lineText({ ...summary('running'), queued_for: 'cap' }), 'Running · triage')
 })
 
 test('the Run page says why a Queued Run waits, and when a Plan limit resets', () => {
@@ -1034,11 +1061,8 @@ test('only a Combine step with a result has a combined view', () => {
 })
 
 test('a Card shows the Combine step by name while it runs, and only then', () => {
-  assert.equal(cardRunLine({ ...summary('running'), step_key: 'combine' })?.text, 'combine')
-  assert.equal(
-    cardRunLine({ ...summary('completed'), step_key: 'combine' })?.text,
-    'Last Run: Completed',
-  )
+  assert.equal(lineText({ ...summary('running'), step_key: 'combine' }), 'Running · combine')
+  assert.equal(lineText({ ...summary('completed'), step_key: 'combine' }), 'Last Run: Completed')
 })
 
 test('a Run waiting for its Task names the blockers on the Card, and the Run page says it begins nothing', () => {
@@ -1050,14 +1074,14 @@ test('a Run waiting for its Task names the blockers on the Card, and the Run pag
   )
   assert.notEqual(queuedShort('task_blocked', held), queuedShort('cap'))
   assert.match(queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: held }) ?? '', /Blocked.*T-4 Set up/)
-  const line = cardRunLine({
+  const line = lineText({
     run_id: 1,
     state: 'queued',
     step_key: null,
     queued_for: 'task_blocked',
     held_by: held,
   })
-  assert.equal(line?.text, 'Queued · waiting for T-4')
+  assert.equal(line, 'Queued · waiting for T-4')
 })
 
 test('a Run waiting for a merge says "to be merged", and so does the sheet', () => {
@@ -1089,7 +1113,7 @@ test('a Run waiting for a merge says "to be merged", and so does the sheet', () 
 test('a Queued Run freed but not yet begun is never said to wait for a free place', () => {
   assert.equal(queuedReason({ state: 'queued', queued_for: null }), null)
   assert.equal(
-    cardRunLine({ run_id: 1, state: 'queued', step_key: null, queued_for: null })?.text,
+    lineText({ run_id: 1, state: 'queued', step_key: null, queued_for: null }),
     'Queued',
   )
 })
