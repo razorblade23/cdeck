@@ -3,7 +3,6 @@ merge without you, and holds back rather than guesses (ADR-0042). Through the HT
 fake GitHub and the fake git.
 """
 
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -26,7 +25,10 @@ from worktree_helpers import updated
 
 from cdeck.github import Checks
 
-pytestmark = pytest.mark.parallel_sessions(repo=True)
+pytestmark = [
+    pytest.mark.parallel_sessions(repo=True),
+    pytest.mark.usefixtures("no_ci_is_found_at_once", "agent_commits"),
+]
 
 BUILD_THEN_MERGE = """\
 version: 1
@@ -65,19 +67,6 @@ def task_of(client: TestClient, task: dict) -> dict:
 
 def kinds(github: FakeGitHub) -> list[str]:
     return [write[0] for write in github.writes]
-
-
-@pytest.fixture(autouse=True)
-def no_ci_is_found_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These tests have no checks to wait for: a commit with none is not waited 60 seconds for.
-    test_merge_waiting.py has the real limit.
-    """
-    monkeypatch.setattr("cdeck.workflows.merge_steps.NO_CHECK_AFTER", timedelta(0))
-
-
-@pytest.fixture(autouse=True)
-def agent_commits(git: FakeGit) -> None:
-    git.commits_on_add = True
 
 
 @pytest.fixture

@@ -80,14 +80,6 @@ def open_pull_request(
 
 
 @dataclass(frozen=True)
-class _Assessment:
-    state: PullRequestState
-    repo: str | None = None
-    branch: str | None = None
-    worktree: str | None = None
-
-
-@dataclass(frozen=True)
 class Standing:
     """What the board says of a Task's Pull request, read before GitHub or git is asked."""
 

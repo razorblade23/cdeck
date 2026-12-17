@@ -6,7 +6,6 @@ the stand-in Agent. Triage and Breakdown have their own files.
 import json
 import shutil
 import time
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -195,11 +194,6 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
 
 
 # --- the Merge step of trivial and small ------------------------------------------------------
-
-
-@pytest.fixture
-def no_ci_is_found_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("cdeck.workflows.merge_steps.NO_CHECK_AFTER", timedelta(0))
 
 
 def kinds(github: FakeGitHub) -> list[str]:

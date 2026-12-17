@@ -27,6 +27,7 @@ import shutil
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -87,6 +88,21 @@ def web_project(client: TestClient, tmp_path: Path) -> None:
 @pytest.fixture
 def github() -> FakeGitHub:
     return FakeGitHub()
+
+
+@pytest.fixture
+def no_ci_is_found_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For a test of a Merge step that has no checks to wait for: a commit with none is not
+    waited 60 seconds for. A module asks for it with `usefixtures`. test_merge_waiting.py has the
+    real limit.
+    """
+    monkeypatch.setattr("cdeck.workflows.merge_steps.NO_CHECK_AFTER", timedelta(0))
+
+
+@pytest.fixture
+def agent_commits(git: FakeGit) -> None:
+    """The fake git makes a commit when an Agent step adds its work, as a real Agent does."""
+    git.commits_on_add = True
 
 
 @pytest.fixture

@@ -19,7 +19,6 @@ from test_merge_steps import (  # noqa: F401  (fixtures)
     BUILD_GATE_MERGE,
     BUILT,
     Scene,
-    agent_commits,
     kinds,
     run_of,
     task_of,
@@ -31,7 +30,10 @@ from worktree_helpers import updated
 
 from cdeck.github import Checks
 
-pytestmark = pytest.mark.parallel_sessions(repo=True)
+pytestmark = [
+    pytest.mark.parallel_sessions(repo=True),
+    pytest.mark.usefixtures("agent_commits"),
+]
 
 
 @pytest.fixture

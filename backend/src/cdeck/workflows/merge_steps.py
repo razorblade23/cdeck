@@ -221,14 +221,9 @@ def carry_out(
     """
     if wait is not None:
         return _look_again(db, git, github, facts, run_id, recheck, now, wait)
-    try:
-        found = merging.assess(db, git, github, facts.task_id, own_run=run_id, read_checks=False)
-    except UpstreamFailure as error:
-        return Failed("merge_github_unavailable", error.message)
-    except DomainError as error:
-        return Failed("merge_unavailable", error.message)
-    if not found.available:
-        return Skipped("no_repo")
+    found = _assess(db, git, github, facts, run_id)
+    if not isinstance(found, merging.Assessment):
+        return found
     if found.merged is None and (failure := _failure_of(found, facts)) is not None:
         return failure
     if (stop := recheck()) is not None:
@@ -251,7 +246,35 @@ def carry_out(
         verdict = _judge(github, found.repo, began, now())
         if not isinstance(verdict, Go):
             return verdict
-    if (stop := recheck()) is not None:  # on every path: the push and the checks took time
+    return _merge(github, facts, found, prepared, recheck)
+
+
+def _assess(
+    db: Session, git: Git, github: GitHub, facts: Facts, run_id: int
+) -> merging.Assessment | Failed | Skipped:
+    """Everything about the branch, afresh: the assessment, or what the step comes to for want
+    of one.
+    """
+    try:
+        found = merging.assess(db, git, github, facts.task_id, own_run=run_id, read_checks=False)
+    except UpstreamFailure as error:
+        return Failed("merge_github_unavailable", error.message)
+    except DomainError as error:
+        return Failed("merge_unavailable", error.message)
+    return found if found.available else Skipped("no_repo")
+
+
+def _merge(
+    github: GitHub,
+    facts: Facts,
+    found: merging.Assessment,
+    prepared: merging.Prepared,
+    recheck: Recheck,
+) -> Stopped | Skipped | Failed | Merged:
+    """Merge, once the Run and the switch are asked again, on every path: the push and the wait
+    for checks took time. GitHub's refusal Fails the step.
+    """
+    if (stop := recheck()) is not None:
         return stop
     try:
         merged = merging.complete(github, facts.task_id, found, prepared)
@@ -311,30 +334,24 @@ def _look_again(
     verdict = _judge(github, facts.repo, wait, now())
     if not isinstance(verdict, Go):
         return verdict
-    try:
-        found = merging.assess(db, git, github, facts.task_id, own_run=run_id, read_checks=False)
-    except UpstreamFailure as error:  # asked again at the next look
+    found = _assess(db, git, github, facts, run_id)
+    if isinstance(found, Failed) and found.code == "merge_github_unavailable":
         if now() - as_utc(wait.started_at) >= GIVE_UP_AFTER:
-            return Failed("merge_github_unavailable", error.message)
-        return Waiting(wait)
-    except DomainError as error:
-        return Failed("merge_unavailable", error.message)
-    if not found.available:
-        return Skipped("no_repo")
+            return found
+        return Waiting(wait)  # asked again at the next look
+    if not isinstance(found, merging.Assessment):
+        return found
     if found.merged is None and (failure := _moved_while_waiting(found, facts, wait)) is not None:
         return failure
-    if (stop := recheck()) is not None:
-        return stop
     try:
         # Nothing is pushed or opened again: only a merge made meanwhile is told of by `prepare`.
         if found.merged is not None:
             prepared = merging.prepare(git, github, facts.task_id, found, wait.method)
         else:
             prepared = merging.Prepared(wait.url, wait.head, wait.method, None)
-        merged = merging.complete(github, facts.task_id, found, prepared)
     except DomainError as error:
         return Failed("merge_refused", error.message)
-    return Merged(merged, output_of(merged))
+    return _merge(github, facts, found, prepared, recheck)
 
 
 def _merged_by_hand(github: GitHub, facts: Facts, wait: Wait) -> Merged | None:

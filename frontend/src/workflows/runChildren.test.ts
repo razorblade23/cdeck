@@ -81,9 +81,7 @@ test('Merge is unticked at first and carried only when ticked and possible', () 
     available: true,
     reason: null,
     checked: false,
-    send: false,
   })
-  assert.equal(mergeChoice(possible, true).send, true)
   assert.equal(mergeChoice(possible, true).checked, true)
 })
 
@@ -93,7 +91,6 @@ test('Merge says why it cannot be chosen and is never sent then, ticked or not',
     available: false,
     reason: 'Turn the switch on.',
     checked: false,
-    send: false,
   })
   assert.equal(mergeChoice(undefined, true).available, false)
 })

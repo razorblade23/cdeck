@@ -1,3 +1,4 @@
+import { isMethod, METHOD_LABELS } from '../projects/merging'
 import type { components } from '../api/schema'
 
 /** Where a Task's Pull request stands, as the backend reports it. */
@@ -102,15 +103,9 @@ export function chosenMethod(assessment: MergeAssessment, chosen: string | null)
   return assessment.default_method
 }
 
-const METHOD_WORDS: Record<string, string> = {
-  merge: 'Merge commit',
-  squash: 'Squash and merge',
-  rebase: 'Rebase and merge',
-}
-
 /** A merge method in words. */
 export function methodWords(method: string): string {
-  return METHOD_WORDS[method] ?? method
+  return isMethod(method) ? METHOD_LABELS[method] : method
 }
 
 /** Whether Merge may be pressed: the assessment allows it, and a new Pull request has a title. */

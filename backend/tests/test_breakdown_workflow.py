@@ -6,7 +6,6 @@ reviews (docs/workflows/breakdown.md). Triage is a Workflow of its own; this one
 import json
 import shutil
 import time
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -448,11 +447,6 @@ def test_no_at_either_gate_completes_without_going_further(
 # --- the Merge step ---------------------------------------------------------------------------
 
 REVIEWED = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
-
-
-@pytest.fixture
-def no_ci_is_found_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("cdeck.workflows.merge_steps.NO_CHECK_AFTER", timedelta(0))
 
 
 def broken_down(

@@ -15,6 +15,7 @@ from cdeck.board.unlinking import unlink_all
 from cdeck.board.workflow_listing import validation_context
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
+from cdeck.github import MERGE_METHODS
 from cdeck.session_host import SessionHost
 from cdeck.workflows import files
 from cdeck.workflows.cancelling import project_has_unfinished_run
@@ -23,7 +24,6 @@ from cdeck.workflows.read_paths import ReadPathPolicy
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
-MERGE_METHODS = ("merge", "squash", "rebase")
 NO_REPO_FOR_MERGING = "This Project has no GitHub repo, so there is nothing to merge into."
 
 
