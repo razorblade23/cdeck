@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  childrenSummary,
   deskNavCount,
   deskRows,
   selectableRows,
+  selectionAfterCollapse,
   filterByProject,
   filterDesk,
   inProgressRows,
@@ -76,6 +78,7 @@ test('a Run row names its Task, Project, state, Track and Step, and opens its Ru
     details: ['small Track', 'Step plan'],
     opens: { to: 'run', runId: 7 },
     children: [],
+    childrenToggle: null,
     activity: null,
     waiting: null,
   })
@@ -124,14 +127,82 @@ test('a Queued row with no Step yet still says what it waits for', () => {
 
 test('a Run listed in two sections, and a Child Run nested and alone, have a key in each', () => {
   const child = { run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build', queued_for: null }
-  const rows = selectableRows([
+  const sections = [
     deskRows([run(1, { state: 'failed', children: [child] }), run(2, { state: 'failed' })]),
     inProgressRows([progress(1, { state: 'at_join', children: [child] })]),
     toReviewRows([review(3)]),
+  ]
+  // Run 1 twice with its toggle, Run 2 and Run 3; then also its Child Run twice.
+  for (const [expanded, stops] of [[new Set<number>(), 6], [new Set([1]), 8]] as const) {
+    const keys = selectableRows(sections, expanded).map((row) => row.key)
+    assert.equal(keys.length, stops)
+    assert.equal(new Set(keys).size, keys.length)
+  }
+})
+
+test('the selection stops at a Parent, its toggle, and its Child Runs only while it is expanded', () => {
+  const sections = [
+    inProgressRows([
+      progress(1, { children: [child(2), child(3)] }),
+      progress(4, { children: [child(5)] }),
+      progress(6),
+    ]),
+  ]
+  const stops = (expanded: number[]) =>
+    selectableRows(sections, new Set(expanded)).map((stop) =>
+      'opens' in stop ? stop.opens : { toggles: stop.togglesChildrenOf },
+    )
+  const opens = (runId: number) => ({ to: 'run', runId })
+  assert.deepEqual(stops([]), [opens(1), { toggles: 1 }, opens(4), { toggles: 4 }, opens(6)])
+  assert.deepEqual(stops([4]), [
+    opens(1),
+    { toggles: 1 },
+    opens(4),
+    { toggles: 4 },
+    opens(5),
+    opens(6),
   ])
-  const keys = rows.map((row) => row.key)
-  assert.equal(keys.length, 6)
-  assert.equal(new Set(keys).size, keys.length)
+})
+
+test('hiding the selected Child Run moves the selection to the toggle of its section, and no other selection moves', () => {
+  const parent = { children: [child(2)] }
+  const sections = [deskRows([run(1, parent)]), inProgressRows([progress(1, parent), progress(4, parent)])]
+  const [, [first, other]] = sections
+  assert.equal(selectionAfterCollapse(sections, first.children[0].key, 1), first.childrenToggle?.key)
+  for (const key of [first.key, other.children[0].key, null]) {
+    assert.equal(selectionAfterCollapse(sections, key, 1), key)
+  }
+})
+
+test("a Parent's toggle counts its Child Runs, and those in each state, what needs you first", () => {
+  const states = ['completed', 'queued', 'running', 'cancelled', 'asking', 'at_gate', 'failed', 'running']
+  const [row] = inProgressRows([
+    progress(1, { children: states.map((state, i) => child(i + 2, { state })) }),
+  ])
+  assert.equal(row.childrenToggle?.runId, 1)
+  assert.equal(row.childrenToggle?.count, '8 Child Runs')
+  assert.deepEqual(row.childrenToggle?.states, [
+    { label: 'Cancelled', tone: 'failed', count: 1 },
+    { label: 'Failed', tone: 'failed', count: 1 },
+    { label: 'Has questions', tone: 'gate', count: 1 },
+    { label: 'At a Gate', tone: 'gate', count: 1 },
+    { label: 'Running', tone: 'active', count: 2 },
+    { label: 'Queued', tone: 'quiet', count: 1 },
+    { label: 'Completed', tone: 'done', count: 1 },
+  ])
+})
+
+test('one Child Run is counted in the singular, and a Run with none has no toggle', () => {
+  assert.deepEqual(childrenSummary([{ stateLabel: 'Queued', tone: 'quiet' }]), {
+    count: '1 Child Run',
+    states: [{ label: 'Queued', tone: 'quiet', count: 1 }],
+  })
+  assert.deepEqual(
+    [...deskRows([run(1), session(2)]), ...inProgressRows([progress(3)]), ...toReviewRows([review(4)])].map(
+      (row) => row.childrenToggle,
+    ),
+    [null, null, null, null],
+  )
 })
 
 test('a Child Run is labelled with its Parent', () => {
@@ -191,6 +262,7 @@ test('an In progress row names its Task, Project, state, Track and Step and open
     details: ['small Track', 'Step build'],
     opens: { to: 'run', runId: 3 },
     children: [],
+    childrenToggle: null,
     activity: null,
     waiting: null,
   })

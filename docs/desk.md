@@ -11,7 +11,7 @@ Each item marks its Project with the Project's colour, as its Cards on the Board
 Each item names its Project and Task, and opens when pressed:
 
 - **A Run**: a Task whose latest Run is At a Gate (cdeck's own Gate for [moving up a Track](workflows/tracks.md) included), [Asking](workflows/using.md#asking), Failed, or Cancelled by something other than you. It shows the Run's state (an Asking Run reads **Has questions**), its Track and its current Step. A Run At the Gate for moving up a Track shows the move, "trivial → large Track". It opens the Run's page, at `/runs/<id>`. A Failed or Cancelled Run stays until its Task has a newer Run or reaches Done, or the Task is deleted or its Project archived. It is listed again if the Task leaves Done while that Run is still its latest. For a Child Run it is the Child Run's own Task that counts, not its Parent's. A Run on the `trivial` Track is listed too when it needs you. A Run Cancelled because a blocker it waited for was dropped as `wontfix` is, naming that blocker. A Run you Cancelled yourself is not, nor is a Child Run cancelled for its blocker's sake.
-- **A Child Run** that needs you is listed on its own, labelled **Child of** its Parent's Task. A Parent Run that needs you nests its Child Runs, as under In progress, whether or not they need you.
+- **A Child Run** that needs you is listed on its own, labelled **Child of** its Parent's Task. A Parent Run that needs you nests [its Child Runs](#child-runs), as under In progress, whether or not they need you.
 - **A Session** that is [Needs input or Ready](sessions.md#waiting-on-you). It opens its [Terminal](terminal.md#terminal). Sessions in any other state are not listed.
 
 With nothing waiting it says **Nothing needs you.**
@@ -23,7 +23,7 @@ Each item is a Task whose latest Run is Queued, Running or At a Join. It names i
 - A Run whose Agent step has an [Activity line](workflows/using.md#activity-lines) shows it under the item, led by a small moving blue icon for the kind of work the line describes. Its first word that names one decides: writing or changing files (writing, editing, fixing, adding…) shows a pencil that writes, running something (running, testing, building, installing…) a terminal whose cursor blinks, and reading (reading, investigating, searching, reviewing…) a magnifier that circles. Any other line shows a pulsing dot. With reduced motion set in the system, the icons hold still.
 - A Parent Run with no Activity line of its own, as while it is At a Join, shows the newest line among its Child Runs' running Agent steps. While two or more Child Runs are Running, the line starts with the title of the Task it is about: "Add the migration: running tests on the marker helper". The icon goes by the line, not the title. The Child Runs' own items show no Activity line.
 - A Run on the `trivial` Track is never listed here. If it fails, asks or reaches a Gate, it is listed under Needs you.
-- A Child Run is never listed on its own. Its Parent Run's item nests it, with its Task, state and current Step, and each opens that Child Run's page. A Queued one also says what it waits for, as a Queued Run does, wherever Child Runs are nested. A Child Run that needs you is also listed under Needs you.
+- A Child Run is never listed on its own. Its Parent Run's item [nests it](#child-runs). A Child Run that needs you is also listed under Needs you.
 
 With nothing in progress it says **Nothing in progress.**
 
@@ -34,6 +34,14 @@ Each item is a Task whose latest Run Completed after reaching a Step that change
 The item leaves when the Task reaches Done or a newer Run begins. Opening a Pull request does not remove it. A Child Run is never listed here: its Parent Run's item nests it, as under In progress.
 
 With nothing to review it says **Nothing to review.**
+
+## Child Runs
+
+A Parent Run's item, in any section, has a line under it that says how many Child Runs it has, then how many are in each state, in that state's colour and with what needs you first: "5 Child Runs · 1 Failed · 2 Running · 2 Queued". The Child Runs themselves are hidden until you press the line, and pressing it again hides them. It says the same either way.
+
+- Shown, each Child Run has its Task, state and current Step, and opens that Child Run's page. A Queued one also says what it waits for, as a Queued Run does.
+- Each Parent Run is expanded on its own, and stays so until the page is reloaded: while you open a Run and come back, and when its item moves to another section. cdeck never expands one itself. A Child Run that needs you is listed under Needs you all the same.
+- While the line hides the Child Run that is open beside the Desk, it is marked as that Child Run's item would be.
 
 ## Projects
 
@@ -61,8 +69,8 @@ On a desktop, in two or three panes, the Desk works from the keyboard. On a phon
 
 | Key | Does |
 | --- | --- |
-| `j` / `k` | Move the selection down or up the Desk's items, across all three sections (a Child Run follows its Parent; a Run shown in two places, as a Child Run is under its Parent and under Needs you, is one stop in each). It stops at the first and last, and starts at the first. The selected item has an outline. |
-| `Enter` | Opens the selected item, as pressing it does. |
+| `j` / `k` | Move the selection down or up the Desk's items, across all three sections (a Parent Run's line of Child Runs is a stop after it, followed by its Child Runs while they are shown; a Run shown in two places, as a Child Run is under its Parent and under Needs you, is one stop in each). It stops at the first and last, and starts at the first. The selected item has an outline and the focus. |
+| `Enter` | Opens the selected item, as pressing it does. On a line of Child Runs, shows or hides them. |
 | `1` to `9` | At a Gate, selects the matching Answer (the outlined one). It does not send it. |
 | `Ctrl+Enter` or `Cmd+Enter` | Sends the selected Answer with the note, or the reply of an Asking Run. It works while typing the note or the reply. With no Answer selected at a Gate it says to pick one. |
 | `Esc` | Closes the Run pane, as **Close** does. |
