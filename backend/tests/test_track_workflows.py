@@ -3,14 +3,18 @@
 the stand-in Agent. Triage and Breakdown have their own files.
 """
 
+import json
 import shutil
 import time
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 import stand_in_claude
 import yaml
+from fake_git import FakeGit
 from fake_github import FakeGitHub
+from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished, get_run
 from test_backends import add as add_backend
@@ -18,7 +22,9 @@ from test_sync import sync
 from test_tasks import board, make_task
 from test_track_run import pick, set_track
 from test_triage_pipeline import REPO, a_project
+from test_web_push import register
 from workflow_helpers import listed
+from worktree_helpers import updated
 
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
 BRIEF = "## Agent brief\nFix the crash on startup."
@@ -176,13 +182,172 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
         "implement": "succeeded",
         "implemented": "succeeded",
         "suite": "succeeded",
-        "report-tested": "succeeded",
+        "tested": "succeeded",
+        "merge": "skipped",  # the Project's switch is off
+        "report-merged": "succeeded",
+        "report-tested": "skipped",
         "report": "skipped",
     }
     implement, suite = stand_in_claude.calls(claude)
     assert "Implement the Task below" in implement["stdin"] + " ".join(implement["argv"])
     assert "full test suite once" in suite["stdin"] + " ".join(suite["argv"])
     assert github.writes == []
+
+
+# --- the Merge step of trivial and small ------------------------------------------------------
+
+
+@pytest.fixture
+def no_ci_is_found_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("cdeck.workflows.merge_steps.NO_CHECK_AFTER", timedelta(0))
+
+
+def kinds(github: FakeGitHub) -> list[str]:
+    return [write[0] for write in github.writes]
+
+
+def a_run_of(
+    name: str,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    results: list[dict],
+    *,
+    allowed: bool,
+) -> dict:
+    """The Workflow `name` run to its end, scripted to return `results` in turn."""
+    git.commits_on_add = True
+    github.add_repo(REPO)
+    project, task = installed(client, github, tmp_path, workflows, name)
+    if allowed:
+        updated(client, project["id"], merge_without_you=True)
+    script(claude, *results)
+    run = dispatched(client, task["id"], name, approved_text("It crashes", "Help."))
+    if name == "small":
+        at_a_gate(client, run["id"])
+        answer(client, run["id"], "go")
+    return finished(client, run["id"])
+
+
+def the_passing_path(name: str) -> list[dict]:
+    return [implemented(), SUITE] if name == "trivial" else [brief(), implemented(), SUITE]
+
+
+@pytest.mark.parametrize("name", ["trivial", "small"])
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_passing_run_merges_with_the_switch_on(
+    name: str,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    done = a_run_of(
+        name, client, git, github, tmp_path, workflows, claude, the_passing_path(name), allowed=True
+    )
+
+    assert done["state"] == "completed", done
+    assert (took(done)["merge"], took(done)["report-merged"]) == ("succeeded", "succeeded")
+    assert took(done)["report-tested"] == "skipped"
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+
+
+@pytest.mark.parametrize("name", ["trivial", "small"])
+def test_a_passing_run_skips_the_merge_step_with_the_switch_off(
+    name: str,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    done = a_run_of(
+        name,
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        the_passing_path(name),
+        allowed=False,
+    )
+
+    assert done["state"] == "completed", done
+    assert (took(done)["merge"], took(done)["report-merged"]) == ("skipped", "succeeded")
+    assert github.writes == []
+
+
+@pytest.mark.parametrize("name", ["trivial", "small"])
+@pytest.mark.parametrize("suite", ["failed", "not_run"])
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_suite_that_did_not_pass_merges_nothing_and_the_report_says_so(
+    name: str,
+    suite: str,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    results = the_passing_path(name)[:-1] + [{"outcome": suite, "summary": "It broke."}]
+    done = a_run_of(name, client, git, github, tmp_path, workflows, claude, results, allowed=True)
+
+    assert done["state"] == "completed", done
+    assert (took(done)["merge"], took(done)["report-tested"]) == ("skipped", "succeeded")
+    assert took(done)["report-merged"] == "skipped"
+    assert github.writes == []
+    message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
+    assert f"Full test suite: {suite}" in message
+    assert "Nothing was merged" in message
+
+
+@pytest.mark.parametrize("outcome", ["blocked", "escalate"])
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_work_that_is_not_done_never_reaches_the_merge_step(
+    outcome: str,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    done = a_run_of(
+        "trivial",
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        [implemented(outcome)],
+        allowed=True,
+    )
+
+    assert took(done).get("merge", "skipped") == "skipped"
+    assert github.writes == []
+
+
+@pytest.mark.parametrize("name", ["trivial", "small"])
+def test_nothing_but_a_condition_or_a_notify_step_follows_the_merge_step(name: str) -> None:
+    steps = steps_of(name)
+    [tested] = [s for s in steps.values() if s["id"] == "tested"]
+
+    assert [s["type"] for s in tested["cases"]["passed"]] == ["merge", "notify"]
+    assert [s["type"] for s in tested["otherwise"]] == ["notify"]
+    assert tested["value"] == "suite.outcome"
+    # What the Notify steps read must exist on their path: the Merge step has no output to read.
+    assert "merge." not in tested["cases"]["passed"][1]["message"]
 
 
 @pytest.mark.parametrize("name", ["trivial", "small", "implement"])
@@ -338,3 +503,8 @@ def test_small_escalating_up_to_large_is_held_at_a_gate_cdeck_adds(
     gated = get_run(client, run["id"])
     assert gated["state"] == "at_gate"
     assert gated["gate"]["track_change"]["to_track"] == "large"
+
+
+def test_the_implement_workflow_has_no_merge_step() -> None:
+    # It runs no checks, and as a Child Run's Workflow its step would always be Skipped.
+    assert "merge" not in [s["type"] for s in steps_of("implement").values()]

@@ -1,6 +1,6 @@
 # You can run a Parent Task's children in the order their blockers set
 
-Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md), not built yet: the confirmation can also cover merging the combined Pull request.
+Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) (built): the confirmation can also cover merging the combined Pull request.
 
 Status: accepted, all built. Amends ADR-0013, ADR-0020, ADR-0023, ADR-0024 and ADR-0029.
 
