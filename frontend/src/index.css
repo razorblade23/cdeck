@@ -178,7 +178,8 @@
   }
 }
 
-:where(button, input, select, textarea):disabled {
+:where(button, input, select, textarea):disabled,
+:where(button:not(.icon-button))[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }

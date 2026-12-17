@@ -32,13 +32,13 @@ A Card keeps to its title and one row of controls under it, each shown as an ico
 - otherwise **Start**, or **Resume** and **Start fresh**, with a chevron that shows the Agent and model pickers under the row, marked with a dot while a choice other than the default stands;
 - **▷ Run** and **Run another Workflow…** ([Workflows](workflows/using.md));
 - the Track, as a chip that opens **Set Track…**, in amber while it waits for your Dispatch, its tooltip saying where it came from;
-- **Pull request**, and in the [phone layout](phone.md#move) **Move**.
+- **Pull request**, and in the [phone layout](phone.md#move) **Move**. The Task panel has **Move** at every width.
 
 What a control opens, such as the pickers, the Track form or the list of Workflows, opens under the whole row. **Move** is the exception: its Columns open in a small menu over the Cards below, so the Card keeps its height. The Task panel and the Focus view keep their controls in words.
 
 ## The Task panel
 
-The panel reads top to bottom, in both layouts: **Start** or **Resume** (and **Move**, in the phone layout); the path to the Task, such as `T-40 › T-41`, ending in its own number; the **state markers** (see below); its **Title** and **Body** with **Save**, **Close** and **Delete**; then **Parent Task** with the **Child Tasks**, **Blocked by** (and **Blocks**), **Labels**, its Worktree if it has one, and its **Handoff note**; and last the timeline of Notes and Comments. All its headings are the same size. Each part of the path opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card.
+The panel reads top to bottom, in both layouts: **Start** or **Resume**, then **Move**, which changes the Task's Column at any width, as in the [phone layout](phone.md#move); the path to the Task, such as `T-40 › T-41`, ending in its own number; the **state markers** (see below); its **Title** and **Body** with **Save**, **Close** and **Delete**; then **Parent Task** with the **Child Tasks**, **Blocked by** (and **Blocks**), **Labels**, its Worktree if it has one, and its **Handoff note**; and last the timeline of Notes and Comments. All its headings are the same size. Each part of the path opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card.
 
 The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar, and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
 

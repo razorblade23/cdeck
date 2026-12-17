@@ -78,11 +78,11 @@ const FULL_SCREEN: CSSProperties = {
  * Detail panel: edit a Local Task's title and body (the body shows rendered, with Edit), or delete
  * a Task after confirming. A Linked Task's title and body come from its Issue, so they are
  * read-only, and the body is shown in full, rendered as markdown, with the timeline of the Task's
- * Notes and its Issue's Comments further down. Top to bottom: Start or Resume (and Move, in the
- * phone layout), the path to the Task and its state markers, its title and body, its Child Tasks,
- * blockers and Labels, its Worktree if it has one, and its Handoff note, which can be edited, then
- * the timeline. In the phone layout it fills the
- * window and scrolls, and has **Move**. From 601 to 900 px it lies over the board's right edge.
+ * Notes and its Issue's Comments further down. Top to bottom: Start or Resume, Move, the path to
+ * the Task and its state markers, its title and body, its Child Tasks, blockers and Labels, its
+ * Worktree if it has one, and its Handoff note, which can be edited, then the timeline. In the
+ * phone layout it fills the window and scrolls. From 601 to 900 px it lies over the board's right
+ * edge.
  */
 export function TaskPanel({
   task,
@@ -161,11 +161,9 @@ export function TaskPanel({
       <div style={{ display: 'grid' }}>
         <SessionControls task={task} opening={opening} />
       </div>
-      {narrow && (
-        <div>
-          <MoveButton task={task} moving={moving} />
-        </div>
-      )}
+      <div>
+        <MoveButton task={task} moving={moving} tappable={narrow} />
+      </div>
       {alerts}
       <TaskPath task={task} onOpen={onOpenTask} />
       <StateMarkers task={task} />

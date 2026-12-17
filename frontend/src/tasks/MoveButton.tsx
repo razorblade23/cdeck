@@ -12,7 +12,7 @@ export type Moving = {
   onMove: (task: Task, column: ColumnName) => void
 }
 
-// Big enough to tap, in the Task panel.
+// Big enough to tap, in the Task panel of the phone layout.
 const TAPPABLE = { minHeight: '2.75rem', minWidth: '2.75rem', fontSize: '1rem' }
 
 // The room kept between the menu and the window's edges, in px.
@@ -21,49 +21,76 @@ const MENU_MARGIN = 8
 const BOTTOM_TABS = 80
 
 /**
- * The phone layout's way to change a Task's Column: **Move** shows the four Columns, and picking
- * one moves the Task there. The one it is in is ticked and can't be picked.
+ * The Task panel's way to change a Task's Column, at every width: **Move** shows the four Columns,
+ * and picking one moves the Task there. The one it is in is ticked and can't be picked.
+ *
+ * Keyboard focus ends on **Move** after a pick or Escape. **Move** and the Columns are marked
+ * `aria-disabled` while a move is pending, not `disabled`, so that focus can rest on **Move**.
  */
 export function MoveButton({
   task,
   moving,
   icon,
+  tappable,
 }: {
   task: Task
   moving: Moving
   /** As an icon in a Card's action bar, the Columns in a menu over the Cards below. */
   icon?: boolean
+  /** In the phone layout, big enough to tap; otherwise the size of the panel's other buttons. */
+  tappable?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const move = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open || icon) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      move.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, icon])
   if (icon) return <MoveMenu task={task} moving={moving} open={open} setOpen={setOpen} />
+  const size = tappable ? TAPPABLE : undefined
   return (
     <div style={{ display: 'grid', justifyItems: 'start', gap: '0.5rem' }}>
       <button
+        ref={move}
         type="button"
         aria-expanded={open}
-        disabled={moving.pending}
-        onClick={() => setOpen(!open)}
-        style={TAPPABLE}
+        aria-disabled={moving.pending || undefined}
+        onClick={() => {
+          if (!moving.pending) setOpen(!open)
+        }}
+        style={size}
       >
         Move
       </button>
       {open && (
         <div role="group" aria-label="Move to" className="move-to">
-          {COLUMNS.map((column) => (
-            <button
-              key={column.name}
-              type="button"
-              aria-current={column.name === task.column || undefined}
-              disabled={moving.pending || column.name === task.column}
-              onClick={() => {
-                setOpen(false)
-                moving.onMove(task, column.name)
-              }}
-              style={TAPPABLE}
-            >
-              {column.label}
-            </button>
-          ))}
+          {COLUMNS.map((column) => {
+            const here = column.name === task.column
+            return (
+              <button
+                key={column.name}
+                type="button"
+                aria-current={here || undefined}
+                aria-disabled={moving.pending || here || undefined}
+                onClick={() => {
+                  if (moving.pending || here) return
+                  setOpen(false)
+                  // Before the move, so that a dialog it opens takes the focus after this.
+                  move.current?.focus()
+                  moving.onMove(task, column.name)
+                }}
+                style={size}
+              >
+                {column.label}
+              </button>
+            )
+          })}
         </div>
       )}
     </div>

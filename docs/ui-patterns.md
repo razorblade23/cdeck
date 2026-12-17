@@ -38,11 +38,11 @@ The phone comes first: design the 390px layout, then give the wide one more room
 | Task panel, Run | Full screen | Beside the list they came from |
 | The editor's side panel | A sheet from the bottom | Down the right side |
 | Columns | Now pinned, the others as tabs | All in view |
-| Changing a Task's Column | **Move**, or hold to drag within a Column | Drag |
+| Changing a Task's Column | **Move**, or hold to drag within a Column | **Move** in the Task panel, or drag |
 | Bars over a Terminal | Icons | Icons with words |
 
 - **Width and touch are separate questions.** Width decides the layout (`useNarrowScreen`, `usePanes`). Touch decides only what touch needs, at any width (`useTouchInput`): the key bar, Enter making a new line, the **Capture idea** button.
-- **Nothing depends on hover.** A tooltip adds to what is shown, and by touch a held press shows it. Dragging needs another way to do the same, as **Move** is in the phone layout.
+- **Nothing depends on hover.** A tooltip adds to what is shown, and by touch a held press shows it. Dragging needs another way to do the same, as **Move** in the Task panel is.
 - **Back closes the top layer** in the phone layout. Anything that covers the page calls `useBackToClose`.
 - **Keyboard shortcuts are extras** for the desktop, never the only way. Single keys do nothing while you type, and no single key does something final.
 
@@ -142,9 +142,8 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **Behaviour:**
 
-- In the wide layout a Card changes Column only by dragging: there is no **Move**, and no way by keyboard. WCAG 2.2 AA asks for one (2.5.7, Dragging Movements, and 2.1.1, Keyboard).
 - In the wide header **Focus view** is always the primary button, and the page you are on isn't marked, though its button has `aria-current`.
-- Dialogs don't close on Escape, apart from quick capture, and the focus can leave them for the page behind.
+- Dialogs don't close on Escape, apart from quick capture, the focus can leave them for the page behind, and it isn't given back to what opened them when they close.
 - Some places say "Reading…" for loading.
 
 **Consistency:**

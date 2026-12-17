@@ -36,14 +36,14 @@ Cards and what is on them work as on a wider window, with bigger controls to tap
 
 ## Move
 
-In the [phone layout](#phone-layout), each Card and the [Task panel](#task-panel-and-dialogs) have a **Move** button, which changes a Task's Column. Tap it, then **Now**, **Next**, **Later** or **Done**; the Task's own Column is ticked and can't be picked. On a Card the Columns open in a menu over the Cards below; tapping **Move** again, tapping anywhere else or pressing Escape closes it and leaves the Task where it is.
+In the [phone layout](#phone-layout), each Card has a **Move** button, which changes a Task's Column. The [Task panel](#task-panel-and-dialogs) has one at every width, under **Start** or **Resume**. Tap it, then **Now**, **Next**, **Later** or **Done**; the Task's own Column is ticked and can't be picked. On a Card the Columns open in a menu over the Cards below; tapping **Move** again, tapping anywhere else or pressing Escape closes it and leaves the Task where it is. In the panel the Columns open under **Move**, and tapping **Move** again or pressing Escape closes them. Picking a Column or closing them leaves keyboard focus on **Move**. In the phone layout its buttons are big enough to tap; in a wider window they are the size of the panel's other buttons.
 
 - The Task goes to the bottom of the Column. In **Done** it goes to the top instead, as Done always lists the newest finished first.
 - Moving into a full **Now** asks for a **Swap**, so that the WIP limit holds: pick the Task that leaves and where it goes, or **Cancel**.
 - Moving a Task with a live Session to **Done** first asks whether to **Stop** the Session, **Keep it running** or **Cancel**.
 - A move that fails says why, and the Task stays where it was.
 
-A wider window has no **Move**: drag its Cards, by touch [holding them first](#hold-to-drag).
+In a wider window the Cards have no **Move**: drag them, by touch [holding them first](#hold-to-drag), or use **Move** in the Task panel.
 
 ## Hold to drag
 
