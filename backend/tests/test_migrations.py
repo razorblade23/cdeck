@@ -7,6 +7,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, inspect, text
+from test_numbering import LATEST_MIGRATION
 from test_projects import make_project
 from test_tasks import make_task
 
@@ -130,7 +131,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0068"]
+    assert _version(engine) == [LATEST_MIGRATION]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:

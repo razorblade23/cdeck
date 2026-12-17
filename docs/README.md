@@ -36,6 +36,8 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 ## Developing it
 
 - [Testing](testing.md): fast and heavy tests, the lock on heavy runs, and who runs what.
+- [Coding standards](../CODING_STANDARDS.md): what a review checks.
+- [Working beside other Agents](agents/parallel-work.md): previews, API types, migration and ADR numbers, and merges, with several worktrees and a live cdeck on one machine.
 
 ## Design
 

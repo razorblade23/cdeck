@@ -21,3 +21,6 @@ frontend/dist/
 .idea/
 .DS_Store
 *.log
+
+# Screenshots from scripts/preview.sh
+.impeccable/shots/

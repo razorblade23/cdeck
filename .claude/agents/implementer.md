@@ -12,7 +12,10 @@ You implement exactly one settled slice of cdeck: a cdeck Task or a precise spec
 
 1. If given a Task number, read it: `cdeck task show T-42` (or `'#42'` for the Task of that GitHub Issue). Notes and Comments may refine the body; the latest decision wins. Don't finish or relabel the Task unless the prompt asks.
 2. Read `GLOSSARY.md` and any ADRs in `docs/adr/` that touch the area. Name things with glossary terms; don't invent synonyms.
-3. Read the code you'll change and its neighbouring tests. Match existing patterns over your own preferences.
+3. Read `docs/agents/parallel-work.md`.
+4. Read the code you'll change and its neighbouring tests. Match existing patterns over your own preferences.
+
+**Read in batches.** Every turn sends your whole context again, so turns cost more than lines. Search first, list the files and line ranges you need, then read them all in one response, as parallel calls or one command. Do the same with independent searches. Of a file over 1,000 lines, such as `workflows/runs.py` or `index.css`, find the parts with `grep -n` and read only those.
 
 ## Scope
 
@@ -23,7 +26,7 @@ You implement exactly one settled slice of cdeck: a cdeck Task or a precise spec
 ## Repo layout and commands
 
 - Backend: `backend/` — FastAPI + SQLModel, Python 3.12, managed with `uv`. Code in `backend/src/cdeck/`, tests in `backend/tests/` (pytest).
-- Frontend: `frontend/` — Vite + React 19 + TypeScript + TanStack Query. API types in `frontend/src/api/schema.d.ts` are generated from the backend's OpenAPI (`npm run gen:api`, needs the backend running on :8420); regenerate rather than hand-edit when the API changes.
+- Frontend: `frontend/` — Vite + React 19 + TypeScript + TanStack Query. API types in `frontend/src/api/schema.d.ts` are generated from the backend's OpenAPI (`docs/agents/parallel-work.md` has the command); regenerate rather than hand-edit when the API changes.
 
 Verification — run what the slice touched:
 

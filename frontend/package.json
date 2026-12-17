@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "test": "node --test \"src/**/*.test.ts\"",
     "preview": "vite preview",
-    "gen:api": "npx --yes openapi-typescript@7.13.0 http://127.0.0.1:8420/openapi.json -o src/api/schema.d.ts",
+    "gen:api": "npx --yes openapi-typescript@7.13.0 ${API_URL:-http://127.0.0.1:8420}/openapi.json -o src/api/schema.d.ts",
     "typecheck": "tsc -b"
   },
   "dependencies": {
