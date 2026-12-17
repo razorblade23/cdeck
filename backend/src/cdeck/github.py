@@ -51,6 +51,7 @@ class MergedPullRequest:
     head_repo: str | None  # `owner/name` the branch was in; None once that fork was deleted
     head_commit: str | None = None  # the branch's tip when it was merged, if GitHub still says
     merge_commit: str | None = None  # the oid of the commit the merge made in the base branch
+    into_default: bool = True  # merged into the repo's default branch, not another one
 
 
 @dataclass(frozen=True)
@@ -199,7 +200,7 @@ def _merged_query(aliases: dict[str, str]) -> str:
     lookups = "\n".join(
         f"{alias}: pullRequests(headRefName: {json.dumps(branch)}, states: MERGED, "
         f"first: {MERGED_PER_BRANCH}, orderBy: {{field: CREATED_AT, direction: DESC}}) "
-        "{ nodes { url createdAt mergedAt headRefOid mergeCommit { oid } "
+        "{ nodes { url createdAt mergedAt headRefOid baseRefName mergeCommit { oid } "
         "headRepository { nameWithOwner } } }"
         for alias, branch in aliases.items()
     )
@@ -207,6 +208,7 @@ def _merged_query(aliases: dict[str, str]) -> str:
 query($owner: String!, $name: String!) {{
   repository(owner: $owner, name: $name) {{
     hasIssuesEnabled
+    defaultBranchRef {{ name }}
     {lookups}
   }}
 }}
@@ -341,7 +343,10 @@ class GhCli:
                 }
                 repository = self._query_repository(repo, _merged_query(batch))
                 for alias, branch in batch.items():
-                    merged = tuple(_parse_merged(node) for node in repository[alias]["nodes"])
+                    default = (repository.get("defaultBranchRef") or {}).get("name")
+                    merged = tuple(
+                        _parse_merged(node, default) for node in repository[alias]["nodes"]
+                    )
                     if merged:
                         found[branch] = merged
         except (KeyError, TypeError, ValueError, AttributeError) as error:
@@ -556,7 +561,7 @@ def _parse_time(text: str) -> datetime:
     return datetime.fromisoformat(text).astimezone(UTC)
 
 
-def _parse_merged(node: dict[str, Any]) -> MergedPullRequest:
+def _parse_merged(node: dict[str, Any], default_branch: str | None) -> MergedPullRequest:
     head = node["headRepository"]
     return MergedPullRequest(
         node["url"],
@@ -565,6 +570,8 @@ def _parse_merged(node: dict[str, Any]) -> MergedPullRequest:
         None if head is None else head["nameWithOwner"],
         node.get("headRefOid") or None,
         (node.get("mergeCommit") or {}).get("oid"),
+        # Unless both are read it counts as another branch: waiting is cheap (ADR-0040).
+        default_branch is not None and node.get("baseRefName") == default_branch,
     )
 
 
