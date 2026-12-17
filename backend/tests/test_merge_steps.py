@@ -772,3 +772,41 @@ def test_a_second_look_during_the_first_ones_push_does_nothing_and_merges_once(
     assert done["state"] == "completed", done
     assert kinds(github).count("merge") == 1
     assert len(git.pushed) == 1
+
+
+# --- a Retry of a Failed Merge step after the Task was merged elsewhere ---------------------------
+
+
+def test_retry_of_a_failed_merge_step_succeeds_from_the_record_once_the_task_was_merged_and_finished(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    scene.stopped("merge_conflict")
+    github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="a" * 40)
+    sync(client, scene.project["id"])  # a Failed Merge step ended its Run: Sync finishes the Task
+    assert task_of(client, scene.task)["column"] == "done"
+    asked_before = list(github.writes)
+
+    assert retry_run(client, scene.run["id"]).status_code == 200
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    step = step_of(done, "merge")
+    assert step["state"] == "succeeded"
+    assert step["output"]["merge_commit"] == "a" * 40
+    assert github.writes == asked_before
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_retry_on_a_done_task_stays_refused_where_no_merge_was_recorded(
+    client: TestClient, scene: Scene, git: FakeGit
+) -> None:
+    from helpers import moved
+
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    scene.stopped("merge_conflict")
+    moved(client, scene.task["id"], "done")
+
+    response = retry_run(client, scene.run["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "task_done")

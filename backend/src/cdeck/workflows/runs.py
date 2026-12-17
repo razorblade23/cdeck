@@ -245,6 +245,20 @@ FAILURE_TEXT = {
 _CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine", "merge")
 
 
+def merged_record(task: Task) -> dict[str, Any] | None:
+    """What a Task in Done records of its merge into the default branch, in the shape of a
+    Merge step's output; None if it records none, or is not in Done.
+    """
+    if (
+        task.column != "done"
+        or task.merged_pull_request_at is None
+        or task.merged_pull_request_url is None
+        or task.merge_commit is None
+    ):
+        return None
+    return {"pull_request": task.merged_pull_request_url, "merge_commit": task.merge_commit}
+
+
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
     """The grants a Step names, added up: domains and paths together, a switch on if any is,
     and the longest command timeout.
@@ -834,8 +848,8 @@ class Runs:
             raise RuleViolation("workflow_unusable", reason)
         return workflow
 
-    def _check_task(self, db: Session, task: Task) -> None:
-        if task.column == "done":
+    def _check_task(self, db: Session, task: Task, *, may_be_done: bool = False) -> None:
+        if task.column == "done" and not may_be_done:
             raise RuleViolation("task_done", "No Run begins on a Task in Done.")
         if task.id in occupancy.unfinished_task_ids(db):
             raise _already_has_a_run()
@@ -921,11 +935,14 @@ class Runs:
             raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
-        self._check_task(db, task)
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         step = next(s for s in steps if s.state == "failed")
+        # A Merge step that Failed, its Task since merged from cdeck or finished by a Sync: the
+        # Retry is the user's word that it is dealt with, and it succeeds from that record.
+        recorded = step.type == "merge" and merged_record(task) is not None
+        self._check_task(db, task, may_be_done=recorded)
         last = last_attempt(db, step.id)
         if step.type in ATTEMPT_STEP_TYPES:
             agent = _agent_of_step(run, _definition(run, step.key))
@@ -940,6 +957,16 @@ class Runs:
         step.fallback_note = None  # a Retry starts on the Step's own Backend
         step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
         step.checks_seen = False
+        if recorded:
+            step.state, step.finished_at = "succeeded", utcnow()
+            step.output = merged_record(task)
+            run.state, run.finished_at = "running", None
+            self._forget_what_is_due()
+            self._begin_next(db, run, task)
+            db.commit()
+            self._do_what_is_due()
+            self._changed()
+            return
         # A Merge step takes the branch as it stands at the Retry as the one accepted: the Retry
         # is your word, after you dealt with what stopped it. Another Step is not yet at an end.
         step.end_commit = self._branch_head(db, run) if step.type == "merge" else None
