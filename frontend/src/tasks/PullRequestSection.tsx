@@ -3,7 +3,6 @@ import { usePullRequest } from './api'
 import { MergeDialog } from './MergeDialog'
 import {
   mergeOutcome,
-  pullRequestButtonLabel,
   pullRequestOffer,
   type MergeResult,
 } from './pullRequest'
@@ -18,7 +17,7 @@ type Props = {
 
 /**
  * The Pull request of a Task: the link where GitHub shows one for its branch, and the button
- * that opens the dialog to merge it or, where there is none, to open one. The button is disabled
+ * **Merge**, whose dialog also opens a draft where there is none. The button is disabled
  * with its reason where a Pull request may not be opened or merged now. Nothing for a Project
  * without a GitHub repo. What a Merge that did not finish the Task said stays under the button
  * after the dialog is closed.
@@ -70,7 +69,7 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun }: Props) 
           disabled={offer.kind === 'disabled'}
           onClick={() => setDialogOpen(true)}
         >
-          {left.length > 0 ? 'Finish Task' : pullRequestButtonLabel(offer.url)}
+          {left.length > 0 ? 'Finish Task' : 'Merge'}
         </button>
         {offer.url && (
           <a href={offer.url} target="_blank" rel="noreferrer">

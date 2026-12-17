@@ -27,11 +27,6 @@ export function pullRequestOffer(state: PullRequestState | undefined): PullReque
   return { kind: 'open', url: state.url }
 }
 
-/** The words on the button: a Pull request that is open is merged, otherwise one may be opened. */
-export function pullRequestButtonLabel(url: string | null): string {
-  return url ? 'Merge' : 'Open Pull request'
-}
-
 /** What the dialog sends to open a draft: the title without stray space around it, and the body as written. */
 export function pullRequestRequest(title: string, body: string): { title: string; body: string } {
   return { title: title.trim(), body }

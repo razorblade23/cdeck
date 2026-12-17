@@ -13,7 +13,6 @@ import {
   mergeRequest,
   methodWords,
   needsLookingAgain,
-  pullRequestButtonLabel,
   pullRequestOffer,
   pullRequestRequest,
   splitFindings,
@@ -37,16 +36,6 @@ test('nothing is offered for a Project without a GitHub repo', () => {
   assert.deepEqual(pullRequestOffer(state({ available: false })), {
     kind: 'hidden',
   })
-})
-
-test('a Pull request that is open is offered as a link and the button to merge it', () => {
-  const offer = pullRequestOffer(state({ url: 'https://github.com/o/a/pull/1' }))
-  assert.deepEqual(offer, {
-    kind: 'open',
-    url: 'https://github.com/o/a/pull/1',
-  })
-  assert.equal(pullRequestButtonLabel('https://github.com/o/a/pull/1'), 'Merge')
-  assert.equal(pullRequestButtonLabel(null), 'Open Pull request')
 })
 
 test('a Task that may not be given one gets the action disabled, with the reason', () => {

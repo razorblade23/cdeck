@@ -145,7 +145,7 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 - a composer, while the Attempt can be [steered](#steering-a-running-step);
 - **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox. The Session opens with the Attempt's own Agent, and the confirmation names it: a Codex Attempt resumes with `codex resume <id>`. An Attempt that has no conversation id (a Codex step that died before Codex gave one) offers no Resume.
 
-A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Open Pull request**](../worktrees.md#opening-a-pull-request) where that applies.
+A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Merge**](../worktrees.md#merging-a-task) where that applies.
 
 For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary. Both buttons stay disabled while the Run is unfinished; **Open draft** opens a draft against the default branch, and **Merge** merges it. See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
 
