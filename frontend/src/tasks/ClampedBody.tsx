@@ -6,7 +6,8 @@ import { bodyIsCut } from './panelParts'
 /**
  * A Task's rendered Body, cut to its first lines with **Show all** when that hides a worthwhile
  * part of it. It goes by the rendered height, measured again whenever that changes, as when a
- * diagram is drawn. What is hidden opens by itself once the focus or a link goes into it.
+ * diagram is drawn. What is hidden, or dimmed by the fade, opens by itself once the focus goes into
+ * it, as does the Body when a link in it points to another part of it.
  */
 export function ClampedBody({ children }: { children: ReactNode }) {
   const clip = useRef<HTMLDivElement>(null)
@@ -39,8 +40,10 @@ export function ClampedBody({ children }: { children: ReactNode }) {
 
   function onFocus(event: FocusEvent) {
     if (!cut || !clip.current) return
-    const end = clip.current.getBoundingClientRect().bottom
-    if (event.target.getBoundingClientRect().bottom > end) showAllNow()
+    // The fade's height is set in the CSS alone.
+    const fade = parseFloat(getComputedStyle(clip.current, '::after').height)
+    const clearUntil = clip.current.getBoundingClientRect().bottom - fade
+    if (event.target.getBoundingClientRect().bottom > clearUntil) showAllNow()
   }
 
   function onClickCapture(event: MouseEvent) {

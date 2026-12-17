@@ -65,9 +65,9 @@ The panel reads top to bottom, at every width:
 9. On a Local Task of a Project with a GitHub repo, **Publish as Issue** and **Link to issue**.
 10. **Delete**, at the very end.
 
-**Edit** puts the title and the body in one form, with **Save** and **Cancel**. Only what you changed is sent, so a title or body that changed elsewhere meanwhile is not overwritten. If saving fails, the form stays with what you typed and says why. The title and body of a Linked Task come from its Issue, so it has no **Edit**.
+**Edit** puts the title and the body in one form, with **Save** and **Cancel**. Only what you changed is sent, so a title or body that changed elsewhere meanwhile is not overwritten. While it saves, the fields can't be changed. If saving fails, the form stays with what you typed and says why. The title and body of a Linked Task come from its Issue, so it has no **Edit**.
 
-A long body shows its first 8 lines, and **Show all** shows the rest; **Show less** shortens it again. A body that is only a line or two longer shows whole. Following a link into the hidden part, or reaching it with the keyboard, shows all of it.
+A long body shows its first 8 lines, and **Show all** shows the rest; **Show less** shortens it again. A body that is only a line or two longer shows whole. Following a link into the hidden part shows all of it, and so does reaching that part, or the lines that fade out above it, with the keyboard.
 
 What you fold, unfold or show stays so while the panel is open, through live updates too, and is not remembered: the next time the panel opens it starts afresh. Folding a part keeps what is typed in it.
 

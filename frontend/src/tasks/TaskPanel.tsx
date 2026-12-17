@@ -287,7 +287,8 @@ function useScrollPadding(stuck: boolean) {
 
 /**
  * A Local Task's title and body, to edit together. The draft is from the moment this opens, and
- * only what is changed in it is saved, so that a newer title or body is not overwritten.
+ * only what is changed in it is saved, so that a newer title or body is not overwritten. While it
+ * is being saved nothing can be typed, as that would be lost when the form closes.
  */
 function TaskTextForm({ task, onDone }: { task: Task; onDone: () => void }) {
   const update = useUpdateTask(task.id)
@@ -308,6 +309,7 @@ function TaskTextForm({ task, onDone }: { task: Task; onDone: () => void }) {
         <input
           value={draft.title}
           onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          readOnly={update.isPending}
           required
           autoFocus
         />
@@ -317,6 +319,7 @@ function TaskTextForm({ task, onDone }: { task: Task; onDone: () => void }) {
         <textarea
           value={draft.body}
           onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+          readOnly={update.isPending}
           rows={10}
         />
       </label>
@@ -440,7 +443,7 @@ function LinkToIssue({ taskId }: { taskId: number }) {
   }
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: '0.5rem', marginTop: '1.5rem' }}>
+    <form onSubmit={submit} style={{ display: 'grid', gap: '0.5rem' }}>
       <label>
         Issue number
         <input
