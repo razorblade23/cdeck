@@ -61,6 +61,7 @@ from cdeck.workflows import (
     approval,
     cancelling,
     checks,
+    extending,
     files,
     label_triggers,
     local_steps,
@@ -911,6 +912,27 @@ class Runs:
             records.write_steering(Path(attempt.directory), str(uuid4()), text)
         self._changed()
 
+    # --- Extend --------------------------------------------------------------------------
+
+    def extend(self, db: Session, run_id: int, attempt_id: int, minutes: int) -> None:
+        """Give the Run's running Agent step `minutes` more before its time limit (ADR-0044).
+        `attempt_id` is the Attempt the sender saw running. Under the write lock, so that the step
+        can't be ended as it is extended.
+        """
+        lock_out_other_changes(db)
+        run = db.get(Run, run_id)
+        if run is None:
+            raise NotFound("run_not_found", f"Run {run_id} does not exist.")
+        attempt = self._running_attempt(db, run_id)
+        step = db.get(Step, attempt.step_id) if attempt else None
+        if refusal := extending.refusal(run, step, attempt, attempt_id):
+            raise RuleViolation(*refusal)
+        assert attempt is not None
+        extending.extended(attempt, minutes)
+        db.add(attempt)
+        db.commit()
+        self._changed()
+
     # --- Retry ---------------------------------------------------------------------------
 
     def retry(
@@ -1161,6 +1183,21 @@ class Runs:
         if changed:
             self._changed()
 
+    def _notify_near_limit(self, db: Session, run: Run, attempt: Attempt) -> None:
+        """Notify once that the running Agent step has come near its time limit (ADR-0044)."""
+        if self._notifier is None or run.state != "running":
+            return
+        step = db.get(Step, attempt.step_id)
+        if step is None or step.type != "agent":
+            return
+        text = extending.near_limit_text(attempt, step.key)
+        if text is None:
+            return
+        assert run.id is not None
+        notification = RunNotification("time_limit", run.id, run.task_id, text)
+        db.rollback()  # no transaction is to be open while it is sent
+        self._notifier.send(notification)
+
     def _activity_has_room(self, db: Session) -> bool:
         """Whether an Activity line may be started now (ADR-0034): a slot of the local cap is
         free and no Model step on a local Backend waits for one, which it yields to. A Queued
@@ -1244,6 +1281,7 @@ class Runs:
                 directory = Path(attempt.directory)
                 outcome = records.read_json(directory, "outcome.json")
                 if outcome is None and records.supervisor_alive(attempt.supervisor_pid, directory):
+                    self._notify_near_limit(db, run, attempt)
                     return False
                 outcome = outcome or records.read_json(directory, "outcome.json")
                 if outcome is None:

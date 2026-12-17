@@ -7,6 +7,7 @@
 import { useEffect, useEffectEvent } from 'react'
 import { openRun, openTerminal } from '../navigation'
 import { isOpenRunMessage } from './runNotifications'
+import { focusTimeLimitOf } from '../workflows/timeLimitFocus'
 
 /** What the service worker sends the page it picked for a tapped Notification of a Session. */
 type OpenTerminalMessage = { type: 'open-terminal'; taskId: number }
@@ -39,6 +40,7 @@ export function handleShownNotifications() {
   if (!worker) return
   worker.addEventListener('message', (event) => {
     if (isOpenRunMessage(event.data)) {
+      if (event.data.focus === 'time-limit') focusTimeLimitOf(event.data.runId)
       openRun(event.data.runId)
       return
     }

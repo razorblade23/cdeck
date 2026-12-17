@@ -338,6 +338,10 @@ _Avoid_: Resume (which opens a Session), rerun
 One carrying out of an Agent step or a Model step. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
 _Avoid_: Try, execution
 
+**Time limit**:
+How many minutes an Attempt of an Agent step may run, counted from its start, before it is ended as `time_limit`. Set by the Workflow file or a Retry, and you may extend it while the Attempt runs, with **+15 min** or **+30 min**; a Retry then starts with the extended limit.
+_Avoid_: Timeout, deadline, budget
+
 **Backend**:
 A named place, set only in cdeck's settings, where a Step's model runs: Claude's own service by default, or a local one such as Ollama. A Model step names a Backend, never its address, and a Workflow naming one that isn't set is invalid. Local Backends have a cap of their own and draw nothing on the Plan limits.
 _Avoid_: Provider, endpoint, server, local model (which names the model, not where it runs)

@@ -6,6 +6,7 @@ import {
   answerRun,
   beginRunChildren,
   dispatchRun,
+  extendRun,
   getEvidence,
   getIssueChange,
   getOldBranch,
@@ -338,6 +339,16 @@ export function useSteer(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { attemptId: number; text: string }) => steerRun(runId, vars),
+    onSettled: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** Give the running Agent step more time before its time limit. A refusal says why. */
+export function useExtendTime(runId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { attemptId: number; minutes: number }) => extendRun(runId, vars),
+    onSuccess: (run) => queryClient.setQueryData(['runs', runId], run),
     onSettled: () => queryClient.invalidateQueries(),
   })
 }

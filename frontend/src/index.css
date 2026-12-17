@@ -2978,6 +2978,49 @@ button.run-track-reason[aria-expanded='true'] {
   overflow-wrap: anywhere;
 }
 
+/* The running Agent step's time against its limit, and +15 min and +30 min, beside its Activity line. */
+.run-time {
+  display: grid;
+  gap: 0.375rem;
+  justify-items: start;
+  margin: 0.25rem 0;
+}
+
+.run-time > p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.run-time-line {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Near the limit: the time left in amber, in words, and nothing filled. */
+.run-time-left[data-near] {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.run-time-note {
+  color: var(--muted);
+}
+
+.run-time-error {
+  color: var(--danger);
+}
+
+.run-page.fits-phone .run-time button {
+  min-height: 2.75rem;
+  min-width: 5.5rem;
+  font-size: 1rem;
+}
+
+.run-log [data-kind='extended'] {
+  color: var(--text);
+}
+
 /* Details, Result and each Attempt: quieter than the Steps they belong to. */
 .run-step-details > summary,
 .run-step-details details > summary {
@@ -4872,6 +4915,16 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   position: relative;
   padding-left: 0.75rem;
   overflow-wrap: anywhere;
+}
+
+/* A running step's time and, near its limit, the time left: amber in words, nothing filled. */
+.desk-meta-parts .time-used {
+  font-variant-numeric: tabular-nums;
+}
+
+.desk-meta-parts .time-near {
+  color: var(--warning);
+  font-variant-numeric: tabular-nums;
 }
 
 .desk-meta-parts > *::before {

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from cdeck.agents import supervisor
-from cdeck.workflows import records
+from cdeck.workflows import extending, records
 
 pytestmark = pytest.mark.heavy
 
@@ -681,3 +681,49 @@ def poll(request):
 
     assert outcome["reason"] == "token_limit"
     assert any(e.get("text") == "enough" for e in records.read_events(directory))
+
+
+def test_a_time_limit_file_moves_the_deadline_so_the_step_runs_past_its_old_one(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    records.write_request(
+        directory,
+        {
+            # About 2.4 s, and the Agent needs 4 s.
+            "limits": {"minutes": 0.04},
+            "argv": python("import time; print('up', flush=True); time.sleep(4); print('done')"),
+        },
+    )
+    started = time.monotonic()
+    records.start_supervisor(directory, str(ADAPTER))
+    wait_for(lambda: raw_has(directory, "up"))
+    assert records.read_json(directory, "status.json")["extending"] is True
+
+    extending.write_limit(directory, 0.5)
+
+    outcome = outcome_of(directory)
+    assert outcome["reason"] != "time_limit"
+    assert time.monotonic() - started >= 4
+    extended = [e for e in records.read_events(directory) if e["kind"] == "time_limit_extended"]
+    assert [(e["minutes"], round(e["minutes_added"], 2)) for e in extended] == [(0.5, 0.46)]
+
+
+def test_a_time_limit_no_later_than_the_one_it_has_is_ignored(tmp_path: Path) -> None:
+    directory = tmp_path / "attempt"
+    directory.mkdir()
+    records.write_request(
+        directory,
+        {
+            "limits": {"minutes": 0.04},
+            "argv": python("import time; print('up', flush=True); time.sleep(30)"),
+        },
+    )
+    records.start_supervisor(directory, str(ADAPTER))
+    wait_for(lambda: raw_has(directory, "up"))
+
+    extending.write_limit(directory, 0.01)
+
+    assert outcome_of(directory)["reason"] == "time_limit"
+    assert not [e for e in records.read_events(directory) if e["kind"] == "time_limit_extended"]

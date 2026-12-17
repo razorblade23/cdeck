@@ -53,6 +53,7 @@ const RUN_EVENT_LABELS = {
   cancelled: 'Run cancelled',
   gate: 'Waiting for you',
   asking: 'Has questions',
+  time_limit: 'Near its time limit',
 }
 
 /**
@@ -67,7 +68,8 @@ async function showRun({ event, run_id, task_title, project_name, text }) {
     body: [text, project_name].filter(Boolean).join('\n'),
     tag,
     renotify: true,
-    data: { runId: run_id },
+    // Near the time limit, tapping it lands on the step's +15 min and +30 min.
+    data: { runId: run_id, focus: event === 'time_limit' ? 'time-limit' : undefined },
   })
 }
 
@@ -143,7 +145,7 @@ async function isLookingAtCdeck() {
  * navigating it from here, does not reload it. Browsers allow focusing and opening only shortly
  * after the tap.
  */
-async function follow({ taskId, runId }) {
+async function follow({ taskId, runId, focus }) {
   const windows = await cdeckWindows()
   const target =
     windows.find((client) => client.focused) ??
@@ -151,13 +153,13 @@ async function follow({ taskId, runId }) {
     windows[0]
   if (!target) {
     let path = '/'
-    if (runId !== undefined) path = `/runs/${runId}`
+    if (runId !== undefined) path = `/runs/${runId}${focus === 'time-limit' ? '#time-limit' : ''}`
     else if (taskId !== undefined) path = `/tasks/${taskId}/terminal`
     await self.clients.openWindow(path)
     return
   }
   // The page listens for this: see src/webPush/shownNotifications.ts.
-  if (runId !== undefined) target.postMessage({ type: 'open-run', runId })
+  if (runId !== undefined) target.postMessage({ type: 'open-run', runId, focus })
   else if (taskId !== undefined) target.postMessage({ type: 'open-terminal', taskId })
   await target.focus()
 }

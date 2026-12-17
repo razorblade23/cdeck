@@ -8,6 +8,7 @@ import { TaskNumber } from '../tasks/TaskNumber'
 import { taskNumber } from '../tasks/taskNumber'
 import { openTaskInCdeck } from '../tasks/taskOpening'
 import { useDesk } from './api'
+import { useNow } from '../useNow'
 import { toggleChildren, useOpenChildren } from './openChildren'
 import {
   deskRows,
@@ -39,8 +40,10 @@ export function Desk({ projects }: { projects: Project[] }) {
   // A Project that has since gone (archived) is no filter at all.
   const chosen = projects.some((p) => p.id === projectId) ? projectId : null
   const shown = desk.data ? filterDesk(desk.data, chosen) : undefined
+  // Read again every 15 s, for the time of the steps that run.
+  const now = useNow(15_000)
   const sections = shown
-    ? [deskRows(shown.needs_you), inProgressRows(shown.in_progress), toReviewRows(shown.to_review)]
+    ? [deskRows(shown.needs_you), inProgressRows(shown.in_progress, now), toReviewRows(shown.to_review)]
     : []
   const expanded = useOpenChildren()
   const keyed = selectableRows(sections, expanded)
@@ -338,7 +341,15 @@ function WaitingLine({ waiting }: { waiting: string | null }) {
 }
 
 function RowMeta({ lead, row }: { lead: ReactNode; row: DeskRow | ChildRow }) {
-  const parts = [lead, <span key="state" className="desk-state">{row.stateLabel}</span>, ...row.details]
+  const time = 'time' in row ? row.time : undefined
+  const parts = [
+    lead,
+    <span key="state" className="desk-state">{row.stateLabel}</span>,
+    ...row.details,
+    ...(time ? [<span key="time" className="time-used">{time.used}</span>] : []),
+    // Near the limit, the time left in amber, in words.
+    ...(time?.nearLeft ? [<span key="left" className="time-near">{time.nearLeft}</span>] : []),
+  ]
   return (
     <span className="desk-row-meta">
       <span className="desk-meta-parts">

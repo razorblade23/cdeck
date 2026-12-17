@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ProblemText } from './ProblemText'
 import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
@@ -18,6 +18,7 @@ import {
   useAttemptLog,
   useCancelRun,
   useEvidence,
+  useExtendTime,
   useIssueChange,
   useOldBranch,
   useReplyToAsking,
@@ -36,10 +37,14 @@ import { ApprovedText } from './DispatchSheet'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runTrackParts, trackHandover } from './trackRun'
 import { gateSheet } from './gateSheet'
+import { useNow } from '../useNow'
+import { onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
   acceptOffer,
   attemptFigures,
   attemptRound,
+  attemptTime,
+  EXTEND_MINUTES,
   retryBaseLimits,
   canResumeAttempt,
   resumeConfirmation,
@@ -159,16 +164,6 @@ function RunPage({ runId, inPane = false }: { runId: number; inPane?: boolean })
   )
 }
 
-/** The time, read each second, for the Child Runs still running. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  return now
-}
-
 function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const earlier = useTaskRuns(run.task_id).data ?? []
   const notice = reviewNotice(run)
@@ -178,7 +173,8 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const placement = evidencePlacement(panes, evidenceSections(run).length > 0)
   // The evidence tab is gone when the Run has none to show.
   const onEvidenceTab = placement === 'tab' && view === 'evidence'
-  const now = useNow()
+  // Each second, for the Child Runs still running.
+  const now = useNow(1000)
   const timeline = runTimeline(run, showUnreached, now)
   const note = cancelledNote(run)
   const waiting = queuedReason(run)
@@ -960,6 +956,8 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
   const combined = combineView(step)
   const merged = mergeView(step)
   const waitingForChecks = checksWaitLine(step)
+  const latest = step.attempts.at(-1)
+  const running = step.type === 'agent' && latest?.state === 'running' ? latest : null
   return (
     <li data-state={step.state}>
       <div className="run-step-head">
@@ -1026,6 +1024,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           {row.activity.line}
         </p>
       )}
+      {running && <TimeLimit run={run} attempt={running} />}
       {(step.output || step.attempts.length > 0) && (
         <details className="run-step-details" open={row.expanded}>
           <summary>{row.expanded ? 'Running now' : 'Details'}</summary>
@@ -1064,6 +1063,71 @@ function ChildRuns({ lines }: { lines: ChildLine[] }) {
   )
 }
 
+/**
+ * How long the running Agent step has run against its time limit, read again every 15 s, with
+ * +15 min and +30 min to raise the limit at once. The buttons show only where the step can be
+ * given more time, and are disabled with the reason while it is being cancelled.
+ */
+function TimeLimit({ run, attempt }: { run: Run; attempt: RunAttempt }) {
+  const now = useNow(15_000)
+  const time = attemptTime(attempt, now)
+  const extend = useExtendTime(run.id)
+  const [pressed, setPressed] = useState<number | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const reached = time?.left === 'time limit reached'
+  const offered = !reached && (attempt.can_extend || Boolean(attempt.extend_blocked))
+  useEffect(() => {
+    // Where a near-limit Notification was tapped: bring the buttons into view, and focus them.
+    const land = () => {
+      if (!takeTimeLimitFocus(run.id) || !ref.current) return
+      ref.current.scrollIntoView({ block: 'center' })
+      const button = ref.current.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      ;(button ?? ref.current).focus()
+    }
+    land()
+    return onTimeLimitFocus(land)
+  }, [run.id])
+  if (!time) return null
+  return (
+    <div className="run-time" id="time-limit" ref={ref} tabIndex={-1}>
+      <p className="run-time-line">
+        {time.used}
+        {time.left && (
+          <>
+            {' · '}
+            <span className="run-time-left" data-near={time.near || undefined}>
+              {time.left}
+            </span>
+          </>
+        )}
+      </p>
+      {offered && (
+        <div className="run-row" role="group" aria-label="Give this step more time">
+          {EXTEND_MINUTES.map((minutes) => (
+            <button
+              key={minutes}
+              type="button"
+              disabled={!attempt.can_extend || extend.isPending}
+              onClick={() => {
+                setPressed(minutes)
+                extend.mutate({ attemptId: attempt.id, minutes })
+              }}
+            >
+              {extend.isPending && pressed === minutes ? 'Adding…' : `+${minutes} min`}
+            </button>
+          ))}
+        </div>
+      )}
+      {offered && attempt.extend_blocked && <p className="run-time-note">{attempt.extend_blocked}</p>}
+      {extend.error && (
+        <p className="run-time-error" role="alert">
+          {extend.error.message}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const runId = run.id
   const resume = useResumeAttempt(runId)
@@ -1073,7 +1137,8 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const [open, setOpen] = useState(attempt.state === 'running')
   const watching = attempt.state === 'running' && attempt.steering === 'pending'
   const log = useAttemptLog(runId, attempt.id, open, watching)
-  const figures = attemptFigures(attempt)
+  const now = useNow(15_000)
+  const figures = attemptFigures(attempt, now)
   const round = attemptRound(attempt)
   const lines = logLines(log.data?.events ?? [], undefined, attempt.state !== 'running')
   return (
@@ -1136,6 +1201,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
                 · {line.time} · {line.state}
               </small>
             )}
+            {!line.state && line.time && <small className="muted"> · {line.time}</small>}
           </li>
         ))}
         {open && log.isSuccess && lines.length === 0 && <li className="muted">Nothing yet.</li>}

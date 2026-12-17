@@ -7,7 +7,8 @@ to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`,
 `request.json` in the directory and writes these beside it, which cdeck reads:
 
 - `status.json`: the process id, the start, the step's private temporary directory
-  (`temporary_directory`), whether it takes Steering messages (`steering`), and the exit code once
+  (`temporary_directory`), whether it takes Steering messages (`steering`), whether its time
+  limit can be extended while it runs (`extending`, always true here), and the exit code once
   the Agent has ended. The directory is made, and written here, before the adapter's `build` runs,
   so that cdeck can remove it if this process is killed and never gets to.
 - `raw.jsonl` and `stderr.txt`: what the Agent printed, as it printed it
@@ -22,6 +23,10 @@ to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`,
   `steering_not_delivered` instead. All three hold `id` and `text`. Stdin is closed at the
   first `turn_result` that no written message still awaits its echo behind, or at once at a line
   the parser can't read, which may have been either: what awaited its echo then is Not delivered.
+- `time-limit.json`: written by cdeck, `{"minutes": N}`, the step's new time limit in minutes,
+  counted from its start (ADR-0044). The supervisor re-reads it as it runs and moves the deadline
+  to the start plus N minutes, adding a `time_limit_extended` event with `minutes` (the new limit)
+  and `minutes_added`. A limit no later than the one it has is ignored.
 
 Formats only grow. A reader ignores the fields it doesn't know.
 
@@ -171,6 +176,7 @@ def run(directory: str, adapter_path: str) -> None:
         spec = adapter.build(request, directory, temporary)
         # Said once the adapter is known, so that cdeck knows whether a message could go in.
         status["steering"] = callable(getattr(adapter, "message", None))
+        status["extending"] = True
         _write_json(path("status.json"), status)
     except Exception as error:  # whatever it was, the step ends with a reason
         if temporary:
@@ -345,7 +351,34 @@ def _carry_out(
         for thread in threads:
             thread.start()
         minutes = (request.get("limits") or {}).get("minutes")
-        deadline = time.monotonic() + minutes * 60 if minutes else None
+        started = time.monotonic()
+        deadline = started + minutes * 60 if minutes else None
+        limit_seen: list[int | None] = [None]  # the time-limit.json last read, by its mtime
+
+        def extend() -> None:
+            """Move the deadline to what cdeck last wrote to `time-limit.json`, if it is later."""
+            nonlocal minutes, deadline
+            try:
+                changed = os.stat(path("time-limit.json")).st_mtime_ns
+            except OSError:
+                return
+            if changed == limit_seen[0]:
+                return
+            limit_seen[0] = changed
+            try:
+                with open(path("time-limit.json"), encoding="utf-8") as file:
+                    wanted = json.load(file)["minutes"]
+            except (OSError, ValueError, KeyError, TypeError):
+                return
+            if not isinstance(wanted, int | float) or isinstance(wanted, bool):
+                return
+            if deadline is None or not minutes or wanted <= minutes:
+                return
+            added = wanted - minutes
+            record({"kind": "time_limit_extended", "minutes": wanted, "minutes_added": added})
+            minutes = wanted
+            deadline = started + wanted * 60
+
         ended_by = None
         poll = getattr(adapter, "poll", None)
         poll_every = float(spec.get("poll_seconds") or 1.0)
@@ -364,6 +397,7 @@ def _carry_out(
                         if not stop.is_set():
                             stop_reason[0] = str(event.get("ended_by") or "stopped")
                         stop.set()
+            extend()
             if deadline is not None and time.monotonic() >= deadline:
                 ended_by = "time_limit"
             elif os.path.exists(path("cancel")):

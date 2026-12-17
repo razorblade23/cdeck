@@ -2,6 +2,7 @@
 (ADR-0031).
 """
 
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter
@@ -13,8 +14,8 @@ from cdeck.board import blockers, sessions
 from cdeck.board.models import Project, Task, Track
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
-from cdeck.workflows import activity, cancelling, queue_wait
-from cdeck.workflows.models import Run, Step, WaitingFor
+from cdeck.workflows import activity, cancelling, extending, queue_wait
+from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import TRACK_GATE_KEY, asking_attempt, reached_file_changing_step
 
@@ -89,6 +90,10 @@ class InProgressRun(RunItem):
     activity_line: str | None = None
     activity_at: str | None = None
     activity_run_id: int | None = None
+    # Of the Run's own running Agent step (ADR-0044): when its Attempt started (UTC) and its time
+    # limit in minutes. None where it has none, as for a Parent Run whose Child Runs run.
+    attempt_started_at: datetime | None = None
+    time_limit_minutes: float | None = None
 
 
 class ToReviewRun(RunItem):
@@ -232,8 +237,11 @@ def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProg
         line_of = None
         if line is None and children:
             line, line_at, line_of = activity.running_line(db, [c.run_id for c in children])
+        running = _running_agent_attempt(db, run)
         items.append(
             InProgressRun(
+                attempt_started_at=running.started_at if running else None,
+                time_limit_minutes=extending.time_limit(running) if running else None,
                 activity_line=line,
                 activity_at=line_at,
                 activity_run_id=line_of,
@@ -245,6 +253,15 @@ def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProg
             )
         )
     return items
+
+
+def _running_agent_attempt(db: Db, run: Run) -> Attempt | None:
+    query = (
+        select(Attempt)
+        .join(Step, col(Step.id) == col(Attempt.step_id))
+        .where(Step.run_id == run.id, Step.type == "agent", Attempt.state == "running")
+    )
+    return db.exec(query).first()
 
 
 def _to_review(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[ToReviewRun]:
