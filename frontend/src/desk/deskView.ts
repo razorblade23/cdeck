@@ -74,6 +74,8 @@ export type ChildRow = {
   tone: RowTone
   details: string[]
   opens: { to: 'run'; runId: number }
+  /** Of a Queued one: what it waits for; else null. */
+  waiting: string | null
 }
 
 /** What a row of the Desk shows, and what choosing it opens. */
@@ -91,7 +93,10 @@ export type DeskRow = {
   opens: { to: 'run'; runId: number } | { to: 'terminal'; taskId: number }
   /** The Child Runs of a Parent Run's row. */
   children: ChildRow[]
-  /** Of an In progress Run: what its running Agent step is doing, and the kind of work; else null. */
+  /**
+   * Of an In progress Run: what its running Agent step, or else one of its Child Runs', is doing,
+   * and the kind of work; else null.
+   */
   activity: (ActivityLine & { kind: ActivityKind }) | null
   /** Of a Queued In progress Run: what it waits for; else null. */
   waiting: string | null
@@ -133,6 +138,7 @@ function childRows(parentKey: string, children: ChildRunItem[]): ChildRow[] {
     tone: runTone(child.state),
     details: child.step_key ? [`Step ${child.step_key}`] : [],
     opens: { to: 'run', runId: child.run_id },
+    waiting: child.state === 'queued' ? queuedShort(child.queued_for) : null,
   }))
 }
 
@@ -205,6 +211,15 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
 }
 
 /**
+ * The title that leads an Activity line taken from a Child Run, so that it's clear whose it is: only
+ * while two or more are Running, as the one Running row says it otherwise.
+ */
+function activityLead(item: InProgressRun): string | null {
+  if (item.children.filter((child) => child.state === 'running').length < 2) return null
+  return item.children.find((child) => child.run_id === item.activity_run_id)?.task_title ?? null
+}
+
+/**
  * Rows of In progress: a Queued one says what it waits for, and one whose Agent step has an
  * Activity line shows it with the kind of work it describes. Each is a line of its own, under the
  * details.
@@ -219,7 +234,14 @@ export function inProgressRows(items: InProgressRun[], now: number = Date.now())
         : undefined,
       now,
     )
-    return { ...row, activity: line && { ...line, kind: activityKind(line.line) }, waiting }
+    const lead = activityLead(item)
+    // The kind is read from the line alone: a title may name another kind of work.
+    const activity = line && {
+      ...line,
+      line: lead ? `${lead}: ${line.line}` : line.line,
+      kind: activityKind(line.line),
+    }
+    return { ...row, activity, waiting }
   })
 }
 

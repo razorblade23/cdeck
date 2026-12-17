@@ -129,12 +129,7 @@ function DeskSection({
                   }
                   row={row}
                 />
-                {row.waiting && (
-                  <span className="desk-status desk-waiting">
-                    <Icon name="hourglass" className="desk-status-icon" />
-                    <span>{row.waiting}</span>
-                  </span>
-                )}
+                <WaitingLine waiting={row.waiting} />
                 {row.activity && (
                   <span className="desk-status desk-activity" title={row.activity.age}>
                     <Icon
@@ -152,6 +147,7 @@ function DeskSection({
                       <RowButton row={child} openId={openId} selected={selected}>
                         <span className="desk-row-title">{child.taskTitle}</span>
                         <RowMeta lead="Child Run" row={child} />
+                        <WaitingLine waiting={child.waiting} />
                       </RowButton>
                     </li>
                   ))}
@@ -197,6 +193,17 @@ function DeskProject({ projectId, name }: { projectId: number; name: string }) {
   return (
     <span className="desk-project" style={style as CSSProperties}>
       {name}
+    </span>
+  )
+}
+
+/** What a Queued Run or Child Run waits for, on a line of its own; nothing for any other. */
+function WaitingLine({ waiting }: { waiting: string | null }) {
+  if (!waiting) return null
+  return (
+    <span className="desk-status desk-waiting">
+      <Icon name="hourglass" className="desk-status-icon" />
+      <span>{waiting}</span>
     </span>
   )
 }

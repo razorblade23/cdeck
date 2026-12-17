@@ -1,5 +1,6 @@
 """The Desk's Needs you section: what waits on you, across all Projects."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
 from run_helpers import TRIAGE_LOCAL, dispatched, finished
-from sqlmodel import Session
+from sqlmodel import Session, select
 from test_agent_step_runs import succeeds
 from test_asking import asking_run
 from test_gate_steps import GATE
@@ -18,7 +19,7 @@ from test_track_handover import triaging
 from workflow_helpers import write_workflow
 
 from cdeck.board.models import Project, Task
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows.models import Attempt, Run, Step
 
 
 def desk(client: TestClient) -> list[dict]:
@@ -522,3 +523,111 @@ def test_a_queued_run_with_no_step_yet_says_what_it_waits_for(
 
     assert found[blocked] == "blocker"
     assert found[free] is None  # freed from its blockers: not "a free place" (ADR-0039)
+
+
+def test_a_child_run_says_what_it_waits_for_only_while_queued(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    tasks = {
+        t: make_task(client, project["id"], t)
+        for t in ("big", "running", "stacked", "independent", "recorded")
+    }
+    parent = add_run(client, tasks["big"], "at_join", ("join", "agent"))
+    build = ("build", "agent")
+    running = add_run(
+        client, tasks["running"], "running", build, waiting_for="cap", parent_run_id=parent
+    )
+    add_run(client, tasks["stacked"], "queued", parent_run_id=parent, blocked_by_run_id=running)
+    add_run(client, tasks["independent"], "queued", parent_run_id=parent)
+    add_run(
+        client, tasks["recorded"], "queued", build, waiting_for="worktree", parent_run_id=parent
+    )
+
+    [item] = section(client, "in_progress")
+
+    assert {c["task_title"]: c["queued_for"] for c in item["children"]} == {
+        "running": None,
+        "stacked": "blocker",
+        "independent": "cap",
+        "recorded": "worktree",
+    }
+
+
+def activity_lines_on(client: TestClient) -> None:
+    body = {"name": "local", "address": "http://127.0.0.1:1", "model": "m", "context_size": 8192}
+    assert client.post("/api/backends", json=body).status_code == 201
+    response = client.put("/api/backends/activity-lines", json={"backend": "local"})
+    assert response.status_code == 204, response.text
+
+
+def add_attempt(client: TestClient, run_id: int, line: str | None, minute: int = 0) -> int:
+    """A running Attempt of the Run's last Step, with an Activity line made at the minute."""
+    with Session(client.app.state.engine) as db:
+        step = db.exec(select(Step).where(Step.run_id == run_id)).all()[-1]
+        attempt = Attempt(
+            step_id=step.id,
+            number=1,
+            state="running",
+            directory="",
+            limits={},
+            activity_line=line,
+            activity_at=datetime(2026, 1, 1, 12, minute, tzinfo=UTC) if line else None,
+        )
+        db.add(attempt)
+        db.commit()
+        return attempt.id
+
+
+def test_a_parent_run_shows_the_newest_line_of_its_running_child_runs(
+    client: TestClient, tmp_path: Path
+) -> None:
+    activity_lines_on(client)
+    project = make_project(client, tmp_path, "mine")
+    tasks = [make_task(client, project["id"], t) for t in ("big", "one", "two", "three", "other")]
+    build = ("build", "agent")
+    parent = add_run(client, tasks[0], "at_join", ("join", "agent"))
+    one, two, three = (
+        add_run(client, t, "running", build, parent_run_id=parent) for t in tasks[1:4]
+    )
+    add_attempt(client, add_run(client, tasks[4], "running", build), "someone else's", 59)
+    older = add_attempt(client, one, "reading the models", 1)
+    newest = add_attempt(client, two, "running the tests", 5)
+    add_attempt(client, three, None)
+
+    def shown() -> tuple:
+        item = next(i for i in section(client, "in_progress") if i["run_id"] == parent)
+        return item["activity_line"], item["activity_at"], item["activity_run_id"]
+
+    def end(attempt_id: int) -> None:
+        with Session(client.app.state.engine) as db:
+            db.get(Attempt, attempt_id).state = "succeeded"
+            db.commit()
+
+    assert shown() == ("running the tests", "2026-01-01T12:05:00+00:00", two)
+
+    end(newest)
+    assert shown() == ("reading the models", "2026-01-01T12:01:00+00:00", one)
+
+    client.put("/api/backends/activity-lines", json={"backend": None})
+    assert shown() == (None, None, None)
+
+    client.put("/api/backends/activity-lines", json={"backend": "local"})
+    end(older)
+    assert shown() == (None, None, None)
+
+
+def test_a_parent_runs_own_line_is_shown_before_a_newer_one_of_a_child_run(
+    client: TestClient, tmp_path: Path
+) -> None:
+    activity_lines_on(client)
+    project = make_project(client, tmp_path, "mine")
+    big, one = (make_task(client, project["id"], t) for t in ("big", "one"))
+    parent = add_run(client, big, "running", ("build", "agent"))
+    child = add_run(client, one, "running", ("build", "agent"), parent_run_id=parent)
+    add_attempt(client, parent, "joining the branches", 1)
+    add_attempt(client, child, "running the tests", 5)
+
+    [item] = section(client, "in_progress")
+
+    assert (item["activity_line"], item["activity_run_id"]) == ("joining the branches", None)

@@ -9,6 +9,7 @@ import {
   inProgressRows,
   activityKind,
   opensRun,
+  type ChildRunItem,
   type InProgressRun,
   type NeedsYouItem,
   type NeedsYouRun,
@@ -100,7 +101,7 @@ test('an escalate up item shows the Track it leaves and the one it moves to', ()
 test('a Parent Run that needs you nests its Child Runs', () => {
   const [row] = deskRows([
     run(1, {
-      children: [{ run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build' }],
+      children: [{ run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build', queued_for: null }],
     }),
   ])
   assert.deepEqual(row.children, [
@@ -111,6 +112,7 @@ test('a Parent Run that needs you nests its Child Runs', () => {
       tone: 'failed',
       details: ['Step build'],
       opens: { to: 'run', runId: 2 },
+      waiting: null,
     },
   ])
 })
@@ -121,7 +123,7 @@ test('a Queued row with no Step yet still says what it waits for', () => {
 })
 
 test('a Run listed in two sections, and a Child Run nested and alone, have a key in each', () => {
-  const child = { run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build' }
+  const child = { run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build', queued_for: null }
   const rows = selectableRows([
     deskRows([run(1, { state: 'failed', children: [child] }), run(2, { state: 'failed' })]),
     inProgressRows([progress(1, { state: 'at_join', children: [child] })]),
@@ -209,14 +211,14 @@ test('a Parent Run row nests its Child Runs with state and Step, each opening it
     progress(1, {
       state: 'at_join',
       children: [
-        { run_id: 2, task_id: 20, task_title: 'Sub', state: 'queued', step_key: 'build' },
-        { run_id: 3, task_id: 30, task_title: 'Other', state: 'running', step_key: null },
+        { run_id: 2, task_id: 20, task_title: 'Sub', state: 'queued', step_key: 'build', queued_for: 'blocker' },
+        { run_id: 3, task_id: 30, task_title: 'Other', state: 'running', step_key: null, queued_for: null },
       ],
     }),
   ])
   assert.deepEqual(row.children, [
-    { key: 'in-progress-run-1/run-2', taskTitle: 'Sub', stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 } },
-    { key: 'in-progress-run-1/run-3', taskTitle: 'Other', stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 } },
+    { key: 'in-progress-run-1/run-2', taskTitle: 'Sub', stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 }, waiting: 'waiting for the Child Run it builds on' },
+    { key: 'in-progress-run-1/run-3', taskTitle: 'Other', stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 }, waiting: null },
   ])
 })
 
@@ -331,4 +333,61 @@ test('a Run cancelled for a dropped blocker names the blocker among its details'
     run(1, { state: 'cancelled', dropped_blocker_id: 12, dropped_blocker_title: 'Set up' }),
   ])
   assert.ok(row.details.includes('Blocker T-12 Set up dropped'))
+})
+
+const child = (run_id: number, over: Partial<ChildRunItem> = {}): ChildRunItem => ({
+  run_id,
+  task_id: run_id * 10,
+  task_title: `Task ${run_id}`,
+  state: 'running',
+  step_key: 'build',
+  queued_for: null,
+  ...over,
+})
+
+test('a Queued Child Run says what it waits for in every section, and one in another state does not', () => {
+  const children = [
+    child(2, { state: 'queued', queued_for: 'blocker' }),
+    child(3, { state: 'queued', step_key: null, queued_for: 'cap' }),
+    child(4, { queued_for: 'cap' }),
+    child(5, { state: 'queued' }),
+  ]
+  for (const [row] of [
+    deskRows([run(1, { children })]),
+    inProgressRows([progress(1, { children })]),
+    toReviewRows([review(1, { children })]),
+  ]) {
+    assert.deepEqual(
+      row.children.map((c) => c.waiting),
+      ['waiting for the Child Run it builds on', 'waiting for a free place', null, null],
+    )
+  }
+})
+
+test("a Child Run's Activity line is led by its title only while two or more are Running", () => {
+  const activity = {
+    state: 'at_join',
+    activity_line: 'running tests on the marker helper',
+    activity_at: '2026-12-12T12:07:00',
+  }
+  const adds = child(2, { task_title: 'Add the migration' })
+  const rows = inProgressRows(
+    [
+      progress(1, { ...activity, activity_run_id: 2, children: [adds, child(3)] }),
+      progress(1, { ...activity, activity_run_id: 2, children: [adds, child(3, { state: 'queued' })] }),
+      progress(1, { ...activity, activity_run_id: null, children: [adds, child(3)] }),
+    ],
+    NOW,
+  )
+  assert.deepEqual(
+    rows.map((row) => row.activity?.line),
+    [
+      'Add the migration: running tests on the marker helper',
+      'running tests on the marker helper',
+      'running tests on the marker helper',
+    ],
+  )
+  // "Add" in the title would make it `edit`.
+  assert.deepEqual(rows.map((row) => row.activity?.kind), ['run', 'run', 'run'])
+  assert.equal(rows[0].activity?.age, 'Updated 3 min ago')
 })

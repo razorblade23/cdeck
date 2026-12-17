@@ -2078,6 +2078,8 @@ export interface components {
             state: string;
             /** Step Key */
             step_key: string | null;
+            /** Queued For */
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
         };
         /**
          * ClaimRead
@@ -2356,6 +2358,8 @@ export interface components {
             activity_line?: string | null;
             /** Activity At */
             activity_at?: string | null;
+            /** Activity Run Id */
+            activity_run_id?: number | null;
         };
         /**
          * InsideRead
