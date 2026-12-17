@@ -676,6 +676,7 @@ class Runs:
                 self._drop_gain(db, firing, task, problem)
                 return
             assert task is not None
+            task_id = task.id  # read now: the Task may be deleted while GitHub and git are asked
             issue = None
             if task.issue_number is not None:  # the Issue is read as the Run begins
                 if self._github is None:
@@ -693,7 +694,7 @@ class Runs:
                         task = db.get(Task, firing.task_id)
                         self._drop_gain(db, firing, task, (error.reason, error.message))
                     return
-            self._check_merges(db, task.id)  # git is asked before the write lock, not under it
+            self._check_merges(db, task_id)  # git is asked before the write lock, not under it
             lock_out_other_changes(db)
             firing = db.get(TriggerFiring, firing_id)
             if firing is None:
