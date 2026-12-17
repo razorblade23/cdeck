@@ -356,3 +356,46 @@ def test_the_choices_of_blockers_leave_out_those_that_would_loop(
     assert outside["id"] not in choices_of(client, child["id"])  # through the tree
     assert blocked_by_child["id"] not in choices_of(client, child["id"])  # directly
     assert choices_of(client, outside["id"]) == [child["id"], blocked_by_child["id"]]
+
+
+def test_the_choices_of_blockers_are_the_open_tasks_without_the_task_itself(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    task = make_task(client, pid, "task")["id"]
+    placed = {c: make_task(client, pid, c)["id"] for c in ("now", "next", "later", "done")}
+    for column, task_id in placed.items():
+        moved(client, task_id, column)
+
+    offered = choices_of(client, task)
+
+    assert offered == [placed["now"], placed["next"], placed["later"]]
+    assert task not in offered
+    # Only not offered: the rules still accept a blocker in Done.
+    assert block(client, task, placed["done"]).status_code == 200
+
+
+def test_the_choices_of_blockers_offer_open_child_tasks_and_not_those_in_done(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    task = make_task(client, pid, "task")["id"]
+    parent = make_task(client, pid, "parent")["id"]
+    still_open = make_task(client, pid, "open", parent_id=parent)["id"]
+    finished = make_task(client, pid, "finished", parent_id=parent)["id"]
+    moved(client, finished, "done")
+
+    assert choices_of(client, task) == [parent, still_open]
+
+
+def test_a_task_moved_out_of_done_is_offered_as_a_blocker_again(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    task, other = make_task(client, pid, "task")["id"], make_task(client, pid, "other")["id"]
+    moved(client, other, "done")
+    assert choices_of(client, task) == []
+
+    moved(client, other, "next")
+
+    assert choices_of(client, task) == [other]

@@ -290,8 +290,9 @@ export interface paths {
         };
         /**
          * Get Blocker Choices
-         * @description Every Task of the Task's Project that may be its blocker: not itself, one above or below
-         *     it, one it is Blocked by already, nor one that would make them Blocked by each other.
+         * @description The Tasks of the Task's Project to offer as its blocker: every one not in Done that may be
+         *     one, so not itself, one above or below it, one it is Blocked by already, nor one that would
+         *     make them Blocked by each other.
          */
         get: operations["get_blocker_choices_api_tasks__task_id__blocker_choices_get"];
         put?: never;
