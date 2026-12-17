@@ -2994,7 +2994,7 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   grid-template-columns: calc(1.5rem - 1px) minmax(0, 1fr);
   align-content: center;
   width: 100%;
-  margin-top: 0.125rem;
+  margin-top: 0.25rem;
   padding: 0.25rem 0.75rem 0.25rem 0;
   text-align: left;
   background: none;

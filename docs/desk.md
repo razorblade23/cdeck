@@ -69,7 +69,7 @@ On a desktop, in two or three panes, the Desk works from the keyboard. On a phon
 
 | Key | Does |
 | --- | --- |
-| `j` / `k` | Move the selection down or up the Desk's items, across all three sections (a Parent Run's line of Child Runs is a stop after it, followed by its Child Runs while they are shown; a Run shown in two places, as a Child Run is under its Parent and under Needs you, is one stop in each). It stops at the first and last, and starts at the first. The selected item has an outline. |
+| `j` / `k` | Move the selection down or up the Desk's items, across all three sections (a Parent Run's line of Child Runs is a stop after it, followed by its Child Runs while they are shown; a Run shown in two places, as a Child Run is under its Parent and under Needs you, is one stop in each). It stops at the first and last, and starts at the first. The selected item has an outline and the focus. |
 | `Enter` | Opens the selected item, as pressing it does. On a line of Child Runs, shows or hides them. |
 | `1` to `9` | At a Gate, selects the matching Answer (the outlined one). It does not send it. |
 | `Ctrl+Enter` or `Cmd+Enter` | Sends the selected Answer with the note, or the reply of an Asking Run. It works while typing the note or the reply. With no Answer selected at a Gate it says to pick one. |

@@ -43,14 +43,18 @@ export function Desk({ projects }: { projects: Project[] }) {
   const keyed = selectableRows(sections, expanded)
   const [selected, setSelected] = useState<string | null>(null)
   const toggle = (runId: number) => {
-    if (expanded.has(runId)) setSelected(selectionAfterCollapse(sections, selected, runId))
+    if (expanded.has(runId)) {
+      const key = selectionAfterCollapse(sections, selected, runId)
+      setSelected(key)
+      if (key !== selected) focusRow(key)
+    }
     toggleChildren(runId)
   }
   useDeskKeys((action) => {
     if (action.type === 'move') {
       const key = moveSelection(keyed.map((row) => row.key), selected, action.delta)
       setSelected(key)
-      if (key) document.querySelector(`[data-row-key="${key}"]`)?.scrollIntoView?.({ block: 'nearest' })
+      focusRow(key)?.scrollIntoView({ block: 'nearest' })
     }
     if (action.type === 'open') {
       const row = keyed.find((candidate) => candidate.key === selected)
@@ -89,6 +93,13 @@ export function Desk({ projects }: { projects: Project[] }) {
       <DeskSection title="To review" rows={sections[2]} empty="Nothing to review." {...list} />
     </div>
   )
+}
+
+/** Gives the focus to the row or toggle with this key, so that Enter presses the selected one and not the last one pressed. */
+function focusRow(key: string | null) {
+  const row = document.querySelector<HTMLElement>(`[data-row-key="${key}"]`)
+  row?.focus({ preventScroll: true })
+  return row
 }
 
 function open(opens: DeskRow['opens']) {
