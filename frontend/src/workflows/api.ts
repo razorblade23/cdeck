@@ -282,7 +282,10 @@ export function useIssueChange(runId: number, enabled: boolean, round?: number |
   })
 }
 
-/** The merged blockers whose work the Task's branch lacks, read once as a waiting Run opens. */
+/**
+ * The merged blockers whose work the Task's branch lacks, for the page of any unfinished Run but
+ * a Child Run: read once as it opens, and again when `round` changes.
+ */
 export function useOldBranch(runId: number, enabled: boolean, round?: string) {
   return useQuery({
     // Read again when `round` changes, as a blocker is merged or the Run moves on; git isn't polled.

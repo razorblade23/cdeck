@@ -196,7 +196,7 @@ def _queued_for(run: Run, steps: list[Step], held: list[HeldBy]) -> tuple[str | 
     if run.state != "queued":
         return None, None
     if held:
-        return "task_blocked", None
+        return queue_wait.TASK_BLOCKED, None
     waiting = [s for s in steps if s.waiting_for]
     if waiting:
         return waiting[-1].waiting_for, waiting[-1].waiting_reset

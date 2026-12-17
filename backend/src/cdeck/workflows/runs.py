@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 from uuid import uuid4
@@ -464,8 +465,8 @@ class Runs:
         self._plan_hold_percent = plan_hold_percent
         self._read_paths = read_paths
         self.activity = ActivityLines(engine, self._activity_has_room, changed)
-        # The Notifications a thread's transaction has called for, sent once it has committed.
-        self._outgoing = threading.local()
+        # What a thread's transaction has made due once it has committed (see `_Due`).
+        self._due = threading.local()
         # The Projects whose turn is held to make a Queued step's Worktree.
         self._making_worktrees: set[int] = set()
         # Runs that other parts of cdeck Cancel (a Task reaching Done) are announced once the
@@ -488,21 +489,29 @@ class Runs:
     def _notify(self, event: RunEvent, run: Run, text: str) -> None:
         """Call for a Notification, to be sent when the transaction in hand commits."""
         assert run.id is not None
-        queue: list[RunNotification] = getattr(self._outgoing, "queue", [])
-        queue.append(RunNotification(event, run.id, run.task_id, text))
-        self._outgoing.queue = queue
+        self._what_is_due().notifications.append(RunNotification(event, run.id, run.task_id, text))
 
-    def _send_notifications(self) -> None:
-        queue: list[RunNotification] = getattr(self._outgoing, "queue", [])
-        self._outgoing.queue = []
-        for notification in queue:
+    def _what_is_due(self) -> "_Due":
+        due: _Due | None = getattr(self._due, "due", None)
+        if due is None:
+            due = self._due.due = _Due()
+        return due
+
+    def _do_what_is_due(self) -> None:
+        """After the commit: send the Notifications called for, then ask git about the blockers of
+        the Tasks of Follow-on Runs begun in it, which may free them before the observer's look.
+        """
+        due, self._due.due = self._what_is_due(), _Due()
+        for notification in due.notifications:
             if self._notifier is not None:
                 self._notifier.send(notification)
-        self._check_follow_ons()
+        for task_id in due.git_checks:
+            with Session(self._engine) as db:
+                self._check_merges(db, task_id)
 
-    def _forget_notifications(self) -> None:
-        self._outgoing.queue = []
-        self._outgoing.follow_ons = []
+    def _forget_what_is_due(self) -> None:
+        """Before a transaction: drop what an earlier one that never committed made due."""
+        self._due.due = _Due()
 
     # --- Dispatch ------------------------------------------------------------------------
 
@@ -567,11 +576,11 @@ class Runs:
             db.rollback()
             raise _already_has_a_run() from error
         assert run.id is not None
-        self._forget_notifications()
+        self._forget_what_is_due()
         self._begin_next(db, run, task)
         run_id = run.id
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         if run.state == "queued":  # may only be waiting for its Worktree to be made
             self._try_to_start(db, run_id)
         self._changed()
@@ -587,18 +596,6 @@ class Runs:
         except Exception:
             logger.exception("Checking the merges of the blockers of Task %s", task_id)
             db.rollback()
-
-    def _check_follow_ons(self) -> None:
-        """A Follow-on Run begins under the write lock, so once that is committed, ask git about
-        the blockers of its Task, which may free it before the observer's next look.
-        """
-        pending: list[int] = getattr(self._outgoing, "follow_ons", [])
-        self._outgoing.follow_ons = []
-        for task_id in pending:
-            with Session(self._engine) as db:
-                self._check_merges(db, task_id)
-
-    # --- Triggers (ADR-0018) -------------------------------------------------------------
 
     def begin_triggered(self, project_id: int) -> None:
         """Begin a Run for each Label you added that has not been carried out, in the order the
@@ -735,11 +732,11 @@ class Runs:
                     )
                 return
             assert run.id is not None
-            self._forget_notifications()
+            self._forget_what_is_due()
             self._begin_next(db, run, task)
             run_id = run.id
             db.commit()
-            self._send_notifications()
+            self._do_what_is_due()
             if run.state == "queued":
                 self._try_to_start(db, run_id)
         self._changed()
@@ -880,7 +877,7 @@ class Runs:
             db.rollback()
             raise _already_has_a_run() from error
         definition = _definition(run, step.key)
-        self._forget_notifications()
+        self._forget_what_is_due()
         if step.type in ATTEMPT_STEP_TYPES:
             self._launch(
                 db,
@@ -899,7 +896,7 @@ class Runs:
             self._begin_next(db, run, task)
         # An Issue step stays Running: it is written to GitHub when the Run is next looked at.
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         self._changed()
 
     # --- Answer --------------------------------------------------------------------------
@@ -933,13 +930,13 @@ class Runs:
             )
         step.output = {"answer": answer, "note": (note or "").strip()}
         step.state, step.finished_at = "succeeded", utcnow()
-        self._forget_notifications()
+        self._forget_what_is_due()
         if step.key == TRACK_GATE_KEY:
             self._settle_track_gate(db, run, step)
         else:
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         self._changed()
 
     # --- Asking (ADR-0021) -----------------------------------------------------------------
@@ -961,7 +958,7 @@ class Runs:
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
-        self._forget_notifications()
+        self._forget_what_is_due()
         self._launch(
             db,
             run,
@@ -973,7 +970,7 @@ class Runs:
             {},
         )
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         if run.state == "queued":  # may only be waiting for its Worktree to be made
             self._try_to_start(db, run_id)
         self._changed()
@@ -988,10 +985,10 @@ class Runs:
         run, step, _ = self._lock_asking_round(db, run_id, attempt_id)
         step.state, step.finished_at = "succeeded", utcnow()
         run.state = "running"
-        self._forget_notifications()
+        self._forget_what_is_due()
         self._after_output(db, run, step)
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         self._changed()
 
     def _lock_asking_round(
@@ -1120,7 +1117,7 @@ class Runs:
                     records.remove_left_temporary_directory(directory)
                     outcome = _INTERRUPTED
             lock_out_other_changes(db)
-            self._forget_notifications()
+            self._forget_what_is_due()
             db.refresh(run)
             if run.state not in ("queued", "running"):
                 return False
@@ -1136,7 +1133,7 @@ class Runs:
                     return False
                 self._apply(db, run, attempt, outcome or _INTERRUPTED)
             db.commit()
-            self._send_notifications()
+            self._do_what_is_due()
             return True
 
     def _running_attempt(self, db: Session, run_id: int) -> Attempt | None:
@@ -1207,7 +1204,7 @@ class Runs:
                     error.message,
                 )
         lock_out_other_changes(db)
-        self._forget_notifications()
+        self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
         attempts = self._attempts_of(db, step_id)
@@ -1241,7 +1238,7 @@ class Runs:
             db.rollback()
             return False
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         return True
 
     def _attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
@@ -1434,9 +1431,7 @@ class Runs:
             return local_steps.carried_out_by(_definition(run, step.key), step)
         if run.state != "queued" or run.parent_run_id is not None:
             return None
-        if db.exec(select(Step.id).where(col(Step.run_id) == run.id)).first() is not None:
-            return None
-        if queue_wait.waits_for_task(db, run):
+        if not queue_wait.reached_no_step(db, run) or queue_wait.waits_for_task(db, run):
             return None
         first = _next_definition(run.workflow["steps"], [])
         return first if first is not None and first["type"] in ATTEMPT_STEP_TYPES else None
@@ -1531,7 +1526,8 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
         )
         if not steps and queue_wait.waits_for_task(db, run):
-            return  # Queued with no Step, until its Task's blockers are all in Done (ADR-0039)
+            # Queued with no Step, until its Task's blockers are all in Done and merged (ADR-0039)
+            return
         while True:
             definition = _next_definition(run.workflow["steps"], steps)
             if definition is None:
@@ -1930,7 +1926,7 @@ class Runs:
         run.follow_on_run_id = follow.id
         self._begin_next(db, follow, task)
         if follow.state == "queued":  # git is asked once this is committed
-            self._outgoing.follow_ons = [*getattr(self._outgoing, "follow_ons", []), task.id]
+            self._what_is_due().git_checks.append(task.id)
 
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. The
@@ -2403,7 +2399,7 @@ class Runs:
         except IntegrityError as error:  # an unfinished Run another request began meanwhile
             db.rollback()
             raise _already_has_a_run() from error
-        self._forget_notifications()
+        self._forget_what_is_due()
         ask = _definition(run, step.key).get("ask")
         if last is not None and (questions := questions_of(ask, step.output)) is not None:
             step.finished_at = None
@@ -2411,7 +2407,7 @@ class Runs:
         else:
             self._after_output(db, run, step)
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         self._changed()
 
     def _acceptable_step(self, db: Session, run: Run) -> Step:
@@ -2475,7 +2471,7 @@ class Runs:
             except GitHubError as error:
                 failure = ("github_failed", str(error))
         lock_out_other_changes(db)
-        self._forget_notifications()
+        self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
         if run.state not in ("queued", "running") or step.state != "running":
@@ -2486,7 +2482,7 @@ class Runs:
             step.state, step.finished_at = "succeeded", utcnow()
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         if wrote and self._sync is not None and project is not None:
             self._sync(project.id)
         return True
@@ -2513,7 +2509,7 @@ class Runs:
         except task_creating.BadItems as error:
             failure = (error.reason, str(error))
         lock_out_other_changes(db)
-        self._forget_notifications()
+        self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
         if run.state not in ("queued", "running") or step.state != "running":
@@ -2546,7 +2542,7 @@ class Runs:
             step.state, step.finished_at = "succeeded", utcnow()
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         return True
 
     # --- Delegate steps (ADR-0024) -----------------------------------------------------------
@@ -2566,7 +2562,7 @@ class Runs:
         except _BadDelegation as error:
             failure = (error.reason, str(error))
         lock_out_other_changes(db)
-        self._forget_notifications()
+        self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
         if run.state not in ("queued", "running") or step.state != "running":
@@ -2591,7 +2587,7 @@ class Runs:
             }
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         for child_id in child_ids:  # one that waited only for its Worktree can start now
             self._try_to_start(db, child_id)
         return True
@@ -2610,7 +2606,7 @@ class Runs:
         if step is None or not self._children_have_ended(db, run, step):
             return False
         lock_out_other_changes(db)
-        self._forget_notifications()
+        self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
         # As the database is now: a Retry may have begun a Child Run again meanwhile.
@@ -2631,7 +2627,7 @@ class Runs:
         run.state = "running"
         self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         return True
 
     # --- Combine steps (ADR-0029) -------------------------------------------------------------
@@ -2666,7 +2662,7 @@ class Runs:
             except RuleViolation as error:
                 failure = ("worktree_failed", error.message)
         lock_out_other_changes(db)
-        self._forget_notifications()
+        self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
         if run.state not in ("queued", "running") or step.state != "running":
@@ -2693,7 +2689,7 @@ class Runs:
             run.state = "running"
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
-        self._send_notifications()
+        self._do_what_is_due()
         return True
 
     def _combine(
@@ -3054,6 +3050,17 @@ class _BadCombine(Exception):
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason
+
+
+@dataclass
+class _Due:
+    """What a transaction has made due once it has committed, kept per thread: the Notifications
+    to send, and the Tasks whose blockers in Done git is asked about, as that is slow and is never
+    done under the write lock.
+    """
+
+    notifications: list[RunNotification] = dataclass_field(default_factory=list)
+    git_checks: list[int] = dataclass_field(default_factory=list)
 
 
 @dataclass(frozen=True)

@@ -209,7 +209,8 @@ class Task(SQLModel, table=True):
     # Run back, merged or not. An Agent's finish and a Sync of a closed Issue leave it False.
     # These four are cleared once the Task leaves Done.
     done_by_user: bool = False
-    # When the merged Pull request Sync acted on was merged, and its merge commit's oid.
+    # When the Pull request merged into the repo's default branch was merged, and its merge
+    # commit's oid: only such a merge is recorded here, whatever else Sync acted on.
     merged_pull_request_at: datetime | None = None
     merge_commit: str | None = None
     # Whether git found the tip of its branch in the history of the commit a new Worktree would

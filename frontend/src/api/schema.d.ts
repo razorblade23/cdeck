@@ -1193,8 +1193,8 @@ export interface paths {
         };
         /**
          * Get Old Branch
-         * @description The blockers known to be merged whose work the Task's existing branch lacks, which a
-         *     waiting Run's page shows as a warning. It asks git as it is read.
+         * @description The blockers known to be merged whose work the Task's existing branch lacks, which the page
+         *     of an unfinished Run shows as a warning. It asks git as it is read.
          */
         get: operations["get_old_branch_api_runs__run_id__old_branch_get"];
         put?: never;

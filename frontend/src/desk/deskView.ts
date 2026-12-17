@@ -1,5 +1,6 @@
 import type { components } from '../api/schema'
 import { activityLine, queuedShort, runListLabel, type ActivityLine } from '../workflows/runView.ts'
+import { taskNumber } from '../tasks/taskNumber.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
 export type NeedsYouRun = components['schemas']['NeedsYouRun']
@@ -196,7 +197,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
       details.push(`Child of ${item.parent_task_title ?? `Run ${item.parent_run_id}`}`)
     }
     if (item.dropped_blocker_id != null) {
-      details.push(`Blocker T-${item.dropped_blocker_id} ${item.dropped_blocker_title ?? ''} dropped`)
+      details.push(`Blocker ${taskNumber(item.dropped_blocker_id)} ${item.dropped_blocker_title ?? ''} dropped`)
     }
     const row = runRow('needs-you', item, details)
     return item.has_questions ? { ...row, stateLabel: 'Has questions' } : row

@@ -250,7 +250,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
         {note && <p className="muted">{note}</p>}
         {waiting && <p className="muted">{waiting}</p>}
-        <WaitingRunWarnings run={run} />
+        <RunWarnings run={run} />
         {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
         {modelLine && <p className="muted">{modelLine}</p>}
         <RunLinksSection run={run} />
@@ -473,7 +473,7 @@ function DiffEvidence({ runId }: { runId: number }) {
 /** What a Run warns of before its Steps are shown: for one waiting in the Queue, that its Task's
  * text changed since you approved it (or can't be told), and for any unfinished Run but a Child
  * Run, a branch made before a blocker was merged. */
-function WaitingRunWarnings({ run }: { run: Run }) {
+function RunWarnings({ run }: { run: Run }) {
   const waiting = isWaitingRun(run)
   const round = waitingKey(run)
   const change = useIssueChange(run.id, waiting, round)

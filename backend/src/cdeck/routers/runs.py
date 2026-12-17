@@ -360,7 +360,7 @@ class RunRead(BaseModel):
     model_agent: str | None
     created_at: datetime
     finished_at: datetime | None
-    # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
+    # Of a Queued Run, what it waits for: stopping, cap, session, worktree, blocker, task_blocked
     # or plan_limit, and for plan_limit when the limit resets; None otherwise.
     queued_for: WaitingFor | None
     queued_reset: str | None
@@ -481,7 +481,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             else None
         ),
         children=[_link(child) for child in children],
-        queued_for="task_blocked" if held else waiting[-1].waiting_for if waiting else None,
+        queued_for=queue_wait.queued_for(held, waiting[-1].waiting_for if waiting else None),
         queued_reset=waiting[-1].waiting_reset if waiting else None,
         held_by=held,
         steps=reads,

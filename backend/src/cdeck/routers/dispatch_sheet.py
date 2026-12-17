@@ -44,7 +44,7 @@ class RunSummary(BaseModel):
     workflow_name: str
     state: str
     step_key: str | None  # the Step it has reached last
-    # Of a Queued Run: stopping, cap, session, worktree, blocker or
+    # Of a Queued Run: stopping, cap, session, worktree, blocker, task_blocked or
     # plan_limit, and when a Plan limit resets.
     queued_for: WaitingFor | None
     queued_reset: str | None
@@ -88,10 +88,7 @@ def read_sheet(
             )
         ),
         approved=approved,
-        held_by=[
-            HeldBy(id=h.id, title=h.title, state=h.state)
-            for h in blockers.holding(session, task_id)
-        ],
+        held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
     )
 
 
@@ -127,12 +124,8 @@ def read_run_summaries(project_id: int, session: SessionDep):
                 workflow_name=run.workflow_name,
                 state=run.state,
                 step_key=step.key if step else None,
-                queued_for=(
-                    "task_blocked"
-                    if held
-                    else step.waiting_for
-                    if step and run.state == "queued"
-                    else None
+                queued_for=queue_wait.queued_for(
+                    held, step.waiting_for if step and run.state == "queued" else None
                 ),
                 queued_reset=step.waiting_reset if step and run.state == "queued" else None,
                 held_by=held,

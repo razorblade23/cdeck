@@ -91,11 +91,9 @@ def list_project_runs(project_id: int, session: SessionDep):
                 step_key=step.key if step else None,
                 created_at=run.created_at,
                 finished_at=run.finished_at,
-                queued_for="task_blocked"
-                if held
-                else step.waiting_for
-                if step and queued
-                else None,
+                queued_for=queue_wait.queued_for(
+                    held, step.waiting_for if step and queued else None
+                ),
                 queued_reset=step.waiting_reset if step and queued else None,
                 held_by=held,
                 queue_position=position if queued else None,
