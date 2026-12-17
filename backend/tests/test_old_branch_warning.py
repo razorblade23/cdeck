@@ -2,6 +2,7 @@
 merged (ADR-0039). It is worked out from git when the page is read.
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import dispatched
+from sqlmodel import Session
 from test_sync import REPO, sync
 from test_tasks import make_task
 from test_unmerged_blockers import (
@@ -20,6 +22,9 @@ from test_unmerged_blockers import (
     with_commits,
 )
 from workflow_helpers import write_workflow
+
+from cdeck.board.models import Task
+from cdeck.workflows.models import Run
 
 pytestmark = pytest.mark.parallel_sessions(repo=True)
 
@@ -134,5 +139,63 @@ def test_a_task_with_no_branch_has_nothing_to_lack(
     finish(client, blocker["id"], headers=AGENT)
     merge_in_git(git, project, blocker)
     sync(client, project["id"])
+
+    assert lacks(client, run) == []
+
+
+def test_a_blocker_you_put_in_done_warns_once_its_pull_request_is_merged(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    blocker = with_commits(client, git, session_host, project, "blocker")
+    old = with_commits(client, git, session_host, project, "old")
+    _, run = next_up(client, blocker, old)
+    finish(client, blocker["id"])
+    assert lacks(client, run) == []  # nothing says it was merged
+
+    with Session(client.app.state.engine) as db:  # as a sync that found the merge records it
+        row = db.get(Task, blocker["id"])
+        assert row.done_by_user
+        row.merged_pull_request_at = datetime.now(UTC)
+        row.merge_commit = "b" * 40
+        db.add(row)
+        db.commit()
+
+    assert lacks(client, run) == [blocker["id"]]
+
+
+def test_a_blocker_merged_in_git_whose_branch_was_deleted_gives_no_warning(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    blocker = with_commits(client, git, session_host, project, "blocker")
+    old = with_commits(client, git, session_host, project, "old")
+    _, run = next_up(client, blocker, old)
+    finish(client, blocker["id"], headers=AGENT)
+    merge_in_git(git, project, blocker)
+    sync(client, project["id"])
+    assert lacks(client, run) == [blocker["id"]]
+
+    git.delete_branch(Path(project["working_dir"]), blocker["worktree_branch"])
+
+    assert lacks(client, run) == []  # neither a tip nor a merge commit to look for
+
+
+def test_a_child_run_gives_no_warning(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    blocker = with_commits(client, git, session_host, project, "blocker")
+    old = with_commits(client, git, session_host, project, "old")
+    _, run = next_up(client, blocker, old)
+    parent_task = make_task(client, project["id"], "parent")
+    parent = dispatched(client, parent_task["id"], "go")
+    finish(client, blocker["id"], headers=AGENT)
+    merge_in_git(git, project, blocker)
+    sync(client, project["id"])
+    assert lacks(client, run) == [blocker["id"]]
+
+    with Session(client.app.state.engine) as db:
+        row = db.get(Run, run["id"])
+        row.parent_run_id = parent["id"]
+        db.add(row)
+        db.commit()
 
     assert lacks(client, run) == []

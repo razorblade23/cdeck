@@ -862,8 +862,8 @@ def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
 
 @router.get("/runs/{run_id}/old-branch", response_model=OldBranchRead)
 def get_old_branch(run_id: int, session: SessionDep, git: GitDep):
-    """The blockers known to be merged whose work the Task's existing branch lacks, which a
-    waiting Run's page shows as a warning. It asks git as it is read.
+    """The blockers known to be merged whose work the Task's existing branch lacks, which the page
+    of an unfinished Run shows as a warning. It asks git as it is read.
     """
     run = _get_run(session, run_id)
     lacking = old_branch.lacking_blockers(session, git, run)

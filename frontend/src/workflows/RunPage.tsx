@@ -66,6 +66,9 @@ import {
   planLimitLines,
   queuedReason,
   isWaitingRun,
+  oldBranchApplies,
+  waitingKey,
+  TEXT_UNREADABLE_WARNING,
   oldBranchWarning,
   TEXT_CHANGED_WARNING,
   runLinks,
@@ -467,17 +470,23 @@ function DiffEvidence({ runId }: { runId: number }) {
   )
 }
 
-/** What a Run waiting in the Queue warns of: its Task's text changed since you approved it, and
- * a branch made before a blocker was merged. */
+/** What a Run warns of before its Steps are shown: for one waiting in the Queue, that its Task's
+ * text changed since you approved it (or can't be told), and for any unfinished Run but a Child
+ * Run, a branch made before a blocker was merged. */
 function WaitingRunWarnings({ run }: { run: Run }) {
   const waiting = isWaitingRun(run)
-  const change = useIssueChange(run.id, waiting)
-  const branch = useOldBranch(run.id, waiting)
-  if (!waiting) return null
+  const round = waitingKey(run)
+  const change = useIssueChange(run.id, waiting, round)
+  const branch = useOldBranch(run.id, oldBranchApplies(run), round)
   const old = oldBranchWarning(branch.data?.blockers ?? [])
   return (
     <>
-      {change.data?.changed && (
+      {waiting && change.data?.changed === null && (
+        <p className="muted" role="status">
+          {TEXT_UNREADABLE_WARNING}
+        </p>
+      )}
+      {waiting && change.data?.changed && (
         <p className="run-warning" role="status">
           {TEXT_CHANGED_WARNING} To give the Run the new text, Cancel it and Dispatch again.
         </p>
