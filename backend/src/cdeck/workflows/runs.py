@@ -236,7 +236,9 @@ FAILURE_TEXT = {
     ),
     "merge_refused": (
         "GitHub did not merge the Pull request, so the branch is as it was. Deal with what is "
-        "said, or Merge it yourself, then Retry: it takes the branch as it then stands."
+        "said, or Merge it yourself, then Retry: it takes the branch as it then stands. If GitHub "
+        "took the request but has not merged it yet, as with a merge queue, nothing was "
+        "recorded: once GitHub merges it, a Sync finishes the Task."
     ),
 }
 

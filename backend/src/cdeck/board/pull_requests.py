@@ -1,6 +1,7 @@
-"""The rules for a Task's Pull request (ADR-0020): when one may be opened, and opening it. Only the
-user opens one, by hand, and only as a draft. GitHub is the source of truth for whether the branch
-has one; the Task keeps its link only as a cache.
+"""The rules for a Task's Pull request (ADR-0020, ADR-0042): when one may be opened, and opening it.
+Only the user opens one, by hand, and only as a draft; the same state shows whether it may be
+merged, which `merging` does, by the user's press or by a Merge step. GitHub is the source of truth
+for whether the branch has one; the Task keeps its link only as a cache.
 """
 
 from dataclasses import dataclass

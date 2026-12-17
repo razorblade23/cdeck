@@ -1,6 +1,8 @@
 """The GitHub adapter: the only code that talks to GitHub. It reads, and writes only a comment on
 an Issue, which a Workflow's Issue step does (ADR-0010, ADR-0036), and what the user does by hand:
-publishing a Task as an Issue and opening a draft Pull request (ADR-0020)."""
+publishing a Task as an Issue and opening a draft Pull request (ADR-0020), and what the user allows
+or asks: marking a Pull request ready and merging it (ADR-0042), by their press or by a Merge
+step."""
 
 import json
 import os

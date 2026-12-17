@@ -219,8 +219,8 @@ function ParallelSessionsSwitch(props: {
 }
 
 /**
- * The Merging heading of Edit project: how a Pull request of the Project is merged. Settings that
- * come with later parts of Merging go in this panel, below the method.
+ * The Merging heading of Edit project: the Merge method, whether Runs may merge without you and
+ * whether a Merge step waits for checks.
  */
 function MergingPanel(props: {
   project: Project
