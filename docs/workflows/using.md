@@ -45,7 +45,7 @@ The [Desk](../desk.md), where cdeck opens, lists the Runs that need you, across 
 
 ### Notifications
 
-With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's page, at `/runs/<id>`. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
+With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, when a Notify step runs, and once when an Agent step comes [near its Time limit](#extending-a-running-steps-time). Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
 ### Queued Runs
 
@@ -111,7 +111,7 @@ Once the Run has an Attempt, the page shows its total cost: the estimated cost o
 - Where only some costs are known, the total is "At least" the known sum. It says how many Attempts ended with no cost reported, and whether one is still running.
 - Where no cost is known, it reads "Total cost unknown".
 
-The timeline is a vertical list of the Steps the Run reached, in order, with no graph. Each Step is a dot on a line down the left, in the colour of its state: green Succeeded, blue Running, amber Waiting and red Failed; a Skipped or Cancelled Step, and one not reached, is a ring. A Condition says which branch it took. The running Step is open, with its live activity and, for an Agent step, the Steering composer, which says that the Agent acts on a message after its current tool call; the other Steps keep their detail folded under **Details**. **Show Steps not reached** adds the rest, which stay hidden otherwise. A Step with structured output has it under **Result**.
+The timeline is a vertical list of the Steps the Run reached, in order, with no graph. Each Step is a dot on a line down the left, in the colour of its state: green Succeeded, blue Running, amber Waiting and red Failed; a Skipped or Cancelled Step, and one not reached, is a ring. A Condition says which branch it took. The running Step is open, with its live activity and, for an Agent step, its [time against its Time limit](#extending-a-running-steps-time) and the Steering composer, which says that the Agent acts on a message after its current tool call; the other Steps keep their detail folded under **Details**. **Show Steps not reached** adds the rest, which stay hidden otherwise. A Step with structured output has it under **Result**.
 
 ### Activity lines
 
@@ -136,12 +136,12 @@ The check needs git 2.38 or newer. With an older git, or when a branch can't be 
 
 It shows no CI checks and no acceptance criteria. The diff comes from `GET /api/runs/{id}/evidence` (its `conflicts` and `conflicts_unchecked` hold the above), which is empty for a Task with no Worktree branch, and answers a 502 if git cannot read the branch.
 
-An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits, and inside it:
+An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits (while it runs, the time so far, as on its row), and inside it:
 
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
 - why it ended, and for one Stopped by Plan limit the reset time if known;
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
-- the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent, in line;
+- the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent and any [time you added](#extending-a-running-steps-time) ("You added 15 min · limit now 75 min"), in line with their time;
 - a composer, while the Attempt can be [steered](#steering-a-running-step);
 - **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox. The Session opens with the Attempt's own Agent, and the confirmation names it: a Codex Attempt resumes with `codex resume <id>`. An Attempt that has no conversation id (a Codex step that died before Codex gave one) offers no Resume.
 
@@ -164,6 +164,21 @@ While an Agent step's current Attempt is Running, its fold has a composer, **Ste
 - There is no composer while the Run is Queued, Asking, At a Gate or At a Join, once the step has been cancelled, or where the step's supervisor can't take messages. The API refuses a message in those cases, with the reason, and writes nothing. A message names the Attempt it is for (`attempt_id`, as an Answer does) and is refused with 409 unless that is the Run's running Attempt. A message has 1 to 2,000 characters; the composer shows the count and won't send more. You can't edit or withdraw a message once sent.
 
 A Steering message is a file in the Attempt's directory, as Cancel is, which the supervisor writes to the Agent; nothing is stored in the database. It is kept with the Attempt's log (`steering_sent`, `steering_delivered` and `steering_not_delivered` events in `events.jsonl`). The supervisor is detached, so a message sent just before cdeck restarts still goes through.
+
+## Extending a running step's time
+
+While an Agent step's current Attempt is Running, its row in the timeline shows how long it has run against its [Time limit](../../GLOSSARY.md), in whole minutes and read again every 15 seconds: "42 min of 60 min · 18 min left", "under 1 min left" in the last minute, and "time limit reached" while the step is being stopped for it. With no Time limit it shows only "42 min". Once the Attempt ends, its fold shows the time it took, as before. The Run's item under the Desk's [In progress](../desk.md#in-progress) shows the same, shorter: "42 of 60 min".
+
+The step is **near its limit** with 10 minutes or less left, or a fifth of the limit or less where the limit is under 50 minutes. The time left then shows in amber, on the Run page and on the Desk item, and cdeck sends one [Notification](#notifications) for the Attempt, such as "8 min of 60 min left on implement".
+
+**+15 min** and **+30 min** beside the time raise the limit at once, with no question: the time line shows the new limit ("of 75 min"), and the amber goes if the step is no longer near. Press them as often as you like. Only the time limit changes: spend, turns, tokens, Grants and the sandbox stay as approved.
+
+- The new limit is the Attempt's own, so the Evidence of a failed Run shows it, and a **Retry** starts with it, which you can lower in the Retry form.
+- An extension that takes the step out of near its limit lets it notify once more; otherwise an Attempt notifies once. Ended or cancelled Attempts never notify.
+- The buttons are not shown for a step with no Time limit, an Attempt that has ended, one past its limit, or a step started by an earlier cdeck whose supervisor can't take more time. While the step is being cancelled they are disabled, with the reason.
+- The API is `POST /api/runs/{id}/extend` with `{attempt_id, minutes}`, 1 to 240 minutes, for you alone. It answers 409 with the reason unless the Attempt named is the Run's running one and can be extended, and returns the Run. An Attempt's `can_extend` says whether it can be now, and `extend_blocked` why not while it is being cancelled.
+
+Like a Steering message, an extension is a file in the Attempt's directory, `time-limit.json`, which the step's supervisor reads as it runs and moves its deadline by ([ADR-0044](../adr/0044-a-running-steps-time-limit-is-extended-through-a-file.md)). It logs a `time_limit_extended` event. An extension made in the last instant before the old deadline may come too late, and the step then ends with `time_limit`, and a Retry starts with the extended limit.
 
 ## Gates and Answers
 

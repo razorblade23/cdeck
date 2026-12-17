@@ -478,3 +478,21 @@ test("a Child Run's Activity line is led by its title only while two or more are
   assert.deepEqual(rows.map((row) => row.activity?.kind), ['run', 'run', 'run'])
   assert.equal(rows[0].activity?.age, 'Updated 3 min ago')
 })
+
+test('an In progress Run whose Agent step runs shows its time, and the time left once near', () => {
+  const now = Date.parse('2026-12-17T11:00:00Z')
+  const started = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString()
+  const [plenty] = inProgressRows(
+    [progress(1, { attempt_started_at: started(42), time_limit_minutes: 60 })],
+    now,
+  )
+  assert.deepEqual(plenty.time, { used: '42 of 60 min', nearLeft: null })
+  const [near] = inProgressRows(
+    [progress(1, { attempt_started_at: started(52), time_limit_minutes: 60 })],
+    now,
+  )
+  assert.deepEqual(near.time, { used: '52 of 60 min', nearLeft: '8 min left' })
+  // A Parent Run, whose Child Runs run, has none of its own.
+  const [parent] = inProgressRows([progress(1, { state: 'at_join' })], now)
+  assert.equal(parent.time, undefined)
+})

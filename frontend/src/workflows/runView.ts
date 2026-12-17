@@ -261,7 +261,72 @@ export function formatDuration(milliseconds: number | null): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
+/** A time the server sent, which is UTC whether or not it says so with its zone. */
+const utcTime = (at: string) => Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(at) ? at : `${at}Z`)
+
+/** A number of minutes as it reads: whole where it is, else to a tenth. */
+const minutesText = (minutes: number) =>
+  String(Number.isInteger(minutes) ? minutes : Math.round(minutes * 10) / 10)
+
+/**
+ * Whether a running step is near its time limit: 10 minutes or less left, or a fifth of the limit
+ * or less where the limit is under 50 minutes. The server's near-limit Notification uses the same rule.
+ */
+export function nearTimeLimit(minutesLeft: number, limit: number): boolean {
+  return minutesLeft <= Math.min(10, limit / 5)
+}
+
+/** How far a running Attempt is into its time limit, in whole minutes. */
+export type RunningTime = {
+  /** "42 min of 60 min", or "42 min" where there is no time limit. */
+  used: string
+  /** "18 min left", "under 1 min left" or "time limit reached"; null where there is no limit. */
+  left: string | null
+  /** Whether `left` is near the limit, which shows it in amber. */
+  near: boolean
+  /** For the Desk: "42 of 60 min", or "42 min". */
+  short: string
+}
+
+/** The time of an Attempt that started at `startedAt` (UTC) with a limit in minutes, at `now`. */
+export function runningTime(startedAt: string, limit: unknown, now: number): RunningTime {
+  const elapsed = Math.max(0, now - utcTime(startedAt))
+  const used = Math.floor(elapsed / 60_000)
+  if (typeof limit !== 'number' || !(limit > 0)) {
+    return { used: `${used} min`, left: null, near: false, short: `${used} min` }
+  }
+  const remaining = limit * 60_000 - elapsed
+  const left =
+    remaining <= 0
+      ? 'time limit reached'
+      : remaining < 60_000
+        ? 'under 1 min left'
+        : `${Math.ceil(remaining / 60_000)} min left`
+  const of = minutesText(limit)
+  // Past the limit while the step stops, it has used the whole of it.
+  const shown = remaining <= 0 ? of : String(used)
+  return {
+    used: `${shown} min of ${of} min`,
+    left,
+    near: nearTimeLimit(remaining / 60_000, limit),
+    short: `${shown} of ${of} min`,
+  }
+}
+
+/** The live time of an Attempt while it runs; null once it has ended. */
+export function attemptTime(
+  attempt: { state: string; started_at: string; limits: { [key: string]: unknown } },
+  now: number,
+): RunningTime | null {
+  return attempt.state === 'running' ? runningTime(attempt.started_at, attempt.limits.minutes, now) : null
+}
+
+/** What more time the running step's row offers, in minutes. */
+export const EXTEND_MINUTES = [15, 30] as const
+
 type AttemptSource = {
+  state?: string
+  started_at?: string
   backend?: string | null
   cost_usd: number | null
   turns: number | null
@@ -277,9 +342,10 @@ const usd = (amount: number) => `$${amount.toFixed(2)}`
 
 /**
  * The figures of an Attempt against the limits it ran under. The spend is always an estimate, and
- * one that was never reported is unknown, never nothing.
+ * one that was never reported is unknown, never nothing. Given `now`, a running Attempt's time is
+ * the time it has run so far, as its row shows it.
  */
-export function attemptFigures(attempt: AttemptSource): {
+export function attemptFigures(attempt: AttemptSource, now?: number): {
   time: string
   spend: string
   turns: string
@@ -291,8 +357,12 @@ export function attemptFigures(attempt: AttemptSource): {
   const maxTokens = attempt.token_limit
   const counted = typeof maxTokens === 'number'
   const breakdown = tokenText(attempt.tokens)
+  const live =
+    now !== undefined && attempt.state === 'running' && attempt.started_at
+      ? runningTime(attempt.started_at, minutes, now).used
+      : null
   return {
-    time: of(formatDuration(attempt.duration_ms), typeof minutes === 'number' ? `${minutes} min` : null),
+    time: live ?? of(formatDuration(attempt.duration_ms), typeof minutes === 'number' ? `${minutes} min` : null),
     spend: attempt.backend
       ? 'none (local)'
       : counted && attempt.cost_usd === null
@@ -413,7 +483,10 @@ export function planLimitLines(
 export type LogLine = {
   kind: string
   text: string
-  /** Of a Steering message: when it was sent, and whether it is `Pending`, `Delivered` or `Not delivered`. */
+  /**
+   * Of a Steering message: when it was sent, and whether it is `Pending`, `Delivered` or `Not
+   * delivered`. Of more time you gave the step, when.
+   */
   time?: string
   state?: 'Pending' | 'Delivered' | 'Not delivered'
 }
@@ -506,6 +579,18 @@ export function logLines(
           text: `You: ${typeof event.text === 'string' ? event.text : ''}`,
           time: typeof event.at === 'string' ? formatTime(event.at) : '',
           state,
+        },
+      ]
+    }
+    if (event.kind === 'time_limit_extended') {
+      const added = typeof event.minutes_added === 'number' ? event.minutes_added : null
+      const limit = typeof event.minutes === 'number' ? event.minutes : null
+      if (added === null || limit === null) return []
+      return [
+        {
+          kind: 'extended',
+          text: `You added ${minutesText(added)} min · limit now ${minutesText(limit)} min`,
+          time: typeof event.at === 'string' ? formatTime(event.at) : '',
         },
       ]
     }

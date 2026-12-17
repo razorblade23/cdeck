@@ -12,6 +12,9 @@ import {
   canResumeAttempt,
   resumeConfirmation,
   attemptFigures,
+  attemptTime,
+  nearTimeLimit,
+  runningTime,
   attemptRound,
   cardRunLine,
   describeEvent,
@@ -1220,4 +1223,69 @@ test('a merge GitHub made as its Run was cancelled is still called merged', () =
     merge_commit: null,
   }
   assert.equal(mergeView({ type: 'merge', state: 'cancelled', output })?.commit, '')
+})
+
+const START = '2026-12-17T10:00:00'
+const at = (minutes: number) => Date.parse(`${START}Z`) + minutes * 60_000
+
+test('a running Attempt counts its time from its start, in whole minutes, against its limit', () => {
+  assert.deepEqual(runningTime(START, 60, at(42.3)), {
+    used: '42 min of 60 min',
+    left: '18 min left',
+    near: false,
+    short: '42 of 60 min',
+  })
+  // A start that says it is UTC reads the same.
+  assert.equal(runningTime(`${START}+00:00`, 60, at(42.3)).used, '42 min of 60 min')
+})
+
+test('with no time limit only the time so far shows', () => {
+  assert.deepEqual(runningTime(START, undefined, at(42)), {
+    used: '42 min',
+    left: null,
+    near: false,
+    short: '42 min',
+  })
+})
+
+test('the last minute, and time past the limit while the step stops, say so', () => {
+  assert.equal(runningTime(START, 60, at(59.5)).left, 'under 1 min left')
+  assert.equal(runningTime(START, 60, at(61)).left, 'time limit reached')
+  assert.equal(runningTime(START, 60, at(61)).used, '60 min of 60 min')
+  assert.equal(runningTime(START, 60, at(61)).near, true)
+})
+
+test('near is ten minutes or less, or a fifth of a limit under 50 minutes', () => {
+  assert.equal(nearTimeLimit(10, 60), true)
+  assert.equal(nearTimeLimit(10.5, 60), false)
+  assert.equal(nearTimeLimit(6, 30), true)
+  assert.equal(nearTimeLimit(7, 30), false)
+  assert.equal(runningTime(START, 60, at(50)).near, true)
+  assert.equal(runningTime(START, 75, at(50)).near, false) // an extension takes it out of range
+})
+
+test('an ended Attempt has no live time and its fold shows the recorded duration', () => {
+  const ended = {
+    state: 'failed',
+    started_at: START,
+    cost_usd: null,
+    turns: null,
+    duration_ms: 3_600_000,
+    limits: { minutes: 60 },
+  }
+  assert.equal(attemptTime(ended, at(90)), null)
+  assert.equal(attemptFigures(ended, at(90)).time, '1 h 0 min of 60 min')
+  const running = { ...ended, state: 'running', duration_ms: null }
+  assert.equal(attemptFigures(running, at(42)).time, '42 min of 60 min')
+  assert.equal(attemptFigures(running).time, 'unknown of 60 min')
+})
+
+test('more time given is a line of its own in the log, with its time', () => {
+  const lines = logLines(
+    [{ kind: 'time_limit_extended', at: 'T', minutes: 75, minutes_added: 15 }],
+    () => '10:55',
+  )
+  assert.deepEqual(lines, [
+    { kind: 'extended', text: 'You added 15 min · limit now 75 min', time: '10:55' },
+  ])
 })

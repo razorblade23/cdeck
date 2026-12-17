@@ -1082,6 +1082,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend Run
+         * @description Give the Run's running Agent step more time before its time limit, which its supervisor
+         *     takes up as it runs. The Attempt's stored limit is raised too, so that a Retry starts with it.
+         */
+        post: operations["extend_run_api_runs__run_id__extend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/attempts/{attempt_id}/log": {
         parameters: {
             query?: never;
@@ -2038,6 +2059,13 @@ export interface components {
             can_steer: boolean;
             /** Steering */
             steering?: string | null;
+            /**
+             * Can Extend
+             * @default false
+             */
+            can_extend: boolean;
+            /** Extend Blocked */
+            extend_blocked?: string | null;
             /** Activity Line */
             activity_line?: string | null;
             /** Activity At */
@@ -2485,6 +2513,10 @@ export interface components {
             activity_at?: string | null;
             /** Activity Run Id */
             activity_run_id?: number | null;
+            /** Attempt Started At */
+            attempt_started_at?: string | null;
+            /** Time Limit Minutes */
+            time_limit_minutes?: number | null;
         };
         /**
          * InsideRead
@@ -3818,6 +3850,13 @@ export interface components {
             title?: string | null;
             /** Body */
             body?: string | null;
+        };
+        /** TimeExtension */
+        TimeExtension: {
+            /** Attempt Id */
+            attempt_id: number;
+            /** Minutes */
+            minutes: number;
         };
         /** ToReviewRun */
         ToReviewRun: {
@@ -6319,6 +6358,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SteeringMessage"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extend_run_api_runs__run_id__extend_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeExtension"];
             };
         };
         responses: {

@@ -1,7 +1,7 @@
 """Notifications about Runs, sent by web push: a Notify step's message, a Run that failed, a Run
-reaching a Gate or starting Asking, and a Run Cancelled by something other than you
-(docs/workflows/spec.md). Each names the Task and the Run, so that following one opens that Run's
-Run page.
+reaching a Gate or starting Asking, a Run Cancelled by something other than you, and an Agent
+step near its time limit (docs/workflows/spec.md). Each names the Task and the Run, so that
+following one opens that Run's Run page.
 """
 
 import logging
@@ -22,7 +22,7 @@ from cdeck.push_sender import PushSender
 
 logger = logging.getLogger(__name__)
 
-RunEvent = Literal["notify", "failed", "cancelled", "gate", "asking"]
+RunEvent = Literal["notify", "failed", "cancelled", "gate", "asking", "time_limit"]
 # The most of a message's text, in characters: see the limits in session_notifications.
 MAX_TEXT_CHARACTERS = 500
 

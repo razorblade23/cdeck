@@ -37,7 +37,16 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
-from cdeck.workflows import activity, approval, files, old_branch, queue_wait, records, task_text
+from cdeck.workflows import (
+    activity,
+    approval,
+    extending,
+    files,
+    old_branch,
+    queue_wait,
+    records,
+    task_text,
+)
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import (
@@ -153,6 +162,11 @@ class AttemptRead(BaseModel):
     # latest one, `pending`, `delivered` or `not_delivered`, None where it has had none.
     can_steer: bool = False
     steering: str | None = None
+    # Its Time limit (ADR-0044): whether it may be given more time now, and where it can't for the
+    # moment though it could later, as while it is being cancelled, why not. Both unset where it
+    # never can: no time limit, an Attempt that ended, or a supervisor from an earlier cdeck.
+    can_extend: bool = False
+    extend_blocked: str | None = None
     # The latest Activity line of a running Agent step (ADR-0034) and when it was made (UTC);
     # None for an Attempt that has ended, while Activity lines are Off, and before the first.
     activity_line: str | None = None
@@ -409,6 +423,10 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> 
     read.activity_line, read.activity_at = activity.shown(attempt, activity_on)
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)
+    refused = extending.refusal(run, step, attempt)
+    read.can_extend = refused is None
+    if refused is not None and refused[0] == "step_stopping":
+        read.extend_blocked = refused[1]
     if attempt.state == "running" and attempt.token_limit is not None:
         # Not in the record until the step ends: the supervisor follows it as it runs.
         used = [
@@ -752,6 +770,24 @@ def steer_run(run_id: int, body: SteeringMessage, session: SessionDep, runs: Run
     call finishes. Nothing is stored but a file in the Attempt's directory.
     """
     runs.steer(session, run_id, body.attempt_id, body.text)
+    return read_run(session, _get_run(session, run_id), runs)
+
+
+class TimeExtension(BaseModel):
+    attempt_id: int  # the Attempt the sender saw running, which is to be given the time
+    minutes: int = Field(ge=1, le=extending.MAX_MINUTES)
+
+
+@router.post(
+    "/runs/{run_id}/extend",
+    response_model=RunRead,
+    dependencies=[user_only("extend a step's time limit")],
+)
+def extend_run(run_id: int, body: TimeExtension, session: SessionDep, runs: RunsDep):
+    """Give the Run's running Agent step more time before its time limit, which its supervisor
+    takes up as it runs. The Attempt's stored limit is raised too, so that a Retry starts with it.
+    """
+    runs.extend(session, run_id, body.attempt_id, body.minutes)
     return read_run(session, _get_run(session, run_id), runs)
 
 

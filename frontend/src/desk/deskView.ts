@@ -1,5 +1,11 @@
 import type { components } from '../api/schema'
-import { activityLine, queuedShort, runListLabel, type ActivityLine } from '../workflows/runView.ts'
+import {
+  activityLine,
+  queuedShort,
+  runListLabel,
+  runningTime,
+  type ActivityLine,
+} from '../workflows/runView.ts'
 import { taskNumber } from '../tasks/taskNumber.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
@@ -120,6 +126,11 @@ export type DeskRow = {
   activity: (ActivityLine & { kind: ActivityKind }) | null
   /** Of a Queued In progress Run: what it waits for; else null. */
   waiting: string | null
+  /**
+   * Of an In progress Run whose own Agent step runs: how far it is into its time limit, "42 of 60
+   * min", and the time left only once it is near; else absent.
+   */
+  time?: { used: string; nearLeft: string | null }
 }
 
 /**
@@ -293,7 +304,11 @@ export function inProgressRows(items: InProgressRun[], now: number = Date.now())
       line: lead ? `${lead}: ${line.line}` : line.line,
       kind: activityKind(line.line),
     }
-    return { ...row, activity, waiting }
+    const running = item.attempt_started_at
+      ? runningTime(item.attempt_started_at, item.time_limit_minutes, now)
+      : null
+    const time = running ? { used: running.short, nearLeft: running.near ? running.left : null } : undefined
+    return { ...row, activity, waiting, ...(time && { time }) }
   })
 }
 
