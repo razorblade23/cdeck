@@ -440,6 +440,15 @@ function Column(props: {
           <Icon name="plus" />
         </button>
       </header>
+      {adding && (
+        <NewTask
+          projectId={props.projectId}
+          column={props.name}
+          onDone={() => setAdding(false)}
+          onRefusal={props.onRefusal}
+          isAsked={props.isAsked}
+        />
+      )}
       {props.name === 'done' && (
         <label className="show-all">
           <input type="checkbox" checked={props.allDone} onChange={props.onToggleAllDone} /> Show
@@ -464,15 +473,6 @@ function Column(props: {
           ))}
         </ul>
       </SortableContext>
-      {adding && (
-        <NewTask
-          projectId={props.projectId}
-          column={props.name}
-          onDone={() => setAdding(false)}
-          onRefusal={props.onRefusal}
-          isAsked={props.isAsked}
-        />
-      )}
     </section>
   )
 }
