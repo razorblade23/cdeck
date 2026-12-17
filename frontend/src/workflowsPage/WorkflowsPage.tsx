@@ -1,11 +1,10 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useNarrowScreen } from '../layout'
-import { BottomTabs } from '../BottomTabs'
 import { mayLeave } from '../leaveGuard'
-import { useProjects } from '../projects/api'
-import { pickProject, readLastProjectId, rememberProject } from '../projects/lastProject'
-import { projectColourStyle } from '../projects/colour'
+import { Icon } from '../icons'
+import type { Project, useProjects } from '../projects/api'
+import { ProjectSwitcher } from '../projects/ProjectSwitcher'
 import { QueueTab } from './QueueTab'
 import { RunsTab } from './RunsTab'
 import { WorkflowsTab } from './WorkflowsTab'
@@ -20,21 +19,23 @@ const TABS: { key: Tab; label: string; perProject: boolean }[] = [
 ]
 
 /**
- * The Workflows page: its tabs, the Project picker for those that cover one Project, and the tab
- * open. Each tab is a component of its own, which is given the Project's id where it needs one.
+ * The Workflows page: its tabs, the Project switcher for those that cover one Project, and the tab
+ * open. Each tab is a component of its own, which is given the Project's id where it needs one. The
+ * Project is the app's, so that the Board shows the same one. In the phone layout the title and the
+ * switcher are in a header of the page's own, and in the wide one they head the page, under the
+ * header all pages share.
  */
-export function WorkflowsPage() {
+export function WorkflowsPage({
+  projects,
+  current,
+  onSelectProject,
+}: {
+  projects: ReturnType<typeof useProjects>
+  current: Project | null
+  onSelectProject: (id: number) => void
+}) {
   const narrow = useNarrowScreen()
-  const projects = useProjects()
   const [tab, setTab] = useState<Tab>('runs')
-  const [lastId, setLastId] = useState<number | null>(readLastProjectId)
-  const list = projects.data ?? []
-  const current = pickProject(list, lastId)
-
-  useEffect(() => {
-    if (current) rememberProject(current.id)
-  }, [current])
-
   const perProject = TABS.find((t) => t.key === tab)?.perProject ?? false
 
   let body: ReactNode
@@ -50,31 +51,32 @@ export function WorkflowsPage() {
   else if (tab === 'runs') body = <RunsTab key={current.id} projectId={current.id} />
   else body = <QueueTab key={current.id} projectId={current.id} />
 
+  const switcher = perProject && projects.data && current && (
+    <ProjectSwitcher projects={projects.data} current={current} onSelect={onSelectProject} />
+  )
+
   return (
     <>
-      <header className="app-header workflows-header" data-phone={narrow || undefined}>
-        <button onClick={() => navigate(BOARD_PATH)}>← Board</button>
-        <h1 className="workflows-title">Workflows</h1>
-        {perProject && current && (
-          <select
-            className="project-switcher"
-            aria-label="Project"
-            value={current.id}
-            onChange={(e) => setLastId(Number(e.target.value))}
-            style={projectColourStyle(current) as CSSProperties}
-          >
-            {list.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        )}
-      </header>
+      {narrow && (
+        <header className="app-header" data-layout="phone">
+          <button className="with-icon" onClick={() => navigate(BOARD_PATH)}>
+            <Icon name="arrowLeft" />
+            Board
+          </button>
+          <h1 className="workflows-title">Workflows</h1>
+          {switcher}
+        </header>
+      )}
       <main
         className={narrow ? 'workflows-main has-bottom-tabs' : 'workflows-main'}
         data-phone={narrow || undefined}
       >
+        {!narrow && (
+          <div className="workflows-head">
+            <h1>Workflows</h1>
+            {switcher}
+          </div>
+        )}
         <div
           role="tablist"
           aria-label="Workflows"
@@ -95,7 +97,6 @@ export function WorkflowsPage() {
         </div>
         <div role="tabpanel">{body}</div>
       </main>
-      <BottomTabs onSelect={navigate} />
     </>
   )
 }

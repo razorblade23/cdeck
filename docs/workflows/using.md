@@ -193,12 +193,13 @@ The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its
 
 ## Merging by itself
 
-A Workflow can end with a **Merge step**, which merges the Task's branch through its Pull request ([the spec](spec.md#merging-adr-0042)). It does so only if the Project allows it: **Let Runs merge without you**, under the **Merging** heading of Edit project, is off for every Project until you turn it on, and is unavailable, with the reason, for one with no GitHub repo. The Dispatch sheet says, in a line, when the Run may merge without you, so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
+A Workflow can end with a **Merge step**, which merges the Task's branch through its Pull request ([the spec](spec.md#merging-adr-0042)). It does so only if the Project allows it: **Let Runs merge without you**, under the **Merging** heading of Edit project, is off for every Project until you turn it on, and is unavailable, with the reason, for one with no GitHub repo. The switch's text says what it allows: code nobody has read can reach the default branch. The Dispatch sheet says, in a line, when the Run may merge without you (the Workflow has a Merge step, the switch is on and the Project has a repo; otherwise it says nothing), so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
 
 - While the switch is off, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button. Turning the switch off while a Run is under way stops the merge at once.
 - A Merge step **waits for the checks** of the commit it merges, unless the Project's **Wait for checks** (on by default, under Merging on Edit project) is off. The Run stays Running, and its page says "waiting for checks" and since when. It merges once they passed, Fails if one failed, and gives up after 60 minutes (the Run is listed under Needs you; Retry starts a fresh wait). If no check appears in the first 60 seconds, it takes it there are none and merges. With the setting off it reads no checks, and GitHub may still refuse the merge. See [Waiting for checks](spec.md#waiting-for-checks).
 - A Merge step **holds back rather than guesses**: it Fails, lists the Run under Needs you and sends a Notification, and leaves the branch as it is, when the branch conflicts with the default branch, changes anything under `.github/`, has uncommitted work, moved after the Run's last step that changes files, or has a check that failed, and when git or GitHub can't say whether any of that is so. The failure says what to do. Deal with the cause, in a Session on the Task, then **Retry from** the step: it takes the branch as it then stands. If you merge by hand instead, a Retry finds the branch merged and goes on without merging again.
-- The Run page shows the merged Step with a link to its Pull request and the merge commit.
+- The Run page shows the merged Step with a link to its Pull request, the merge commit (short) and the method. A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before. A Failed one shows its text as other Steps do, with Retry.
+- In the editor a file with a Merge step opens in the tree, as a card with no fields, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule. Adding one is not offered yet: write it in the YAML view.
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run. A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
 - The shipped Workflows hold no Merge step yet.
 
@@ -238,7 +239,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 ## The Workflows page
 
-**Workflows** opens it, at `/workflows`. The button is under **More** in the header, and carries no count. In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom tab instead. **← Board** goes back.
+**Workflows** opens it, at `/workflows`. The button is in the header, beside **Desk** and **Board**, and carries no count. In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom tab instead, and the page's own header has a **Board** button that goes there.
 
 | Tab | What it lists |
 | --- | --- |
@@ -248,7 +249,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 Each group on the Runs tab carries the number of its Runs. A Run waiting on you is edged in amber, a Failed one in red.
 
-Runs and Queue have a Project picker. The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its page.
+Runs and Queue have a Project switcher, beside the page's title. The Project chosen is the one the Board shows next, and the other way round. The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its page.
 
 ## Editing a Workflow file
 
@@ -259,7 +260,7 @@ Runs and Queue have a Project picker. The Agent step limit and the Read-only ste
 - A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
 - If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
 - The text box is never refreshed behind your back.
-- With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, **← Board**, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
+- With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, anything in the header or the bottom tabs that opens another page, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
 - A save keeps the file's name and extension, writes through a symlink to its target, and keeps CRLF line endings where the file has them.
 - A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: [rename it](#creating-renaming-duplicating-and-deleting) first. A file that isn't UTF-8 text can't be edited here.
 

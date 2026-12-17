@@ -1,17 +1,34 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Icon, type IconName } from './icons'
+import { IconButton } from './IconButton'
 import { LAYERS } from './layers'
 
 // The room left between the menu and the window's left edge, in px, when it has to be moved.
 const MENU_MARGIN = 8
 
 /**
- * A menu of header controls, opened by a button reading `label`: **Menu** in the phone layout,
- * **More** in the wide one. It closes when one of them is used, or on a press anywhere else.
+ * A menu of header controls, opened by a button reading `label`, or showing `icon` and named so:
+ * **Menu** in the phone layout, **More** in the wide one. Its rows come in `groups`, with a thin
+ * line between them. It closes when one of them is used, or on a press anywhere else.
+ *
+ * `openPage` names the page open, if that is one of its rows: the button is then lit, and says so.
  */
-export function HeaderMenu({ label, children }: { label: string; children: ReactNode }) {
+export function HeaderMenu({
+  label,
+  icon,
+  openPage,
+  groups,
+}: {
+  label: string
+  icon?: IconName
+  openPage: string | null
+  groups: ReactNode[]
+}) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLElement>(null)
+  const detailId = useId()
+  const detail = openPage && `${openPage} is open`
 
   useEffect(() => {
     if (!open) return
@@ -37,29 +54,76 @@ export function HeaderMenu({ label, children }: { label: string; children: React
   })
 
   return (
-    <div ref={root} style={{ position: 'relative', flexShrink: 0 }}>
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>
-        {label}
-      </button>
+    <div ref={root} className="header-menu">
+      {icon ? (
+        <IconButton
+          icon={icon}
+          label={label}
+          detail={detail}
+          expanded={open}
+          opensBelow
+          current={openPage !== null}
+          onClick={() => setOpen(!open)}
+        />
+      ) : (
+        <button
+          aria-expanded={open}
+          aria-current={openPage !== null || undefined}
+          aria-describedby={detail ? detailId : undefined}
+          onClick={() => setOpen(!open)}
+        >
+          {label}
+          {detail && (
+            <span id={detailId} hidden>
+              {detail}
+            </span>
+          )}
+        </button>
+      )}
       {open && (
         <nav
           ref={menu}
           aria-label={label}
-          className="popover"
+          className="popover header-popover menu-rows"
           onClick={() => setOpen(false)}
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
-            zIndex: LAYERS.headerMenu,
-            display: 'grid',
-            gap: 8,
-            width: 'max-content',
-            padding: '0.75rem',
-          }}
+          style={{ zIndex: LAYERS.headerMenu }}
         >
-          {children}
+          {groups.map((group, index) => (
+            <Fragment key={index}>
+              {index > 0 && <hr />}
+              {group}
+            </Fragment>
+          ))}
         </nav>
       )}
     </div>
+  )
+}
+
+/** A row of the menu: an icon, then its words. Lit while the page it opens is `current`. */
+export function MenuRow({
+  icon,
+  current = false,
+  ariaLabel,
+  onClick,
+  children,
+}: {
+  icon: IconName
+  current?: boolean
+  ariaLabel?: string
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      className="menu-row"
+      aria-label={ariaLabel}
+      aria-current={current ? 'page' : undefined}
+      onClick={onClick}
+    >
+      <Icon name={icon} />
+      {children}
+    </button>
   )
 }

@@ -21,6 +21,8 @@ export type ProjectFormValues = {
   track_workflows?: Picks
   /** Only when editing, and only if it was changed: merge, squash or rebase. */
   merge_method?: string
+  /** Only when editing, and only if it was changed: Let Runs merge without you. */
+  merge_without_you?: boolean
 }
 
 type Picks = Project['track_workflows']
@@ -55,6 +57,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
   const [parallelSessions, setParallelSessions] = useState(project?.parallel_sessions ?? false)
   const [mergeMethod, setMergeMethod] = useState(project?.merge_method ?? 'merge')
+  const [mergeWithoutYou, setMergeWithoutYou] = useState(project?.merge_without_you ?? false)
   const [picks, setPicks] = useState<Picks>(
     project?.track_workflows ?? { triage: null, trivial: null, small: null, large: null },
   )
@@ -77,6 +80,8 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       colour: project && colour !== openedColour ? colour : undefined,
       parallel_sessions: project ? parallelSessions : undefined,
       merge_method: project && mergeMethod !== project.merge_method ? mergeMethod : undefined,
+      merge_without_you:
+        project && mergeWithoutYou !== project.merge_without_you ? mergeWithoutYou : undefined,
       track_workflows: project ? changedPicks(project.track_workflows, picks) : undefined,
     })
   }
@@ -134,7 +139,13 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       )}
       {project && <TrackPickers project={project} picks={picks} onChange={setPicks} />}
       {project && (
-        <MergingPanel project={project} method={mergeMethod} onMethodChange={setMergeMethod} />
+        <MergingPanel
+          project={project}
+          method={mergeMethod}
+          onMethodChange={setMergeMethod}
+          mergeWithoutYou={mergeWithoutYou}
+          onMergeWithoutYouChange={setMergeWithoutYou}
+        />
       )}
       {error && (
         <Callout tone="danger" role="alert">
@@ -208,6 +219,8 @@ function MergingPanel(props: {
   project: Project
   method: string
   onMethodChange: (method: string) => void
+  mergeWithoutYou: boolean
+  onMergeWithoutYouChange: (on: boolean) => void
 }) {
   const hasRepo = props.project.github_repo !== null
   return (
@@ -217,6 +230,11 @@ function MergingPanel(props: {
       title="Merging"
       description="How cdeck merges a Task's Pull request into the default branch."
     >
+      <MergeWithoutYouSwitch
+        on={props.mergeWithoutYou}
+        onChange={props.onMergeWithoutYouChange}
+        disabled={!hasRepo && !props.mergeWithoutYou}
+      />
       {hasRepo ? (
         <MergeMethodField {...props} />
       ) : (
@@ -226,6 +244,37 @@ function MergingPanel(props: {
         </Callout>
       )}
     </Panel>
+  )
+}
+
+/**
+ * Let Runs merge without you: what a Merge step of a Workflow may do. Off by default; the words
+ * say what it allows, as the user is trusting work nobody has read.
+ */
+function MergeWithoutYouSwitch(props: {
+  on: boolean
+  onChange: (on: boolean) => void
+  disabled: boolean
+}) {
+  return (
+    <label className="setting-row">
+      <span className="setting-text">
+        <span className="setting-label">Let Runs merge without you</span>
+        <span className="setting-description">
+          A Run that reaches a Merge step merges the Task&apos;s Pull request, so code nobody has
+          read can reach the default branch. A Workflow needs a Merge step for this to do anything.
+        </span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        className="switch"
+        aria-label="Let Runs merge without you"
+        checked={props.on}
+        disabled={props.disabled}
+        onChange={(e) => props.onChange(e.target.checked)}
+      />
+    </label>
   )
 }
 
@@ -259,7 +308,7 @@ function MergeMethodField(props: {
           ))}
         </select>
         <span className="field-hint">
-          The Merge dialog starts at this; you can change it for one Task there.
+          Used by the Merge dialog, which starts at this (you can change it for one Task there), and by Merge steps.
           {methods.isPending && ' Asking GitHub which methods the repository allows…'}
         </span>
       </label>

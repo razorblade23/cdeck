@@ -262,3 +262,12 @@ steps:
     ),
   )
 })
+
+test('moving and deleting around a Merge step leaves its text as it was', () => {
+  const text = `name: m\nsteps:\n  - { id: a, type: agent }\n  - { id: land, type: merge }\n  - { id: tell, type: notify, message: Hi }\n`
+  const moved = done(moveStep(text, ['steps', 2], -1))
+  assert.match(moved.text, /\{ id: land, type: merge \}/)
+  assert.ok(moved.text.indexOf('id: tell') < moved.text.indexOf('id: land'))
+  const deleted = done(deleteStep(text, ['steps', 0]))
+  assert.match(deleted.text, /\{ id: land, type: merge \}/)
+})

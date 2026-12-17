@@ -60,6 +60,7 @@ export type StepContent =
     }
   | { kind: 'join'; delegate: string | null }
   | { kind: 'combine'; join: string | null }
+  | { kind: 'merge' }
 
 export type TreeStep = StepContent & { id: string; path: Path; range: SourceRange }
 
@@ -76,6 +77,7 @@ const KINDS: StepKind[] = [
   'delegate',
   'join',
   'combine',
+  'merge',
 ]
 
 export type TreeReading = { tree: StepList; reason: null } | { tree: null; reason: string }
@@ -260,6 +262,8 @@ function readSteps(document: Document): StepList {
         return { kind, delegate: one('delegate') }
       case 'combine':
         return { kind, join: one('join') }
+      case 'merge':
+        return { kind }
     }
   }
 

@@ -268,11 +268,11 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 - **Toggle** (`aria-pressed`): pressed, a 35% violet tint and a violet edge.
 - **Focus:** a 2px violet ring, 2px outside. A field on a form page has a soft 3px ring instead.
 - **Disabled:** 50% opacity. An icon button stays focusable (`aria-disabled`), so that its tooltip can say why.
-- **Pressed:** in the bars, form pages and the empty Focus view, a button shrinks to 97%.
+- **Pressed:** in the header, the bottom tabs, the bars, form pages and the empty Focus view, a button shrinks to 97%.
 
 ### Icon buttons
 
-`IconButton` shows an icon alone, muted and with no edge until hovered. It names itself in a tooltip on hover (after 400ms), on keyboard focus, or when held by touch (450ms), and a held press does nothing else. A dot in its corner says a choice other than the default stands. `chip-button` is the same control with a short text, as the Track has.
+`IconButton` shows an icon alone, muted and with no edge until hovered. It names itself in a tooltip on hover (after 400ms), on keyboard focus, or when held by touch (450ms), and a held press does nothing else. A dot in its corner says a choice other than the default stands. Open (`expanded`), it has the tint and a violet edge, without a glow; with `current` it wears [the light](#navigation), as **More** does while a page in it is open. With `opensBelow` its tooltip keeps out of the way of what it opened. In the wide header it is 2.125rem, as tall as the buttons beside it. `chip-button` is the same control with a short text, as the Track has.
 
 ### Chips
 
@@ -299,8 +299,10 @@ On the well's ground with a `button-border` edge, the label over the field in 60
 
 ### Navigation
 
-- **Header:** a translucent violet bar (`#131530cc`) with the wordmark in a violet to blue gradient, the Project switcher edged in the Project's colour, then buttons.
-- **Bottom tabs** (phone layout): Desk, Board, Workflows. The open one has a violet edge and 600 text.
+- **The light** (`NavLight`, `--page-light`): a 1px `accent` edge, the 22% tint and a soft violet glow (`0 0 14px`, the accent at 45%) around the page that is open. It is the one glow on a control, and means this and nothing else. One per group of buttons lies behind the button with `aria-current="page"`, which it reads for itself. The button of a menu, and the row in it, wear the same light without moving. In forced colours it is a 3px edge in the system's highlight colour.
+- **Header:** a translucent violet bar (`#131530cc`), about 3.3rem tall in the wide layout, with the wordmark in a violet to blue gradient, then one group of Desk, Board, Workflows and Inbox, Focus view set apart from it, the Project switcher edged in the Project's colour, and at the right end icons alone. Its buttons (`nav-button`) are an icon and a 600 word in `muted` with no ground and no edge; hovered, `text` and a 14% tint. Open or not they are as wide, so nothing moves. It wraps only between its groups, and the switcher is cut short before that. In the phone layout its controls are words on the default button, 2.75rem tall.
+- **Menus** (`HeaderMenu`, `MenuRow`): flat full-width rows, an icon then a word, with no box and a hover tint, and a thin line between groups. 2.25rem tall, 2.75rem in the phone layout.
+- **Bottom tabs** (phone layout): Desk, Board, Workflows, each an icon over a 600 word, 3rem tall, the open one in the light. A count lies beside the icon, out of the flow.
 - **Tabs and segmented controls:** the open one has the 22% violet tint and a violet edge.
 
 ### Form page parts
@@ -321,7 +323,7 @@ What a Run needs of you is pinned under its timeline: a 2px amber or rose line o
 
 ### Motion
 
-Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The only looping motion is a Desk item's small activity icon and a loading ring. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
+Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The one exception is the light of the main navigation, which glides the whole way to the next button in 200ms; it doesn't glide when its button only moves or changes width. What opens from the header slides 4px in 140ms and closes at once. The only looping motion is a Desk item's small activity icon and a loading ring. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
 
 ## Do's and Don'ts
 
@@ -341,5 +343,5 @@ Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cu
 - **Don't** fill an item with amber or rose. Only the Needs input state is, and its count on a Parent Task's Card; a Card's Run line and the dock are tinted.
 - **Don't** put a raised item inside a raised item.
 - **Don't** add a light theme, a web font, an icon library or a component library as part of a feature. Each is a decision of its own.
-- **Don't** use the glow, the wordmark's gradient or the primary gradient anywhere else.
+- **Don't** use the page's glow, the navigation's light, the wordmark's gradient or the primary gradient anywhere else.
 - **Don't** copy a [known gap](docs/ui-patterns.md#known-gaps) because the app has it.

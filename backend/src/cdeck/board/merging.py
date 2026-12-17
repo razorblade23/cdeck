@@ -290,7 +290,8 @@ def _github_folder_findings(git: Git, worktree: str, branch: str) -> list[Findin
                 str(error),
             )
         ]
-    under = [path for path in changed if path.startswith(GITHUB_FOLDER)]
+    # The folder itself is listed by its bare name where the branch makes it a file or a link.
+    under = [p for p in changed if p.startswith(GITHUB_FOLDER) or p == GITHUB_FOLDER.rstrip("/")]
     if not under:
         return []
     return [
