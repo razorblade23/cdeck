@@ -1,5 +1,7 @@
 # Agent steps are sandboxed, and only you approve a Run
 
+Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md), not built yet: where the Project allows it, a Run's Approval also covers its Merge step, so its code can be merged before you review it.
+
 Amended by ADR-0036 for Triggers: a Trigger's Approval is a Label you add in cdeck, not a label GitHub shows your `gh` login added, and the Run gets the title and body as cdeck held them when you added the Label, never Comments or Notes written or edited after. The Run is not begun if the Issue's title or body then differ. The rest holds.
 
 Amended by ADR-0041: an Agent step may also read, and never write, the files you uploaded for its Run's own Task.
