@@ -78,6 +78,12 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_RUN_OBSERVER_ENABLED` | `true` | `true` or `false` | Whether cdeck looks at unfinished Runs to carry them on. With `false`, a Run doesn't move past an Agent step that has ended, a Queued step is not started later, an Issue step is not written and a Done Task's Worktree is not removed when its cancelled step stops, so leave it on. |
 | `CDECK_RUN_OBSERVER_INTERVAL_SECONDS` | `1` | Above 0, at most 3600 | The pause between two of those looks. |
 
+### Tracks
+
+Settings also has the Tracks: the built-in `trivial`, `small`, `large` and `human`, and any you
+add, such as `design`, each with what it is for and its place in the size order or apart from it.
+Each Project picks the Workflow a Track runs in Edit project. See [Tracks](workflows/tracks.md#tracks-you-add).
+
 ### Backends
 
 Unlike the settings above, Backends are set in cdeck's Settings page (Backends), saved at once and read by every browser, with no restart. A Backend is a named model server on this machine or another, such as [Ollama](https://ollama.com), that a [Model step](workflows/spec.md) may run on instead of Claude (ADR-0028).

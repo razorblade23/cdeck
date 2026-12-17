@@ -8,8 +8,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import PICK_KEYS, Project, Task, pick_label, utcnow
+from cdeck.board.models import Project, Task, pick_label, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
+from cdeck.board.tracks import track_names
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import unlink_all
 from cdeck.board.workflow_listing import validation_context
@@ -154,7 +155,8 @@ def update_project(
 ) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo,
     parallel_sessions, colour, merge_method, merge_without_you,
-    wait_for_checks).
+    wait_for_checks, track_workflows). `track_workflows` maps `triage` or a Track to a Workflow
+    file's id, or None to clear its pick; a Track that no longer exists can only be cleared.
 
     Parallel Sessions can be on only with a working directory in a git repository, which is looked
     into as the switch is turned on, or the directory changed while it is on. Sessions are left
@@ -218,10 +220,19 @@ def update_project(
             if project.github_repo is None:
                 raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
             project.wait_for_checks = changes["wait_for_checks"]
-        for key in PICK_KEYS:
-            if f"{key}_workflow" in changes:
-                setattr(project, f"{key}_workflow", changes[f"{key}_workflow"])
-                project.track_pick_warning = None  # the picks were looked at again
+        picks = changes.get("track_workflows") or {}
+        if picks:
+            pickable = {"triage", *(t for t in track_names(session) if t != "human")}
+            for key, workflow_id in picks.items():
+                if key not in pickable and workflow_id is not None:
+                    raise InvalidInput(
+                        "track_unknown",
+                        f"There is no Track {key} to pick a Workflow for. It may have been "
+                        "removed: reload the page.",
+                    )
+                if key in pickable or key in project.added_track_workflows:
+                    project.set_pick(key, workflow_id)
+            project.track_pick_warning = None  # the picks were looked at again
         if project.parallel_sessions and (
             not was_parallel or project.working_dir != old_working_dir
         ):
@@ -265,11 +276,11 @@ def forget_picks_of(session: Session, file_id: str, now_called: str | None) -> N
     """
     what = "was deleted" if now_called is None else f"was renamed to {now_called!r}"
     for project in session.exec(select(Project).order_by(col(Project.id))):
-        named = [key for key in PICK_KEYS if getattr(project, f"{key}_workflow") == file_id]
+        named = [key for key, pick in project.track_workflows.items() if pick == file_id]
         if not named:
             continue
         for key in named:
-            setattr(project, f"{key}_workflow", None)
+            project.set_pick(key, None)
         cleared = [pick_label(key) for key in named]
         warning = (
             f"The Workflow {file_id!r} {what}, so its pick for {', '.join(cleared)} was cleared."

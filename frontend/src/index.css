@@ -5934,7 +5934,7 @@ input.switch:disabled {
     padding: 1rem;
   }
 
-  .page :is(input:not([type='checkbox'], [type='radio']), select, button) {
+  .page :is(input:not([type='checkbox'], [type='radio']), select, button, textarea) {
     min-height: 2.75rem;
     font-size: 1rem;
   }

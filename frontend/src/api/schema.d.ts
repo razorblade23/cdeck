@@ -76,6 +76,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/tracks-left-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Tracks Left Out
+         * @description Read from the saved picks and the Triage Workflow's file as it is now.
+         */
+        get: operations["read_tracks_left_out_api_projects__project_id__tracks_left_out_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/parallel-sessions": {
         parameters: {
             query?: never;
@@ -1762,6 +1782,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tracks
+         * @description Every Track in the order shown: the size order, smallest first, then those apart from it,
+         *     with `human` last.
+         */
+        get: operations["list_tracks_api_tracks_get"];
+        put?: never;
+        /** Add Track */
+        post: operations["add_track_api_tracks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Track
+         * @description Change the description, and an added Track's place, which applies to later moves.
+         */
+        put: operations["edit_track_api_tracks__name__put"];
+        post?: never;
+        /**
+         * Remove Track
+         * @description Refused while a Task is on it or an Unfinished Run uses it. Every Project's pick for it
+         *     goes with it.
+         */
+        delete: operations["remove_track_api_tracks__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backups/status": {
         parameters: {
             query?: never;
@@ -2284,7 +2351,7 @@ export interface components {
             /** Effects */
             effects: components["schemas"]["AnswerEffectRead"][];
             /** Track */
-            track: ("trivial" | "small" | "large" | "human") | null;
+            track: string | null;
             /** Workflow Name */
             workflow_name: string;
             /** Workflow Gate Count */
@@ -2401,7 +2468,7 @@ export interface components {
             /** State */
             state: string;
             /** Track */
-            track: ("trivial" | "small" | "large" | "human") | null;
+            track: string | null;
             /** Step Key */
             step_key: string | null;
             /** Children */
@@ -2653,7 +2720,7 @@ export interface components {
             /** State */
             state: string;
             /** Track */
-            track: ("trivial" | "small" | "large" | "human") | null;
+            track: string | null;
             /** Step Key */
             step_key: string | null;
             /** Children */
@@ -2671,9 +2738,9 @@ export interface components {
             /** Parent Task Title */
             parent_task_title: string | null;
             /** Track From */
-            track_from: ("trivial" | "small" | "large" | "human") | null;
+            track_from: string | null;
             /** Track To */
-            track_to: ("trivial" | "small" | "large" | "human") | null;
+            track_to: string | null;
             /** Dropped Blocker Id */
             dropped_blocker_id?: number | null;
             /** Dropped Blocker Title */
@@ -2870,7 +2937,7 @@ export interface components {
             /** Pull Request Url */
             pull_request_url: string | null;
             /** Track */
-            track: ("trivial" | "small" | "large" | "human") | null;
+            track: string | null;
             /** Track Source */
             track_source: ("triage" | "escalation" | "override") | null;
             /** Track Run Id */
@@ -2993,7 +3060,10 @@ export interface components {
             wait_for_checks: boolean;
             /** Colour */
             colour: string | null;
-            track_workflows: components["schemas"]["TrackWorkflows"];
+            /** Track Workflows */
+            track_workflows: {
+                [key: string]: string | null;
+            };
             /** Track Pick Warning */
             track_pick_warning: string | null;
             /**
@@ -3057,7 +3127,10 @@ export interface components {
             wait_for_checks?: boolean | null;
             /** Colour */
             colour?: string | null;
-            track_workflows?: components["schemas"]["TrackWorkflows"] | null;
+            /** Track Workflows */
+            track_workflows?: {
+                [key: string]: string | null;
+            } | null;
         };
         /** PromoteResult */
         PromoteResult: {
@@ -3297,13 +3370,13 @@ export interface components {
             /** Trigger Detected At */
             trigger_detected_at: string | null;
             /** Track */
-            track: ("trivial" | "small" | "large" | "human") | null;
+            track: string | null;
             /** Track Source */
             track_source: ("triage" | "escalation" | "override") | null;
             /** Track Reason */
             track_reason: string | null;
             /** Track To */
-            track_to: ("trivial" | "small" | "large" | "human") | null;
+            track_to: string | null;
             /** Track To Reason */
             track_to_reason: string | null;
             /** Track Note */
@@ -3698,7 +3771,7 @@ export interface components {
             /** Pull Request Url */
             pull_request_url: string | null;
             /** Track */
-            track: ("trivial" | "small" | "large" | "human") | null;
+            track: string | null;
             /** Track Source */
             track_source: ("triage" | "escalation" | "override") | null;
             /** Track Run Id */
@@ -3763,7 +3836,7 @@ export interface components {
             /** State */
             state: string;
             /** Track */
-            track: ("trivial" | "small" | "large" | "human") | null;
+            track: string | null;
             /** Step Key */
             step_key: string | null;
             /** Children */
@@ -3771,22 +3844,33 @@ export interface components {
             /** Pull Request Url */
             pull_request_url: string | null;
         };
+        /** TrackAdd */
+        TrackAdd: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            place: components["schemas"]["TrackPlace"];
+        };
         /**
          * TrackChangeRead
          * @description What a Gate that cdeck added asks about a Track change. The reason is text from an Agent.
          */
         TrackChangeRead: {
             /** From Track */
-            from_track: ("trivial" | "small" | "large" | "human") | null;
-            /**
-             * To Track
-             * @enum {string}
-             */
-            to_track: "trivial" | "small" | "large" | "human";
+            from_track: string | null;
+            /** To Track */
+            to_track: string;
             /** Reason */
             reason: string;
             /** Workflow Name */
             workflow_name: string | null;
+        };
+        /** TrackEdit */
+        TrackEdit: {
+            /** Description */
+            description: string;
+            place?: components["schemas"]["TrackPlace"] | null;
         };
         /**
          * TrackPickRead
@@ -3802,6 +3886,32 @@ export interface components {
             /** Refusal Reason */
             refusal_reason: string | null;
         };
+        /** TrackPlace */
+        TrackPlace: {
+            /**
+             * In Order
+             * @description In the size order, or apart from it
+             */
+            in_order: boolean;
+            /**
+             * After
+             * @description In the size order: the Track it follows, or null to come first
+             */
+            after?: string | null;
+        };
+        /** TrackRead */
+        TrackRead: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Built In */
+            built_in: boolean;
+            /** In Order */
+            in_order: boolean;
+            /** Picked */
+            picked: boolean;
+        };
         /** TrackRunDispatch */
         TrackRunDispatch: {
             approved?: components["schemas"]["ApprovedText"] | null;
@@ -3813,23 +3923,18 @@ export interface components {
         /** TrackSet */
         TrackSet: {
             /** Track */
-            track: ("trivial" | "small" | "large" | "human") | null;
+            track: string | null;
             /** Reason */
             reason?: string | null;
         };
         /**
-         * TrackWorkflows
-         * @description The Workflow (file id) picked for Triage and for each Track but `human`.
+         * TracksLeftOutRead
+         * @description The added Tracks with a Workflow picked here that the Project's Triage Workflow never
+         *     chooses, as it lists its Tracks by hand and leaves them out.
          */
-        TrackWorkflows: {
-            /** Triage */
-            triage?: string | null;
-            /** Trivial */
-            trivial?: string | null;
-            /** Small */
-            small?: string | null;
-            /** Large */
-            large?: string | null;
+        TracksLeftOutRead: {
+            /** Tracks */
+            tracks: string[];
         };
         /** TriggerNoteRead */
         TriggerNoteRead: {
@@ -4151,6 +4256,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackPickRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_tracks_left_out_api_projects__project_id__tracks_left_out_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TracksLeftOutRead"];
                 };
             };
             /** @description Validation Error */
@@ -7533,6 +7669,129 @@ export interface operations {
         };
     };
     remove_backend_api_backends__name__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tracks_api_tracks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackRead"][];
+                };
+            };
+        };
+    };
+    add_track_api_tracks_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_track_api_tracks__name__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_track_api_tracks__name__delete: {
         parameters: {
             query?: never;
             header?: {

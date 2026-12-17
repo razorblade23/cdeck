@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { IconButton } from '../IconButton'
 import { useSetTrack, type Task } from './api'
-import { offersTrackOverride, trackLabel, trackSourceText, TRACK_CHOICES } from './track'
+import { useTracks } from '../settings/api'
+import { offersTrackOverride, trackChoices, trackLabel, trackSourceText } from './track'
 
 /**
  * A Card's Track and where it came from, with the control to set, change or clear it, which is
@@ -13,6 +14,7 @@ export function TrackControl({ task }: { task: Task }) {
   const [track, setTrack] = useState<NonNullable<Task['track']>>(task.track ?? 'small')
   const [reason, setReason] = useState('')
   const set = useSetTrack(task.id)
+  const tracks = useTracks()
   const source = trackSourceText(task)
 
   const save = (next: Task['track'], why: string | null) =>
@@ -29,9 +31,10 @@ export function TrackControl({ task }: { task: Task }) {
       <select
         aria-label="Track"
         value={track}
-        onChange={(event) => setTrack(event.target.value as NonNullable<Task['track']>)}
+        disabled={tracks.data === undefined}
+        onChange={(event) => setTrack(event.target.value)}
       >
-        {TRACK_CHOICES.map((choice) => (
+        {trackChoices(tracks.data, track).map((choice) => (
           <option key={choice} value={choice}>
             {choice}
           </option>

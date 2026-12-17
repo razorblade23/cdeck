@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session
 
-from cdeck.board import workflow_listing
+from cdeck.board import tracks, workflow_listing
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task, Track, pick_label
 from cdeck.workflows import files
@@ -59,7 +59,7 @@ def resolve(
     key = track or "triage"
     label = pick_label(key)
     label = label[0].upper() + label[1:]  # it begins a sentence
-    pick = project.track_workflows[key]
+    pick = project.track_workflows.get(key)
     if pick is None:
         return TrackPick(
             refusal_code="track_no_pick",
@@ -84,6 +84,25 @@ def resolve(
             refusal_reason=f"{label}'s Workflow {pick!r} can't run: {problem}",
         )
     return TrackPick(workflow_id=workflow.id, workflow_name=workflow.name)
+
+
+def left_out_by_triage(session: Session, project: Project, context: ValidationContext) -> list[str]:
+    """The added Tracks the Project picked a Workflow for that its Triage Workflow never chooses,
+    as its file lists its Tracks by hand and leaves them out. Empty where it lists none by hand,
+    or there is no valid Triage pick.
+    """
+    if project.triage_workflow is None:
+        return []
+    workflow = files.read(project.triage_workflow, context)
+    if workflow is None or workflow.error is not None:
+        return []
+    enums = files.track_value_enums(workflow.document)
+    if not enums:
+        return []
+    listed = {name for enum in enums for name in enum}
+    return [
+        t.name for t in tracks.offered(session, project) if not t.built_in and t.name not in listed
+    ]
 
 
 def read_for(session: Session, task: Task, read_paths: ReadPathPolicy) -> TrackPick:

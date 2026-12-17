@@ -50,6 +50,7 @@ from cdeck.routers import (
     task_publishing,
     tasks,
     terminal,
+    tracks,
     trigger_notes,
     web_push,
     workflow_files,
@@ -98,6 +99,7 @@ api.include_router(trigger_notes.router)
 api.include_router(agents.router)
 api.include_router(models.router)
 api.include_router(backends.router)
+api.include_router(tracks.router)
 api.include_router(backups.router)
 
 

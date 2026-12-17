@@ -16,7 +16,6 @@ import yaml
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
-from cdeck.board.models import TRACKS
 from cdeck.data_dir import config_directory
 from cdeck.workflows import moved_issue_keys
 from cdeck.workflows.validation_context import ValidationContext
@@ -33,7 +32,7 @@ NAME_RULE = (  # the same in words
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 # The references that stand for local context cdeck fills in (workflows/context.py), not for a
 # Step's field. They have no dot, so none can be a `<step>.<field>`.
-CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary")
+CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary", "tracks")
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
@@ -406,7 +405,7 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
     for path, step in steps:
-        if "track" in step and (problem := _track_problem(step, path)) is not None:
+        if "track" in step and (problem := _track_problem(step, path, context.track_names)):
             return problem
     agents = frozenset(step["id"] for _, step in steps if step["type"] in ("agent", "model"))
     if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
@@ -896,8 +895,26 @@ def _ask_problem(step: dict, path: _Path) -> _Problem | None:
     return None
 
 
-def _track_problem(step: dict, path: _Path) -> _Problem | None:
-    """What is wrong with how an Agent step's `track` names its output."""
+def track_value_enums(document: Any) -> list[list[str]] | None:
+    """The `enum` of the field each Step's `track.value` names, written by hand; None where any
+    Step's field has none, so that cdeck fills in the Tracks offered.
+    """
+    found: list[list[str]] = []
+    for step in walk(document.get("steps", []) if isinstance(document, dict) else []):
+        if not isinstance(step.get("track"), dict):
+            continue
+        field = _output_fields(step).get(step["track"].get("value"), {})
+        if not isinstance(field.get("enum"), list):
+            return None
+        found.append([_enum_text(v) for v in field["enum"]])
+    return found
+
+
+def _track_problem(step: dict, path: _Path, tracks: tuple[str, ...]) -> _Problem | None:
+    """What is wrong with how an Agent step's `track` names its output. The field `track.value`
+    names is a required text field, which cdeck gives the Tracks the Project may get, or a
+    required `enum` of Tracks.
+    """
     fields = _output_fields(step)
     for name, values in step["track"]["when"].items():
         at = (*path, "track", "when", name)
@@ -920,16 +937,19 @@ def _track_problem(step: dict, path: _Path) -> _Problem | None:
     value = step["track"]["value"]
     schema_of_field = fields.get(value, {})
     at = (*path, "track", "value")
-    if not schema_of_field.get("_required") or not isinstance(schema_of_field.get("enum"), list):
+    enum = schema_of_field.get("enum")
+    if not schema_of_field.get("_required") or not (
+        isinstance(enum, list) or schema_of_field.get("type") == "string"
+    ):
         return _Problem(
-            f"Step {step['id']!r}: `track.value` names {value!r}, which must be a required `enum` "
-            "of the step's `output`.",
+            f"Step {step['id']!r}: `track.value` names {value!r}, which must be a required text "
+            "field (`type: string`) or a required `enum` of the step's `output`.",
             at,
         )
-    if strays := [v for v in map(_enum_text, schema_of_field["enum"]) if v not in TRACKS]:
+    if isinstance(enum, list) and (strays := [v for v in map(_enum_text, enum) if v not in tracks]):
         return _Problem(
             f"Step {step['id']!r}: `track.value` names {value!r}, whose `enum` has {strays[0]!r}, "
-            f"which is not a Track ({', '.join(TRACKS)}).",
+            f"which is not a Track ({', '.join(tracks)}).",
             at,
         )
     reason = step["track"]["reason"]

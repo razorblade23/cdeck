@@ -166,7 +166,7 @@
             "value": {
               "type": "string",
               "minLength": 1,
-              "description": "The required enum field of `output` that names the Track. Every value of the enum is a Track: trivial, small, large or human."
+              "description": "The required field of `output` that names the Track: a text field (`type: string`) without an `enum`, which cdeck gives the Tracks the Project may get as the step starts, or an `enum` whose every value is a Track."
             },
             "reason": {
               "type": "string",
