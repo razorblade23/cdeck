@@ -1119,7 +1119,8 @@ function TimeLimit({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         </div>
       )}
       {offered && attempt.extend_blocked && <p className="run-time-note">{attempt.extend_blocked}</p>}
-      {extend.error && (
+      {/* A refusal the note above already says, as when a cancel came first, isn't said twice. */}
+      {extend.error && !(offered && extend.error.message === attempt.extend_blocked) && (
         <p className="run-time-error" role="alert">
           {extend.error.message}
         </p>
