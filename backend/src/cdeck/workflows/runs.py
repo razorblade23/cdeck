@@ -498,9 +498,11 @@ class Runs:
         for notification in queue:
             if self._notifier is not None:
                 self._notifier.send(notification)
+        self._check_follow_ons()
 
     def _forget_notifications(self) -> None:
         self._outgoing.queue = []
+        self._outgoing.follow_ons = []
 
     # --- Dispatch ------------------------------------------------------------------------
 
@@ -528,6 +530,7 @@ class Runs:
         if task.issue_number is not None:
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
+        self._check_merges(db, task_id)  # git is asked before the write lock, not under it
 
         lock_out_other_changes(db)
         task = get_task(db, task_id)
@@ -571,22 +574,29 @@ class Runs:
         self._send_notifications()
         if run.state == "queued":  # may only be waiting for its Worktree to be made
             self._try_to_start(db, run_id)
-            self._check_blockers_merged(db, task.id, run_id)
         self._changed()
         return run_id
 
-    def _check_blockers_merged(self, db: Session, task_id: int, run_id: int) -> None:
-        """For a Run just begun on a Task with a blocker in Done that may be merged: ask git, which
-        is never done with the write lock held or at the observer's looks (ADR-0040).
+    def _check_merges(self, db: Session, task_id: int) -> None:
+        """Ask git whether the blockers in Done of a Task, whose Run is about to begin, are merged.
+        It is done where no write lock is held, and never at the observer's looks (ADR-0040): a
+        stale answer must not start the Run, and a blocker already merged lets it start at once.
         """
         try:
-            db.expire_all()
-            run = db.get(Run, run_id)
-            if run is not None and run.state == "queued" and run.parent_run_id is None:
-                merge_check.check_blockers_of(db, self._git, task_id)
+            merge_check.check_blockers_of(db, self._git, task_id)
         except Exception:
             logger.exception("Checking the merges of the blockers of Task %s", task_id)
             db.rollback()
+
+    def _check_follow_ons(self) -> None:
+        """A Follow-on Run begins under the write lock, so once that is committed, ask git about
+        the blockers of its Task, which may free it before the observer's next look.
+        """
+        pending: list[int] = getattr(self._outgoing, "follow_ons", [])
+        self._outgoing.follow_ons = []
+        for task_id in pending:
+            with Session(self._engine) as db:
+                self._check_merges(db, task_id)
 
     # --- Triggers (ADR-0018) -------------------------------------------------------------
 
@@ -683,6 +693,7 @@ class Runs:
                         task = db.get(Task, firing.task_id)
                         self._drop_gain(db, firing, task, (error.reason, error.message))
                     return
+            self._check_merges(db, task.id)  # git is asked before the write lock, not under it
             lock_out_other_changes(db)
             firing = db.get(TriggerFiring, firing_id)
             if firing is None:
@@ -1917,6 +1928,8 @@ class Runs:
         db.flush()
         run.follow_on_run_id = follow.id
         self._begin_next(db, follow, task)
+        if follow.state == "queued":  # git is asked once this is committed
+            self._outgoing.follow_ons = [*getattr(self._outgoing, "follow_ons", []), task.id]
 
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. The

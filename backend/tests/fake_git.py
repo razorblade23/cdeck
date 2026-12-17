@@ -145,6 +145,10 @@ class FakeGit:
         else:
             self._commit_on_branch(found)
 
+    def commit_on_branch(self, repository: Path, branch: str) -> None:
+        """Commit on the branch though no Worktree has it checked out, as after one was removed."""
+        self._commit_on_branch((repository.resolve(), branch))
+
     def _commit_on_branch(self, found: tuple[Path, str]) -> None:
         old = self.branches[found]
         self.branches[found] = self._new_commit()

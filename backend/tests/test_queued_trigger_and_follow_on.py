@@ -5,7 +5,9 @@
 from pathlib import Path
 
 import stand_in_claude
+from fake_git import FakeGit
 from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
 from run_helpers import finished, get_run
@@ -26,6 +28,7 @@ from test_triggers import (
     task_of,
     triggered,
 )
+from worktree_helpers import run_once, updated
 
 from cdeck.workflows.models import TriggerNote
 
@@ -189,5 +192,44 @@ def test_a_follow_on_run_waits_if_the_task_became_blocked_during_the_run_before(
     )
     assert [h["id"] for h in follow["held_by"]] == [blocker["id"]]
     moved(client, blocker["id"], "done")
+    looked(client)
+    assert get_run(client, follow["id"])["state"] == "at_gate"
+
+
+def test_a_follow_on_run_is_freed_at_once_by_a_blocker_merged_in_git(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    git.make_repository(tmp_path)
+    updated(client, project["id"], parallel_sessions=True)
+    release = tmp_path / "release"
+    output = {"outcome": "routed", "size": "small", "why": "One file."}
+    stand_in_claude.script(
+        claude,
+        wait_for=str(release),
+        lines=[stand_in_claude.init(), stand_in_claude.result(output)],
+    )
+    started = track_run(client, task["id"])
+    assert started.status_code == 201, started.text
+    wait_until_called(claude)
+    blocker = local_task(client, project, "first")  # the Task becomes Blocked during the Run
+    git.commit(run_once(client, session_host, blocker["id"]))
+    moved(client, blocker["id"], "later")
+    assert block(client, task["id"], blocker["id"]).status_code == 200
+    branch = client.get(f"/api/tasks/{blocker['id']}").json()["worktree_branch"]
+    done = client.post(f"/api/tasks/{blocker['id']}/finish", json={}, headers=AGENT)
+    assert done.status_code == 200, done.text
+    git.merge_into_default(tmp_path, git.branches_of(tmp_path)[branch])
+    release.touch()
+
+    ended = finished(client, started.json()["id"])
+
+    follow = get_run(client, ended["follow_on"]["run_id"])
+    assert follow["queued_for"] != "task_blocked"
     looked(client)
     assert get_run(client, follow["id"])["state"] == "at_gate"
