@@ -10,6 +10,7 @@ import {
   type Task,
 } from './api'
 import { CopyableText } from './CopyableText'
+import { Icon } from '../icons'
 import { IconButton } from '../IconButton'
 import { ModelPicker } from './ModelPicker'
 import { SessionStateMarker } from './SessionStateMarker'
@@ -41,16 +42,22 @@ export type Opening = {
  * with a previous conversation, with a model picker for Start and Start fresh but not Resume. A
  * Task in Done offers neither of those. When the Sessions can't be
  * queried, they are still offered and the refusal says why. `onCard`, for the shorter Card, leaves
- * the command out and puts the link and Stop on one row.
+ * the command out and puts the link and Stop on one row. `inPanel`, for the Task panel, makes the
+ * first control its one large button, with `beside`, such as **Move**, at the end of its row.
  */
 export function SessionControls({
   task,
   opening,
   onCard,
+  inPanel,
+  beside,
 }: {
   task: Task
   opening: Opening
   onCard?: boolean
+  inPanel?: boolean
+  /** With `inPanel`, more controls for the row. They show for a Task that offers no Session too. */
+  beside?: ReactNode
 }) {
   if (task.has_session && onCard) {
     // Parts of the Card's action bar: its state first, then the two controls as icons.
@@ -62,6 +69,21 @@ export function SessionControls({
         <TerminalLink taskId={task.id} icon />
         <StopSession taskId={task.id} title={task.title} agent={task.agent} icon />
       </>
+    )
+  }
+  if (task.has_session && inPanel) {
+    return (
+      <div className="panel-actions">
+        <span className="panel-actions-line">
+          <SessionStateMarker session={task} />
+        </span>
+        <TerminalLink taskId={task.id} prominent />
+        <StopSession taskId={task.id} title={task.title} agent={task.agent} withIcon />
+        {beside}
+        <div className="panel-actions-line">
+          <AttachCommand session={task} />
+        </div>
+      </div>
     )
   }
   if (task.has_session) {
@@ -77,8 +99,17 @@ export function SessionControls({
     )
   }
   const offer = sessionOffer(task)
-  if (offer === null) return null
-  return <OpenOffer task={task} offer={offer} opening={opening} onCard={onCard} />
+  if (offer === null) return inPanel ? <div className="panel-actions">{beside}</div> : null
+  return (
+    <OpenOffer
+      task={task}
+      offer={offer}
+      opening={opening}
+      onCard={onCard}
+      inPanel={inPanel}
+      beside={beside}
+    />
+  )
 }
 
 /**
@@ -90,12 +121,17 @@ function OpenOffer({
   offer,
   opening,
   onCard,
+  inPanel,
+  beside,
 }: {
   task: Task
   offer: 'resume' | 'start'
   opening: Opening
   /** As parts of the Card's action bar: icons, with the pickers behind a chevron. */
   onCard?: boolean
+  /** As one large button with the rest beside it, and the pickers on the line below. */
+  inPanel?: boolean
+  beside?: ReactNode
 }) {
   const [model, setModel] = useState<string | null>(null)
   // The Agent chosen, null for the default one, which Start then leaves to the server.
@@ -110,12 +146,14 @@ function OpenOffer({
       <button
         type="button"
         data-variant={variant}
+        className={inPanel && variant ? 'panel-primary' : undefined}
         disabled={pending !== null}
         onClick={() =>
           onOpenSession(task, resume, resume ? null : model, resume ? null : agent)
         }
-        style={{ fontSize: '0.85rem' }}
+        style={inPanel ? undefined : { fontSize: '0.85rem' }}
       >
+        {inPanel && variant && <Icon name={resume ? 'resume' : 'play'} />}
         {underWay?.resume === resume ? busyLabel : label}
       </button>
     )
@@ -155,6 +193,28 @@ function OpenOffer({
         }
         pickers={pickers}
       />
+    )
+  }
+
+  if (inPanel) {
+    return (
+      <div className="panel-actions">
+        {offer === 'resume' ? (
+          <>
+            {button(true, 'Resume', 'Resuming…', 'primary')}
+            {button(false, 'Start fresh', 'Starting…')}
+          </>
+        ) : (
+          button(false, 'Start', 'Starting…', 'primary')
+        )}
+        {beside}
+        <div className="panel-actions-line panel-pickers">
+          {offer === 'resume' && (
+            <small data-testid="conversation-agent">{conversationLabel(agents, task.agent)}</small>
+          )}
+          {pickers}
+        </div>
+      </div>
     )
   }
 
@@ -322,6 +382,7 @@ export function StopSession({
   agent: agentKey,
   onAnswered,
   icon,
+  withIcon,
 }: {
   taskId: number
   title: string
@@ -330,6 +391,8 @@ export function StopSession({
   onAnswered?: () => void
   /** As an icon, for the Card's action bar. */
   icon?: boolean
+  /** In words, led by its icon, for the Task panel. */
+  withIcon?: boolean
 }) {
   const stop = useStopSession()
   const agent = useAgentName(agentKey)
@@ -369,6 +432,7 @@ export function StopSession({
         onClick={confirmStop}
         style={{ justifySelf: 'start' }}
       >
+        {withIcon && <Icon name="stop" />}
         {stop.isPending ? 'Stopping…' : 'Stop'}
       </button>
       {stop.error && (

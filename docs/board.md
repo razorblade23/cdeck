@@ -52,13 +52,30 @@ What a control opens, such as the pickers, the Track form or the list of Workflo
 
 ## The Task panel
 
-The panel reads top to bottom, in both layouts: **Start** or **Resume**, then **Move**, which changes the Task's Column at any width, as in the [phone layout](phone.md#move), and offers an Open Child Task only Now, Later and Done; the path to the Task, such as `T-40 › T-41`, ending in its own number; the **state markers** (see below); its **Title** and **Body** with **Save**, **Close** and **Delete**; then **Parent Task** with the **Child Tasks**, **Blocked by** (and **Blocks**), **Labels**, its Worktree if it has one, and its **Handoff note**; and last the timeline of Notes and Comments. All its headings are the same size. Each part of the path opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card.
+The panel reads top to bottom, at every width:
 
-The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar, and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
+1. **The path** to the Task, such as `T-40 › T-41`, ending in its own number, with **Close** beside it. Each part of the path opens that Task in the same panel and shows its title in a tooltip, whether or not that Task has a Card. Where the panel is full screen or lies over the board, this row stays at the top as the panel scrolls.
+2. **The title**, in full, on a faint tint of the Project's colour. A Local Task has **Edit** (a pencil) beside it.
+3. **The state markers** (see below), that its Issue is still open, and whose Claim it is, with **Release**.
+4. **Start** or **Resume** as the one large button, or for a live Session its state, **Open terminal** and **Stop**. **Move** stands beside them and changes the Task's Column, as in the [phone layout](phone.md#move). The Agent and model pickers are on the line below.
+5. **The body**, shortened (see below).
+6. **Child Tasks**, with **Run children** (see [Child Tasks in the panel](#child-tasks-in-the-panel)).
+7. **Parent Task**, **Blocked by**, **Labels** and, if the Task has one, its **Worktree**, each a row that unfolds. Folded, the row says in short what is in it: the parent's number and title, how many blockers and how many Tasks it blocks, how many Labels, the branch. **Blocked by** is open at first while the Task is Blocked, and **Worktree** while it holds unfinished work. An error, a warning and the [Pull request](worktrees.md#opening-a-pull-request) show under the row, folded or not.
+8. Its **Handoff note**, then the timeline of Notes and Comments. Both are always open.
+9. On a Local Task of a Project with a GitHub repo, **Publish as Issue** and **Link to issue**.
+10. **Delete**, at the very end.
+
+**Edit** puts the title and the body in one form, with **Save** and **Cancel**. Only what you changed is sent, so a title or body that changed elsewhere meanwhile is not overwritten. While it saves, the fields can't be changed. If saving fails, the form stays with what you typed and says why. The title and body of a Linked Task come from its Issue, so it has no **Edit**.
+
+A long body shows its first 8 lines, and **Show all** shows the rest; **Show less** shortens it again. A body that is only a line or two longer shows whole. Following a link into the hidden part shows all of it, and so does reaching that part, or the lines that fade out above it, with the keyboard.
+
+What you fold, unfold or show stays so while the panel is open, through live updates too, and is not remembered: the next time the panel opens it starts afresh. Folding a part keeps what is typed in it.
+
+The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar (on the Card only, as the panel says it at its Child Tasks), and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
 
 ## Labels
 
-Every Task, Linked or Local, carries its own **Labels**, shown as chips on its Card and listed in the Task panel, each saying in a few words, muted and on one line, whether you, an Agent or cdeck (a Workflow's Task step) set it and the day, such as `You, Dec 15`; the full time is in its tooltip. Add one in the panel's field and take one off with its **Remove** button. Labels are free-form, and are told apart without regard to case, so adding `Bug` where `bug` is already there changes nothing, including who set it, unless an Agent, cdeck or the copy of an Issue's labels set it: your adding it then makes it yours, as of now. Where a live [Trigger](workflows/using.md#triggers) names a Label, the picker says that adding it begins that Workflow, and a Label that is not yet yours has a **Make it yours** action that says the same.
+Every Task, Linked or Local, carries its own **Labels**, shown as chips on its Card and listed in the Task panel, under **Labels**, each saying in a few words, muted and on one line, whether you, an Agent or cdeck (a Workflow's Task step) set it and the day, such as `You, Dec 15`; the full time is in its tooltip. Add one in the panel's field and take one off with its **Remove** button. Labels are free-form, and are told apart without regard to case, so adding `Bug` where `bug` is already there changes nothing, including who set it, unless an Agent, cdeck or the copy of an Issue's labels set it: your adding it then makes it yours, as of now. Where a live [Trigger](workflows/using.md#triggers) names a Label, the picker says that adding it begins that Workflow, and a Label that is not yet yours has a **Make it yours** action that says the same.
 
 The five Triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) exclude each other: setting one takes any other off, and other Labels stay. You may remove the last one. Choosing the `human` Track sets `ready-for-human` as yours; setting that Label does not change the Track.
 
@@ -68,9 +85,17 @@ cdeck keeps nothing of an Issue's labels after the copy, and shows only its own 
 
 ## Parent Tasks and Child Tasks
 
-A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, **Parent Task** offers every open Task of the Project, Child Tasks that have no Card included, so a tree can have three levels and more, and puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason, and is not offered. Nor is a Task in Done, or one that the rule for [blockers](#blockers) refuses. An open Task is never put under a Task in Done, which would leave it without a Card: the API refuses it, both for a new Task and for one moved there, with the reason `parent_in_done`, and a link copied from GitHub that would do so is skipped.
+A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, the **Parent Task** row offers every open Task of the Project, Child Tasks that have no Card included, so a tree can have three levels and more, and puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason, and is not offered. Nor is a Task in Done, or one that the rule for [blockers](#blockers) refuses. An open Task is never put under a Task in Done, which would leave it without a Card: the API refuses it, both for a new Task and for one moved there, with the reason `parent_in_done`, and a link copied from GitHub that would do so is skipped.
 
-The panel lists the Child Tasks with where each is, a Blocked one marked as Blocked, and its state markers say how many of them are in Done, such as `3/8 done`; only the Task's own Child Tasks are counted, not theirs. A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. The path at the top of the panel shows every level above the Task. It is the same in the phone layout.
+A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. The path at the top of the panel shows every level above the Task.
+
+### Child Tasks in the panel
+
+The heading **Child Tasks** has a bar and says how many are in Done, such as `3/8 done`; only the Task's own Child Tasks are counted, not theirs. It folds the list, which is open at first unless all are done.
+
+Each Child Task is one button, which opens it in the panel: an icon for where it is, its number, its title and its place (**Now**, **Open** or **Done**), with a Blocked one marked as Blocked. The unfinished ones come first, and **Show 3 done** under them shows those in Done. If all are done, opening the list shows them at once.
+
+**Add a Child Task** is a field at the end of the list. A Task with no Child Tasks has only a button of that name, which turns into the field. What the Task says of itself, such as that all its Child Tasks are done, and [**Run children**](workflows/run-children.md) show with the list folded too.
 
 ### One Card per Parent Task
 
@@ -150,11 +175,11 @@ A running [Breakdown](workflows/breakdown.md) creates Child Tasks in cdeck direc
 
 ## Blockers
 
-A Task may have any number of **blockers**, other Tasks of its Project. It is **Blocked** until every one of them is in Done, which cdeck works out by itself on every read, so nobody removes a blocker when the work is finished: a blocker that leaves Done blocks again, and a deleted Task no longer blocks anything. In the Task panel, **Blocked by** lists what blocks the Task, with the Column of each (**Open** for a Child Task that is neither in Now nor in Done), and a field adds another or removes one; **Blocks** lists the Tasks Blocked by it. An Agent may set and remove blockers too.
+A Task may have any number of **blockers**, other Tasks of its Project. It is **Blocked** until every one of them is in Done, which cdeck works out by itself on every read, so nobody removes a blocker when the work is finished: a blocker that leaves Done blocks again, and a deleted Task no longer blocks anything. In the Task panel, the **Blocked by** row lists what blocks the Task, with the Column of each (**Open** for a Child Task that is neither in Now nor in Done), and a field adds another or removes one; **Blocks** lists the Tasks Blocked by it. An Agent may set and remove blockers too.
 
 A blocker may be any Task of the Project, a sibling under the same parent included, but not the Task itself, one of another Project, one above or below it in the tree (that could never be finished first), or one that is already Blocked by it, directly or through others. A Parent Task counts as waiting for its Child Tasks, so a Blocked-by chain that comes back to a Task through the tree is a loop too, and is refused when a blocker is added, when a Task gets a parent and when a Task is created with a parent and blockers. A link copied from GitHub that would make such a loop is skipped. Setting a parent that would put a Task above or below one it blocks or is Blocked by is refused too. Each refusal says why. The field offers those of the Tasks the rules accept that are not in Done, Child Tasks that have no Card included, from the server (`/api/tasks/{id}/blocker-choices`). The rules accept a Task in Done too, so one may still be set through the API.
 
-A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** lists the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done. A Run already waiting for it is Cancelled (see [Queued Runs](workflows/using.md#queued-runs)).
+A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** is then open at first, with the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done. A Run already waiting for it is Cancelled (see [Queued Runs](workflows/using.md#queued-runs)).
 
 A Blocked Task is not shut out:
 

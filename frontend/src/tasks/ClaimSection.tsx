@@ -7,11 +7,9 @@ export function ClaimSection({ task }: { task: Task }) {
   const line = claimLine(task)
   if (line === null) return null
   return (
-    <section aria-label="Claim" style={{ display: 'grid', gap: '0.4rem' }}>
-      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'baseline' }}>
-        <small role="status" style={{ flex: 1 }}>
-          {line}
-        </small>
+    <section aria-label="Claim" className="panel-claim">
+      <div>
+        <small role="status">{line}</small>
         <button type="button" disabled={release.isPending} onClick={() => release.mutate()}>
           Release
         </button>

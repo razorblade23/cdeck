@@ -187,6 +187,42 @@ const PATHS = {
       <circle cx="12" cy="12" r="2" />
     </>
   ),
+  circle: <circle cx="12" cy="12" r="8" />,
+  circleDot: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="3" fill="currentColor" />
+    </>
+  ),
+  childTasks: (
+    <>
+      <path d="M4 3v13a2 2 0 0 0 2 2h3" />
+      <path d="M4 8h5" />
+      <path d="M13 8h7" />
+      <path d="M13 18h7" />
+    </>
+  ),
+  parent: (
+    <>
+      <path d="m5 9 5-5 5 5" />
+      <path d="M10 4v12a4 4 0 0 0 4 4h5" />
+    </>
+  ),
+  label: (
+    <>
+      <path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4Z" />
+      <path d="M7.5 7.5h.01" />
+    </>
+  ),
+  note: (
+    <>
+      <path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9Z" />
+      <path d="M15 3v4a2 2 0 0 0 2 2h4" />
+      <path d="M8 13h8" />
+      <path d="M8 17h5" />
+    </>
+  ),
+  comments: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />,
   settings: (
     <>
       <path d="M20 7h-9" />

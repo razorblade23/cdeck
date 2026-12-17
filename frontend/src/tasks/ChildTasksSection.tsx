@@ -1,114 +1,237 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Icon, type IconName } from '../icons'
+import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { useCreateTask, useParentChoices, useSetParent, type Task } from './api'
-import { unblockedFirst } from './blockers'
+import { progressShare, progressText } from './childTasks'
+import { FoldContent, FoldHeading, FoldRow } from './Fold'
+import { childTasksOpenAtFirst, parentSummary, splitChildren } from './panelParts'
 import { parentNotes, placeName } from './parentCard'
 import { BlockedMarker } from './StateMarkers'
 import { taskNumber } from './taskNumber'
 
-type Props = {
-  task: Task
-  /** Open another Task in this panel. */
-  onOpen: (taskId: number) => void
-}
+type Child = Task['children'][number]
 
-/**
- * The Task panel's place in the tree: a choice of parent, and the Task's Child Tasks with their
- * Column, those that are Blocked marked, with a field to add one. The path above the Task is `TaskPath`.
- * The same in the phone layout, where it wraps.
- */
-export function ChildTasksSection({ task, onOpen }: Props) {
+/** The choice of a Task's parent, as a folded row of the Task panel. */
+export function ParentTaskRow({ task }: { task: Task }) {
   const setParent = useSetParent(task.id)
-  const create = useCreateTask(task.project_id)
-  const [title, setTitle] = useState('')
   // Every open Task of the Project it may go under, the Child Tasks that have no Card included.
   const choices = useParentChoices(task.id).data ?? []
   const parentId = task.parent_id ?? null
-  const notes = parentNotes(task)
-  const error = setParent.error ?? create.error
-
-  const add = (event: React.FormEvent) => {
-    event.preventDefault()
-    const trimmed = title.trim()
-    if (!trimmed) return
-    create.mutate(
-      { title: trimmed, column: 'later', parent_id: task.id },
-      { onSuccess: () => setTitle('') },
-    )
-  }
 
   return (
-    <section aria-label="Child Tasks" style={{ display: 'grid', gap: '0.4rem' }}>
-      <label style={{ display: 'grid', gap: '0.2rem' }}>
-        <span className="panel-heading">Parent Task</span>
-        <select
-          aria-label="Parent Task"
-          value={task.parent_id ?? ''}
-          disabled={setParent.isPending}
-          onChange={(event) =>
-            setParent.mutate(event.target.value === '' ? null : Number(event.target.value))
+    <FoldRow
+      label="Parent Task"
+      icon="parent"
+      name="Parent Task"
+      summary={parentSummary(task)}
+      always={setParent.error && <small role="alert">{setParent.error.message}</small>}
+    >
+      <select
+        aria-label="Parent Task"
+        value={task.parent_id ?? ''}
+        disabled={setParent.isPending}
+        onChange={(event) =>
+          setParent.mutate(event.target.value === '' ? null : Number(event.target.value))
+        }
+      >
+        <option value="">None</option>
+        {parentId !== null && !choices.some((c) => c.id === parentId) && (
+          <option value={parentId}>
+            {taskNumber(parentId)} {task.parent_title}
+          </option>
+        )}
+        {choices.map((choice) => (
+          <option key={choice.id} value={choice.id}>
+            {taskNumber(choice.id)} {choice.title}
+          </option>
+        ))}
+      </select>
+    </FoldRow>
+  )
+}
+
+/**
+ * The Task's Child Tasks in its panel: how many are done, which folds the list, the unfinished
+ * ones, the done ones behind a button of their own, and a field to add one. What the Parent Task
+ * says of itself and **Run children** show folded too. With no Child Tasks, only a button to add
+ * the first.
+ */
+export function ChildTasksSection({
+  task,
+  onOpen,
+}: {
+  task: Task
+  /** Open another Task in this panel. */
+  onOpen: (taskId: number) => void
+}) {
+  const [open, setOpen] = useState(() => childTasksOpenAtFirst(task))
+  const [showDone, setShowDone] = useState(false)
+  const id = useId()
+  const doneId = useId()
+  const create = useCreateTask(task.project_id)
+  const { unfinished, done } = splitChildren(task)
+  const any = task.children.length > 0
+  const rows = (children: Child[]) => (
+    <ul className="child-rows">
+      {children.map((child) => (
+        <ChildRow
+          key={child.id}
+          child={child}
+          parentId={task.id}
+          blocked={task.blocked_child_ids.includes(child.id)}
+          onOpen={onOpen}
+        />
+      ))}
+    </ul>
+  )
+
+  return (
+    <section aria-label="Child Tasks" className="child-tasks">
+      {any && (
+        <FoldHeading
+          icon="childTasks"
+          name="Child Tasks"
+          summary={
+            <>
+              <span className="state-bar" aria-hidden="true">
+                <span style={{ width: `${progressShare(task) * 100}%` }} />
+              </span>
+              {progressText(task)} done
+            </>
           }
-        >
-          <option value="">None</option>
-          {parentId !== null && !choices.some((c) => c.id === parentId) && (
-            <option value={parentId}>
-              {taskNumber(parentId)} {task.parent_title}
-            </option>
-          )}
-          {choices.map((choice) => (
-            <option key={choice.id} value={choice.id}>
-              {taskNumber(choice.id)} {choice.title}
-            </option>
-          ))}
-        </select>
-      </label>
-      <h3 className="panel-heading">Child Tasks</h3>
-      {notes.map((note) => (
-        <small key={note.kind} role="status">
+          open={open}
+          onToggle={() => setOpen(!open)}
+          controls={id}
+        />
+      )}
+      {parentNotes(task).map((note) => (
+        <small key={note.kind} role="status" className="child-tasks-note">
           {note.text}
         </small>
       ))}
-      {task.children.length > 0 && (
-        <ul
-          style={{
-            listStyle: 'none',
-            margin: 0,
-            padding: 0,
-            display: 'grid',
-            gap: '0.25rem',
-          }}
-        >
-          {unblockedFirst(task.children, task.blocked_child_ids).map((child) => (
-            <li key={child.id} style={{ display: 'flex', gap: '0.5rem', alignItems: 'baseline' }}>
-              <button
-                type="button"
-                className="task-number"
-                aria-label={`Open ${taskNumber(child.id)} ${child.title}`}
-                onClick={() => onOpen(child.id)}
-              >
-                {taskNumber(child.id)}
-              </button>
-              <span style={{ flex: 1 }}>{child.title}</span>
-              <small className="child-place">
-                {task.blocked_child_ids.includes(child.id) && <BlockedMarker />}
-                {placeName({ column: child.column, parent_id: task.id })}
-              </small>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form onSubmit={add} style={{ display: 'flex', gap: '0.3rem' }}>
-        <input
-          aria-label="New Child Task"
-          placeholder="Add a Child Task"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          style={{ flex: 1 }}
+      <RunChildrenButton task={task} />
+      <FoldContent id={id} open={open || !any}>
+        {unfinished.length > 0 && rows(unfinished)}
+        {unfinished.length > 0 && done.length > 0 && (
+          <button
+            type="button"
+            className="quiet-button"
+            aria-expanded={showDone}
+            aria-controls={doneId}
+            onClick={() => setShowDone(!showDone)}
+          >
+            <Icon name="chevronDown" className="fold-chevron" />
+            {showDone ? 'Hide done' : `Show ${done.length} done`}
+          </button>
+        )}
+        {done.length > 0 && (
+          <FoldContent id={doneId} open={showDone || unfinished.length === 0}>
+            {rows(done)}
+          </FoldContent>
+        )}
+        <AddChildTask
+          asField={any}
+          pending={create.isPending}
+          onAdd={(title, onAdded) =>
+            create.mutate({ title, column: 'later', parent_id: task.id }, { onSuccess: onAdded })
+          }
         />
-        <button type="submit" disabled={create.isPending || !title.trim()}>
-          Add
-        </button>
-      </form>
-      {error && <small role="alert">{error.message}</small>}
+      </FoldContent>
+      {create.error && <small role="alert">{create.error.message}</small>}
     </section>
+  )
+}
+
+/** The icon of where a Child Task is, beside its place in words. */
+function childIcon(child: Child): IconName {
+  if (child.column === 'done') return 'check'
+  return child.column === 'now' ? 'circleDot' : 'circle'
+}
+
+/** One Child Task: a full-width button that opens it in the panel. */
+function ChildRow({
+  child,
+  parentId,
+  blocked,
+  onOpen,
+}: {
+  child: Child
+  parentId: number
+  blocked: boolean
+  onOpen: (taskId: number) => void
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="child-row"
+        data-column={child.column}
+        onClick={() => onOpen(child.id)}
+      >
+        <Icon name={childIcon(child)} />
+        <span className="task-number">{taskNumber(child.id)}</span>{' '}
+        <span className="child-title">{child.title}</span>{' '}
+        <span className="child-place">
+          {blocked && <BlockedMarker />} {placeName({ column: child.column, parent_id: parentId })}
+        </span>
+      </button>
+    </li>
+  )
+}
+
+/** A field for a new Child Task, which with none yet (`asField` false) is first a quiet button. */
+function AddChildTask({
+  asField,
+  pending,
+  onAdd,
+}: {
+  asField: boolean
+  pending: boolean
+  onAdd: (title: string, onAdded: () => void) => void
+}) {
+  const [title, setTitle] = useState('')
+  const [adding, setAdding] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+
+  // The button pressed has gone: the keys go to the field in its place.
+  useEffect(() => {
+    if (adding) field.current?.focus()
+  }, [adding])
+
+  function add(event: FormEvent) {
+    event.preventDefault()
+    const trimmed = title.trim()
+    if (!trimmed) return
+    const form = event.currentTarget as HTMLFormElement
+    onAdd(trimmed, () => {
+      // Ready for the next one: Add loses the focus while it is disabled. Not if the focus has gone
+      // elsewhere meanwhile.
+      const focused = document.activeElement
+      if (focused === document.body || form.contains(focused)) field.current?.focus()
+      setTitle('')
+    })
+  }
+
+  if (!asField && !adding) {
+    return (
+      <button type="button" className="quiet-button" onClick={() => setAdding(true)}>
+        <Icon name="plus" />
+        Add a Child Task
+      </button>
+    )
+  }
+  return (
+    <form onSubmit={add} className="add-row">
+      <input
+        ref={field}
+        aria-label="New Child Task"
+        placeholder="Add a Child Task"
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+      />
+      <button type="submit" disabled={pending || !title.trim()}>
+        Add
+      </button>
+    </form>
   )
 }

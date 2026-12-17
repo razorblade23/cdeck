@@ -176,7 +176,7 @@ Queued has no colour: it is muted, as nothing is happening and nothing is wrong.
 
 ### Project colours
 
-Each Project has a colour (`--project-colour`), one of six presets or your own: Cyan `#67e8f9`, Copper `#c2855a`, Lavender `#c4b5fd`, Lime `#bef264`, Fuchsia `#e879f9`, Sand `#f5d9b0`. It marks whose an item is: a 4px stripe on a Card, a dot before the Project's name, the border of the Project switcher. `frontend/src/projects/colour.ts` holds the presets and warns when a colour is hard to read or close to a state's.
+Each Project has a colour (`--project-colour`), one of six presets or your own: Cyan `#67e8f9`, Copper `#c2855a`, Lavender `#c4b5fd`, Lime `#bef264`, Fuchsia `#e879f9`, Sand `#f5d9b0`. It marks whose an item is: a 4px stripe on a Card, a dot before the Project's name, the border of the Project switcher, and a tint (12%) behind the header of the Task panel, which fades into the panel. Text is never set in it there: you can pick any colour. `frontend/src/projects/colour.ts` holds the presets and warns when a colour is hard to read or close to a state's.
 
 ### Named Rules
 
@@ -196,7 +196,7 @@ Each Project has a colour (`--project-colour`), one of six presets or your own: 
 ### Hierarchy
 
 - **Headline** (700, 1.75rem, 1.2): a page's one `h1`, as Desk or a Project's name. 1.5rem on a form page in the phone layout.
-- **Title** (600, 1.05rem, 1.3): a section or panel heading. A Column's is 1rem; a Task panel's headings are 0.95rem.
+- **Title** (600, 1.05rem, 1.3): a section or panel heading. A Column's is 1rem, and so are a Task panel's, at 700; the rows that fold in it are quieter, at 600 and 0.9375rem. The Task's title over them is 1.375rem, 700.
 - **Item** (600, 0.95rem, 1.3): the Task's title on a Card, a Desk item or a Run. 1rem in the phone layout.
 - **Body** (400, 1rem, 1.5): rendered markdown and running text, at most 65ch in a panel's description.
 - **Secondary** (400, 0.875rem, 1.45): descriptions, notices, empty states. Often muted.
@@ -287,6 +287,12 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 - **Desk item:** the whole item is one button. Title, then a line of Project, state and details parted by dots, then perhaps a status line with an icon. Under a Parent Run's, a muted line with a chevron, and no raised box, counts its Child Runs by state and shows or hides them.
 - **Row list:** settings framed as one raised list with a line between rows.
 
+### Folds
+
+A part of the Task panel that folds (`FoldRow`, or `FoldHeading` with `FoldContent`, in `frontend/src/tasks/Fold.tsx`) has one full-width button in an `h3`: an icon, the name, a short muted summary of what is in it at the right, and a chevron that turns over. No box and no ground until hovered; rows of the same kind have a line between them. Folded, the content stays mounted but `inert`, so nothing typed is lost. An error or a warning of that part shows outside the fold. A list inside is of plain rows with a hover tint (`child-row`), never boxes in a box.
+
+A quiet button (`quiet-button`) is an icon and words in pale violet with no edge, for what stands back, as **Show all** and **Add a Child Task**.
+
 ### Inputs
 
 On the well's ground with a `button-border` edge, the label over the field in 600 and a muted hint under it. An error is rose text under the field (`role="alert"`). A switch is a checkbox with the class `switch`, for a setting that takes effect at once.
@@ -324,7 +330,7 @@ Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cu
 - **Do** use the custom properties in `index.css`, and `color-mix()` for a tint of one.
 - **Do** keep amber for what waits on you or is past your limit, and write the state in words beside it.
 - **Do** use one primary button in a view or group.
-- **Do** start from `IconButton`, `Panel`, `Callout`, `desk-row` or `row-list` before making a new part.
+- **Do** start from `IconButton`, `Panel`, `Callout`, `FoldRow`, `desk-row` or `row-list` before making a new part.
 - **Do** keep text at 4.5:1 against its ground, and 3:1 for icons and focus rings.
 - **Do** put new styles in `index.css` as a class, beside the part they belong to.
 

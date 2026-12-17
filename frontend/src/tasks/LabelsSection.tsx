@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { beginsWorkflow, canMakeYours, hasLabel, labelOriginShort, labelOriginText } from './labels'
 import { openRun } from '../navigation'
 import { useLabelTriggers, useTaskLabels, type Task } from './api'
+import { FoldRow } from './Fold'
+import { countSummary } from './panelParts'
 
 /** A Card's own Labels, as small chips under it. */
 export function CardLabels({ task }: { task: Task }) {
@@ -17,7 +19,10 @@ export function CardLabels({ task }: { task: Task }) {
   )
 }
 
-/** The Task panel's Labels: each with who set it, a button to remove it, and a field to add one. */
+/**
+ * The Task panel's Labels, as a row that folds: each with who set it, a button to remove it, and a
+ * field to add one.
+ */
 export function LabelsSection({ task }: { task: Task }) {
   const { add, remove } = useTaskLabels(task.id)
   const [name, setName] = useState('')
@@ -40,18 +45,15 @@ export function LabelsSection({ task }: { task: Task }) {
     )
 
   return (
-    <section aria-label="Labels" style={{ display: 'grid', gap: '0.4rem' }}>
-      <h3 className="panel-heading">Labels</h3>
+    <FoldRow
+      label="Labels"
+      icon="label"
+      name="Labels"
+      summary={countSummary(task.labels.length)}
+      always={error && <small role="alert">{error.message}</small>}
+    >
       {task.labels.length > 0 && (
-        <ul
-          style={{
-            listStyle: 'none',
-            margin: 0,
-            padding: 0,
-            display: 'grid',
-            gap: '0.25rem',
-          }}
-        >
+        <ul className="related-rows">
           {task.labels.map((label) => {
             const begins = beginsWorkflow(triggers, label.name)
             return (
@@ -91,14 +93,13 @@ export function LabelsSection({ task }: { task: Task }) {
           })}
         </ul>
       )}
-      <form onSubmit={submit} style={{ display: 'flex', gap: '0.3rem' }}>
+      <form onSubmit={submit} className="add-row">
         <input
           aria-label="New Label"
           placeholder="Add a Label"
           list={`label-triggers-${task.id}`}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          style={{ flex: 1 }}
         />
         <datalist id={`label-triggers-${task.id}`}>
           {triggers.map((trigger) => (
@@ -114,7 +115,6 @@ export function LabelsSection({ task }: { task: Task }) {
       {typedBegins && (
         <small role="note">Adding this Label begins the Workflow {typedBegins}.</small>
       )}
-      {error && <small role="alert">{error.message}</small>}
-    </section>
+    </FoldRow>
   )
 }

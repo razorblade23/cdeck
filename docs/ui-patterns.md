@@ -149,6 +149,6 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 **Consistency:**
 
 - The Inbox and Archived projects don't use the form page parts.
-- Older parts, the Task panel and its dialogs most of all, are styled inline in the components, with gaps of 6 and 8px.
+- Older parts, the dialogs of the Task panel most of all, are styled inline in the components, with gaps of 6 and 8px.
 - Buttons with no size of their own show the browser's 13.3px.
 - Near-duplicate sizes (0.8, 0.85 and 0.9375rem) and radii (6 and 7px, and a Run pane's 0.5rem where a panel has 14px) could join the scale.

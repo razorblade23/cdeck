@@ -1,5 +1,6 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useAgentName } from '../agents/api'
+import { Icon, type IconName } from '../icons'
 import { Markdown } from '../markdown/Markdown'
 import { flattenMarkdown } from '../markdown/markdown'
 import { useProjectRepo } from '../projects/api'
@@ -29,9 +30,12 @@ function ExcerptMark({ agentKey }: { agentKey: string }) {
 export function HandoffNoteSection({
   task,
   drafts,
+  headingIcon,
 }: {
   task: Pick<Task, 'id' | 'project_id' | 'handoff_note' | 'agent'>
   drafts: NoteDrafts
+  /** Leads the heading, as those of the Task panel are. */
+  headingIcon?: IconName
 }) {
   const repo = useProjectRepo(task.project_id)
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(task.id))
@@ -76,6 +80,7 @@ export function HandoffNoteSection({
   return (
     <section aria-label="Handoff note" style={{ display: 'grid', gap: '0.5rem' }}>
       <h3 className="panel-heading">
+        {headingIcon && <Icon name={headingIcon} />}
         Handoff note
         {note && (
           <small className="muted" style={{ marginLeft: 8, fontWeight: 'normal' }}>

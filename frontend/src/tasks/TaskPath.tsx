@@ -20,7 +20,7 @@ export function TaskPath({
           <button type="button" className="task-number" title={title} onClick={() => onOpen(id)}>
             {taskNumber(id)}
           </button>
-          <span aria-hidden="true"> ›</span>
+          <span aria-hidden="true">›</span>
         </span>
       ))}
       <span className="task-number">{taskNumber(task.id)}</span>

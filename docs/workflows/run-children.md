@@ -4,7 +4,7 @@ One action on a Parent Task carries out its `ready-for-agent` Child Tasks in the
 
 ## Using it
 
-**Run children** is a button in the panel of a Parent Task that has an open Child Task, and an icon in its Card's action bar, in the desktop and the phone layout. It opens a dialog that shows:
+**Run children** is a button in the panel of a Parent Task that has an open Child Task, under the heading **Child Tasks**, and an icon in its Card's action bar, in the desktop and the phone layout. It opens a dialog that shows:
 
 - the Child Tasks that will be carried out, in order, each with its text as its Run will hold it (body, Notes and, for a Linked Task, its Issue's Comments) and the Child Tasks it builds on;
 - the Child Tasks left out, each with its reason;

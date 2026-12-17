@@ -11,7 +11,7 @@ import { previewOutdated, publishWarnings } from './publishPreview'
 export function PublishAsIssue({ taskId }: { taskId: number }) {
   const [open, setOpen] = useState(false)
   return (
-    <div style={{ marginTop: '1rem' }}>
+    <div>
       <button type="button" onClick={() => setOpen(true)}>
         Publish as Issue
       </button>

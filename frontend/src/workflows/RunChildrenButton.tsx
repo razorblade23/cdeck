@@ -1,4 +1,5 @@
 import { IconButton } from '../IconButton'
+import { Icon } from '../icons'
 import type { Task } from '../tasks/api'
 import { openRunChildren } from './overlays'
 import { canRunChildren } from './runChildren'
@@ -21,7 +22,8 @@ export function RunChildrenButton({ task, icon = false }: { task: Task; icon?: b
     )
   }
   return (
-    <button type="button" onClick={open}>
+    <button type="button" className="run-children-button" onClick={open}>
+      <Icon name="layers" />
       Run children
     </button>
   )
