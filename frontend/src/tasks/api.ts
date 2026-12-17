@@ -10,7 +10,7 @@ import { useCallback } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
 import type { Models } from './modelChoices'
-import type { PullRequestState } from './pullRequest'
+import type { MergeAssessment, MergeResult, PullRequestState } from './pullRequest'
 import { requestTarget } from './sessionRequest'
 import { uploadInOrder } from '../uploads/files'
 import { uploadFile } from '../uploads/uploadFile'
@@ -338,6 +338,38 @@ export function useOpenPullRequest(taskId: number) {
         queryClient.invalidateQueries({ queryKey: allBoards }),
         queryClient.invalidateQueries({ queryKey: ['pull-request', taskId] }),
       ]),
+  })
+}
+
+/**
+ * What the Merge dialog shows, read when it opens and read again on demand. It writes nothing.
+ * Never kept: a branch moves, and what was read before is not what the Merge would do.
+ */
+export function useMergeAssessment(taskId: number) {
+  return useQuery({
+    queryKey: ['merge-assessment', taskId],
+    queryFn: () => apiGet<MergeAssessment>(`/tasks/${taskId}/merge`),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** What a press of Merge sends. */
+export type MergeBody = {
+  title: string
+  body: string
+  method: string
+  expected_head: string
+}
+
+/** Merge the Task's Pull request. Afterwards every query is read again: the Task, its Run and the boards moved. */
+export function useMergeTask(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: MergeBody) => apiPost<MergeResult>(`/tasks/${taskId}/merge`, body),
+    onSuccess: () => queryClient.invalidateQueries(),
   })
 }
 
