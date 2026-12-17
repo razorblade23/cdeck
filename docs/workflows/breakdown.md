@@ -14,7 +14,7 @@ Your attention goes to three places only:
 2. **The spec Gate.** You read what will be built before anything is planned on it.
 3. **The plan Gate.** You read the list of Child Tasks before any of them is created or worked on. Your `go` here is the Approval for every Child Run (ADR-0024).
 
-Everything else, including labelling, noting the spec, creating Child Tasks, running the children in order and waiting for them, happens without you. What doesn't change is the safety model. Agent steps stay sandboxed with no GitHub access (ADR-0013), a Task step writes to cdeck only, and only an Issue step's comment is written to GitHub (ADR-0010, narrowed by ADR-0036), only you open Pull requests (ADR-0020), and the Plan limits cap the volume (ADR-0017).
+Everything else, including labelling, noting the spec, creating Child Tasks, running the children in order and waiting for them, happens without you. What doesn't change is the safety model. Agent steps stay sandboxed with no GitHub access (ADR-0013), a Task step writes to cdeck only, and only an Issue step's comment is written to GitHub (ADR-0010, narrowed by ADR-0036), only you open Pull requests, unless the Project lets a Merge step merge the one for the combined branch (ADR-0020, ADR-0042), and the Plan limits cap the volume (ADR-0017).
 
 ## The stages
 
@@ -31,6 +31,7 @@ Everything else, including labelling, noting the spec, creating Child Tasks, run
 | Combine the children's branches onto the Parent Task's branch | Combine | Yes |
 | Review the combined branch against the spec | Agent, read-only | Yes |
 | Run the repository's full test suite once on it, and report | Agent | Yes |
+| Merge the Pull request, where nothing was left out, the review found no gaps and the suite passed, if the Project lets Runs merge | Merge | Yes |
 | Tell you it's ready | Notify | Yes |
 
 Triage is its own Workflow, `triage.yaml`. Triage routes a small Task to the `small` Track's Workflow and only a Task it routes to `large` begins this one.
@@ -139,9 +140,26 @@ steps:
                       type: notify
                       message: "... these Child Tasks were cancelled and are not in it:\n{{ combine.left_out }} ..."
                 otherwise:
-                  - id: tell-done
-                    type: notify
-                    message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }}"
+                  # (and the full test suite step, shortened away)
+                  - id: reviewed
+                    type: condition
+                    value: review.verdict
+                    cases:
+                      matches:
+                        - id: tested
+                          type: condition
+                          value: suite.outcome
+                          cases:
+                            passed:
+                              - id: merge
+                                type: merge
+                              - id: tell-merged
+                                type: notify
+                                message: "... If the Project lets Runs merge without you, the Pull request was merged ..."
+                          otherwise:
+                            - { id: tell-tests, type: notify, message: "... Nothing was merged." }
+                    otherwise:
+                      - { id: tell-done, type: notify, message: "... Nothing was merged." }
             no: []
           otherwise: []
       no: []
@@ -152,7 +170,7 @@ A list of entries, as `combine.combined` and `combine.left_out` are, is written 
 
 ## What is built, and what is not
 
-All of the stages above are built: one `go` at the plan Gate creates the Child Tasks, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, and the Notify message names those Child Tasks. The review then reads that one combined branch read-only against the spec, the full test suite is run once on it (the Child Runs run only the tests their change affects), failures being reported and not repaired, and you open one Pull request for the whole Breakdown. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
+All of the stages above are built: one `go` at the plan Gate creates the Child Tasks, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, and the Notify message names those Child Tasks. The review then reads that one combined branch read-only against the spec, the full test suite is run once on it (the Child Runs run only the tests their change affects), failures being reported and not repaired, and then, where nothing was left out, the review found no gaps and the suite passed, a [Merge step](spec.md#merging-adr-0042) merges the one Pull request for the whole Breakdown if the Project's **Let Runs merge without you** is on. Otherwise it is Skipped, and you open and merge the Pull request yourself. `implement.yaml` has no Merge step, so the Child Runs never merge: their work reaches the default branch through the Parent Run's Pull request. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
 
 Each is its own decision, for later:
 

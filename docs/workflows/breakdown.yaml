@@ -7,7 +7,9 @@
 # plan Gate whose "go" creates the Child Tasks, runs implement.yaml on each in order, waits for them,
 # combines their branches into one and reviews that against the spec. The grill and review steps may
 # escalate. Like the other Track Workflows it is unusable where Parallel Sessions are off, because
-# /implement changes files.
+# /implement changes files. A Merge step ends it where the review found no gaps and the full test
+# suite passed, and merges the one Pull request only where the Project's "Let Runs merge without
+# you" is on: otherwise it is Skipped and the Task waits to be reviewed.
 version: 1
 name: breakdown
 description: >-
@@ -206,6 +208,9 @@ steps:
                     outcome: { type: string, enum: [passed, failed, not_run] }
                     summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
               # A Cancelled child is the only way a Child Task is left out of the combined branch.
+              # The Merge step is only where nothing was left out, the review found no gaps and the
+              # full test suite passed, and it merges only if the Project lets Runs merge without
+              # you: otherwise it is Skipped. Only a Condition or a Notify step may follow it.
               - id: told
                 type: condition
                 value: wait.outcome
@@ -213,11 +218,31 @@ steps:
                   some_cancelled:
                     - id: tell-left-out
                       type: notify
-                      message: "{{ task.title }}: combined into {{ combine.branch }}, but these Child Tasks were cancelled and are not in it:\n{{ combine.left_out }}\nReview says {{ review.verdict }}. {{ review.findings }} Full test suite: {{ suite.outcome }}. {{ suite.summary }}"
+                      message: "{{ task.title }}: combined into {{ combine.branch }}, but these Child Tasks were cancelled and are not in it:\n{{ combine.left_out }}\nReview says {{ review.verdict }}. {{ review.findings }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} Nothing was merged."
                 otherwise:
-                  - id: tell-done
-                    type: notify
-                    message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }} Full test suite: {{ suite.outcome }}. {{ suite.summary }}"
+                  - id: reviewed
+                    type: condition
+                    value: review.verdict
+                    cases:
+                      matches:
+                        - id: tested
+                          type: condition
+                          value: suite.outcome
+                          cases:
+                            passed:
+                              - id: merge
+                                type: merge
+                              - id: tell-merged
+                                type: notify
+                                message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} If the Project lets Runs merge without you, the Pull request was merged, and otherwise it waits for you to review it."
+                          otherwise:
+                            - id: tell-tests
+                              type: notify
+                              message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} Nothing was merged."
+                    otherwise:
+                      - id: tell-done
+                        type: notify
+                        message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} Nothing was merged."
             no: []
           otherwise: []
       no: []

@@ -16,7 +16,7 @@ function reshaped(text: string, edit: Edit, open: Path | null): Reshaped {
     : { text: result.text, open, reason: null }
 }
 
-/** The fields a new Step is written with, all empty. An Agent or Task step needs none. */
+/** The fields a new Step is written with, all empty. An Agent, Task or Merge step needs none. */
 const EMPTY_FIELDS = {
   agent: {},
   model: {},
@@ -26,6 +26,7 @@ const EMPTY_FIELDS = {
   notify: { message: '' },
   gate: { message: '', answers: [] },
   combine: { join: '' },
+  merge: {},
 } satisfies Partial<Record<StepKind, Record<string, Value>>>
 
 /** The kinds of Step the editor adds. A Delegate or Join step is only read and shown. */

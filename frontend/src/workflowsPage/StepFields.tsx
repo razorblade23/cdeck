@@ -102,12 +102,14 @@ export function JoinFields({ step }: Props<'join'>) {
   )
 }
 
-/** A Merge step has no fields: the Project says whether it may merge, and by which method. */
+/** A Merge step has no fields: the Project says whether it may merge, and how. */
 export function MergeFields() {
   return (
     <small className="muted">
-      Merges the Task&apos;s Pull request by the Project&apos;s Merge method. It is Skipped while the
-      Project&apos;s Let Runs merge without you is off.
+      Merges the Task&apos;s Pull request. How it merges (the Merge method) and whether it waits for
+      checks come from the Project, not from this Step. It is Skipped while the Project&apos;s Let
+      Runs merge without you is off. Only a Condition or a Notify Step may come after it, and an
+      Agent Step that changes files, or a Combine Step, must come before it.
     </small>
   )
 }

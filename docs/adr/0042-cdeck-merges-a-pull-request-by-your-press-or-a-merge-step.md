@@ -1,6 +1,6 @@
 # cdeck merges a Pull request, by your press or by a Merge step you allowed
 
-Status: accepted, not built yet. Amends ADR-0010, ADR-0013, ADR-0020, ADR-0029 and ADR-0037.
+Status: accepted. Amends ADR-0010, ADR-0013, ADR-0020, ADR-0029 and ADR-0037.
 
 Only a merge into the default branch frees a Run that waits for a blocker (ADR-0040), and cdeck could only open a draft. Each Task therefore needed you three times on GitHub, and then a Sync, before the next one could begin. The last 40 Pull requests here were merged a median of 43 seconds after they were opened, none with a review on GitHub: what held up the work was that you had to be there, not the reviewing.
 
