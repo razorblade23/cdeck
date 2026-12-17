@@ -810,3 +810,58 @@ def test_retry_on_a_done_task_stays_refused_where_no_merge_was_recorded(
     response = retry_run(client, scene.run["id"])
 
     assert (response.status_code, response.json()["reason"]) == (409, "task_done")
+
+
+# --- the head to compare with is the one when the work was applied -----------------------------
+
+ASKING_THEN_MERGE = """\
+version: 1
+projects: [alpha]
+steps:
+  - id: build
+    type: agent
+    prompt: Build it.
+    output:
+      type: object
+      required: [outcome, comment]
+      properties:
+        outcome: {type: string, enum: [ready, needs_info]}
+        comment: {type: string}
+    ask: { when: { outcome: [needs_info] }, questions: comment }
+  - id: merge
+    type: merge
+"""
+
+
+def test_commits_made_while_the_run_is_asking_count_as_the_branch_having_moved(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+    allowed: dict,
+) -> None:
+    github.add_repo(REPO)
+    stand_in_claude.script(
+        claude,
+        lines=[
+            stand_in_claude.init(),
+            stand_in_claude.result({"outcome": "needs_info", "comment": "Which one?"}),
+        ],
+    )
+    write_workflow(workflows, "flow", ASKING_THEN_MERGE)
+    task = make_task(client, project["id"], "the work")
+    run = settle(client, dispatched(client, task["id"], "flow")["id"], "asking")
+    git.commit(Path(task_of(client, task)["worktree_path"]))  # a Session committed meanwhile
+
+    reply = client.post(
+        f"/api/runs/{run['id']}/asking",
+        json={"attempt_id": run["asking"]["attempt_id"], "choice": "carry_on"},
+    )
+    assert reply.status_code == 200, reply.text
+    done = ended(client, run["id"])
+
+    step = step_of(done, "merge")
+    assert (step["state"], step["failure_reason"]) == ("failed", "merge_branch_moved"), done
+    assert "merge" not in kinds(github)

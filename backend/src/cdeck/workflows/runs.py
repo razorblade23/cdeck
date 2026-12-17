@@ -1861,12 +1861,7 @@ class Runs:
         """Carry the Run on once the output of its Step is final, however it came to be (it
         passed, or the user carried on or accepted it): where the output matches the Step's
         `track` the Track changes (ADR-0026), otherwise the next Step begins.
-
-        A Step that changes files notes where the Task's branch stands, which a later Merge step
-        compares the branch with.
         """
-        if _changes_files(_definition(run, step.key)):
-            step.end_commit = self._branch_head(db, run)
         change = track_change(_definition(run, step.key).get("track"), step.output)
         if change is not None:
             # A Step that had an Attempt on a local Backend only proposes: a Claude Attempt that
@@ -1876,6 +1871,14 @@ class Runs:
             self._change_track(db, run, change, local=local)
         else:
             self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
+
+    def _note_head(self, db: Session, run: Run, step: Step) -> None:
+        """A Step that changes files notes where the Task's branch stands as its work is applied
+        (and, if it asks, before the user answers), which a later Merge step compares the branch
+        with: commits made since, in a Session, count as the branch having moved.
+        """
+        if _changes_files(_definition(run, step.key)):
+            step.end_commit = self._branch_head(db, run)
 
     def _branch_head(self, db: Session, run: Run) -> str | None:
         """Where the Run's Task's branch is now, or None if it has none or git can't say."""
@@ -2315,6 +2318,7 @@ class Runs:
                 self._fail_step(run, step, code, note)
                 return
             attempt.state = "succeeded"
+            self._note_head(db, run, step)
             # Only a Step that passed everything above can ask: a failure wins (ADR-0021).
             if (questions := questions_of(definition.get("ask"), output)) is not None:
                 self._wait_while_asking(run, step, attempt, questions)
@@ -2539,6 +2543,7 @@ class Runs:
             last.state, last.reason = "succeeded", None
         step.state, step.accepted, step.finished_at = "succeeded", True, utcnow()
         step.failure_reason = step.failure_message = None
+        self._note_head(db, run, step)  # the branch as it stands at Accept
         run.state, run.finished_at = "running", None
         try:
             db.flush()
