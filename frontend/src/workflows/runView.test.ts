@@ -1181,7 +1181,7 @@ test('a Skipped Merge step with a reason is shown; other Skipped steps stay hidd
 })
 
 test('the Dispatch sheet says a Run may merge only when it really may', () => {
-  assert.match(mergeApprovalLine({ merges_without_you: true }) ?? '', /without you.*approves/)
+  assert.match(mergeApprovalLine({ merges_without_you: true }) ?? '', /without you.*Dispatching it approves/)
   assert.equal(mergeApprovalLine({ merges_without_you: false }), null)
   assert.equal(mergeApprovalLine({}), null)
 })

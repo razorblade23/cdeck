@@ -71,8 +71,8 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
         if (e.key === 'Tab') keepFocusIn(e, e.currentTarget)
       }}
     >
-      <div style={{ display: 'grid', gap: 8, minWidth: 'min(32rem, 100%)' }}>
-        <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Merge this Task's Pull request?</h2>
+      <div className="merge-body">
+        <h2 className="merge-title">Merge this Task's Pull request?</h2>
         {result ? (
           <MergeDone result={result} />
         ) : assessment.data ? (
@@ -98,16 +98,16 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
             onClose={onClose}
           />
         ) : assessment.error ? (
-          <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+          <p role="alert" className="merge-text">
             Could not look at the branch: {assessment.error.message}
           </p>
         ) : (
-          <p className="muted" style={{ margin: 0 }} role="status">
-            Looking at the branch, its Pull request and its checks…
+          <p className="muted merge-plain" role="status">
+            Loading…
           </p>
         )}
         {(result || !assessment.data) && (
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="merge-row">
             {!result && assessment.error && (
               <button type="button" onClick={() => void assessment.refetch()}>
                 Look again
@@ -126,13 +126,12 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
 function MergeDone({ result }: { result: MergeResult }) {
   const outcome = mergeOutcome(result)
   return (
-    <div style={{ display: 'grid', gap: 4 }}>
+    <div className="merge-group">
       {outcome.lines.map((line, i) => (
         <p
           key={line}
           role="status"
-          className={i > 0 && !outcome.done ? 'warning' : undefined}
-          style={{ margin: 0, overflowWrap: 'anywhere' }}
+          className={i > 0 && !outcome.done ? 'warning merge-text' : 'merge-text'}
         >
           {line}
         </p>
@@ -176,7 +175,7 @@ function Assessed({
   return (
     <>
       {mode === 'finish' ? (
-        <p style={{ margin: 0, overflowWrap: 'anywhere' }}>
+        <p className="merge-text">
           GitHub merged{' '}
           <a href={assessment.merged_url ?? undefined} target="_blank" rel="noreferrer">
             the Pull request
@@ -186,7 +185,7 @@ function Assessed({
         </p>
       ) : (
         mode !== 'refused' && (
-          <p className="muted" style={{ margin: 0 }}>
+          <p className="muted merge-plain">
             {assessment.pull_request_url ? (
               <>
                 Merges{' '}
@@ -204,38 +203,38 @@ function Assessed({
         )
       )}
       {refusal && (
-        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+        <p role="alert" className="merge-text">
           {refusal}
         </p>
       )}
       {warnings.length > 0 && (
-        <ul className="warning" style={{ margin: 0, paddingLeft: '1.2rem' }}>
+        <ul className="warning merge-list">
           {warnings.map((text) => (
-            <li key={text} role="status" style={{ overflowWrap: 'anywhere' }}>
+            <li key={text} role="status" className="merge-wrap">
               {text}
             </li>
           ))}
         </ul>
       )}
       {checks && (
-        <p style={{ margin: 0 }} data-testid="checks">
+        <p className="merge-plain" data-testid="checks">
           {checks}
         </p>
       )}
       {mode === 'merge-new' && (
         <>
-          <label style={{ display: 'grid', gap: 2 }}>
+          <label className="merge-field">
             Title
             <input value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
-          <label style={{ display: 'grid', gap: 2 }}>
+          <label className="merge-field">
             Description
             <textarea value={body} rows={6} onChange={(e) => setBody(e.target.value)} />
           </label>
         </>
       )}
       {mode !== 'finish' && mode !== 'refused' && (
-        <label style={{ display: 'grid', gap: 2 }}>
+        <label className="merge-field">
           Merge method
           <select value={method} onChange={(e) => setChosen(e.target.value)}>
             {assessment.methods.map((m) => (
@@ -247,21 +246,21 @@ function Assessed({
         </label>
       )}
       {error && (
-        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+        <p role="alert" className="merge-text">
           {error.message}
         </p>
       )}
       {open.error && (
-        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+        <p role="alert" className="merge-text">
           {open.error.message}
         </p>
       )}
       {looking && !merging && (
-        <p className="muted" style={{ margin: 0 }} role="status">
+        <p className="muted merge-plain" role="status">
           Looking at the branch again…
         </p>
       )}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div className="merge-row">
         <button
           type="button"
           data-variant="primary"

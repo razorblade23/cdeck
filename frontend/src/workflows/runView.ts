@@ -914,7 +914,7 @@ export const pullRequestName = (url: string) => {
 /** What the Dispatch sheet says when the Run may merge without the user, or null. */
 export const mergeApprovalLine = (sheet: { merges_without_you?: boolean }): string | null =>
   sheet.merges_without_you
-    ? 'This Run may merge its Pull request without you. Starting it approves that.'
+    ? 'This Run may merge its Pull request without you. Dispatching it approves that.'
     : null
 
 /** What a Run says of the Runs it is linked to: its Parent Run, its Approval and its Child Runs. */
