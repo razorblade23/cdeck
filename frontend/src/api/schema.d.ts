@@ -1184,6 +1184,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/old-branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Old Branch
+         * @description The blockers known to be merged whose work the Task's existing branch lacks, which a
+         *     waiting Run's page shows as a warning. It asks git as it is read.
+         */
+        get: operations["get_old_branch_api_runs__run_id__old_branch_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/text": {
         parameters: {
             query?: never;
@@ -1946,6 +1967,13 @@ export interface components {
             /** Blocker Id */
             blocker_id: number;
         };
+        /** BlockerLink */
+        BlockerLink: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+        };
         /**
          * BlockerRead
          * @description A Task as the blocker of another, or as what another waits on it for.
@@ -2698,6 +2726,14 @@ export interface components {
             name: string;
             /** Description */
             description: string | null;
+        };
+        /**
+         * OldBranchRead
+         * @description The blockers, in Done and merged, whose work the Task's branch lacks (ADR-0039).
+         */
+        OldBranchRead: {
+            /** Blockers */
+            blockers: components["schemas"]["BlockerLink"][];
         };
         /** OutlineBranch */
         OutlineBranch: {
@@ -6177,6 +6213,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueChangeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_old_branch_api_runs__run_id__old_branch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OldBranchRead"];
                 };
             };
             /** @description Validation Error */

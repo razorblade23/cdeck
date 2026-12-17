@@ -8,6 +8,7 @@ import {
   dispatchRun,
   getEvidence,
   getIssueChange,
+  getOldBranch,
   getRunChildren,
   getRunText,
   replyToAsking,
@@ -274,6 +275,18 @@ export function useIssueChange(runId: number, enabled: boolean, round?: number) 
     // An Asking Run's rounds each read it again.
     queryKey: [SHEET_KEY, 'issue-change', runId, round],
     queryFn: () => getIssueChange(runId),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** The merged blockers whose work the Task's branch lacks, read once as a waiting Run opens. */
+export function useOldBranch(runId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'old-branch', runId],
+    queryFn: () => getOldBranch(runId),
     enabled,
     staleTime: Infinity,
     gcTime: 0,

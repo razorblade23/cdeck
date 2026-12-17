@@ -47,6 +47,29 @@ export function heldNote(held: readonly HeldTask[]): string | null {
   return `Blocked by ${names}. The Run will wait, with nothing begun, until it is Done and merged.`
 }
 
+/** The warning on a waiting Run's page that the Task's own branch lacks a merged blocker's work. */
+export function oldBranchWarning(
+  lacking: readonly Pick<HeldTask, 'id' | 'title'>[],
+): string | null {
+  if (lacking.length === 0) return null
+  return `This Task's branch was made before ${blockerNames(lacking)} was merged, so it lacks that work. cdeck merges nothing into it: bring the work in yourself, or remove the Worktree and Dispatch again.`
+}
+
+/** Said at a Gate and on a waiting Run when the Task's text changed since you approved it. */
+export const TEXT_CHANGED_WARNING = 'The Task’s text has changed since you approved it.'
+
+/**
+ * Whether a Run is a waiting one, whose page checks that its Task's text or branch moved on: it
+ * is Queued with no Step reached and is no Child Run.
+ */
+export function isWaitingRun(run: {
+  state: string
+  steps: readonly unknown[]
+  parent?: unknown
+}): boolean {
+  return run.state === 'queued' && run.steps.length === 0 && !run.parent
+}
+
 type SummarySource = {
   run_id: number
   state: string

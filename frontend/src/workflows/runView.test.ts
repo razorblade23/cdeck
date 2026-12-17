@@ -37,6 +37,8 @@ import {
   planLimitLines,
   queuedReason,
   heldNote,
+  isWaitingRun,
+  oldBranchWarning,
   queuedShort,
   runStateLabel,
   totalCost,
@@ -1087,4 +1089,18 @@ test('a Run cancelled for a dropped blocker names the blocker', () => {
     }) ?? ''
   assert.match(note, /T-12 Set up was dropped as wontfix/)
   assert.match(note, /Dispatch again/)
+})
+
+test('a waiting Run warns that a branch made before a blocker merged lacks its work', () => {
+  assert.equal(oldBranchWarning([]), null)
+  const text = oldBranchWarning([{ id: 4, title: 'Set up' }]) ?? ''
+  assert.match(text, /made before T-4 Set up was merged, so it lacks that work/)
+  assert.match(text, /merges nothing into it/)
+})
+
+test('only a Queued Run with no Step and no parent is a waiting Run', () => {
+  assert.equal(isWaitingRun({ state: 'queued', steps: [] }), true)
+  assert.equal(isWaitingRun({ state: 'queued', steps: [{}] }), false)
+  assert.equal(isWaitingRun({ state: 'queued', steps: [], parent: { id: 1 } }), false)
+  assert.equal(isWaitingRun({ state: 'running', steps: [] }), false)
 })
