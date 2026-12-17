@@ -249,6 +249,79 @@ def test_renaming_and_deleting_a_symlink_act_on_the_link(
     assert target.read_text() == text_of()
 
 
+def test_renaming_a_file_named_after_its_id_renames_its_name_too(
+    client: TestClient, workflows: Path
+):
+    text = "# mine\n" + text_of("a").replace("\n", "\r\n")
+    path = write_workflow(workflows, "a", text)
+    path.chmod(0o640)
+
+    response = rename(client, "a", "b", version_of(path.read_bytes()))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == "b"
+    assert files_in(workflows) == ["b.yaml"]
+    moved = workflows / "b.yaml"
+    assert moved.read_bytes() == text.replace("name: a", "name: b").encode()
+    assert moved.stat().st_mode & 0o777 == 0o640
+    assert {w["id"]: w["name"] for w in client.get("/api/workflows").json()} == {"b": "b"}
+
+
+@pytest.mark.parametrize("new_id", ["123", "true", "1.0"])
+def test_a_name_carried_over_is_written_so_that_it_is_read_back_as_text(
+    client: TestClient, workflows: Path, new_id: str
+):
+    path = write_workflow(workflows, "a", text_of("a"))
+
+    response = rename(client, "a", new_id, version_of(path.read_bytes()))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == new_id
+    assert response.json()["error"] is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [text_of("Something else"), text_of().replace("name: Triage\n", ""), "name: *a\n"],
+    ids=["custom", "absent", "unreadable"],
+)
+def test_renaming_keeps_any_other_name_as_written(client: TestClient, workflows: Path, text: str):
+    (workflows / "a.yaml").write_text(text)
+
+    assert rename(client, "a", "b", version_of(text.encode())).status_code == 200
+
+    assert (workflows / "b.yaml").read_text() == text
+    assert files_in(workflows) == ["b.yaml"]
+
+
+def test_renaming_a_symlink_leaves_the_name_in_its_target_alone(
+    client: TestClient, tmp_path: Path, workflows: Path
+):
+    target = tmp_path / "flow.txt"
+    target.write_text(text_of("triage"))
+    (workflows / "triage.yaml").symlink_to(target)
+
+    assert rename(client, "triage", "moved", version_of(target.read_bytes())).status_code == 200
+
+    assert (workflows / "moved.yaml").is_symlink()
+    assert target.read_text() == text_of("triage")
+
+
+def test_a_refused_rename_of_a_file_named_after_its_id_leaves_it_as_it_was(
+    client: TestClient, workflows: Path
+):
+    path = write_workflow(workflows, "a", text_of("a"))
+    write_workflow(workflows, "b", text_of("b"), extension=".yml")
+    version = version_of(path.read_bytes())
+
+    refused(rename(client, "a", "b", version), 409, "name_taken")
+    refused(rename(client, "a", "my flow", version), 422, "unusable_name")
+    refused(rename(client, "a", "c", version_of(b"old")), 409, "file_changed")
+
+    assert files_in(workflows) == ["a.yaml", "b.yml"]
+    assert path.read_text() == text_of("a")
+
+
 def test_renaming_and_deleting_leave_existing_runs_alone(
     client: TestClient, tmp_path: Path, workflows: Path
 ):
@@ -281,10 +354,10 @@ def duplicated(client: TestClient, workflows: Path, data: bytes) -> bytes:
 
 
 @pytest.mark.parametrize("extension", [".yaml", ".yml"])
-def test_a_file_without_a_trigger_is_copied_as_it_is(
+def test_a_file_without_a_trigger_or_a_name_is_copied_as_it_is(
     client: TestClient, workflows: Path, extension: str
 ):
-    text = "# mine\n" + text_of()
+    text = "# mine\n" + text_of().replace("name: Triage\n", "")
     path = write_workflow(workflows, "triage", text, extension=extension)
     path.chmod(0o640)
 
@@ -375,7 +448,7 @@ def test_a_trigger_at_the_end_of_a_file_without_a_last_newline(client: TestClien
 
     copy = duplicated(client, workflows, text.encode())
 
-    assert copy.decode() == text + "\n  enabled: false"
+    assert copy.decode() == (text + "\n  enabled: false").replace("Triage", "flow-copy")
 
 
 def test_the_copy_of_a_crlf_file_stays_crlf(client: TestClient, workflows: Path):
@@ -383,7 +456,9 @@ def test_the_copy_of_a_crlf_file_stays_crlf(client: TestClient, workflows: Path)
 
     copy = duplicated(client, workflows, data)
 
-    assert copy == data.replace(b"# end", b"  enabled: false\r\n# end")
+    assert copy == data.replace(b"# end", b"  enabled: false\r\n# end").replace(
+        b"name: Triage", b"name: flow-copy"
+    )
 
 
 def test_the_reference_workflow_with_a_trigger_keeps_every_other_byte(
@@ -399,7 +474,7 @@ def test_the_reference_workflow_with_a_trigger_keeps_every_other_byte(
 
     assert copy.decode() == text.replace(
         "  label: needs-triage\n", "  label: needs-triage\n  enabled: false\n"
-    )
+    ).replace("\nname: triage\n", "\nname: flow-copy\n")
     assert read(client, "flow-copy")["error"] is None
 
 
@@ -438,6 +513,54 @@ def test_a_trigger_that_cannot_be_switched_off_in_place_stops_the_copy(
 
     assert "enabled: false" in body["message"]
     assert files_in(workflows) == ["flow.yaml"]
+
+
+def test_the_copy_is_named_after_its_id_with_all_else_as_written(
+    client: TestClient, workflows: Path
+):
+    data = (
+        (
+            "# top\nname: triage-local  # shown\n"
+            + text_of().replace("name: Triage\n", "")
+            + "trigger:\n  label: x\n"
+        )
+        .replace("\n", "\r\n")
+        .encode()
+    )
+
+    copy = duplicated(client, workflows, data)
+
+    assert copy == data.replace(b"name: triage-local", b"name: flow-copy").replace(
+        b"  label: x\r\n", b"  label: x\r\n  enabled: false\r\n"
+    )
+    assert read(client, "flow-copy")["name"] == "flow-copy"
+
+
+@pytest.mark.parametrize("new_id", ["123", "true", "null", "yes", "1.0"])
+def test_a_copy_named_like_a_number_is_named_with_text(
+    client: TestClient, workflows: Path, new_id: str
+):
+    write_workflow(workflows, "triage", text_of())
+
+    response = duplicate(client, "triage", new_id)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["name"] == new_id
+    assert response.json()["error"] is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        text_of().replace("name: Triage", "x: &n Triage\nname: *n"),
+        text_of().replace("name: Triage", "name: [Triage]"),
+    ],
+    ids=["alias", "flow"],
+)
+def test_a_name_that_cannot_be_changed_in_place_does_not_stop_the_copy(
+    client: TestClient, workflows: Path, text: str
+):
+    assert duplicated(client, workflows, text.encode()).decode() == text
 
 
 def test_neither_creating_nor_duplicating_asks_to_confirm_a_widening(

@@ -905,8 +905,9 @@ export interface paths {
         put?: never;
         /**
          * Rename Workflow File
-         * @description Rename a Workflow file, which changes the Workflow's id. Refused with `file_changed`,
-         *     `unusable_name` or `name_taken`.
+         * @description Rename a Workflow file, which changes the Workflow's id. A `name:` that was the old id
+         *     becomes the new one, except through a symlink. Refused with `file_changed`, `unusable_name`
+         *     or `name_taken`.
          */
         post: operations["rename_workflow_file_api_workflow_files__file_id__rename_post"];
         delete?: never;
@@ -926,8 +927,8 @@ export interface paths {
         put?: never;
         /**
          * Duplicate Workflow File
-         * @description Copy a Workflow file, its Trigger `enabled: false`. Refused with `unusable_name`,
-         *     `name_taken`, `not_text` or `trigger_not_switched_off`.
+         * @description Copy a Workflow file, its Trigger `enabled: false` and its `name:`, if it has one, the
+         *     new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`.
          */
         post: operations["duplicate_workflow_file_api_workflow_files__file_id__duplicate_post"];
         delete?: never;
@@ -4064,6 +4065,8 @@ export interface components {
             id: string;
             /** File Name */
             file_name: string;
+            /** Name */
+            name: string | null;
             /** Version */
             version: string;
             /** Text */
@@ -4077,6 +4080,8 @@ export interface components {
         WorkflowOverviewRead: {
             /** Id */
             id: string;
+            /** File Name */
+            file_name: string;
             /** Name */
             name: string;
             /** Description */

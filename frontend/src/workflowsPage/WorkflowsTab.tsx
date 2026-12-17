@@ -66,6 +66,7 @@ function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
                 {row.statusLabel}
               </span>
             </span>
+            <small className="workflow-file-name">{row.fileName}</small>
             {row.description && (
               <small className="workflow-card-description">{row.description}</small>
             )}

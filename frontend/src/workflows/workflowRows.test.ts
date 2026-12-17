@@ -4,6 +4,7 @@ import { workflowRow } from './workflowRows.ts'
 
 const entry = (more: Record<string, unknown> = {}) => ({
   id: 'triage',
+  file_name: 'triage.yml',
   name: 'Triage',
   description: 'Looks at an Issue.',
   projects: ['mine', 'other'],
@@ -21,6 +22,13 @@ test('a usable file with no Trigger shows no Trigger and no problem', () => {
   assert.equal(row.problem, null)
   assert.equal(row.trigger, null)
   assert.equal(row.projects, 'mine, other')
+})
+
+test('a row carries the file name, extension and all, beside the name', () => {
+  const row = workflowRow(entry())
+  assert.equal(row.name, 'Triage')
+  assert.equal(row.fileName, 'triage.yml')
+  assert.equal(workflowRow(entry({ usable: false, name: 'triage' })).fileName, 'triage.yml')
 })
 
 test('an invalid file is not usable and carries its error', () => {

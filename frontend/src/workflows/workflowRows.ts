@@ -4,7 +4,10 @@ export type TriggerView = { label: string; state: string; stateLabel: string }
 
 export type WorkflowRowView = {
   id: string
+  /** The `name:` in the file, or else its id. */
   name: string
+  /** The file's name with its extension, which the id comes from. */
+  fileName: string
   description: string | null
   projects: string
   usable: boolean
@@ -32,6 +35,7 @@ export function workflowRow(entry: WorkflowOverview): WorkflowRowView {
   return {
     id: entry.id,
     name: entry.name,
+    fileName: entry.file_name,
     description: entry.description,
     projects: entry.projects?.join(', ') || 'Unknown',
     usable: entry.usable,

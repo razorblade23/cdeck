@@ -30,10 +30,10 @@ def switched_off(text: str) -> str | None:
 
 
 def _spliced(text: str) -> str | None:
-    node = _value(files.compose(text), "trigger")
+    node = value_node(files.compose(text), "trigger")
     if not isinstance(node, yaml.MappingNode):
         return None
-    if (enabled := _value(node, "enabled")) is not None:
+    if (enabled := value_node(node, "enabled")) is not None:
         return text[: enabled.start_mark.index] + "false" + text[enabled.end_mark.index :]
 
     # Where the last value ends, from which any space and newlines it took with it are left out.
@@ -52,7 +52,7 @@ def _spliced(text: str) -> str | None:
     return text[:after] + line + newline + text[after:]
 
 
-def _value(node: Any, key: str) -> yaml.Node | None:
+def value_node(node: Any, key: str) -> yaml.Node | None:
     """The node under this key of a mapping node; of a key given twice the last, as it is read."""
     if not isinstance(node, yaml.MappingNode):
         return None

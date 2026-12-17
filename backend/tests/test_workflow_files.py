@@ -32,6 +32,7 @@ def test_reading_gives_the_raw_text_and_a_version(client: TestClient, workflows:
     assert read(client, "triage") == {
         "id": "triage",
         "file_name": "triage.yaml",
+        "name": "Triage",
         "text": text,
         "version": version_of(text.encode()),
         "error": "`projects` names 'nope', which is not a Project.",
@@ -55,6 +56,19 @@ def test_only_a_listed_file_can_be_read(client: TestClient, workflows: Path, fil
     assert "password" not in response.text
 
 
+@pytest.mark.parametrize(
+    "text", ["version: 1\n", "name: 12\n", "name: [x]\n", "name: x\nsteps: [\n", "- name: x\n"]
+)
+def test_a_file_without_a_name_in_text_is_read_without_one(
+    client: TestClient, workflows: Path, text: str
+):
+    (workflows / "flow.yml").write_text(text)
+
+    found = read(client, "flow")
+
+    assert (found["name"], found["file_name"]) == (None, "flow.yml")
+
+
 def test_a_badly_named_file_can_be_read_but_not_saved(client: TestClient, workflows: Path):
     write_workflow(workflows, "my flow", text_of())
 
@@ -72,6 +86,7 @@ def test_a_file_that_is_not_utf8_has_no_text(client: TestClient, workflows: Path
     found = read(client, "latin")
 
     assert found["text"] is None
+    assert found["name"] is None
     assert found["version"] == version_of(data)
     assert "UTF-8" in found["unsaveable_reason"]
 
