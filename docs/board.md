@@ -153,14 +153,14 @@ A Blocked Task is not shut out:
 A Run waiting for a blocker needs the blocker's work in the default branch, as that is where its new Worktree starts. So a blocker in Done that has a branch of its own is **Unmerged**, and keeps holding the Run, until one of these is so:
 
 - you put it in Done yourself, from the board, **Move**, the Focus view or a Swap: you have the last word, merged or not. An Agent's `cdeck task finish` and a Sync that moves it for a closed Issue do not count as you. Moving the Task out of Done forgets this;
-- Sync saw a Pull request from its branch merged, after the Task last left Done, with any kind of merge, a squash included. A Child Task combined into its Parent Task's Pull request counts as merged with it;
+- Sync saw a Pull request from its branch merged into the default branch, after the Task last left Done, with any kind of merge, a squash included. A merge into any other branch finishes a Task that isn't in Done, as before, but doesn't free a Run. A Child Task combined into its Parent Task's Pull request counts as merged with it;
 - git shows the tip of its branch in the history of the commit a new Worktree would start at. That covers a branch merged without a Pull request, a Project with no GitHub repo, and a branch with no commits of its own.
 
 A blocker with no branch has nothing to merge, so Done is enough, and so it is for Tasks that were already in Done when this was added. A blocker dropped as `wontfix` never holds a Run. If the branch can't be found, as when it was deleted before a merge was seen, the blocker stays Unmerged: waiting is cheap, and running on old code is not. Remove the blocker, or move it out of Done and back, to go on.
 
 **Blocked** is not changed by this: the marker, the warning at Start, `cdeck task list --ready` and Run children still ask only whether the blockers are in Done, so an Agent working through tickets on one branch can take the next one without a merge between. The Card, the Desk, the Run's page and the Queue say "waiting for T-12 to be merged" for such a blocker.
 
-cdeck sees a merge at the next Sync (every 5 minutes by default), and in a Project with no repo, which has no Sync, on the same interval. It also asks git when a Run is begun on a Task with such a blocker, and when an Agent finishes a Task. It never asks git at every look of the Queue. It can't see work an Agent did for a blocker on another branch, such as its Parent Task's, or left uncommitted: such a blocker frees the Run once it is in Done.
+cdeck sees a merge at the next Sync (every 5 minutes by default), where Sync also asks about such a blocker in Done, and about its Parent Tasks, although it asks about no other Task in Done, and in a Project with no repo, which has no Sync, on the same interval. It also asks git when a Run is begun on a Task with such a blocker, and when an Agent finishes a Task. It never asks git at every look of the Queue. It can't see work an Agent did for a blocker on another branch, such as its Parent Task's, or left uncommitted: such a blocker frees the Run once it is in Done.
 
 ## Live updates
 

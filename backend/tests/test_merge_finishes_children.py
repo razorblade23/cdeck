@@ -11,13 +11,15 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved
-from run_helpers import get_run
+from run_helpers import dispatched, get_run
+from test_blockers import block
 from test_combine_steps import combining, ended, go, step_of
 from test_delegate_steps import CHILD, children_commit, children_of  # noqa: F401
 from test_projects import make_project
 from test_run_children import BUILT, begin, family, label, plan_of
 from test_sync import REPO, sync
 from test_tasks import make_task
+from test_unmerged_blockers import AGENT, GATE, finish, looked
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
@@ -216,3 +218,28 @@ def test_a_breakdown_is_finished_the_same_way(
 
     assert [client.get(f"/api/tasks/{k}").json()["column"] for k in kids] == ["done"] * len(kids)
     assert task_of(client, parent)["column"] == "done"
+
+
+def test_a_parent_tasks_merge_frees_a_run_waiting_on_a_child_an_agent_finished(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None, None)
+    run_children(client, parent, claude, 2)
+    write_workflow(workflows, "go", GATE.format(project=project["name"]))
+    finish(client, kids[0]["id"], headers=AGENT)  # in Done, its work in the Parent Task's branch
+    waiting = make_task(client, project["id"], "next up")
+    assert block(client, waiting["id"], kids[0]["id"]).status_code == 200
+    run = dispatched(client, waiting["id"], "go")
+    assert looked(client, run["id"])["queued_for"] == "task_blocked"
+    merge(client, github, git, tmp_path, parent)
+
+    sync(client, project["id"])
+
+    assert looked(client, run["id"])["state"] == "at_gate"
+    assert task_of(client, kids[0])["merged_pull_request_url"] is None  # nothing else recorded
