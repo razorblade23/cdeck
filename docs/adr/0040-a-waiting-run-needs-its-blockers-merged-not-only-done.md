@@ -1,6 +1,6 @@
 # A waiting Run needs its blockers merged, not only Done
 
-Status: accepted, not built. Builds on ADR-0039.
+Status: accepted, all built. Builds on ADR-0039.
 
 A new Worktree starts from the default branch. A Run that waits for a blocker is there to find the blocker's work, and Done doesn't promise that: an Agent may finish a Task with `cdeck task finish` while its Pull request is open, and an Issue can be closed before its branch is merged. Starting then would spend a Run on old code, which is what the blocker was set to prevent.
 

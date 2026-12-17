@@ -9,7 +9,15 @@ from cdeck.github import GhCli, GitHubError, MergedPullRequest
 
 
 def answer_of(**by_alias: dict) -> dict:
-    return {"data": {"repository": {"hasIssuesEnabled": True, **by_alias}}}
+    return {
+        "data": {
+            "repository": {
+                "hasIssuesEnabled": True,
+                "defaultBranchRef": {"name": "main"},
+                **by_alias,
+            }
+        }
+    }
 
 
 def pulls(*nodes: dict) -> dict:
@@ -20,6 +28,7 @@ NODE = {
     "url": "https://github.com/octo/alpha/pull/3",
     "createdAt": "2026-01-02T03:04:05Z",
     "mergedAt": "2026-01-03T03:04:05Z",
+    "baseRefName": "main",
     "headRepository": {"nameWithOwner": "octo/alpha"},
 }
 
@@ -89,3 +98,21 @@ def test_the_merge_commit_is_read_when_given(gh: Answer) -> None:  # noqa: F811
     assert found["a"][0].merge_commit == "def456"
     assert found["b"][0].merge_commit is None
     assert "mergeCommit { oid }" in next(p for p in calls()[0] if "pullRequests" in p)
+
+
+def test_only_a_merge_into_the_default_branch_is_said_to_be_into_it(gh: Answer) -> None:  # noqa: F811
+    calls = gh(answer_of(b0=pulls(NODE, {**NODE, "baseRefName": "release"})))
+
+    [[into, other]] = GhCli().merged_pull_requests("octo/alpha", ["x"]).values()
+
+    assert (into.into_default, other.into_default) == (True, False)
+    query = next(p for p in calls()[0] if "pullRequests" in p)
+    assert "baseRefName" in query and "defaultBranchRef { name }" in query
+
+
+def test_a_merge_counts_as_into_another_branch_unless_both_names_are_read(gh: Answer) -> None:  # noqa: F811
+    gh(answer_of(defaultBranchRef=None, b0=pulls(NODE), b1=pulls({**NODE, "baseRefName": None})))
+
+    found = GhCli().merged_pull_requests("octo/alpha", ["a", "b"])
+
+    assert [found[b][0].into_default for b in "ab"] == [False, False]

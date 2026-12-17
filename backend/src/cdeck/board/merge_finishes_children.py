@@ -24,17 +24,22 @@ from cdeck.workflows.models import Run, Step
 
 
 def children_in_pull_request(
-    session: Session, git: Git, directory: str, parent: Task, merged: MergedPullRequest
+    session: Session,
+    git: Git,
+    directory: str,
+    parent: Task,
+    merged: MergedPullRequest,
+    in_done: bool = False,
 ) -> list[Task]:
     """The Child Tasks of the Parent Task that are not in Done and were in its merged Pull
-    request, oldest first.
+    request, oldest first. With `in_done`, those in Done that have no merge recorded instead.
     """
-    open_children = {
-        child.id: child
-        for child in session.exec(
-            select(Task).where(Task.parent_id == parent.id, col(Task.column) != "done")
-        )
-    }
+    where = [Task.parent_id == parent.id]
+    if in_done:
+        where += [Task.column == "done", col(Task.merged_pull_request_at).is_(None)]
+    else:
+        where.append(col(Task.column) != "done")
+    open_children = {child.id: child for child in session.exec(select(Task).where(*where))}
     if not open_children:
         return []
     found: set[int] = set()
