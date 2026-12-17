@@ -5,13 +5,16 @@ It is not a Step: no Attempt, no Retry and no fallback to Claude. Each look of t
 round to every running Agent step, and a round starts only when
 
 - Activity lines are set to a Backend (Settings) that still exists,
-- `INTERVAL_SECONDS` have passed since the step's last round began,
+- the wait since the step's last round ended has passed: `INTERVAL_SECONDS`, doubled for each
+  round in a row that failed, up to `BACKOFF_LIMIT_SECONDS` (`wait_after`),
 - a `tool_use` or `text` event has arrived since the last line (else the round is skipped), and
 - the Runs say there is room: a free slot under the local cap, and no local Model step Queued.
 
 A round that can't start is skipped, never queued. One that runs holds a slot of the cap, which is
 `in_flight`. A round that fails (no answer, the time limit, an answer that is not `{line}`) is
-logged and keeps the previous line; nothing else hears of it.
+logged, keeps the previous line and makes the next wait longer; nothing else hears of it. A line
+that is stored sets the wait back to `INTERVAL_SECONDS`. The answer is limited to
+`ANSWER_TOKENS_LIMIT` tokens, with thinking off.
 """
 
 import json
@@ -32,7 +35,9 @@ from cdeck.workflows.models import Attempt, Run, Step
 
 logger = logging.getLogger(__name__)
 
-INTERVAL_SECONDS = 60.0  # at most one round for each running Agent step in this time
+INTERVAL_SECONDS = 60.0  # the wait after a round ends, before the step's next may start
+BACKOFF_LIMIT_SECONDS = 600.0  # the longest wait, however many rounds in a row failed
+ANSWER_TOKENS_LIMIT = 100  # `{"line": ...}` of 80 characters, with room to spare
 ANSWER_SECONDS = 60.0  # the Backend's time limit for an answer
 LINE_LENGTH = 80  # the answer is cut to this
 PROMPT_LIMIT = 4000  # characters, however large the Backend's context is
@@ -118,13 +123,21 @@ def parse_line(content: str) -> str | None:
     return line or None
 
 
+def wait_after(failures: int) -> float:
+    """The wait after a round ends before the next may start, with `failures` rounds in a row
+    failed: 60 s, 2, 4 and 8 minutes, then 10 minutes at most.
+    """
+    return min(INTERVAL_SECONDS * 2 ** min(failures, 16), BACKOFF_LIMIT_SECONDS)
+
+
 class _Round:
     """What is known of a running Agent step between rounds, in memory only: after a restart the
     first round may come at once.
     """
 
     def __init__(self) -> None:
-        self.began_at: float | None = None  # on the clock
+        self.ended_at: float | None = None  # on the clock, when the last round ended
+        self.failures = 0  # rounds in a row that stored no line
         self.retry_at: float | None = None  # on the clock: no room was found before then
         self.offset = 0  # bytes of events.jsonl read so far, up to the last whole line
         self.pending: list[dict[str, Any]] = []  # events the last line has not taken in
@@ -165,7 +178,8 @@ class ActivityLines:
         self._has_room = has_room
         self._changed = changed
         self.clock = clock
-        # Guards `_in_flight`, `_threads` and the events a round takes in, for a moment each: never
+        # Guards `_in_flight`, `_threads`, the events a round takes in and when it ended and how
+        # many rounds in a row failed, for a moment each: never
         # held over file or database work, and taken only after the database's write lock (the
         # Runs read `in_flight` under it), so the two can't wait on each other.
         self._lock = threading.RLock()
@@ -216,7 +230,9 @@ class ActivityLines:
         now = self.clock()
         if attempt.id in self.in_flight_ids():
             return
-        if known.began_at is not None and now - known.began_at < INTERVAL_SECONDS:
+        with self._lock:
+            ended_at, failures = known.ended_at, known.failures
+        if ended_at is not None and now - ended_at < wait_after(failures):
             return
         if known.retry_at is not None and now < known.retry_at:
             return
@@ -228,7 +244,6 @@ class ActivityLines:
         if not self._take_slot(attempt.id):
             known.retry_at = now + RETRY_SECONDS  # skipped: not on the next look, a little later
             return
-        known.began_at = now
         known.retry_at = None
         try:
             prompt = build_prompt(
@@ -245,6 +260,7 @@ class ActivityLines:
             thread.start()
         except BaseException:
             with self._lock:
+                known.ended_at = now  # not tried again on every look
                 self._in_flight.discard(attempt.id)
             raise
 
@@ -267,16 +283,24 @@ class ActivityLines:
     def _run_round(
         self, attempt_id: int, backend: backends.Backend, prompt: str, taken: int, known: _Round
     ) -> None:
+        failed: bool | None = True  # None: a line dropped by `_store`, which is no failure
         try:
             line = self._ask(backend, prompt)
-            if line is not None and self._store(attempt_id, backend.name, line):
-                with self._lock:
-                    del known.pending[:taken]
-                self._changed()
+            if line is not None:
+                if self._store(attempt_id, backend.name, line):
+                    failed = False
+                    with self._lock:
+                        del known.pending[:taken]
+                    self._changed()
+                else:
+                    failed = None
         except Exception:
             logger.exception("Making the Activity line of Attempt %s", attempt_id)
         finally:
             with self._lock:
+                known.ended_at = self.clock()
+                if failed is not None:
+                    known.failures = known.failures + 1 if failed else 0
                 self._in_flight.discard(attempt_id)
 
     @staticmethod
@@ -289,6 +313,8 @@ class ActivityLines:
                 "prompt": prompt,
                 "schema": SCHEMA,
                 "answer_seconds": ANSWER_SECONDS,
+                "answer_tokens": ANSWER_TOKENS_LIMIT,
+                "think": False,
             }
         )
         if answer.get("type") != "answer":

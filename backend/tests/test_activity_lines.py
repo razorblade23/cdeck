@@ -129,7 +129,9 @@ def test_a_running_agent_step_gets_a_line_from_one_local_call_and_not_from_claud
     [call] = ollama.calls
     assert ollama.paths == ["/api/chat"]
     assert call["model"] == "gemma4:e4b"
-    assert call["options"] == {"temperature": 0, "num_ctx": 8192}
+    # The answer is short and comes without thinking first.
+    assert call["options"] == {"temperature": 0, "num_ctx": 8192, "num_predict": 100}
+    assert call["think"] is False
     assert call["format"]["required"] == ["line"] and "tools" not in call
     [message] = call["messages"]
     for told in ("Fix the thing", "triage", "Previous line: (none yet)", "Bash pytest"):
@@ -274,6 +276,158 @@ def test_at_most_one_line_a_minute_and_only_after_new_activity(
     add_event(client, run, TOOL)
     look(client)
     assert len(ollama.calls) == 3
+    finish(tmp_path)
+    finished(client, run["id"])
+
+
+def next_round_after(
+    client: TestClient, run: dict, ollama: StandInOllama, clock: Clock, wait: float
+):
+    """Show that, with new activity, no round starts a second before `wait` and one does at it."""
+    asked = len(ollama.calls)
+    add_event(client, run, TEXT)
+    clock.move(wait - 1)
+    look(client)
+    assert len(ollama.calls) == asked, f"a round before {wait} s"
+    clock.move(1)
+    look(client)
+    assert len(ollama.calls) == asked + 1, f"no round at {wait} s"
+
+
+def test_the_minute_counts_from_the_end_of_the_previous_round(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    ollama: StandInOllama,
+    clock: Clock,
+) -> None:
+    task = set_up(client, tmp_path, workflows, ollama)
+    activity_on(client)
+    run = running_agent_step(client, claude, task, tmp_path)
+
+    def slow(call: dict) -> str:
+        clock.move(50)  # the answer takes most of a minute
+        return json.dumps({"line": "slowly"})
+
+    ollama.respond = slow
+    look(client)
+    assert attempt(client, run)["activity_line"] == "slowly"
+
+    # A minute after the round began, but only 10 seconds after it ended: no round.
+    add_event(client, run, TEXT)
+    clock.move(activity.INTERVAL_SECONDS - 50)
+    look(client)
+    assert len(ollama.calls) == 1
+
+    # A minute after it ended: a round.
+    clock.move(50)
+    look(client)
+    assert len(ollama.calls) == 2
+    finish(tmp_path)
+    finished(client, run["id"])
+
+
+def test_failed_rounds_in_a_row_wait_longer_each_time_and_one_line_ends_it(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    ollama: StandInOllama,
+    clock: Clock,
+) -> None:
+    task = set_up(client, tmp_path, workflows, ollama)
+    activity_on(client)
+    run = running_agent_step(client, claude, task, tmp_path)
+    ollama.status, ollama.text = 500, "boom"
+    look(client)  # the first failure
+    assert len(ollama.calls) == 1
+
+    # Doubled after each failure in a row, up to ten minutes.
+    for wait in (120, 240, 480, 600, 600):
+        next_round_after(client, run, ollama, clock, wait)
+    assert activity.wait_after(0) == activity.INTERVAL_SECONDS
+    assert activity.wait_after(100) == activity.BACKOFF_LIMIT_SECONDS
+
+    # One line, and the wait is a minute again.
+    ollama.status, ollama.text = 200, None
+    make_line(ollama, "back again")
+    next_round_after(client, run, ollama, clock, 600)
+    assert attempt(client, run)["activity_line"] == "back again"
+    next_round_after(client, run, ollama, clock, activity.INTERVAL_SECONDS)
+    finish(tmp_path)
+    finished(client, run["id"])
+
+
+def test_a_round_skipped_for_want_of_room_does_not_count_as_a_failure(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    ollama: StandInOllama,
+    clock: Clock,
+) -> None:
+    task = set_up(client, tmp_path, workflows, ollama)
+    activity_on(client)
+    run = running_agent_step(client, claude, task, tmp_path)
+    ollama.status, ollama.text = 500, "boom"
+    look(client)  # one failure: the wait is two minutes
+
+    # A Model step holds the one slot when the round is due: it is skipped.
+    ollama.status, ollama.text = 200, None
+    ollama.hang = True
+    other = make_task(client, task["project_id"], "Holds the slot")
+    model = dispatched(client, other["id"], "label")
+    until(lambda: len(ollama.calls) == 2)
+    add_event(client, run, TEXT)
+    clock.move(2 * activity.INTERVAL_SECONDS)
+    look(client)
+    assert len(ollama.calls) == 2
+    ollama.hang = False
+    ollama.release()
+    finished(client, model["id"])
+
+    # The round that then runs fails, the second in a row, not the third.
+    ollama.status, ollama.text = 500, "boom"
+    clock.move(activity.RETRY_SECONDS)
+    look(client)
+    assert len(ollama.calls) == 3
+    next_round_after(client, run, ollama, clock, 4 * activity.INTERVAL_SECONDS)
+    finish(tmp_path)
+    finished(client, run["id"])
+
+
+def test_a_line_dropped_because_the_setting_changed_does_not_change_the_wait(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    ollama: StandInOllama,
+    clock: Clock,
+) -> None:
+    task = set_up(client, tmp_path, workflows, ollama)
+    activity_on(client)
+    run = running_agent_step(client, claude, task, tmp_path)
+    ollama.status, ollama.text = 500, "boom"
+    look(client)  # one failure: the wait is two minutes
+
+    # The next round's line comes after the setting went off, and is not kept.
+    ollama.status, ollama.text = 200, None
+    ollama.hang = True
+    add_event(client, run, TEXT)
+    clock.move(2 * activity.INTERVAL_SECONDS)
+    client.app.state.runs.look()
+    until(lambda: len(ollama.calls) == 2)
+    activity_on(client, None)
+    ollama.hang = False
+    ollama.release()
+    client.app.state.runs.activity.wait()
+    activity_on(client)
+    assert attempt(client, run)["activity_line"] is None
+
+    # Still one failure: neither reset nor raised.
+    ollama.status, ollama.text = 500, "boom"
+    next_round_after(client, run, ollama, clock, 2 * activity.INTERVAL_SECONDS)
     finish(tmp_path)
     finished(client, run["id"])
 
@@ -438,6 +592,9 @@ def test_one_attempt_that_cannot_be_offered_does_not_stop_the_others(
     assert client.app.state.runs.activity.in_flight() == 0  # the failed offer held no slot
     assert attempt(client, first)["activity_line"] is None
     assert attempt(client, second)["activity_line"]
+
+    look(client)  # the one that could not be offered is not tried again on every look
+    assert len(calls) == 2
     finish(tmp_path)
     finished(client, first["id"])
     finished(client, second["id"])
@@ -651,11 +808,12 @@ def test_a_failed_round_keeps_the_previous_line_logs_and_is_tried_again(
     got = get_run(client, run["id"])
     assert got["state"] == "running" and got["steps"][0]["state"] == "running"
 
-    # The next round tries again, and the events not yet taken in are still sent.
+    # The next round tries again, after a longer wait, and the events not yet taken in are
+    # still sent.
     if failure != "down":
         ollama.status, ollama.text = 200, None
         make_line(ollama, "recovered")
-        clock.move(activity.INTERVAL_SECONDS)
+        clock.move(2 * activity.INTERVAL_SECONDS)
         look(client)
         assert attempt(client, run)["activity_line"] == "recovered"
         assert "Now the tests." in ollama.calls[-1]["messages"][0]["content"]

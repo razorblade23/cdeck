@@ -77,7 +77,10 @@ def _error(reason: str, message: str) -> dict[str, Any]:
 
 
 def ask(call: dict[str, Any]) -> dict[str, Any]:
-    """The one line that comes of the call, without making it if the prompt can't fit."""
+    """The one line that comes of the call, without making it if the prompt can't fit.
+
+    `answer_tokens` (Ollama's `num_predict`) and `think` are sent only when the call has them.
+    """
     needed = estimated_tokens(call["prompt"], call.get("schema")) + ANSWER_TOKENS
     if needed > call["context_size"]:
         return _error(
@@ -93,6 +96,11 @@ def ask(call: dict[str, Any]) -> dict[str, Any]:
     }
     if call.get("schema"):
         body["format"] = call["schema"]
+    # Only an Activity line (ADR-0034) gives these: a Model step's body is without them.
+    if call.get("answer_tokens") is not None:
+        body["options"]["num_predict"] = call["answer_tokens"]
+    if call.get("think") is not None:
+        body["think"] = call["think"]
     try:
         status, text = _post(call["address"], "/api/chat", body, call.get("answer_seconds"))
     except (OSError, http.client.HTTPException, ValueError) as error:
