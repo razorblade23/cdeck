@@ -167,17 +167,24 @@ repository; it need not be Linked to GitHub. It goes the long path:
    - A read-only `review` Agent step checks the combined branch against the `spec` output and the
      children's summaries, and returns a `verdict` (`matches`, `gaps` or `escalate`, to `human`)
      and `findings`.
-   - A `suite` Agent step runs the repository's full test suite once on that branch, as the Child
-     Runs run only the tests their change affects. It reports failures and repairs nothing.
+   - Where every child Completed and the review found `gaps`, a `fix` Agent step, which changes
+     files, fixes every finding in one go on the combined branch and commits. It may ask you, and
+     reports `fixed` or `partial`. A read-only `recheck` step then reviews the fixed branch once,
+     as `review` did. Where a child was Cancelled, nothing is fixed.
+   - A full test suite Agent step runs the repository's full test suite once on that branch, after
+     the fix where there was one, as the Child Runs run only the tests their change affects. It
+     reports failures and repairs nothing. It is written out once on each path, with its own id.
    - A Merge step merges the Pull request of the combined branch, only where no Child Task was left
-     out (the Join's `outcome` is not `some_cancelled`), the review's `verdict` is `matches` and the
-     suite `passed`, and only if the Project's **Let Runs merge without you** is on: otherwise it is
-     Skipped and you merge or open the Pull request yourself.
+     out (the Join's `outcome` is not `some_cancelled`), the last review's `verdict` (`review`'s, or
+     `recheck`'s after a fix) is `matches` and the suite `passed`, and only if the Project's **Let
+     Runs merge without you** is on: otherwise it is Skipped and you merge or open the Pull request
+     yourself.
    - A Notify step tells you what the review said and which branch holds the work. If a child was
      Cancelled, a Condition on the Join's `outcome` picks a message that lists the Child Tasks left
-     out and says nothing was merged; where the review found gaps or the suite did not pass it says
-     so too. Where the Merge step is, the message says the Pull request was merged if the Project
-     lets Runs merge, and otherwise that it waits for you.
+     out and says nothing was merged; where the suite did not pass, or the fix left gaps, it says
+     so too, with what the fix and the recheck reported, and you finish in a Session on the Task.
+     Where the Merge step is, the message says the Pull request was merged if the Project lets Runs
+     merge, and otherwise that it waits for you.
 
 The Gate messages use no template filters, so they can't count the list.
 
