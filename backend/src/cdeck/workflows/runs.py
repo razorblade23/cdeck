@@ -597,6 +597,8 @@ class Runs:
             logger.exception("Checking the merges of the blockers of Task %s", task_id)
             db.rollback()
 
+    # --- Triggers (ADR-0018) -------------------------------------------------------------
+
     def begin_triggered(self, project_id: int) -> None:
         """Begin a Run for each Label you added that has not been carried out, in the order the
         Labels were added, so they Queue in that order behind the cap on Agent steps. A gain that
