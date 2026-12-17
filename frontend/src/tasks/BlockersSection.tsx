@@ -10,8 +10,10 @@ import { taskNumber } from './taskNumber'
  */
 export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId: number) => void }) {
   const { add, remove } = useTaskBlockers(task.id)
-  const [choice, setChoice] = useState('')
+  const [chosen, setChosen] = useState('')
   const choices = useBlockerChoices(task.id).data ?? []
+  // A Task chosen here may stop being offered, as when it moves to Done: then nothing is chosen.
+  const choice = choices.some((c) => String(c.id) === chosen) ? chosen : ''
   const error = add.error ?? remove.error
 
   const open = (id: number, title: string) => (
@@ -54,14 +56,14 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
         onSubmit={(event) => {
           event.preventDefault()
           if (choice === '') return
-          add.mutate(Number(choice), { onSuccess: () => setChoice('') })
+          add.mutate(Number(choice), { onSuccess: () => setChosen('') })
         }}
         style={{ display: 'flex', gap: '0.3rem' }}
       >
         <select
           aria-label="New blocker"
           value={choice}
-          onChange={(event) => setChoice(event.target.value)}
+          onChange={(event) => setChosen(event.target.value)}
           style={{ flex: 1, minWidth: 0 }}
         >
           <option value="">Add a blocker</option>
