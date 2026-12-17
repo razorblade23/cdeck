@@ -33,7 +33,7 @@ Everything else, including labelling, noting the spec, creating Child Tasks, run
 | Run the repository's full test suite once on it, and report | Agent | Yes |
 | Tell you it's ready | Notify | Yes |
 
-Triage is its own Workflow, `triage.yaml`. Triage routes a small Issue to the `small` Track's Workflow and only an Issue it routes to `large` begins this one.
+Triage is its own Workflow, `triage.yaml`. Triage routes a small Task to the `small` Track's Workflow and only a Task it routes to `large` begins this one.
 
 ## The files
 

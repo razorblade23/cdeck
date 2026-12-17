@@ -176,7 +176,7 @@ def test_go_with_recommended_runs_triage_again_and_the_run_carries_on_from_its_n
 
 
 @pytest.mark.parametrize("category", ["bug", "enhancement"])
-def test_carrying_on_after_triage_comments_the_questions_relabels_notifies_and_completes(
+def test_carrying_on_after_triage_notes_the_questions_relabels_notifies_and_completes(
     category: str,
     client: TestClient,
     github: FakeGitHub,
@@ -203,8 +203,9 @@ def test_carrying_on_after_triage_comments_the_questions_relabels_notifies_and_c
         ("needs-info", "cdeck"),
     }
     assert github.labels_of(REPO, 1) == ("needs-triage",)
-    [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
-    assert body.startswith(QUESTIONS)
+    [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
+    assert (note["author"], note["text"]) == ("cdeck", QUESTIONS)
+    assert github.writes == []
     assert sent(push_sender)[-1] == "It crashes: triage has questions"
     # The Task is free again.
     [card] = board(client, project["id"])["later"]
@@ -222,7 +223,7 @@ def test_the_agent_step_only_proposes_it_is_read_only_and_writes_nothing_itself(
 
     [call] = stand_in_claude.calls(claude)
     assert "{{" not in call["stdin"] + " ".join(call["argv"])
-    assert "Change nothing on GitHub" in call["stdin"] + " ".join(call["argv"])
+    assert "Change nothing, in cdeck or on GitHub" in call["stdin"] + " ".join(call["argv"])
     assert github.writes == []
 
 
@@ -238,7 +239,10 @@ def test_a_reply_to_the_questions_gets_a_new_run(
 
     visible = github.comments(REPO, 1).visible
     approved = approved_text(
-        "It crashes", "Help.", [{"author": c.author, "text": c.body} for c in visible]
+        "It crashes",
+        "Help.",
+        [{"author": c.author, "text": c.body} for c in visible],
+        notes=[{"author": "cdeck", "text": QUESTIONS}],
     )
     second = dispatched(client, task["id"], "triage", approved)
     second = finished(client, second["id"])

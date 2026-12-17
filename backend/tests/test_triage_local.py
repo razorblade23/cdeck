@@ -26,17 +26,21 @@ def researched_prompt() -> str:
     text = RESEARCH.read_text().split("## The revised prompt")[1]
     block = re.search(r"```text\n(.*?)\n```", text, re.S)
     assert block
-    return block.group(1).replace("{issue}", "{{ issue }}")
+    prompt = block.group(1).replace("{issue}", "{{ task }}")
+    # The file says Task where the research, done on Issues, said Issue.
+    for old, new in (("GitHub Issues", "Tasks"), ("an Issue", "a Task"), ("Issue", "Task")):
+        prompt = prompt.replace(old, new)
+    return prompt
 
 
 def without_context(prompt: str) -> str:
     """The prompt as researched: without the local context section ADR-0032 adds before the
-    Issue, and with the line about what the model can read as it was.
+    Task, and with the line about what the model can read as it was.
     """
     prompt = prompt.replace(
-        "judge from the Issue text and the context below.", "judge from the Issue text alone."
+        "judge from the Task text and the context below.", "judge from the Task text alone."
     )
-    return re.sub(r"Open Issues of this Project.*?(?=\{\{ issue \}\})", "", prompt, flags=re.S)
+    return re.sub(r"Open Issues of this Project.*?(?=\{\{ task \}\})", "", prompt, flags=re.S)
 
 
 def test_it_has_one_model_step_on_the_local_backend_with_the_researched_prompt() -> None:
@@ -61,7 +65,7 @@ def test_it_asks_for_the_numbers_of_overlapping_issues_always_and_shows_them_in_
     assert first["output"]["properties"]["overlaps"] == {
         "type": "array",
         "items": {"type": "integer"},
-        "description": "Numbers of open Issues this one duplicates or overlaps, if any",
+        "description": "Numbers of open Issues this Task duplicates or overlaps, if any",
     }
     messages = [
         step["message"] for step in yaml.safe_load(LOCAL.read_text())["steps"][1]["otherwise"]

@@ -1,7 +1,7 @@
 # The reference Workflow for the small Track. Copy it to ~/.config/cdeck/workflows/small.yaml and
 # pick it as the Project's small Workflow. See docs/workflows/README.md.
 #
-# A brief, a Gate on posting it, then /implement in the Task's Worktree. The Gate is what makes
+# A brief, a Gate on it, then /implement in the Task's Worktree. The Gate is what makes
 # this Track "small": pick a Workflow without it to trust the Track more. If the work turns out to
 # be bigger, the Agent returns escalate; moving up asks you at a Gate cdeck adds. The Agent
 # commits what it changed to the Task's branch, never pushing, so you can open a Pull request.
@@ -9,9 +9,9 @@
 version: 1
 name: small
 description: >-
-  Write an agent brief for the Issue, then you are asked at a Gate to post it and implement it.
-  On go the brief is posted and /implement runs in the Task's Worktree. The Agent may escalate if
-  the work is bigger than it looked.
+  Write an agent brief for the Task, then you are asked at a Gate to note it and implement it. On
+  go the brief is added as a Note and /implement runs in the Task's Worktree. The Agent may
+  escalate if the work is bigger than it looked.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
@@ -34,20 +34,20 @@ steps:
     changes_files: false
     grants: [python]
     prompt: |
-      Write an agent brief for the Issue below: what to change, the acceptance criteria and how to
+      Write an agent brief for the Task below: what to change, the acceptance criteria and how to
       test it. Nobody can answer you while you work.
-      Change nothing on GitHub: return what you would have written.
+      Change nothing, in cdeck or on GitHub: return what you would have written.
       If you need information, return needs_info with your questions in `brief`, and give a
       recommended answer with every question. Otherwise return done with the brief in `brief`.
 
-      {{ issue }}
+      {{ task }}
     output:
       type: object
       required: [outcome, category, brief]
       properties:
         outcome: { type: string, enum: [done, needs_info] }
         category: { type: string, enum: [bug, enhancement] }
-        brief: { type: string, description: "The agent brief, ready to post, or your questions" }
+        brief: { type: string, description: "The agent brief, ready to add to the Task as a Note, or your questions" }
     ask: { when: { outcome: [needs_info] }, questions: brief }
 
   - id: ready
@@ -57,9 +57,9 @@ steps:
       done:
         - id: approve
           type: gate
-          message: "{{ task.title }}: the brief is ready. Post it and implement it?"
+          message: "{{ task.title }}: the brief is ready. Note it on the Task and implement it?"
           answers: [go, no]
-        # "no" writes nothing to GitHub and the Run is Completed.
+        # "no" writes nothing and the Run is Completed.
         - id: decide
           type: condition
           value: approve.answer
@@ -79,15 +79,15 @@ steps:
                 remove: [needs-triage]
                 add: [ready-for-agent]
               - id: post-brief
-                type: issue
-                comment: "{{ brief.brief }}"
+                type: task
+                note: "{{ brief.brief }}"
               - id: implement
                 type: agent
                 skill: mattpocock-skills:implement
                 grants: [python, node, tests]
                 limits: { minutes: 60, usd: 10 }
                 prompt: |
-                  Implement the Issue below, following the agent brief.
+                  Implement the Task below, following the agent brief.
                   Before you return, whatever the outcome, commit every change you made to the
                   branch you are on, so that a Pull request can be opened from it. Do not push.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
@@ -100,11 +100,11 @@ steps:
                   return needs_info with your questions in `summary`, and give a recommended
                   answer with every question.
                   If the work is bigger than the brief said, change nothing more and return
-                  escalate: put the Track it needs in `track` (large for an Issue too big for one
+                  escalate: put the Track it needs in `track` (large for a Task too big for one
                   step, or human if it is yours to do) and why in `reason`. `track` and `reason`
                   only matter then.
 
-                  {{ issue }}
+                  {{ task }}
 
                   ## Agent brief
                   {{ brief.brief }}

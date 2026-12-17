@@ -13,8 +13,9 @@ import yaml
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished, get_run
+from test_backends import add as add_backend
 from test_sync import sync
-from test_tasks import board
+from test_tasks import board, make_task
 from test_track_run import pick, set_track
 from test_triage_pipeline import REPO, a_project
 from workflow_helpers import listed
@@ -145,6 +146,22 @@ def test_the_files_that_change_files_are_unusable_where_parallel_sessions_are_of
     assert "Parallel Sessions" in entry["unusable_reason"]
 
 
+def test_every_example_is_usable_on_a_local_task(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    add_backend(client)  # For triage-local.
+    examples = sorted(WORKFLOWS.glob("*.yaml"))
+    for path in examples:
+        shutil.copy(path, workflows / path.name)
+    project = a_project(client, tmp_path, parallel=True)
+    task = make_task(client, project["id"], "It crashes")
+
+    entries = listed(client, task["id"])
+
+    assert len(entries) == len(examples)
+    assert [e["unusable_reason"] for e in entries if not e["usable"]] == []
+
+
 def test_trivial_implements_at_once_with_no_gate_and_reports(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
@@ -163,7 +180,7 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
         "report": "skipped",
     }
     implement, suite = stand_in_claude.calls(claude)
-    assert "Implement the Issue below" in implement["stdin"] + " ".join(implement["argv"])
+    assert "Implement the Task below" in implement["stdin"] + " ".join(implement["argv"])
     assert "full test suite once" in suite["stdin"] + " ".join(suite["argv"])
     assert github.writes == []
 
@@ -232,7 +249,7 @@ def test_small_waits_at_a_gate_having_written_nothing(
 
 
 @pytest.mark.parametrize("category", ["bug", "enhancement"])
-def test_go_labels_posts_the_brief_then_implements_with_the_brief_in_the_worktree(
+def test_go_labels_notes_the_brief_then_implements_with_the_brief_in_the_worktree(
     category: str,
     client: TestClient,
     github: FakeGitHub,
@@ -258,8 +275,9 @@ def test_go_labels_posts_the_brief_then_implements_with_the_brief_in_the_worktre
         ("ready-for-agent", "cdeck"),
     }
     assert github.labels_of(REPO, 1) == ("needs-triage",)
-    [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
-    assert body.startswith(BRIEF)
+    [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
+    assert (note["author"], note["text"]) == ("cdeck", BRIEF)
+    assert github.writes == []
     _, call, _suite = stand_in_claude.calls(claude)
     prompt = call["stdin"] + " ".join(call["argv"])
     assert "{{" not in prompt

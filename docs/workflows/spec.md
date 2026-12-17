@@ -301,8 +301,8 @@ The values make the prompt longer; one too long for the Backend's context fails 
 
 1. A `/triage` Agent step returns the outcome as structured output, with propose-only writes. It declares [`ask`](#asking-adr-0021) for `needs_info`, so you are asked in cdeck and your Answer runs it again.
 2. A Condition on that outcome. `ready_for_human`, `wontfix`, `blocked` and any other only notify. A Condition on the category sits inside both writing branches.
-3. `needs_info`, reached only by carrying on without answering: Task steps label the category and relabel `needs-info` in cdeck, an Issue step comments the questions, a Notify step sends a Notification, and the Run is Completed. Once a reply arrives, Dispatch again.
-4. Ready for an agent: a Gate asks you to post the brief and implement it. On "go", Task steps write the labels in cdeck, an Issue step posts the brief, an `/implement` Agent step takes the brief through `{{ triage.comment }}`, and a Notify step reports how it ended. On "no", nothing is written. The `/implement` step has a `needs_info` outcome with `ask` too; carrying on without answering there only notifies.
+3. `needs_info`, reached only by carrying on without answering: Task steps label the category and relabel `needs-info` and add the questions to the Task as a Note, a Notify step sends a Notification, and the Run is Completed. Once you have the answers, add them as a Note and Dispatch again.
+4. Ready for an agent: a Gate asks you to note the brief and implement it. On "go", Task steps write the labels and add the brief to the Task as a Note, an `/implement` Agent step takes the brief through `{{ triage.comment }}`, and a Notify step reports how it ended. On "no", nothing is written. The `/implement` step has a `needs_info` outcome with `ask` too; carrying on without answering there only notifies.
 5. Both Agent steps' prompts require a recommended answer with every question, which Go with recommended relies on.
 
 The file is [`triage.yaml`](triage.yaml), described in [Example Workflows](README.md).
