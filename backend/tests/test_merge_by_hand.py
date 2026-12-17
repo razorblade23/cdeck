@@ -467,6 +467,29 @@ def test_a_merge_whose_answer_was_lost_still_finishes_the_task_without_merging_t
     assert task_of(client, task)["column"] == "done"
 
 
+def test_a_merge_already_made_is_finished_though_its_commit_was_fetched(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    task: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = github.merge_pull_request(
+        REPO, task["worktree_branch"], 77, head_commit=head_of(git, project, task)
+    )
+    # The default branch holds the merge commit, so the branch has nothing it lacks.
+    monkeypatch.setattr(git, "commits_ahead_of_default", lambda worktree, branch: 0)
+
+    shown = assessed(client, task["id"])
+    response = press(client, task["id"])
+
+    assert (shown["merged_url"], shown["refusal"]) == (url, None)
+    assert response.status_code == 200, response.text
+    assert response.json()["finished"] is True
+    assert github.writes == []
+
+
 def test_a_pull_request_already_merged_by_the_same_head_is_finished_not_merged_again(
     client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
 ) -> None:
