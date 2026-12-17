@@ -55,6 +55,29 @@ class MergedPullRequest:
 
 
 @dataclass(frozen=True)
+class OpenPullRequest:
+    """An open Pull request, as far as merging it needs."""
+
+    url: str
+    draft: bool
+    base: str  # the branch it merges into
+    head_commit: str  # the branch's tip as GitHub has it
+
+
+MERGE_METHODS = ("merge", "squash", "rebase")  # in the order a dialog offers them
+
+
+@dataclass(frozen=True)
+class Checks:
+    """The state of the checks of one commit: none have appeared, some are still running, all
+    passed, or one failed (which counts before one still running).
+    """
+
+    state: str  # "none", "running", "passed" or "failed"
+    failed: tuple[str, ...] = ()  # the names of the checks that failed, as GitHub gives them
+
+
+@dataclass(frozen=True)
 class Snapshot:
     """A repo's Issues at one moment: every open one, never pull requests, never truncated.
 
@@ -140,6 +163,50 @@ class GitHub(Protocol):
         """
         ...
 
+    def pull_request(self, repo: str, branch: str) -> OpenPullRequest | None:
+        """The open Pull request from the branch in the `owner/name` repo, with what merging it
+        needs, or None if there is none. Raises GitHubError unless GitHub answered.
+        """
+        ...
+
+    def default_branch(self, repo: str) -> str:
+        """The name of the default branch of the `owner/name` repo. Raises GitHubError unless
+        GitHub said.
+        """
+        ...
+
+    def allowed_merge_methods(self, repo: str) -> tuple[str, ...]:
+        """The merge methods (`merge`, `squash`, `rebase`) the repo allows, in that order.
+        Raises GitHubError unless GitHub said.
+        """
+        ...
+
+    def checks(self, repo: str, commit: str) -> Checks:
+        """The state of the checks, and of the commit statuses, of the commit in the repo, as of
+        now. Raises GitHubError unless GitHub answered, and for a commit it does not have.
+        """
+        ...
+
+    def create_ready_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
+        """As `create_draft_pull_request`, but ready for review."""
+        ...
+
+    def mark_ready(self, repo: str, url: str) -> None:
+        """Mark the draft Pull request at the URL as ready for review. Raises GitHubError if
+        GitHub refuses.
+        """
+        ...
+
+    def merge_pull_request(self, repo: str, url: str, method: str, expected_head: str) -> None:
+        """Merge the Pull request at the URL by `method` (`merge`, `squash` or `rebase`), telling
+        GitHub which head commit it must have; if the head differs nothing is merged. It never
+        uses administrator rights, never turns on auto-merge and never deletes the branch. Raises
+        GitHubError if GitHub refuses, with GitHub's own reason.
+        """
+        ...
+
+
+PASSING_CONCLUSIONS = ("success", "neutral", "skipped")  # of a completed check run
 
 TIMEOUT_SECONDS = 30  # per `gh` call, i.e. per page or batch of Issues, or page of Comments
 BATCH_SIZE = 100  # tracked numbers looked up per call
@@ -354,13 +421,17 @@ class GhCli:
         return found
 
     def create_draft_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
-        default = self._gh(
-            ["repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]
-        ).strip()
-        if not default:
-            raise GitHubError(f"GitHub did not say which branch is the default of {repo}.")
+        return self._create_pull_request(repo, branch, title, body, ["--draft"])
+
+    def create_ready_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
+        return self._create_pull_request(repo, branch, title, body, [])
+
+    def _create_pull_request(
+        self, repo: str, branch: str, title: str, body: str, extra: list[str]
+    ) -> str:
+        default = self.default_branch(repo)
         output = self._gh(
-            ["pr", "create", "--repo", repo, "--head", branch, "--base", default, "--draft"]
+            ["pr", "create", "--repo", repo, "--head", branch, "--base", default, *extra]
             + ["--title", title, "--body", body]
         )
         # gh prints the new Pull request's URL last.
@@ -368,6 +439,93 @@ class GhCli:
         if not lines or not lines[-1].startswith("https://"):
             raise GitHubError(NOT_UNDERSTOOD)
         return lines[-1]
+
+    def pull_request(self, repo: str, branch: str) -> OpenPullRequest | None:
+        output = self._gh(
+            ["pr", "list", "--repo", repo, "--head", branch, "--state", "open"]
+            + ["--json", "url,isDraft,baseRefName,headRefOid", "--limit", "1"]
+        )
+        try:
+            found = json.loads(output)
+            if not found:
+                return None
+            pull = found[0]
+            return OpenPullRequest(
+                str(pull["url"]),
+                bool(pull["isDraft"]),
+                str(pull["baseRefName"]),
+                str(pull["headRefOid"]),
+            )
+        except (ValueError, TypeError, KeyError, IndexError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def default_branch(self, repo: str) -> str:
+        output = self._gh(
+            ["repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]
+        ).strip()
+        if not output:
+            raise GitHubError(f"GitHub did not say which branch is the default of {repo}.")
+        return output
+
+    def allowed_merge_methods(self, repo: str) -> tuple[str, ...]:
+        fields = "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+        output = self._gh(["repo", "view", repo, "--json", fields])
+        try:
+            allowed = json.loads(output)
+            return tuple(
+                method
+                for method, key in zip(MERGE_METHODS, fields.split(","), strict=True)
+                if allowed[key] is True
+            )
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
+    def checks(self, repo: str, commit: str) -> Checks:
+        runs = self._rest(
+            "GET", f"repos/{repo}/commits/{commit}/check-runs", ["-F", "per_page=100"]
+        )
+        statuses = self._rest(
+            "GET", f"repos/{repo}/commits/{commit}/status", ["-F", "per_page=100"]
+        )
+        try:
+            if runs["total_count"] > len(runs["check_runs"]):
+                raise GitHubError("GitHub did not send all the checks of the commit.")
+            if statuses["total_count"] > len(statuses["statuses"]):
+                raise GitHubError("GitHub did not send all the statuses of the commit.")
+            failed: list[str] = []
+            running = 0
+            total = 0
+            for run in runs["check_runs"]:
+                total += 1
+                if run["status"] != "completed":
+                    running += 1
+                elif run["conclusion"] not in PASSING_CONCLUSIONS:
+                    failed.append(str(run["name"]))
+            for status in statuses["statuses"]:
+                total += 1
+                if status["state"] == "pending":
+                    running += 1
+                elif status["state"] != "success":
+                    failed.append(str(status["context"]))
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+        if failed:
+            return Checks("failed", tuple(failed))
+        if running:
+            return Checks("running")
+        return Checks("passed" if total else "none")
+
+    def mark_ready(self, repo: str, url: str) -> None:
+        self._gh(["pr", "ready", url, "--repo", repo])
+
+    def merge_pull_request(self, repo: str, url: str, method: str, expected_head: str) -> None:
+        if method not in MERGE_METHODS:
+            raise GitHubError(f"{method!r} is not a merge method.")
+        # Never `--admin`, `--auto` or `--delete-branch` (ADR-0042).
+        self._gh(
+            ["pr", "merge", url, "--repo", repo, f"--{method}"]
+            + ["--match-head-commit", expected_head]
+        )
 
     def _rest(
         self, method: str, path: str, options: Sequence[str] = (), ignore: str | None = None
