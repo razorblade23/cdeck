@@ -260,6 +260,7 @@ class ActivityLines:
             thread.start()
         except BaseException:
             with self._lock:
+                known.ended_at = now  # not tried again on every look
                 self._in_flight.discard(attempt.id)
             raise
 

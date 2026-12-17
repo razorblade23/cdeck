@@ -592,6 +592,9 @@ def test_one_attempt_that_cannot_be_offered_does_not_stop_the_others(
     assert client.app.state.runs.activity.in_flight() == 0  # the failed offer held no slot
     assert attempt(client, first)["activity_line"] is None
     assert attempt(client, second)["activity_line"]
+
+    look(client)  # the one that could not be offered is not tried again on every look
+    assert len(calls) == 2
     finish(tmp_path)
     finished(client, first["id"])
     finished(client, second["id"])
