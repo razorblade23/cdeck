@@ -21,8 +21,8 @@ export function BlockedMarker({ title }: { title?: string }) {
 /**
  * A Task's state as one wrapping row of markers, on its Card and at the top of its panel: that it
  * is Blocked (in the panel only) or was freed by a dropped blocker, that another Session has Claimed
- * it, how far its Child Tasks are, and what is going on anywhere below it. Each says what it means in its tooltip. Nothing, not even the row, for a
- * Task with none of these. The same in the phone layout.
+ * it, how far its Child Tasks are, and what is going on anywhere below it. Each says what it means in
+ * its tooltip. Nothing, not even the row, for a Task with none of these. The same in the phone layout.
  */
 export function StateMarkers({
   task,
