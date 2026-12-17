@@ -731,3 +731,32 @@ def test_the_head_to_compare_with_is_the_newest_a_changing_step_left_not_a_readi
     assert accepted_head([looking], merge) is None
     merge.end_commit = "d" * 40  # taken at a Retry
     assert accepted_head([first, looking, combine], merge) == "d" * 40
+
+
+# --- the Run and the switch are asked again after the push, with waiting off ---------------------
+
+
+def test_a_cancel_during_the_push_merges_nothing_even_with_waiting_for_checks_off(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    updated(client, scene.project["id"], wait_for_checks=False)
+    git.during_push = lambda: client.post(f"/api/runs/{scene.run['id']}/cancel")
+
+    done = scene.go()
+
+    assert done["state"] == "cancelled", done
+    assert "merge" not in kinds(github)
+    assert task_of(client, scene.task)["column"] != "done"
+
+
+def test_the_switch_turned_off_during_the_push_merges_nothing_with_waiting_for_checks_off(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    updated(client, scene.project["id"], wait_for_checks=False)
+    git.during_push = lambda: updated(client, scene.project["id"], merge_without_you=False)
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert step_of(done, "merge")["state"] == "skipped"
+    assert "merge" not in kinds(github)

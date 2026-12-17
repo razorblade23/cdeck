@@ -251,8 +251,8 @@ def carry_out(
         verdict = _judge(github, found.repo, began, now())
         if not isinstance(verdict, Go):
             return verdict
-        if (stop := recheck()) is not None:
-            return stop
+    if (stop := recheck()) is not None:  # on every path: the push and the checks took time
+        return stop
     try:
         merged = merging.complete(github, facts.task_id, found, prepared)
     except DomainError as error:

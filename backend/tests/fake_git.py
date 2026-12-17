@@ -72,6 +72,8 @@ class FakeGit:
         self.unchecked_failure: str | None = None
         # Called once, as a Worktree is about to be checked for unfinished work.
         self.during_check: Callable[[], object] | None = None
+        # Runs once, as the next push begins.
+        self.during_push: Callable[[], object] | None = None
         # Called once, as commits are about to be merged into a Worktree.
         self.during_merge: Callable[[], object] | None = None
         # The commit each branch began at, by the repository and the branch's name.
@@ -530,6 +532,9 @@ class FakeGit:
         return sorted(self.default_clashes.get((self._shared(worktree), branch), []))
 
     def push_branch(self, worktree: str, branch: str) -> None:
+        hook, self.during_push = self.during_push, None
+        if hook is not None:
+            hook()
         if self.push_failure is not None:
             raise GitError(self.push_failure)
         self.pushed.append((worktree, branch))
