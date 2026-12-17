@@ -115,7 +115,7 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
               </p>
             )}
             {mergeApprovalLine(sheet.data) && (
-              <p role="note" className="muted">
+              <p role="note" className="warning">
                 {mergeApprovalLine(sheet.data)}
               </p>
             )}
