@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.workflows import files, trigger_switch, widening
+from cdeck.workflows import files, name_splice, trigger_switch, widening
 from cdeck.workflows.validation_context import ValidationContext
 
 NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
@@ -38,6 +38,7 @@ class FileContent:
 
     id: str
     file_name: str
+    name: str | None  # the `name:` the file has on disk, where it reads as a string
     version: str  # of the bytes on disk
     text: str | None  # with `\n` newlines; None where the file isn't UTF-8
     error: str | None  # what the listing says is wrong with the file
@@ -55,6 +56,7 @@ def read(
     return FileContent(
         id=file_id,
         file_name=path.name,
+        name=None if text is None else _name_in(text),
         version=_version(data),
         text=text,
         error=files.read_path(path, context).error,
@@ -143,16 +145,29 @@ def rename(
     context: ValidationContext,
 ) -> FileContent:
     """Give the file, which was read at `version`, a new name with the same extension, and so
-    the Workflow a new id. A symlink is renamed itself, its target left where it is.
+    the Workflow a new id. A `name:` that was the old id becomes the new one; any other is kept.
+    A symlink is renamed itself, its target left where it is and as written.
     """
     with _writing:
         path = _listed(file_id)
-        _check_unchanged(path, version)
+        current = _bytes(path)
+        if _version(current) != version:
+            raise _file_changed()
         new_path = _new_path(new_id, path.suffix)
-        with _reporting_failure():
-            # Not `rename`, which would write over a file made meanwhile outside cdeck.
-            _link(path, new_path)
-            path.unlink()
+        changed = None if path.is_symlink() else _with_name_carried_over(current, file_id, new_id)
+        if changed is None:
+            with _reporting_failure():
+                # Not `rename`, which would write over a file made meanwhile outside cdeck.
+                _link(path, new_path)
+                path.unlink()
+        else:
+            # The new file is made in full before the old one goes, so that a failure loses
+            # nothing.
+            with _reporting_failure():
+                mode = path.stat().st_mode & 0o7777
+            _make(new_path, changed, mode)
+            with _reporting_failure():
+                path.unlink()
         return read(new_id, context)
 
 
@@ -162,7 +177,8 @@ def duplicate(
     context: ValidationContext,
 ) -> FileContent:
     """Copy the file as a new one with the same extension, its Trigger switched off so that the
-    two don't clash. All else is as written.
+    two don't clash, and its `name:`, if it has one, the new id so that the two are told apart.
+    All else is as written; a `name:` that can't be changed in place is kept.
     """
     with _writing:
         path = _listed(file_id)
@@ -180,6 +196,7 @@ def duplicate(
                 "The copy's Trigger can't be switched off without rewriting the file. Give the "
                 "Trigger `enabled: false` in the file first.",
             )
+        copy = name_splice.renamed(copy, None, new_id)
         with _reporting_failure():
             mode = path.stat().st_mode & 0o7777
         _make(new_path, copy.encode("utf-8"), mode)
@@ -198,6 +215,24 @@ def delete(file_id: str, version: str) -> None:
 def _refuse_widening(before: Mapping[str, Any] | None, text: str, message: str) -> None:
     if changes := widening.widenings(before, text):
         raise RuleViolation("unconfirmed_widening", message, changes=changes)
+
+
+def _with_name_carried_over(data: bytes, old_id: str, new_id: str) -> bytes | None:
+    """The file's bytes with a `name:` that was the old id made the new one, or None where there
+    is no such name to change.
+    """
+    try:
+        text = data.decode("utf-8")  # with its newlines as they are, which are kept
+    except UnicodeDecodeError:
+        return None
+    changed = name_splice.renamed(text, old_id, new_id)
+    return None if changed == text else changed.encode("utf-8")
+
+
+def _name_in(text: str) -> str | None:
+    document, _ = files.load(text)
+    name = document.get("name") if isinstance(document, dict) else None
+    return name if isinstance(name, str) and name else None
 
 
 def _check_unchanged(path: Path, version: str) -> None:

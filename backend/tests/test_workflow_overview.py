@@ -25,6 +25,7 @@ def test_every_file_is_listed_whatever_project_it_names(
     assert overview(client) == [
         {
             "id": "a-both",
+            "file_name": "a-both.yaml",
             "name": "a-both",
             "description": None,
             "projects": ["mine", "other"],
@@ -35,6 +36,7 @@ def test_every_file_is_listed_whatever_project_it_names(
         },
         {
             "id": "b-review",
+            "file_name": "b-review.yaml",
             "name": "Review it",
             "description": None,
             "projects": ["other"],
@@ -60,6 +62,7 @@ def test_an_invalid_file_is_listed_with_its_error(
     assert by_id["broken"]["trigger_state"] is None
     assert by_id["worse"]["usable"] is False
     assert by_id["worse"]["projects"] is None
+    assert by_id["worse"]["file_name"] == "worse.yaml"
     assert "mapping" in by_id["worse"]["unusable_reason"]
 
 

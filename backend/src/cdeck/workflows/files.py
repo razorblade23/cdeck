@@ -7,7 +7,7 @@ with its error: nothing is kept of an earlier version that was.
 import json
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -100,6 +100,8 @@ class WorkflowFile:
     document: dict[str, Any] | None = field(default=None, compare=False)
     # What the error is about, where that can be told.
     location: Location | None = field(default=None, compare=False)
+    # The name of the file it was read from, extension and all; None for text checked on its own.
+    file_name: str | None = field(default=None, compare=False)
 
     def names_project(self, project_name: str) -> bool:
         """Whether the Workflow is for this Project, or cannot say whom it is for."""
@@ -153,8 +155,10 @@ def read_path(path: Path, context: ValidationContext) -> WorkflowFile:
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
-        return _invalid(file_id, None, name_problem_of(file_id) or _unreadable(_first_line(error)))
-    return check(file_id, text, context)
+        found = _invalid(file_id, None, name_problem_of(file_id) or _unreadable(_first_line(error)))
+    else:
+        found = check(file_id, text, context)
+    return replace(found, file_name=path.name)
 
 
 def compose(text: str) -> yaml.Node | None:

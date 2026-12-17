@@ -40,7 +40,11 @@ export function WorkflowEditor({
     <section className="workflow-editor" aria-label="Workflow editor">
       <div className="workflow-editor-head">
         <button onClick={leave}>← All Workflows</button>
-        <h2 className="workflow-editor-name">{file.data?.file_name ?? id}</h2>
+        {/* As saved, so that both change only with a save. */}
+        <div className="workflow-editor-title">
+          <h2 className="workflow-editor-name">{file.data?.name || id}</h2>
+          {file.data && <small className="workflow-file-name">{file.data.file_name}</small>}
+        </div>
       </div>
       {file.data ? (
         <Draft

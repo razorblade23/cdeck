@@ -262,7 +262,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 | --- | --- |
 | **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), At a Join, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
-| **Workflows** | Every Workflow file, whatever its Project: name, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
+| **Workflows** | Every Workflow file, whatever its Project: its name (the file's `name:`, or else its id) with the file name under it, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
 Each group on the Runs tab carries the number of its Runs. A Run waiting on you is edged in amber, a Failed one in red.
 
@@ -271,6 +271,8 @@ Runs and Queue have a Project switcher, beside the page's title. The Project cho
 ## Editing a Workflow file
 
 **Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; [editing a Step](#editing-a-step), [the settings and Grants](#editing-settings-and-grants) or [changing the Steps](#adding-moving-and-deleting-steps) in the tree changes that text. You can still edit the files on disk: they are read afresh.
+
+The heading is the Workflow's name as saved (its `name:`, or else its id), with the file name under it, as on the list. Both change when you save, not as you type.
 
 - The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box; the tree [shows it at its Step](#errors-in-the-tree) where it can.
 - **Save** writes the file. It stays at the foot of the window while the Steps scroll, with **Unsaved changes** beside it, in amber, until you save. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
@@ -433,13 +435,13 @@ What you can start from:
 - **Minimal file**: a valid file of one Notify step.
 - **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own. Its Grants are listed and nothing is written until you press **Confirm and create**. All else is the example's, comments included, so change what you want to differ for your Project. The example only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
 
-- **Rename** changes the file name, which is the Workflow's id. The extension stays. Use it also to fix a name that isn't allowed.
-- **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash. The `name:` in the file is copied too, so change it to tell the two apart in the list. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
+- **Rename** changes the file name, which is the Workflow's id. The extension and permissions stay. Where the `name:` in the file was the old id, it becomes the new one; any other `name:` is kept, so change it under [Settings and Grants](#editing-settings-and-grants). Use it also to fix a name that isn't allowed.
+- **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash, and a `name:` becomes the copy's file name, so that the two are told apart in the list. A file without `name:` is shown by its file name anyway. A `name:` that can't be changed without rewriting the file (it is made with YAML aliases) is kept as it is. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
 - **Delete** asks first. There is no undo.
 - A name that isn't allowed, or is taken by a `.yaml` or `.yml` file, is refused: nothing is written over.
 - A rename or deletion is refused if the file has changed on disk since you opened it; **Reload**, then try again.
 - With unsaved changes you are asked before any of the three loses them.
-- Of a file that is a symlink, the link is renamed or deleted, not the file it points to.
+- Of a file that is a symlink, the link is renamed or deleted, not the file it points to, and the `name:` in that file is never changed.
 - Runs already begun are not affected.
 
 ## Moving your own Workflow files

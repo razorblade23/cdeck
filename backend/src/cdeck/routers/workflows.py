@@ -44,7 +44,8 @@ def list_workflows(task_id: int, session: SessionDep, read_paths: ReadPathsDep):
 
 class WorkflowOverviewRead(BaseModel):
     id: str
-    name: str
+    file_name: str  # with its extension
+    name: str  # the file's `name:`, or else the id
     description: str | None
     projects: list[str] | None  # the Projects the file names; None where it can't be read
     usable: bool  # whether the file is valid; a Task may still lack what a Workflow needs
@@ -64,6 +65,7 @@ def list_all_workflows(session: SessionDep, read_paths: ReadPathsDep):
     return [
         WorkflowOverviewRead(
             id=workflow.id,
+            file_name=workflow.file_name or f"{workflow.id}{files.EXTENSIONS[0]}",
             name=workflow.name,
             description=workflow.description,
             projects=list(workflow.projects) if workflow.projects is not None else None,

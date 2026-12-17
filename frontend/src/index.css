@@ -3583,6 +3583,15 @@ button.run-track-reason[aria-expanded='true'] {
   line-height: 1.45;
 }
 
+/* A Workflow's file name, under its name on a card and in the editor: muted, as code is. */
+.workflow-file-name {
+  color: var(--muted);
+  font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 /* Usable or not, as a chip. */
 .workflow-status {
   flex-shrink: 0;
@@ -3668,8 +3677,8 @@ button.run-track-reason[aria-expanded='true'] {
   align-items: center;
 }
 
-/* One Workflow file being edited: nothing in it is wider than the page. Its file's name and
-   buttons share the top row, where there is room. */
+/* One Workflow file being edited: nothing in it is wider than the page. Its names and buttons
+   share the top row, where there is room. */
 .workflow-editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -3696,6 +3705,12 @@ button.run-track-reason[aria-expanded='true'] {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.75rem;
+  min-width: 0;
+}
+
+.workflow-editor-title {
+  display: grid;
+  gap: 0.1rem;
   min-width: 0;
 }
 

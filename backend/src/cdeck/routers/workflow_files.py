@@ -18,6 +18,7 @@ router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
 class WorkflowFileRead(BaseModel):
     id: str  # the file name without `.yaml` or `.yml`
     file_name: str
+    name: str | None  # the `name:` of the file as saved, where it is a string
     version: str  # of the file's content, which a save must give back
     text: str | None  # None where the file isn't UTF-8
     error: str | None  # the file's error, as the listing gives it
@@ -131,8 +132,9 @@ def save_workflow_file(
 def rename_workflow_file(
     file_id: str, body: WorkflowRename, session: SessionDep, read_paths: ReadPathsDep
 ):
-    """Rename a Workflow file, which changes the Workflow's id. Refused with `file_changed`,
-    `unusable_name` or `name_taken`.
+    """Rename a Workflow file, which changes the Workflow's id. A `name:` that was the old id
+    becomes the new one, except through a symlink. Refused with `file_changed`, `unusable_name`
+    or `name_taken`.
     """
     context = workflow_listing.validation_context(session, read_paths)
     renamed = editing.rename(file_id, body.new_id, body.version, context)
@@ -149,8 +151,8 @@ def rename_workflow_file(
 def duplicate_workflow_file(
     file_id: str, body: WorkflowDuplicate, session: SessionDep, read_paths: ReadPathsDep
 ):
-    """Copy a Workflow file, its Trigger `enabled: false`. Refused with `unusable_name`,
-    `name_taken`, `not_text` or `trigger_not_switched_off`.
+    """Copy a Workflow file, its Trigger `enabled: false` and its `name:`, if it has one, the
+    new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`.
     """
     context = workflow_listing.validation_context(session, read_paths)
     return editing.duplicate(file_id, body.new_id, context)
