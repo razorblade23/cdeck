@@ -23,7 +23,7 @@ cdeck is a personal dev dashboard: a kanban board with a Claude Code session beh
 3. **Check the codebase** when the question is about how cdeck does something now. Cite `path:line`.
 4. Stop when the question is answered. Don't widen the scope; note adjacent findings in one line if they matter.
 
-Use `Bash` only for reading: `gh issue view`, `gh api`, `git log`, `uv tree`, `npm ls`, and similar. Never install, modify, or commit anything.
+Use `Bash` only for reading: `cdeck task show`, `cdeck task list`, `gh issue view`, `gh api`, `git log`, `uv tree`, `npm ls`, and similar. Never install, modify, or commit anything.
 
 ## Report format
 
