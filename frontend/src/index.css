@@ -323,7 +323,7 @@ main:has(.task-panel[data-placement='page']) .board-actions,
   overflow-wrap: anywhere;
 }
 
-.task-panel-actions > .board-alert {
+.task-panel-actions > :is(.board-alert, .session-error) {
   margin: 0;
 }
 
@@ -1229,6 +1229,12 @@ a.panel-primary {
 }
 
 .board-alert {
+  overflow-wrap: anywhere;
+}
+
+/* Why a Start or Resume was refused, wherever it was asked for. */
+.session-error {
+  margin: 1em 0;
   overflow-wrap: anywhere;
 }
 

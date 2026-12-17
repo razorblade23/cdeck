@@ -84,7 +84,7 @@ A Task opens at its top, also when you go to another from the path, a Child Task
 - **Back** closes an open dialog or quick capture first, and the Task the next time.
 - **Unsaved text** in the title and body form, the Handoff note or a Note is asked about before you close the Task, go to another one or leave the page for another of cdeck's. Deleting the Task asks only its own question. At 900 px and below, closing the panel gives that text up unasked.
 
-Why a drag on the Board was refused stays with the Board, for when you are back. Resizing the window keeps the Task open with everything typed and unfolded in it.
+Why a drag on the Board was refused stays with the Board, for when you are back. So does why a **Start** or **Resume** of another Task, or a **New session**, was refused: a Task shows only its own, with its **Start fresh**. Resizing the window keeps the Task open with everything typed and unfolded in it.
 
 ### State markers
 

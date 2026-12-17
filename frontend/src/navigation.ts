@@ -98,8 +98,6 @@ function restoreScrollRestoration() {
   })
 }
 
-// A reload keeps its entry's depth, but nothing open.
-if (historyDepth() > 0) window.history.replaceState(null, '')
 subscribePanelPlacement(matchHistory)
 window.addEventListener('popstate', (event) => {
   if (!event.isTrusted) return // navigate()'s own
@@ -125,6 +123,9 @@ window.addEventListener('popstate', (event) => {
     if (kept.includes(STAY)) matchHistory() // the entry just left is wanted again
   }
 })
+// A reload keeps its entry's depth, but nothing open: go back to the page's own entry, so that the
+// next back isn't spent on it.
+matchHistory()
 
 /** What `onClose` of useBackToClose returns to stay open, as when you choose to keep editing. */
 export const STAY = 'stay'

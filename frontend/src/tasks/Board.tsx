@@ -310,24 +310,30 @@ export function Board(props: {
       scrollTo={narrow || (moveErrorInPanel && movedFromPanel)}
     />
   )
-  const alerts = (
-    <>
-      {refusal && <SessionError {...refusal} />}
-      {board.data.sessions_error && (
-        <p role="alert" className="board-alert">
-          Sessions are unavailable: {board.data.sessions_error}
-        </p>
-      )}
-    </>
+  // A refused Start or Resume shows in the panel of the Task it was for, and with the Board while
+  // another's hides that. A panel over the Board leaves Cards to press Start on, and hides the top,
+  // so it shows theirs too, but never with their Start fresh, which would read as its own Task's.
+  const refusalIsOpened = openedTask !== undefined && refusal?.taskId === openedTask.id
+  const refusalInPanel = refusalIsOpened || (openedTask !== undefined && placement === 'over')
+  const sessionError = refusal && (
+    <SessionError
+      error={refusal.error}
+      onStartFresh={refusalInPanel && !refusalIsOpened ? undefined : refusal.onStartFresh}
+    />
   )
-  // An open panel hides the top of the board, or all of it, so it shows these itself.
-  const alertsInPanel = openedTask !== undefined
+  // An open panel hides the top of the board, or all of it, so it shows this itself.
+  const sessionsUnavailable = board.data.sessions_error && (
+    <p role="alert" className="board-alert">
+      Sessions are unavailable: {board.data.sessions_error}
+    </p>
+  )
 
   return (
     <>
     <div hidden={fillsPage}>
       {moveErrorAtTop && moveError}
-      {!alertsInPanel && alerts}
+      {!refusalInPanel && sessionError}
+      {!openedTask && sessionsUnavailable}
     </div>
     <DndContext
       sensors={sensors}
@@ -426,7 +432,8 @@ export function Board(props: {
         alerts={
           <>
             {moveErrorInPanel && moveError}
-            {alertsInPanel && alerts}
+            {refusalInPanel && sessionError}
+            {sessionsUnavailable}
           </>
         }
       />

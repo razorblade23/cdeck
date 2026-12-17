@@ -340,7 +340,7 @@ export function SessionError({
 }) {
   const output = launchOutput(error)
   return (
-    <div role="alert" style={{ overflowWrap: 'anywhere', margin: '1em 0' }}>
+    <div role="alert" className="session-error">
       {error.message}
       {output && (
         <pre

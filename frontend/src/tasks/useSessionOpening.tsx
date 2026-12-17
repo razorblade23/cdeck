@@ -71,8 +71,8 @@ type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: numb
  * repeat that request with the answer through `retry`; it gives up a Start still to be asked about
  * its skill, and what was waiting to hear whether to stop Sessions and continue. `isAsked` says
  * whether an error is one of those two, which is then no error to show.
- * `refusal` is why the last Start or Resume was otherwise refused,
- * with `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
+ * `refusal` is why the last Start or Resume was otherwise refused, with the Task it was for, or null
+ * for a New session, and `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
  * Session is open, unless the caller has been unmounted meanwhile.
  */
 export function useSessionOpening(onOpened?: (taskId: number) => void): {
@@ -80,7 +80,11 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   handleRefusal: (error: unknown, retry: (more: Retry) => void) => void
   isAsked: (error: unknown) => boolean
   dialogs: ReactNode
-  refusal: { error: Error; onStartFresh?: (model: string | null) => void } | null
+  refusal: {
+    taskId: number | null
+    error: Error
+    onStartFresh?: (model: string | null) => void
+  } | null
 } {
   const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null)
   const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
@@ -243,6 +247,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   // fresh that one offered for the same Task.
   const refusal = unread
     ? {
+        taskId: unread.taskId,
         error: new Error(
           // A read can end with neither the skills nor an error, if something cancels it.
           `Could not read the Starter skills${unread.error ? `: ${unread.error.message}` : '.'}`,
@@ -250,7 +255,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
         onStartFresh: unread.taskId === unresumed?.taskId ? startFresh : undefined,
       }
     : session.isError && !isAsked(session.error) && !busyRefusal(session.error)
-      ? { error: session.error, onStartFresh: startFresh }
+      ? { taskId: session.variables.taskId, error: session.error, onStartFresh: startFresh }
       : null
 
   const dialogs = (
