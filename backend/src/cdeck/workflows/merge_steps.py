@@ -339,7 +339,7 @@ def _look_again(
 
 def _merged_by_hand(github: GitHub, facts: Facts, wait: Wait) -> Merged | None:
     assert facts.repo is not None and facts.branch is not None
-    pull = merging.read_merged(github, facts.repo, facts.branch, wait.url)
+    pull = merging.read_back(github, facts.repo, facts.branch, wait.url)
     if pull is None or pull.head_commit != wait.head:
         return None
     done = merging.Merged(pull.url, wait.head, wait.method, pull.merge_commit, pull)

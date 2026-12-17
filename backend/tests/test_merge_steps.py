@@ -865,3 +865,24 @@ def test_commits_made_while_the_run_is_asking_count_as_the_branch_having_moved(
     step = step_of(done, "merge")
     assert (step["state"], step["failure_reason"]) == ("failed", "merge_branch_moved"), done
     assert "merge" not in kinds(github)
+
+
+def test_a_merge_github_took_but_has_not_made_fails_the_step_and_records_nothing_until_a_sync(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    github.merge_is_queued = True  # a merge queue
+
+    done = scene.go()
+
+    assert done["state"] == "failed", done
+    step = step_of(done, "merge")
+    assert (step["state"], step["failure_reason"]) == ("failed", "merge_refused"), step
+
+    assert "has not merged" in step["failure_message"]
+    assert "merge queue" in step["failure_message"]
+    assert task_of(client, scene.task)["column"] != "done"
+    assert step_of(get_run(client, scene.run["id"]), "merge")["output"] is None
+    # GitHub merges it later: a Sync finishes the Task.
+    github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="d" * 40)
+    sync(client, scene.project["id"])
+    assert task_of(client, scene.task)["column"] == "done"

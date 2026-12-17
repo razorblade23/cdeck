@@ -606,3 +606,18 @@ def test_the_dialog_starts_at_the_first_allowed_method_when_the_saved_one_is_not
     shown = assessed(client, task["id"])
 
     assert (shown["methods"], shown["default_method"]) == (["squash", "merge"], "squash")
+
+
+def test_a_merge_github_took_but_has_not_made_is_refused_in_words_and_records_nothing(
+    client: TestClient, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    github.merge_is_queued = True
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 409, response.text
+    assert response.json()["reason"] == "merge_refused"
+    assert "has not merged" in response.json()["message"]
+    assert "merge queue" in response.json()["message"]
+    assert task_of(client, task)["column"] != "done"
+    assert task_of(client, task)["merged_pull_request_url"] is None

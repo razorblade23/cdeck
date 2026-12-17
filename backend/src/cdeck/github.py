@@ -201,7 +201,9 @@ class GitHub(Protocol):
         """Merge the Pull request at the URL by `method` (`merge`, `squash` or `rebase`), telling
         GitHub which head commit it must have; if the head differs nothing is merged. It never
         uses administrator rights, never turns on auto-merge and never deletes the branch. Raises
-        GitHubError if GitHub refuses, with GitHub's own reason.
+        GitHubError if GitHub refuses, with GitHub's own reason. Success does not mean merged:
+        where the repo has a merge queue or requires auto-merge, GitHub takes the request and
+        merges later (or never), so the caller reads the Pull request back to see.
         """
         ...
 

@@ -384,6 +384,11 @@ def complete(github: GitHub, task_id: int, assessment: Assessment, prepared: Pre
     """Merge the prepared Pull request by its method, telling GitHub the head commit assessed so
     that nothing else is merged. If GitHub's answer is lost, it is asked whether the merge was
     made. A refusal by GitHub is raised with its reason. The Task is not finished here.
+
+    `gh pr merge` can succeed without merging (a merge queue, auto-merge): if GitHub answers the
+    read-back with no merge and says the Pull request is still open, that is refused in words,
+    and nothing is recorded: once GitHub merges it a Sync finishes the Task. Only a GitHub that
+    could not be asked leaves the merge taken as made, to be read back by the next Sync.
     """
     if prepared.merged is not None:
         return prepared.merged
@@ -393,13 +398,27 @@ def complete(github: GitHub, task_id: int, assessment: Assessment, prepared: Pre
         github.merge_open_pull_request(repo, url, prepared.method, head)
     except GitHubError as error:
         # The merge may have been made though the answer was lost.
-        already = _read_back(github, repo, branch, url)
+        already = read_back(github, repo, branch, url)
         if already is not None and already.head_commit == head:
             return _merged_as(already, head, prepared.method)
         raise RuleViolation(
             "merge_refused", f"GitHub did not merge the Pull request: {error}", task_id=task_id
         ) from error
-    return _merged_as(_read_back(github, repo, branch, url), head, prepared.method, url)
+    try:
+        found = _read(github, repo, branch, url)
+        still_open = found is None and github.open_pull_request(repo, branch) == url
+    except GitHubError as error:
+        logger.warning("Could not read back the merged Pull request %s: %s", url, error)
+        found, still_open = None, False
+    if still_open:
+        raise RuleViolation(
+            "merge_refused",
+            "GitHub took the request but has not merged the Pull request, as with a merge "
+            "queue or auto-merge. Nothing was recorded; once GitHub merges it, a Sync "
+            "finishes the Task.",
+            task_id=task_id,
+        )
+    return _merged_as(found, head, prepared.method, url)
 
 
 def read_commit_checks(github: GitHub, repo: str, commit: str) -> Checks | None:
@@ -411,11 +430,6 @@ def read_commit_checks(github: GitHub, repo: str, commit: str) -> Checks | None:
         return None
 
 
-def read_merged(github: GitHub, repo: str, branch: str, url: str) -> MergedPullRequest | None:
-    """The merged Pull request at the URL as GitHub holds it, None if it can't be read."""
-    return _read_back(github, repo, branch, url)
-
-
 def _merged_as(
     pull: MergedPullRequest | None, head: str, method: str, url: str | None = None
 ) -> Merged:
@@ -424,14 +438,23 @@ def _merged_as(
     )
 
 
-def _read_back(github: GitHub, repo: str, branch: str, url: str) -> MergedPullRequest | None:
-    """The merged Pull request at the URL as GitHub holds it, None if it can't be read."""
+def _read(github: GitHub, repo: str, branch: str, url: str) -> MergedPullRequest | None:
+    """The merged Pull request at the URL as GitHub holds it, None if GitHub answered that it
+    has none. Raises GitHubError if it could not be asked.
+    """
+    found = github.merged_pull_requests(repo, {branch}).get(branch, ())
+    return max((p for p in found if p.url == url), key=lambda p: p.merged_at, default=None)
+
+
+def read_back(github: GitHub, repo: str, branch: str, url: str) -> MergedPullRequest | None:
+    """The merged Pull request at the URL as GitHub holds it, None if it has none or can't be
+    read.
+    """
     try:
-        found = github.merged_pull_requests(repo, {branch}).get(branch, ())
+        return _read(github, repo, branch, url)
     except GitHubError as error:
         logger.warning("Could not read back the merged Pull request %s: %s", url, error)
         return None
-    return max((p for p in found if p.url == url), key=lambda p: p.merged_at, default=None)
 
 
 def finish_after_merge(

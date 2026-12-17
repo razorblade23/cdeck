@@ -97,6 +97,9 @@ class FakeGitHub:
         self.merge_failure: str | None = None
         # Set to have a merge be made on GitHub and then fail as if its answer was lost.
         self.merge_answer_lost = False
+        # Set for a merge that GitHub takes but does not make (a merge queue, auto-merge): the
+        # call succeeds, and the Pull request stays open.
+        self.merge_is_queued = False
         # Runs once, after a merge was made and before it answers.
         self.after_merge: Callable[[], object] | None = None
         # The tip of a branch as GitHub has it, by (repo, branch); GitHub refuses a merge that
@@ -353,6 +356,8 @@ class FakeGitHub:
         if pull.draft:
             raise GitHubError("Pull request is still a draft")
         self.writes.append(("merge", repo, url, method, expected_head))
+        if self.merge_is_queued:
+            return
         self._merge_numbers += 1
         del self._pull_requests[key]
         del self._pull_details[key]

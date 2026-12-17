@@ -2849,7 +2849,7 @@ class Runs:
         db.commit()  # no transaction stays open while GitHub is asked
         if not (isinstance(url, str) and isinstance(head, str) and repo and branch and task_id):
             return self._settled(db, step_id, False)
-        pull = merging.read_merged(self._github, repo, branch, url)
+        pull = merging.read_back(self._github, repo, branch, url)
         merged = merging.Merged(url, head, str(method), commit, pull)
         done = merging.finish_after_merge(
             db, self._git, self._session_host, self._changed, task_id, merged
