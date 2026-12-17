@@ -67,6 +67,36 @@ def test_a_combine_step_is_something_to_merge(
     assert "merge" not in (entry["unusable_reason"] or "").lower()
 
 
+BOTH = (
+    "  - id: split\n    type: condition\n    value: ask.answer\n    cases:\n      go: [{a}]\n"
+    "    otherwise: [{b}]\n"
+)
+
+
+def test_a_merge_step_after_a_condition_whose_every_branch_changes_files_is_valid(
+    client: TestClient, workflows: Path
+) -> None:
+    both = BOTH.format(
+        a="{id: one, type: agent, prompt: One.}", b="{id: two, type: agent, prompt: Two.}"
+    )
+
+    assert problem_of(client, workflows, HEAD + LOOK + both + MERGE)["error"] is None
+
+
+def test_a_merge_step_after_a_condition_with_a_branch_that_gives_nothing_is_refused(
+    client: TestClient, workflows: Path
+) -> None:
+    one_short = BOTH.format(
+        a="{id: one, type: agent, prompt: One.}",
+        b="{id: look2, type: agent, changes_files: false, prompt: Look.}",
+    )
+
+    found = problem_of(client, workflows, HEAD + LOOK + one_short + MERGE)
+
+    assert found["error"] and "Merge" in found["error"]
+    assert found["location"] == at([3], "type")
+
+
 @pytest.mark.parametrize(
     ("text", "location"),
     [

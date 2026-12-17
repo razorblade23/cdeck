@@ -679,9 +679,7 @@ def _merge_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | Non
                 f"{what}.",
                 (*_path_of(steps, later["id"]), "type"),
             )
-    certain = _certain_before(steps, step["id"], set()) or set()
-    before = [s for s in walk(steps) if s["id"] in certain]
-    if not any(_changes_or_combines(s) for s in before):
+    if not _something_before(steps, step["id"], False):
         return _Problem(
             f"Step {step['id']!r}: a Merge step needs an Agent step that changes files, or a "
             "Combine step, before it on every path, so that there is something to merge.",
@@ -691,12 +689,34 @@ def _merge_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | Non
 
 
 def _changes_or_combines(step: dict) -> bool:
-    """Whether this one Step, a Condition's branches not counting, gives a branch something to
-    merge: an Agent step that changes files, or a Combine step.
+    """Whether this Step is certain to give a branch something to merge: an Agent step that
+    changes files, a Combine step, or a Condition whose every branch has one (`otherwise`
+    included: a Condition always takes one branch).
     """
+    if step["type"] == "condition":
+        return all(_gives_something(branch) for _, branch in _branches(step, ()))
     return step["type"] == "combine" or (
         step["type"] == "agent" and step.get("changes_files", True)
     )
+
+
+def _gives_something(steps: list[dict]) -> bool:
+    return any(_changes_or_combines(step) for step in steps)
+
+
+def _something_before(steps: list[dict], target: str, given: bool) -> bool | None:
+    """Whether something to merge is certain before the `target` Step, `given` saying that it
+    was before `steps`; None if the target is not among them.
+    """
+    for step in steps:
+        if step["id"] == target:
+            return given
+        if step["type"] == "condition":
+            for _, branch in _branches(step, ()):
+                if (found := _something_before(branch, target, given)) is not None:
+                    return found
+        given = given or _changes_or_combines(step)
+    return None
 
 
 def _after(steps: list[dict], target: str) -> list[dict] | None:
