@@ -43,6 +43,7 @@ class ChildRunItem(BaseModel):
     task_title: str
     state: str
     step_key: str | None
+    queued_for: WaitingFor | None  # what it waits for while Queued
 
 
 class RunItem(BaseModel):
@@ -83,9 +84,11 @@ class InProgressRun(RunItem):
     queued_reset: str | None
     # Of a Run with `queued_for` `task_blocked`: the Tasks it waits for.
     held_by: list[HeldBy]
-    # The Activity line of the Run's running Agent step (ADR-0034) and when it was made (UTC).
+    # The Activity line of the Run's running Agent step (ADR-0034) and when it was made (UTC), or
+    # else the newest of its Child Runs' lines, and then the Child Run that one is of.
     activity_line: str | None = None
     activity_at: str | None = None
+    activity_run_id: int | None = None
 
 
 class ToReviewRun(RunItem):
@@ -151,6 +154,7 @@ def _children(db: Db, run: Run) -> list[ChildRunItem]:
                 task_title=child.task_title,
                 state=child.state,
                 step_key=_last_step_key(steps),
+                queued_for=_queued_for(child, steps, [])[0],
             )
         )
     return items
@@ -223,13 +227,18 @@ def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProg
             loaded[project.id] = blockers.Blockers.load(db, [project.id])
         held = queue_wait.held_by(run, bool(steps), loaded[project.id])
         queued_for, queued_reset = _queued_for(run, steps, held)
-        line, line_at = activity.running_line(db, run.id)
+        children = _children(db, run)
+        line, line_at, _ = activity.running_line(db, [run.id])
+        line_of = None
+        if line is None and children:
+            line, line_at, line_of = activity.running_line(db, [c.run_id for c in children])
         items.append(
             InProgressRun(
                 activity_line=line,
                 activity_at=line_at,
+                activity_run_id=line_of,
                 **_run_fields(run, task, project, steps),
-                children=_children(db, run),
+                children=children,
                 queued_for=queued_for,
                 queued_reset=queued_reset,
                 held_by=held,

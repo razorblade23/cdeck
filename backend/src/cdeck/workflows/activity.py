@@ -18,7 +18,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -326,14 +326,23 @@ def shown(attempt: Attempt, on: bool) -> tuple[str | None, str | None]:
     return attempt.activity_line, attempt.activity_at.isoformat() if attempt.activity_at else None
 
 
-def running_line(db: Session, run_id: int) -> tuple[str | None, str | None]:
-    """The Activity line of the Run's running Agent step, as `shown` has it."""
-    attempt = db.exec(
-        select(Attempt)
+def running_line(db: Session, run_ids: Iterable[int]) -> tuple[str | None, str | None, int | None]:
+    """The newest Activity line among the running Agent steps of the Runs, as `shown` has it, and
+    the Run it is of.
+    """
+    found = db.exec(
+        select(Attempt, Step.run_id)
         .join(Step, col(Step.id) == col(Attempt.step_id))
-        .where(Step.run_id == run_id, Step.type == "agent", Attempt.state == "running")
+        .where(
+            col(Step.run_id).in_(list(run_ids)),
+            Step.type == "agent",
+            Attempt.state == "running",
+            col(Attempt.activity_line).is_not(None),
+        )
         .order_by(col(Attempt.activity_at).desc(), col(Attempt.id).desc())
     ).first()
-    if attempt is None:
-        return None, None
-    return shown(attempt, backends.get_activity_backend(db) is not None)
+    if found is None:
+        return None, None, None
+    attempt, run_id = found
+    line, at = shown(attempt, backends.get_activity_backend(db) is not None)
+    return line, at, run_id if line else None
