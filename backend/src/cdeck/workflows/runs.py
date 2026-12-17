@@ -526,6 +526,8 @@ class Runs:
         self._git = git
         self._changed = changed
         self._steer_lock = threading.Lock()
+        self._looking_lock = threading.Lock()
+        self._being_looked_at: set[int] = set()  # the Runs a look is at, in memory only
         self._github = github
         self._sync = sync
         self._notifier = notifier
@@ -1161,7 +1163,21 @@ class Runs:
         return bool(task_ids)
 
     def _look_at(self, run_id: int) -> bool:
-        """Carry the Run on if it can be. Whether anything changed."""
+        """Carry the Run on if it can be. Whether anything changed. A Run that another look is
+        at (the observer's and a request's may overlap) is left to that one, not waited for: a
+        step that GitHub or git is asked about must not be carried out twice.
+        """
+        with self._looking_lock:
+            if run_id in self._being_looked_at:
+                return False
+            self._being_looked_at.add(run_id)
+        try:
+            return self._look_at_once(run_id)
+        finally:
+            with self._looking_lock:
+                self._being_looked_at.discard(run_id)
+
+    def _look_at_once(self, run_id: int) -> bool:
         with Session(self._engine) as db:
             run = db.get(Run, run_id)
             attempt = self._running_attempt(db, run_id)

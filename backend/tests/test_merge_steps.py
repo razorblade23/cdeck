@@ -760,3 +760,15 @@ def test_the_switch_turned_off_during_the_push_merges_nothing_with_waiting_for_c
     assert done["state"] == "completed", done
     assert step_of(done, "merge")["state"] == "skipped"
     assert "merge" not in kinds(github)
+
+
+def test_a_second_look_during_the_first_ones_push_does_nothing_and_merges_once(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    git.during_push = lambda: client.app.state.runs.look()
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert kinds(github).count("merge") == 1
+    assert len(git.pushed) == 1
