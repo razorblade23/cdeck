@@ -206,11 +206,12 @@ def test_a_conflict_with_the_default_branch_refuses_with_the_hint_to_resolve_it(
     assert github.writes == [] and git.pushed == []
 
 
+@pytest.mark.parametrize("path", [".github/workflows/ci.yml", ".github"])  # a link, say
 def test_changes_under_the_github_folder_only_warn(
-    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+    client: TestClient, git: FakeGit, project: dict, task: dict, path: str
 ) -> None:
     git.diffs[Path(project["working_dir"]), task["worktree_branch"]] = [
-        FileDiff(".github/workflows/ci.yml", 3, 0),
+        FileDiff(path, 3, 0),
         FileDiff("src/a.py", 1, 1),
     ]
 
