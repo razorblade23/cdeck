@@ -223,8 +223,20 @@ def finish_for_merge(session: Session, task: Task, merged: MergedPullRequest) ->
 def _its_own(
     task: Task, repo: str, candidates: tuple[MergedPullRequest, ...]
 ) -> list[MergedPullRequest]:
-    made = as_utc(task.created_at)
-    left = None if task.left_done_at is None else as_utc(task.left_done_at)
+    return own_merges(task.created_at, task.left_done_at, repo, candidates)
+
+
+def own_merges(
+    created_at: datetime,
+    left_done_at: datetime | None,
+    repo: str,
+    candidates: tuple[MergedPullRequest, ...],
+) -> list[MergedPullRequest]:
+    """Of the merged Pull requests found for a Task's branch, those that are the Task's own, given
+    when the Task was made and when it last left Done, as Sync reads them.
+    """
+    made = as_utc(created_at)
+    left = None if left_done_at is None else as_utc(left_done_at)
     return [
         pull
         for pull in candidates

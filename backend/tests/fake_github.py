@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from cdeck.github import (
+    Checks,
     ClosedIssue,
     Comment,
     Comments,
@@ -11,6 +12,7 @@ from cdeck.github import (
     Issue,
     IssueLinks,
     MergedPullRequest,
+    OpenPullRequest,
     Snapshot,
 )
 
@@ -77,6 +79,30 @@ class FakeGitHub:
         self._created = 0
         # Set to make creating a Pull request fail with this message.
         self.pull_request_failure: str | None = None
+        # What each open Pull request is, by (repo, branch): whether it is a draft, the branch it
+        # merges into (None: the default branch) and the branch's tip as GitHub has it.
+        self._pull_details: dict[tuple[str, str], OpenPullRequest] = {}
+        # The default branch of each repo; one left out has `main`.
+        self.default_branches: dict[str, str] = {}
+        # The merge methods each repo allows; one left out allows all three.
+        self.allowed_methods: dict[str, tuple[str, ...]] = {}
+        # Set to make reading the allowed methods fail with this message.
+        self.methods_failure: str | None = None
+        # The checks of each commit, by (repo, commit); a commit left out has none.
+        self._checks: dict[tuple[str, str], Checks] = {}
+        # Set to make reading checks fail with this message.
+        self.checks_failure: str | None = None
+        # Set to make marking as ready, and merging, fail with this message.
+        self.ready_failure: str | None = None
+        self.merge_failure: str | None = None
+        # Set to have a merge be made on GitHub and then fail as if its answer was lost.
+        self.merge_answer_lost = False
+        # Runs once, after a merge was made and before it answers.
+        self.after_merge: Callable[[], object] | None = None
+        # The tip of a branch as GitHub has it, by (repo, branch); GitHub refuses a merge that
+        # expects another. A branch left out is taken to be at the head the merge expects.
+        self.branch_tips: dict[tuple[str, str], str] = {}
+        self._merge_numbers = 0
 
     def add_repo(self, repo: str) -> None:
         """Have the repo exist, with no Issues yet."""
@@ -259,11 +285,95 @@ class FakeGitHub:
     def title_of(self, repo: str, number: int) -> str:
         return self._issue(repo, number).title
 
-    def open_pull_request_on(self, repo: str, branch: str, number: int = 900) -> str:
-        """Have a Pull request from the branch be open, as one made by hand is."""
+    def open_pull_request_on(
+        self,
+        repo: str,
+        branch: str,
+        number: int = 900,
+        *,
+        draft: bool = False,
+        base: str | None = None,
+        head: str = "0" * 40,
+    ) -> str:
+        """Have a Pull request from the branch be open, as one made by hand is: a draft if asked,
+        into `base` (the default branch unless given), with the branch at `head`.
+        """
         url = f"https://github.com/{repo}/pull/{number}"
         self._pull_requests[repo, branch] = url
+        self._pull_details[repo, branch] = OpenPullRequest(
+            url, draft, base or self.default_branch_of(repo), head
+        )
         return url
+
+    def default_branch_of(self, repo: str) -> str:
+        return self.default_branches.get(repo, "main")
+
+    def set_checks(self, repo: str, commit: str, checks: Checks) -> None:
+        self._checks[repo, commit] = checks
+
+    def is_draft(self, repo: str, branch: str) -> bool:
+        return self._pull_details[repo, branch].draft
+
+    def pull_request(self, repo: str, branch: str) -> OpenPullRequest | None:
+        self._fail_if_asked(repo)
+        return self._pull_details.get((repo, branch))
+
+    def default_branch(self, repo: str) -> str:
+        self._fail_if_asked(repo)
+        return self.default_branch_of(repo)
+
+    def allowed_merge_methods(self, repo: str) -> tuple[str, ...]:
+        self._fail_if_asked(repo)
+        if self.methods_failure is not None:
+            raise GitHubError(self.methods_failure)
+        return self.allowed_methods.get(repo, ("merge", "squash", "rebase"))
+
+    def checks(self, repo: str, commit: str) -> Checks:
+        self._fail_if_asked(repo)
+        if self.checks_failure is not None:
+            raise GitHubError(self.checks_failure)
+        return self._checks.get((repo, commit), Checks("none"))
+
+    def mark_ready(self, repo: str, url: str) -> None:
+        self._fail_if_asked(repo)
+        if self.ready_failure is not None:
+            raise GitHubError(self.ready_failure)
+        key, pull = self._open_at(repo, url)
+        self._pull_details[key] = OpenPullRequest(pull.url, False, pull.base, pull.head_commit)
+        self.writes.append(("mark_ready", repo, url))
+
+    def merge_open_pull_request(self, repo: str, url: str, method: str, expected_head: str) -> None:
+        self._fail_if_asked(repo)
+        if self.merge_failure is not None:
+            raise GitHubError(self.merge_failure)
+        key, pull = self._open_at(repo, url)
+        tip = self.branch_tips.get(key, expected_head)
+        if tip != expected_head:
+            raise GitHubError("Head branch was modified. Review and try the merge again.")
+        if pull.draft:
+            raise GitHubError("Pull request is still a draft")
+        self.writes.append(("merge", repo, url, method, expected_head))
+        self._merge_numbers += 1
+        del self._pull_requests[key]
+        del self._pull_details[key]
+        self.merge_pull_request(
+            repo,
+            key[1],
+            int(url.rsplit("/", 1)[1]),
+            head_commit=expected_head,
+            merge_commit=f"{self._merge_numbers:040x}",
+            into_default=pull.base == self.default_branch_of(repo),
+        )
+        if self.after_merge is not None:
+            self.after_merge()
+        if self.merge_answer_lost:
+            raise GitHubError("GitHub did not answer within 30 s.")
+
+    def _open_at(self, repo: str, url: str) -> tuple[tuple[str, str], OpenPullRequest]:
+        for key, pull in self._pull_details.items():
+            if key[0] == repo and pull.url == url:
+                return key, pull
+        raise GitHubError(f"no open Pull request at {url}")
 
     def merge_pull_request(
         self,
@@ -310,6 +420,7 @@ class FakeGitHub:
 
     def close_pull_request(self, repo: str, branch: str) -> None:
         del self._pull_requests[repo, branch]
+        self._pull_details.pop((repo, branch), None)
 
     def open_pull_request(self, repo: str, branch: str) -> str | None:
         self._fail_if_asked(repo)
@@ -320,6 +431,13 @@ class FakeGitHub:
         if self.pull_request_failure is not None:
             raise GitHubError(self.pull_request_failure)
         self.writes.append(("create_draft_pull_request", repo, branch, title, body))
+        return self.open_pull_request_on(repo, branch, 900 + len(self.writes), draft=True)
+
+    def create_ready_pull_request(self, repo: str, branch: str, title: str, body: str) -> str:
+        self._fail_if_asked(repo)
+        if self.pull_request_failure is not None:
+            raise GitHubError(self.pull_request_failure)
+        self.writes.append(("create_ready_pull_request", repo, branch, title, body))
         return self.open_pull_request_on(repo, branch, 900 + len(self.writes))
 
     def _issue(self, repo: str, number: int) -> Issue:

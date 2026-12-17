@@ -86,6 +86,10 @@ class FakeGit:
         # The files two branches of a repository clash in, by the repository and the two branches'
         # names, in either order.
         self.clashes: dict[tuple[Path, str, str], list[str]] = {}
+        # The files a branch clashes in with the default branch, by the repository and the branch.
+        self.default_clashes: dict[tuple[Path, str], list[str]] = {}
+        # Set to have the check for conflicts with the default branch fail with this message.
+        self.default_conflict_failure: str | None = None
         # Set to have the check for conflicting branches find git too old, or fail with a message.
         self.git_is_old = False
         self.conflict_check_failure: str | None = None
@@ -511,6 +515,19 @@ class FakeGit:
             if files:
                 found[other] = list(files)
         return BranchConflicts(found, unreadable)
+
+    def branch_head(self, worktree: str, branch: str) -> str:
+        found = self.branches.get((self._shared(worktree), branch))
+        if found is None:
+            raise GitError(f"The branch {branch} is gone.")
+        return found
+
+    def default_branch_conflicts(self, worktree: str, branch: str) -> list[str]:
+        if self.git_is_old:
+            raise GitTooOld("git 2.30 is older than 2.38.")
+        if self.default_conflict_failure is not None:
+            raise GitError(self.default_conflict_failure)
+        return sorted(self.default_clashes.get((self._shared(worktree), branch), []))
 
     def push_branch(self, worktree: str, branch: str) -> None:
         if self.push_failure is not None:

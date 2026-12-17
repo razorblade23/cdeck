@@ -197,7 +197,7 @@ class GitHub(Protocol):
         """
         ...
 
-    def merge_pull_request(self, repo: str, url: str, method: str, expected_head: str) -> None:
+    def merge_open_pull_request(self, repo: str, url: str, method: str, expected_head: str) -> None:
         """Merge the Pull request at the URL by `method` (`merge`, `squash` or `rebase`), telling
         GitHub which head commit it must have; if the head differs nothing is merged. It never
         uses administrator rights, never turns on auto-merge and never deletes the branch. Raises
@@ -518,7 +518,7 @@ class GhCli:
     def mark_ready(self, repo: str, url: str) -> None:
         self._gh(["pr", "ready", url, "--repo", repo])
 
-    def merge_pull_request(self, repo: str, url: str, method: str, expected_head: str) -> None:
+    def merge_open_pull_request(self, repo: str, url: str, method: str, expected_head: str) -> None:
         if method not in MERGE_METHODS:
             raise GitHubError(f"{method!r} is not a merge method.")
         # Never `--admin`, `--auto` or `--delete-branch` (ADR-0042).

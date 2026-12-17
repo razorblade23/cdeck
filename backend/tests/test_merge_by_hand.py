@@ -1,0 +1,533 @@
+"""Merging a Task from cdeck by your press (ADR-0042), through the HTTP API with the fake GitHub
+and the fake git: what the dialog is shown, what reaches GitHub and git, and where the Task ends.
+"""
+
+import shutil
+from pathlib import Path
+
+import pytest
+from fake_git import FakeGit, FileDiff
+from fake_github import FakeGitHub
+from fake_session_host import FakeSessionHost
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from test_pull_requests import add_run, committed
+from test_sync import REPO, sync
+from test_tasks import make_task
+from test_unmerged_blockers import (  # noqa: F401  (the fixtures)
+    AGENT,
+    a_workflow,
+    looked,
+    the_repo_exists,
+    waiting_on,
+    with_commits,
+)
+
+from cdeck.github import Checks
+
+pytestmark = pytest.mark.parallel_sessions(repo=True)
+
+
+def task_of(client: TestClient, task: dict) -> dict:
+    return client.get(f"/api/tasks/{task['id']}").json()
+
+
+def assessed(client: TestClient, task_id: int) -> dict:
+    response = client.get(f"/api/tasks/{task_id}/merge")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def press(
+    client: TestClient, task_id: int, head: str | None = None, method: str = "merge", **extra
+) -> Response:
+    shown = assessed(client, task_id)
+    body = {
+        "title": shown["title"],
+        "body": shown["body"],
+        "method": method,
+        "expected_head": head or shown["head"] or "unknown",
+    }
+    return client.post(f"/api/tasks/{task_id}/merge", json=body | extra)
+
+
+def head_of(git: FakeGit, project: dict, task: dict) -> str:
+    return git.branches_of(Path(project["working_dir"]))[task["worktree_branch"]]
+
+
+def kinds(github: FakeGitHub) -> list[str]:
+    return [write[0] for write in github.writes]
+
+
+def board_of(client: TestClient, project: dict) -> dict:
+    return client.get(f"/api/projects/{project['id']}/board").json()
+
+
+@pytest.fixture
+def task(client, session_host, git, project) -> dict:
+    found, _ = committed(client, session_host, git, project)
+    return client.get(f"/api/tasks/{found['id']}").json()
+
+
+def test_the_dialog_is_shown_the_title_the_methods_and_no_findings_for_a_clean_branch(
+    client: TestClient, git: FakeGit, project: dict, task: dict
+) -> None:
+    shown = assessed(client, task["id"])
+
+    assert shown["available"] is True
+    assert shown["title"] == task["title"]
+    assert shown["head"] == head_of(git, project, task)
+    assert shown["pull_request_url"] is None
+    assert shown["methods"] == ["merge", "squash", "rebase"]
+    assert shown["default_method"] == "merge"
+    assert shown["checks"] is None
+    assert (shown["findings"], shown["refusal"]) == ([], None)
+
+
+def test_looking_at_the_dialog_writes_nothing(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    before = board_of(client, project)
+
+    assessed(client, task["id"])
+
+    assert board_of(client, project) == before
+    assert github.writes == []
+    assert git.pushed == []
+
+
+def test_pressing_merge_pushes_opens_a_ready_pull_request_merges_and_finishes_the_task(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    head = head_of(git, project, task)
+
+    response = press(client, task["id"], method="squash")
+
+    assert response.status_code == 200, response.text
+    assert [(w[0], w[3], w[4]) for w in github.writes if w[0] == "merge"] == [
+        ("merge", "squash", head)
+    ]
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+    assert [branch for _, branch in git.pushed] == [task["worktree_branch"]]
+    found = response.json()
+    assert (found["finished"], found["note"], found["head"], found["method"]) == (
+        True,
+        None,
+        head,
+        "squash",
+    )
+    assert found["url"].startswith("https://github.com/")
+    assert found["merge_commit"]
+    after = task_of(client, task)
+    assert after["column"] == "done"
+    assert after["merged_pull_request_url"] == found["url"]
+
+
+def test_a_sync_after_a_merge_by_hand_finds_nothing_left_to_do(
+    client: TestClient, project: dict, task: dict
+) -> None:
+    assert press(client, task["id"]).status_code == 200
+    before = board_of(client, project)
+    after_merge = task_of(client, task)
+
+    assert sync(client, project["id"])["last_error"] is None
+
+    assert task_of(client, task) == after_merge
+    done = {t["id"]: t for t in board_of(client, project)["done"]}
+    assert done[task["id"]] == {t["id"]: t for t in before["done"]}[task["id"]]
+
+
+def test_a_draft_is_marked_ready_and_then_merged(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    head = head_of(git, project, task)
+    github.open_pull_request_on(REPO, task["worktree_branch"], draft=True, head=head)
+    assert assessed(client, task["id"])["pull_request_draft"] is True
+
+    assert press(client, task["id"]).status_code == 200
+
+    assert kinds(github) == ["mark_ready", "merge"]
+    assert task_of(client, task)["column"] == "done"
+
+
+def test_a_pull_request_that_is_ready_is_merged_with_its_own_title_and_body(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    head = head_of(git, project, task)
+    github.open_pull_request_on(REPO, task["worktree_branch"], head=head)
+
+    response = press(client, task["id"], title="")
+
+    assert response.status_code == 200, response.text
+    assert kinds(github) == ["merge"]
+
+
+def test_a_new_pull_request_needs_a_title(
+    client: TestClient, github: FakeGitHub, task: dict
+) -> None:
+    response = press(client, task["id"], title="  ")
+
+    assert (response.status_code, response.json()["reason"]) == (
+        422,
+        "pull_request_title_missing",
+    )
+    assert github.writes == []
+
+
+def test_a_pull_request_into_another_branch_is_not_merged_from_cdeck(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    head = head_of(git, project, task)
+    github.open_pull_request_on(REPO, task["worktree_branch"], base="release", head=head)
+
+    shown = assessed(client, task["id"])
+    response = press(client, task["id"])
+
+    assert [f["code"] for f in shown["findings"]] == ["wrong_base"]
+    assert shown["findings"][0]["refuses"] is True
+    assert "release" in shown["refusal"]
+    assert (response.status_code, response.json()["reason"]) == (409, "wrong_base")
+    assert "merge" not in kinds(github)
+    assert task_of(client, task)["column"] != "done"
+
+
+def test_a_conflict_with_the_default_branch_refuses_with_the_hint_to_resolve_it(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    git.default_clashes[Path(project["working_dir"]), task["worktree_branch"]] = ["a.txt"]
+
+    shown = assessed(client, task["id"])
+    response = press(client, task["id"])
+
+    assert [f["code"] for f in shown["findings"]] == ["conflict"]
+    assert "a.txt" in shown["refusal"]
+    assert "Session" in shown["refusal"]
+    assert (response.status_code, response.json()["reason"]) == (409, "conflict")
+    assert github.writes == [] and git.pushed == []
+
+
+def test_changes_under_the_github_folder_only_warn(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    git.diffs[Path(project["working_dir"]), task["worktree_branch"]] = [
+        FileDiff(".github/workflows/ci.yml", 3, 0),
+        FileDiff("src/a.py", 1, 1),
+    ]
+
+    shown = assessed(client, task["id"])
+
+    [finding] = shown["findings"]
+    assert (finding["code"], finding["refuses"], shown["refusal"]) == (
+        "github_changes",
+        False,
+        None,
+    )
+    assert press(client, task["id"]).status_code == 200
+
+
+def test_uncommitted_work_only_warns(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, worktree = committed(client, session_host, git, project)
+    (worktree / "notes.txt").write_text("not committed")
+
+    [finding] = assessed(client, task["id"])["findings"]
+
+    assert (finding["code"], finding["refuses"]) == ("uncommitted_work", False)
+    assert press(client, task["id"]).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("checks", "state", "code"),
+    [
+        (Checks("none"), "none", None),
+        (Checks("passed"), "passed", None),
+        (Checks("running"), "running", "checks_running"),
+        (Checks("failed", ("build",)), "failed", "checks_failed"),
+    ],
+)
+def test_the_state_of_the_checks_is_shown_and_running_or_failed_ones_only_warn(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    task: dict,
+    checks: Checks,
+    state: str,
+    code: str | None,
+) -> None:
+    head = head_of(git, project, task)
+    github.open_pull_request_on(REPO, task["worktree_branch"], head=head)
+    github.set_checks(REPO, head, checks)
+
+    shown = assessed(client, task["id"])
+
+    assert shown["checks"] == state
+    assert [f["code"] for f in shown["findings"]] == ([code] if code else [])
+    assert all(not f["refuses"] for f in shown["findings"])
+    assert press(client, task["id"]).status_code == 200
+
+
+def test_checks_that_cannot_be_read_are_said_so_and_do_not_stop_the_dialog(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    github.open_pull_request_on(REPO, task["worktree_branch"], head=head_of(git, project, task))
+    github.checks_failure = "rate limited"
+
+    shown = assessed(client, task["id"])
+
+    assert (shown["checks"], shown["checks_unread"], shown["findings"]) == (None, True, [])
+
+
+def test_the_methods_the_repository_allows_are_offered_with_merge_commit_as_default(
+    client: TestClient, github: FakeGitHub, task: dict
+) -> None:
+    github.allowed_methods[REPO] = ("squash", "rebase")
+
+    shown = assessed(client, task["id"])
+
+    assert shown["methods"] == ["squash", "rebase"]
+    assert shown["default_method"] == "squash"
+
+
+def test_all_three_methods_are_offered_when_github_cannot_be_asked_which_are_allowed(
+    client: TestClient, github: FakeGitHub, task: dict
+) -> None:
+    github.methods_failure = "forbidden"
+
+    shown = assessed(client, task["id"])
+
+    assert (shown["methods"], shown["default_method"]) == (["merge", "squash", "rebase"], "merge")
+
+
+def test_an_unknown_method_is_refused(client: TestClient, github: FakeGitHub, task: dict) -> None:
+    response = press(client, task["id"], method="fast-forward")
+
+    assert response.status_code == 422
+    assert github.writes == []
+
+
+def test_a_branch_that_moved_since_the_dialog_was_shown_is_not_merged(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    shown = assessed(client, task["id"])
+    git.commit_on_branch(Path(project["working_dir"]), task["worktree_branch"])
+
+    response = press(client, task["id"], head=shown["head"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "branch_moved")
+    assert github.writes == [] and git.pushed == []
+    assert task_of(client, task)["column"] != "done"
+
+
+def test_githubs_refusal_of_a_stale_head_is_shown_and_the_task_stays(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    github.open_pull_request_on(REPO, task["worktree_branch"], head=head_of(git, project, task))
+    github.branch_tips[REPO, task["worktree_branch"]] = "f" * 40
+    before = task_of(client, task)
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 409
+    assert "Head branch was modified" in response.json()["message"]
+    assert task_of(client, task) == before
+
+
+def test_githubs_refusal_by_a_rule_is_shown_in_its_words_and_the_task_stays(
+    client: TestClient, github: FakeGitHub, task: dict
+) -> None:
+    github.merge_failure = "Required status check build is expected."
+    before = task_of(client, task)
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 409
+    assert "Required status check build is expected." in response.json()["message"]
+    assert task_of(client, task) == before
+
+
+def test_a_push_that_fails_merges_nothing(
+    client: TestClient, git: FakeGit, github: FakeGitHub, task: dict
+) -> None:
+    git.push_failure = "rejected"
+
+    response = press(client, task["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "push_failed")
+    assert github.writes == []
+
+
+def test_an_unfinished_run_refuses_a_merge_with_the_reason_of_the_pull_request(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
+) -> None:
+    task, _ = committed(client, session_host, git, project)
+    add_run(client, task, "running", None)
+
+    shown = assessed(client, task["id"])
+    response = press(client, task["id"])
+
+    assert "unfinished Run" in shown["refusal"]
+    assert (response.status_code, response.json()["reason"]) == (409, "unavailable")
+
+
+@pytest.mark.parametrize("what", ["gone", "no commits"])
+def test_the_reasons_of_the_pull_request_hold_for_merge_by_hand(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict, what: str
+) -> None:
+    if what == "gone":
+        task, worktree = committed(client, session_host, git, project)
+        shutil.rmtree(worktree)
+    else:
+        from worktree_helpers import with_worktree
+
+        task, _ = with_worktree(client, session_host, project)
+
+    assert assessed(client, task["id"])["refusal"] is not None
+    assert press(client, task["id"], head="x").status_code == 409
+
+
+def test_the_reason_shows_in_the_pull_request_read_even_where_one_is_open(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, github: FakeGitHub, project
+) -> None:
+    found, _ = committed(client, session_host, git, project)
+    task = client.get(f"/api/tasks/{found['id']}").json()
+    url = github.open_pull_request_on(REPO, task["worktree_branch"])
+    add_run(client, task, "running", None)
+
+    found = client.get(f"/api/tasks/{task['id']}/pull-request").json()
+
+    assert found["url"] == url
+    assert "unfinished Run" in found["disabled_reason"]
+
+
+def test_no_merge_is_offered_for_a_project_without_a_github_repo(
+    client: TestClient, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    client.patch(f"/api/projects/{project['id']}", json={"github_repo": None})
+
+    assert assessed(client, task["id"])["available"] is False
+    response = press(client, task["id"], head="x")
+    assert (response.status_code, response.json()["reason"]) == (409, "project_without_repo")
+
+
+def test_an_agent_may_not_merge(client: TestClient, github: FakeGitHub, task: dict) -> None:
+    response = client.post(
+        f"/api/tasks/{task['id']}/merge",
+        json={"title": "t", "method": "merge", "expected_head": "x"},
+        headers=AGENT,
+    )
+
+    assert (response.status_code, response.json()["reason"]) == (403, "agent_forbidden")
+    assert response.json()["message"].startswith("An Agent may not")
+    assert github.writes == []
+
+
+def test_a_merge_cancels_nothing_it_would_not_with_a_finished_run_and_ends_in_done(
+    client: TestClient, project: dict, task: dict
+) -> None:
+    add_run(client, task, "completed", None)
+
+    assert press(client, task["id"]).status_code == 200
+    assert task_of(client, task)["column"] == "done"
+
+
+def test_task_a_merge_frees_the_queued_run_of_task_b_with_no_sync_between(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    project: dict,
+) -> None:
+    blocker = with_commits(client, git, session_host, project)
+    _, run = waiting_on(client, blocker, project)
+    assert client.get(f"/api/runs/{run['id']}").json()["queued_for"] == "task_blocked"
+
+    response = press(client, blocker["id"])
+
+    assert response.status_code == 200, response.text
+    assert task_of(client, blocker)["column"] == "done"
+    assert client.get(f"/api/runs/{run['id']}").json()["state"] == "at_gate"
+    before = task_of(client, blocker)
+    sync(client, project["id"])
+    assert task_of(client, blocker) == before
+    assert looked(client, run["id"])["state"] == "at_gate"
+
+
+def test_a_merge_whose_answer_was_lost_still_finishes_the_task_without_merging_twice(
+    client: TestClient, github: FakeGitHub, task: dict
+) -> None:
+    github.merge_answer_lost = True
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 200, response.text
+    assert response.json()["finished"] is True
+    assert kinds(github).count("merge") == 1
+    assert task_of(client, task)["column"] == "done"
+
+
+def test_a_pull_request_already_merged_by_the_same_head_is_finished_not_merged_again(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    head = head_of(git, project, task)
+    url = github.merge_pull_request(
+        REPO, task["worktree_branch"], 77, head_commit=head, merge_commit="c" * 40
+    )
+    shown = assessed(client, task["id"])
+    assert shown["merged_url"] == url
+    github.merge_failure = "must not be asked"
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 200, response.text
+    assert response.json()["url"] == url
+    assert response.json()["merge_commit"] == "c" * 40
+    assert github.writes == [] and git.pushed == []
+    after = task_of(client, task)
+    assert (after["column"], after["merged_pull_request_url"]) == ("done", url)
+
+
+def test_a_read_back_that_fails_leaves_the_merge_and_the_next_sync_finishes_the_task(
+    client: TestClient, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    def fail() -> None:
+        github.merged_failure = "GitHub is down"
+
+    github.after_merge = fail
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 200, response.text
+    found = response.json()
+    assert found["finished"] is False
+    assert "next Sync" in found["note"]
+    assert kinds(github).count("merge") == 1
+    assert task_of(client, task)["column"] != "done"
+
+    github.merged_failure = None
+    assert sync(client, project["id"])["last_error"] is None
+    assert task_of(client, task)["column"] == "done"
+
+
+def test_a_task_with_open_child_tasks_is_merged_but_not_finished(
+    client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict, task: dict
+) -> None:
+    make_task(client, project["id"], "child", parent_id=task["id"])
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 200, response.text
+    found = response.json()
+    assert found["finished"] is False
+    assert "Child Tasks" in found["note"]
+    assert task_of(client, task)["column"] != "done"
+
+
+def test_cdeck_never_deletes_a_branch_or_uses_administrator_rights(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    assert press(client, task["id"]).status_code == 200
+
+    assert (Path(project["working_dir"]), task["worktree_branch"]) in git.branches
+    assert set(kinds(github)) <= {"create_ready_pull_request", "mark_ready", "merge"}

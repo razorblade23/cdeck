@@ -26,7 +26,7 @@ class PullRequestState:
 
     available: bool  # False for a Project with no GitHub repo, where the action is hidden
     url: str | None  # of the open Pull request GitHub shows for its branch
-    disabled_reason: str | None  # why none may be opened now, in words; None if one may
+    disabled_reason: str | None  # why none may be opened or merged now, in words; None if so
     warning: str | None  # what is in the Worktree that the Pull request will not hold
     title: str
     body: str
@@ -87,14 +87,90 @@ class _Assessment:
     worktree: str | None = None
 
 
-def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
+@dataclass(frozen=True)
+class Standing:
+    """What the board says of a Task's Pull request, read before GitHub or git is asked."""
+
+    repo: str | None
+    branch: str | None
+    worktree: str | None
+    title: str
+    body: str
+    has_unfinished_run: bool
+    has_stopping_step: bool
+
+
+def read_standing(db: Session, task_id: int) -> Standing:
+    """Read what the rules for a Task's Pull request need of the board, and end the transaction:
+    no transaction stays open while GitHub or git is asked.
+    """
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
-    repo, branch, worktree = project.github_repo, task.worktree_branch, task.worktree_path
-    title, body = task.title, _default_body(db, task)
-    has_unfinished_run = task_id in unfinished_task_ids(db)
-    has_stopping_step = occupancy.has_stopping_step(db, task_id)
-    db.commit()  # no transaction stays open while GitHub or git is asked
+    standing = Standing(
+        project.github_repo,
+        task.worktree_branch,
+        task.worktree_path,
+        task.title,
+        _default_body(db, task),
+        task_id in unfinished_task_ids(db),
+        occupancy.has_stopping_step(db, task_id),
+    )
+    db.commit()
+    return standing
+
+
+NO_BRANCH = "This Task has no Worktree branch to open a Pull request from."
+
+
+def reason_and_warning(git: Git, standing: Standing) -> tuple[str | None, str | None]:
+    """Why a Pull request may not be opened or merged for the Task now, in words, if so, and what
+    is in the Worktree that it will not hold. Holds for opening a draft and for Merge by hand, with
+    or without a Pull request already open. Asks git.
+    """
+    worktree, branch = standing.worktree, standing.branch
+    if branch is None or worktree is None:
+        return NO_BRANCH, None
+    if deleted_by_hand(worktree):
+        return "The Worktree of this Task is gone.", None
+    if standing.has_unfinished_run:
+        return "This Task has an unfinished Run: wait for it to end.", None
+    if standing.has_stopping_step:  # its Agent may still be committing to the branch
+        return (
+            "A cancelled Agent step on this Task is still stopping: wait for it to stop.",
+            None,
+        )
+    try:
+        ahead = git.commits_ahead_of_default(worktree, branch)
+    except GitError as error:
+        return f"Could not tell whether the branch has new commits: {error}", None
+    unfinished = git.unfinished_work(worktree)
+    if ahead == 0:
+        # A state that can't be checked says nothing of uncommitted work.
+        if unfinished is None or unfinished.startswith("its state can't be checked"):
+            return "The branch has no commits that the default branch lacks.", None
+        # Work left uncommitted reads as "no changes made", so say what is really the matter.
+        return (
+            "The branch has no commits yet, and the Worktree's work is not committed: "
+            f"{unfinished.rstrip('.')}. Commit it to open a Pull request.",
+            None,
+        )
+    if unfinished is not None:
+        return None, f"The Pull request will not hold all of the Worktree's work: {unfinished}"
+    return None, None
+
+
+@dataclass(frozen=True)
+class _Assessment:
+    state: PullRequestState
+    repo: str | None = None
+    branch: str | None = None
+    worktree: str | None = None
+
+
+def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
+    standing = read_standing(db, task_id)
+    repo, branch, worktree = standing.repo, standing.branch, standing.worktree
+    title, body = standing.title, standing.body
 
     def state(url=None, reason=None, warning=None) -> _Assessment:
         shown = PullRequestState(True, url, reason, warning, title, body)
@@ -103,7 +179,7 @@ def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
     if repo is None:
         return _Assessment(PullRequestState(False, None, None, None, title, body))
     if branch is None or worktree is None:
-        return state(reason="This Task has no Worktree branch to open a Pull request from.")
+        return state(reason=NO_BRANCH)
     try:
         existing = github.open_pull_request(repo, branch)
     except GitHubError as error:
@@ -111,34 +187,8 @@ def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
             "github_unavailable", f"Could not ask GitHub about the branch {branch}: {error}"
         ) from error
     _remember(db, task_id, existing)
-    if existing is not None:
-        return state(url=existing)
-    if deleted_by_hand(worktree):
-        return state(reason="The Worktree of this Task is gone.")
-    if has_unfinished_run:
-        return state(reason="This Task has an unfinished Run: wait for it to end.")
-    if has_stopping_step:  # its Agent may still be committing to the branch
-        return state(
-            reason="A cancelled Agent step on this Task is still stopping: wait for it to stop."
-        )
-    try:
-        ahead = git.commits_ahead_of_default(worktree, branch)
-    except GitError as error:
-        return state(reason=f"Could not tell whether the branch has new commits: {error}")
-    unfinished = git.unfinished_work(worktree)
-    if ahead == 0:
-        # A state that can't be checked says nothing of uncommitted work.
-        if unfinished is None or unfinished.startswith("its state can't be checked"):
-            return state(reason="The branch has no commits that the default branch lacks.")
-        # Work left uncommitted reads as "no changes made", so say what is really the matter.
-        return state(
-            reason="The branch has no commits yet, and the Worktree's work is not committed: "
-            f"{unfinished.rstrip('.')}. Commit it to open a Pull request."
-        )
-    warning = None
-    if unfinished is not None:
-        warning = f"The Pull request will not hold all of the Worktree's work: {unfinished}"
-    return state(warning=warning)
+    reason, warning = reason_and_warning(git, standing)
+    return state(url=existing, reason=reason, warning=warning)
 
 
 def _remember(db: Session, task_id: int, url: str | None) -> None:

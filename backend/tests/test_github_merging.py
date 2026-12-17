@@ -177,7 +177,7 @@ def test_a_draft_is_marked_ready(gh) -> None:
 def test_a_pull_request_is_merged_by_the_method_with_the_expected_head(gh, method: str) -> None:
     _, calls = gh
 
-    GhCli().merge_pull_request("o/a", URL, method, HEAD)
+    GhCli().merge_open_pull_request("o/a", URL, method, HEAD)
 
     [call] = calls()
     assert call[:3] == ["pr", "merge", URL]
@@ -188,7 +188,7 @@ def test_a_pull_request_is_merged_by_the_method_with_the_expected_head(gh, metho
 def test_a_merge_never_asks_for_administrator_rights_auto_merge_or_a_deleted_branch(gh) -> None:
     _, calls = gh
 
-    GhCli().merge_pull_request("o/a", URL, "merge", HEAD)
+    GhCli().merge_open_pull_request("o/a", URL, "merge", HEAD)
 
     [call] = calls()
     forbidden = {"--admin", "--auto", "--delete-branch", "-d"}
@@ -207,9 +207,9 @@ def test_githubs_refusal_of_a_merge_reaches_the_user_in_its_own_words(gh) -> Non
     )
 
     with pytest.raises(GitHubError, match="2 of 2 required checks pending"):
-        GhCli().merge_pull_request("o/a", URL, "merge", HEAD)
+        GhCli().merge_open_pull_request("o/a", URL, "merge", HEAD)
 
 
 def test_an_unknown_merge_method_is_refused_before_gh_is_asked(gh) -> None:
     with pytest.raises(GitHubError):
-        GhCli().merge_pull_request("o/a", URL, "fast-forward", HEAD)
+        GhCli().merge_open_pull_request("o/a", URL, "fast-forward", HEAD)

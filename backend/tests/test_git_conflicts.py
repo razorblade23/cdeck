@@ -281,3 +281,53 @@ def test_the_default_branch_is_asked_of_the_remote_once_for_any_number_of_branch
 
     assert sorted(found.files) == ["four", "three", "two"]
     assert log.read_text().splitlines() == ["ls-remote"]
+
+
+def test_a_branch_is_checked_for_conflicts_with_the_default_branch(world: World) -> None:
+    world.branch("one", **{"shared.txt": TOP, "a.txt": "1"})
+    other = world.branch("two", **{"shared.txt": "other\n"})
+    git(other, "push", "--quiet", "origin", "HEAD:trunk")
+
+    assert world.adapter.default_branch_conflicts(str(world.worktrees["one"]), "one") == [
+        "shared.txt"
+    ]
+
+
+def test_a_branch_changing_other_lines_than_the_default_branch_does_not_conflict(
+    world: World,
+) -> None:
+    world.branch("one", **{"shared.txt": TOP})
+    other = world.branch("two", **{"shared.txt": BOTTOM})
+    git(other, "push", "--quiet", "origin", "HEAD:trunk")
+
+    assert world.adapter.default_branch_conflicts(str(world.worktrees["one"]), "one") == []
+
+
+def test_a_default_branch_that_moved_on_the_remote_is_fetched_before_the_check(
+    world: World, tmp_path: Path
+) -> None:
+    world.branch("one", **{"shared.txt": TOP})
+    # Another clone pushes to the remote; this repository has not fetched it.
+    elsewhere = tmp_path / "elsewhere"
+    git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(elsewhere))
+    (elsewhere / "shared.txt").write_text("other\n")
+    git(elsewhere, "add", "--", "shared.txt")
+    git(elsewhere, "commit", "--quiet", "-m", "elsewhere")
+    git(elsewhere, "push", "--quiet", "origin", "HEAD:trunk")
+
+    assert world.adapter.default_branch_conflicts(str(world.worktrees["one"]), "one") == [
+        "shared.txt"
+    ]
+
+
+def test_the_head_of_a_branch_is_its_commit(world: World) -> None:
+    worktree = world.branch("one", **{"a.txt": "1"})
+
+    assert world.adapter.branch_head(str(worktree), "one") == git(worktree, "rev-parse", "HEAD")
+
+
+def test_the_head_of_a_branch_that_is_gone_is_an_error(world: World) -> None:
+    worktree = world.branch("one")
+
+    with pytest.raises(GitError):
+        world.adapter.branch_head(str(worktree), "nothing")

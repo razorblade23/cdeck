@@ -15,6 +15,7 @@ from run_helpers import dispatched, get_run
 from test_blockers import block
 from test_combine_steps import combining, ended, go, step_of
 from test_delegate_steps import CHILD, children_commit, children_of  # noqa: F401
+from test_merge_by_hand import press
 from test_projects import make_project
 from test_run_children import BUILT, begin, family, label, plan_of
 from test_sync import REPO, sync
@@ -272,3 +273,25 @@ def test_a_merge_seen_for_a_parent_task_in_done_finishes_nothing_below_it(
     assert columns(client, *kids, parent) == ["done", "later", "done"]
     assert task_of(client, parent)["finished_at"] == finished_at
     assert looked(client, run["id"])["state"] == "at_gate"
+
+
+def test_merging_a_combined_parents_pull_request_finishes_its_combined_children(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None, 0)
+    run_children(client, parent, claude, 2)
+
+    response = press(client, parent["id"])
+
+    assert response.status_code == 200, response.text
+    assert [task_of(client, t)["column"] for t in (*kids, parent)] == ["done"] * 3
+    url = response.json()["url"]
+    assert task_of(client, kids[0])["merged_pull_request_url"] == url
+    before = [task_of(client, t) for t in (*kids, parent)]
+    sync(client, project["id"])
+    assert [task_of(client, t) for t in (*kids, parent)] == before
