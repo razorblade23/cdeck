@@ -136,6 +136,27 @@ def test_an_issue_closed_as_completed_cancels_nothing(
     assert get_run(client, run["id"])["state"] != "cancelled"
 
 
+def test_an_issue_closed_anew_as_completed_cancels_nothing_for_its_earlier_wontfix(
+    client: TestClient, github: FakeGitHub, project: dict, workflows: Path
+) -> None:
+    [blocker] = open_and_sync(client, github, project, 1)
+    github.close_issue(REPO, 1, "not_planned")
+    sync(client, project["id"])
+    moved(client, blocker["id"], "later")  # cdeck's `wontfix` stays on it
+    task = make_task(client, project["id"], "waits")
+    block(client, task["id"], blocker["id"])
+    write_workflow(workflows, "go", GATE.replace("[p]", f"[{project['name']}]"))
+    run = dispatched(client, task["id"], "go")
+    assert run["queued_for"] == "task_blocked"
+    github.reopen_issue(REPO, 1)  # reopened and closed again between two Syncs
+    github.close_issue(REPO, 1, "completed")
+
+    sync(client, project["id"])
+
+    assert client.get(f"/api/tasks/{blocker['id']}").json()["column"] == "done"
+    assert get_run(client, run["id"])["state"] != "cancelled"
+
+
 def test_it_happens_at_once_while_other_blockers_are_open(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:

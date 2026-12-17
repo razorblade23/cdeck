@@ -414,11 +414,14 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
         # Finishing it would finish its open Child Tasks: only you may say. The close is recorded,
         # which the Card shows, and the Task stays where it is.
         return
+    abandoned = issue.reason in ABANDONING_REASONS
+    if not abandoned:
+        # Closed anew as completed: the `wontfix` of an earlier close no longer holds. It goes
+        # before the move, which would Cancel the Runs waiting for a dropped blocker (ADR-0039).
+        take_back_wontfix(session, task)
     if task.column != "done":
         place_task(session, task, "done", finished_at=issue.closed_at)
     elif recorded_closed:  # closed again: it stays in Done, but was finished anew
         task.sqlmodel_update({"finished_at": issue.closed_at, "updated_at": utcnow()})
-    if issue.reason in ABANDONING_REASONS:
+    if abandoned:
         mark_wontfix(session, task)
-    else:  # closed anew as completed: the `wontfix` of an earlier close no longer holds
-        take_back_wontfix(session, task)
