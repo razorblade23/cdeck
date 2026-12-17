@@ -15,6 +15,7 @@ from cdeck.board.unlinking import unlink_all
 from cdeck.board.workflow_listing import validation_context
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
+from cdeck.github import MERGE_METHODS
 from cdeck.session_host import SessionHost
 from cdeck.workflows import files
 from cdeck.workflows.cancelling import project_has_unfinished_run
@@ -23,6 +24,7 @@ from cdeck.workflows.read_paths import ReadPathPolicy
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
+NO_REPO_FOR_MERGING = "This Project has no GitHub repo, so there is nothing to merge into."
 
 
 def _clean_name(name: str) -> str:
@@ -151,7 +153,8 @@ def update_project(
     on_new_repo: Callable[[int], object] | None = None,
 ) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo,
-    parallel_sessions, colour).
+    parallel_sessions, colour, merge_method, merge_without_you,
+    wait_for_checks).
 
     Parallel Sessions can be on only with a working directory in a git repository, which is looked
     into as the switch is turned on, or the directory changed while it is on. Sessions are left
@@ -197,6 +200,24 @@ def update_project(
             project.colour = colour
         if "parallel_sessions" in changes:
             project.parallel_sessions = changes["parallel_sessions"]
+        if "merge_method" in changes:
+            method = changes["merge_method"]
+            if method not in MERGE_METHODS:
+                raise InvalidInput(
+                    "merge_method_unknown",
+                    f"{method!r} is not a merge method: use merge, squash or rebase.",
+                )
+            if project.github_repo is None:
+                raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
+            project.merge_method = method
+        if "merge_without_you" in changes:
+            if changes["merge_without_you"] and project.github_repo is None:
+                raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
+            project.merge_without_you = changes["merge_without_you"]
+        if "wait_for_checks" in changes:
+            if project.github_repo is None:
+                raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
+            project.wait_for_checks = changes["wait_for_checks"]
         for key in PICK_KEYS:
             if f"{key}_workflow" in changes:
                 setattr(project, f"{key}_workflow", changes[f"{key}_workflow"])

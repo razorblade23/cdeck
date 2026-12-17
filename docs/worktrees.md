@@ -40,11 +40,11 @@ The Task panel of a Task that has a Worktree has a **Worktree** row, which shows
 
 ## Opening a Pull request
 
-**Open Pull request** is in the Task panel of a Task that has a Worktree, under its **Worktree** row, folded or not, and in the [Run page](workflows/using.md#the-run-page) of a Run that reached a Step that changes files. It works for any Task with a Worktree branch, whether or not it has had a Run. Only you open one, by hand and only as a draft.
+**Merge** is a button in the Task panel of a Task that has a Worktree, under its **Worktree** row, folded or not, and in the [Run page](workflows/using.md#the-run-page) of a Run that reached a Step that changes files. It works for any Task with a Worktree branch, whether or not it has had a Run. Its dialog merges the Task's Pull request (see [Merging a Task](#merging-a-task)) or only opens one, as a draft, with **Open draft**. Only you press either.
 
-It opens a dialog with the **Title**, filled with the Task's, and the **Description**: `Closes #N` for a Linked Task, followed by the `summary` in the output of the Task's latest Agent step that gave an output, where that output has one. For a Parent Task whose latest Run has a [Completed Combine step](workflows/using.md), the Description instead holds, in order: `Closes #N` for the Parent Task's Issue and for each combined Sub-issue, one per line; the combined Sub-issues as `#<number> <title>` (a Child Task made by a Task step as `T-<number> <title>`); a **Not included** list of the left-out Sub-issues the same way, with no `Closes` (absent when none were left out); and then the summary, as above. Merging that one Pull request closes them all, and the Child Tasks keep their own branches, Worktrees and buttons. Edit both as you like; a title is required. **Open draft** pushes the Task's branch as it is to `origin`, never forcing, and opens a draft Pull request against the default branch of the Project's GitHub repo, as the user `gh` is logged in as. Uncommitted changes or untracked files in the Worktree only bring a warning: they are not in the Pull request, as cdeck never commits or stashes for you.
+The dialog has the **Title**, filled with the Task's, and the **Description**: `Closes #N` for a Linked Task, followed by the `summary` in the output of the Task's latest Agent step that gave an output, where that output has one. For a Parent Task whose latest Run has a [Completed Combine step](workflows/using.md), the Description instead holds, in order: `Closes #N` for the Parent Task's Issue and for each combined Sub-issue, one per line; the combined Sub-issues as `#<number> <title>` (a Child Task made by a Task step as `T-<number> <title>`); a **Not included** list of the left-out Sub-issues the same way, with no `Closes` (absent when none were left out); and then the summary, as above. Merging that one Pull request closes them all, and the Child Tasks keep their own branches, Worktrees and buttons. Edit both as you like; a title is required. **Open draft** pushes the Task's branch as it is to `origin`, never forcing, and opens a draft Pull request against the default branch of the Project's GitHub repo, as the user `gh` is logged in as. Uncommitted changes or untracked files in the Worktree only bring a warning: they are not in the Pull request, as cdeck never commits or stashes for you.
 
-While the Task has its Worktree, if GitHub already shows an open Pull request for the branch, a **Pull request** link stands in place of the button, and none is made. The Card shows the link too, once cdeck has found or made the Pull request. cdeck asks GitHub only when the Task panel or Run page shows the action, so until then a link on a Card may be of one since merged or closed.
+While the Task has its Worktree, if GitHub already shows an open Pull request for the branch, a **Pull request** link is shown beside the button, and **Open draft** is not offered. The Card shows the link too, once cdeck has found or made the Pull request. cdeck asks GitHub only when the Task panel or Run page shows the action, so until then a link on a Card may be of one since merged or closed.
 
 The action is hidden for a Project with no GitHub repo. It is disabled, with the reason, when:
 
@@ -54,7 +54,46 @@ The action is hidden for a Project with no GitHub repo. It is disabled, with the
 - the Worktree's directory is gone;
 - on the Run page, the Task no longer has a Worktree.
 
+These reasons hold where a Pull request is already open too, as they do for Merge.
+
 If GitHub can't be asked about the branch, that is said in its place. A push that fails, as when the remote branch has diverged or you lack the rights, opens nothing. If the push succeeds and GitHub then refuses the Pull request, the branch stays pushed. Opening one moves no Card, labels no Issue and changes nothing about when the Worktree is removed.
+
+## Merging a Task
+
+**Merge** is the main button of the dialog above, with **Open draft** beside it ([ADR-0042](adr/0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md)). It is for any Task with a Worktree branch, whether a Run or a Session worked on it, and is hidden for a Project with no GitHub repo. An Agent may not press it (`agent_forbidden`).
+
+Looking at the dialog reads and writes nothing: it says so while it reads, and if GitHub can't be asked it says that, with **Look again**. Its focus starts on **Cancel**, as a Merge can't be taken back, and Enter in a field sends nothing. It shows:
+
+- the state of the **checks** of the open Pull request's head: none, running, passed or failed (or that GitHub could not be asked);
+- the **warnings**: changes under `.github/` (or a diff of the branch that could not be read), uncommitted or untracked work in the Worktree, checks still running and a failed check. Each is shown and you can still Merge;
+- the **merge method**: the ones the repository allows, starting at the Project's [Merge method](#the-merge-method) (the first the repository allows, if it no longer allows that one), which you may change for this Task alone: the Project keeps its own. If GitHub can't be asked which are allowed, all three are offered and GitHub decides at the merge.
+
+Merge is **refused**, with the reason, when the branch conflicts with the default branch (resolve it in a Session, then merge), when the open Pull request does not merge into the default branch (merge that one on GitHub), and for each reason the action is disabled for above (an unfinished Run, a step still stopping, no new commits, the Worktree gone). A Pull request that is already open, draft or not, is merged as it is: its title and description are not asked for, GitHub keeps its own, and **Open draft** is not offered.
+
+Merge pushes the branch as it is, never forcing, opens the Pull request ready for review (or marks the draft as ready) and merges it by the method, telling GitHub which head commit it expects: the one the dialog was shown. If the branch moved since, or GitHub's copy differs, nothing is merged and the dialog says so. A refusal by GitHub (a required check, a rule, a stale head) is shown in GitHub's own words and the Task stays as it was. A request GitHub takes but does not make (a merge queue, auto-merge: `gh pr merge` exits 0 without merging) is refused in words saying so when GitHub answers that the Pull request is still open: nothing is recorded, and once GitHub merges it a Sync finishes the Task. Only a GitHub that could not be asked leaves the merge taken as made. cdeck never deletes a branch and never uses administrator rights, auto-merge or a merge queue's bypass to pass a rule.
+
+If the branch moves while the dialog is open (as on the [Run page](workflows/using.md#the-run-page), which stays open while a Session works), nothing is merged: the dialog says so and reads again, keeping what you typed, and Merge is pressed again for what it now shows. If GitHub already merged the head, the dialog says so and its button is **Finish Task**, which only finishes the Task. What a merge that did not finish the Task said stays under the button after the dialog is closed.
+
+After a merge cdeck reads the merged Pull request back and finishes the Task as a [Sync does](board.md#done-when-the-pull-request-was-merged), its combined Child Tasks included, in the Project's Sync turn. It removes the Worktrees of Tasks that went to Done, as a Sync does, and has the Queue looked at, so that a Run that waited for the Task begins with no Sync. A Sync afterwards finds nothing left to do. Moving the Task to Done cancels its unfinished Run, which is why a Merge is refused while one is unfinished.
+
+Where reading the merged Pull request back fails, the merge stands, the dialog says the next Sync will finish the Task, and it does. A Parent Task with Child Tasks still open is merged but not finished, as in a Sync, and the dialog says so. If GitHub merged but its answer was lost, a second press finds the Pull request already merged at that head and finishes the Task without merging again.
+
+### The Merge method
+
+**Edit project** has a **Merging** heading with the choice **Merge method**: merge commit (the default for every Project, existing ones included), squash or rebase. The repository decides how it wants to be merged, so you set it once for a Project instead of at every press. The Merge dialog starts at it, and so do the [Merge steps](workflows/spec.md#merging-adr-0042) of Runs. Above it is the switch **Let Runs merge without you** (off by default; see [Merging by itself](workflows/using.md#merging-by-itself)).
+
+- The choice offers only the methods the repository allows. They are read from GitHub when Edit project is opened, and only then: the form opens at once and the choice fills in when GitHub answers, and saving never asks GitHub at all. If GitHub can't be asked, all three are offered and the form says so; GitHub decides at the merge.
+- If the saved method is no longer allowed, it is still shown, marked **no longer allowed**, with a note of the method the dialog starts at instead (the first the repository allows). Choose another to stop seeing the note.
+- For a Project with no GitHub repo the choice is unavailable, with the reason, and the API refuses to set a method (`project_without_repo`). Clearing the repo later leaves the saved method.
+- Any other value than `merge`, `squash` or `rebase` is refused (`merge_method_unknown`). An Agent may not set it (`agent_forbidden`).
+
+### Letting Runs merge without you
+
+**Edit project**'s **Merging** heading also has the switch **Let Runs merge without you**, off for every Project. With it on, a Run that reaches a [Merge step](workflows/spec.md#merging-adr-0042) merges its Task's branch through its Pull request by the Project's merge method, with the same module as the button. The step holds back rather than guesses: it Fails where the button only warns (changes under `.github/`, uncommitted work, a failed check, a branch that moved after the Run's last step that changes files, and whatever git or GitHub could not tell), and on a conflict, as the button is refused. The step waits for running checks, unless **Wait for checks** (on by default, next to the switch) is off: see [Waiting for checks](workflows/spec.md#waiting-for-checks). The Run is then listed under Needs you, and a Retry takes the branch as it then stands.
+
+- The switch is unavailable, with the reason, for a Project with no GitHub repo, and the API refuses to turn it on (`project_without_repo`); clearing the repo later leaves the saved value, and the step is Skipped anyway. An Agent may not set it (`agent_forbidden`).
+- The Task is finished once the Run has ended, however it ended, as a Merge from cdeck finishes it. A Sync that sees the merge while the Run is going leaves the Task alone.
+- Only a Merge step of a Run, not of its Child Runs, merges; see the spec for the rest.
 
 ### Working through a `dev` branch
 

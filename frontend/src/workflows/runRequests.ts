@@ -70,8 +70,12 @@ export const getRunChildren = (taskId: number) =>
   apiGet<RunChildrenPlan>(`/tasks/${taskId}/run-children`)
 
 /** Begin Run children with the Workflow chosen, approving the plan the digest stands for. */
-export const beginRunChildren = (taskId: number, vars: { workflowId: string; digest: string }) =>
+export const beginRunChildren = (
+  taskId: number,
+  vars: { workflowId: string; digest: string; merge: boolean },
+) =>
   apiPost<Run>(`/tasks/${taskId}/run-children`, {
     workflow_id: vars.workflowId,
     digest: vars.digest,
+    merge: vars.merge,
   })

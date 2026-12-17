@@ -71,7 +71,7 @@
       "required": ["id", "type"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["agent", "model", "condition", "issue", "task", "notify", "gate", "delegate", "join", "combine"] }
+        "type": { "enum": ["agent", "model", "condition", "issue", "task", "notify", "gate", "delegate", "join", "combine", "merge"] }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
@@ -83,7 +83,8 @@
         { "if": { "properties": { "type": { "const": "gate" } } }, "then": { "$ref": "#/$defs/gate" } },
         { "if": { "properties": { "type": { "const": "delegate" } } }, "then": { "$ref": "#/$defs/delegate" } },
         { "if": { "properties": { "type": { "const": "join" } } }, "then": { "$ref": "#/$defs/join" } },
-        { "if": { "properties": { "type": { "const": "combine" } } }, "then": { "$ref": "#/$defs/combine" } }
+        { "if": { "properties": { "type": { "const": "combine" } } }, "then": { "$ref": "#/$defs/combine" } },
+        { "if": { "properties": { "type": { "const": "merge" } } }, "then": { "$ref": "#/$defs/merge" } }
       ]
     },
     "agent": {
@@ -326,6 +327,15 @@
           "$ref": "#/$defs/name",
           "description": "The id of a Join step that comes before it on every path. cdeck, with no Agent, then merges the branches of the Completed Child Runs onto the Parent Task's branch."
         }
+      }
+    },
+    "merge": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Merges the Task's branch through its Pull request by the Project's merge method, if the Project lets Runs merge without you (otherwise the step is Skipped). It takes no field of its own. Only Condition and Notify steps may follow it, and an earlier step that changes files or a Combine step must come before it on every path.",
+      "properties": {
+        "id": true,
+        "type": true
       }
     },
     "gate": {

@@ -28,9 +28,9 @@ from cdeck.agents.launcher import Launcher
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import backends, default_model, labels, merge_check, track_workflow
+from cdeck.board import backends, default_model, labels, merge_check, merging, track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, utcnow
+from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, as_utc, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
@@ -56,6 +56,7 @@ from cdeck.workflows import (
     files,
     label_triggers,
     local_steps,
+    merge_steps,
     moved_issue_keys,
     occupancy,
     plan_hold,
@@ -174,11 +175,90 @@ FAILURE_TEXT = {
     "backend_not_set": "The Backend the step names is not in the settings any more.",
     "backend_not_answering": "The Backend did not answer.",
     "prompt_too_long": "The prompt does not fit the Backend's context, with room for the answer.",
+    # A Merge step holds back rather than guesses (ADR-0042). Each says what to do, and each Retry
+    # takes the branch as it then stands.
+    "merge_unavailable": (
+        "The Task's branch can't be merged now, so nothing was merged. Deal with what is said, "
+        "then Retry: it takes the branch as it then stands."
+    ),
+    "merge_wrong_base": (
+        "The Task's open Pull request merges into a branch other than the default branch, and "
+        "cdeck merges only into the default branch, so nothing was merged. Merge it on GitHub, "
+        "or have it merge into the default branch, then Retry."
+    ),
+    "merge_conflict": (
+        "The branch conflicts with the default branch, so nothing was merged. Resolve the "
+        "conflict in a Session on this Task, then Retry: it takes the branch as it then stands."
+    ),
+    "merge_unchecked": (
+        "Git could not say whether the branch is safe to merge, so nothing was merged. Deal with "
+        "what is said, then Retry: it takes the branch as it then stands."
+    ),
+    "merge_github_changes": (
+        "The branch changes files under .github/, which can run on GitHub once merged, so nothing "
+        "was merged. Look at them. If they are right, Merge the Task yourself, and a Retry then "
+        "finds it merged; if not, take them out in a Session, then Retry: it takes the branch as "
+        "it then stands."
+    ),
+    "merge_worktree_dirty": (
+        "The Task's Worktree has work that is not committed, so it would not be merged. Commit it "
+        "or discard it in a Session, then Retry: it takes the branch as it then stands."
+    ),
+    "merge_branch_moved": (
+        "The branch changed after the last step of this Run that changes files, so nothing was "
+        "merged. Look at what was added in a Session. If it is right, Retry: it takes the branch "
+        "as it then stands."
+    ),
+    "merge_branch_unknown": (
+        "Where the branch stood after the last step of this Run that changes files was not "
+        "recorded, so nothing was merged. Look at the branch in a Session, then Retry: it takes "
+        "the branch as it then stands."
+    ),
+    "merge_check_failed": (
+        "A check failed on the commit that would be merged, so nothing was merged. Fix it in a "
+        "Session, then Retry: it takes the branch as it then stands."
+    ),
+    "merge_checks_timeout": (
+        "The checks of the commit that would be merged had not finished after 60 minutes, so "
+        "nothing was merged. Look at them on GitHub, then Retry."
+    ),
+    "merge_checks_unread": (
+        "GitHub could not be asked for the checks of the commit that would be merged in the 60 "
+        "minutes the step waited, so nothing was merged. Retry once GitHub answers."
+    ),
+    "merge_github_unavailable": (
+        "GitHub could not be asked, so nothing was merged. Retry once it answers: it takes the "
+        "branch as it then stands."
+    ),
+    "merge_push_failed": (
+        "The branch could not be pushed, so nothing was merged. Deal with what is said, then "
+        "Retry: it takes the branch as it then stands."
+    ),
+    "merge_refused": (
+        "GitHub did not merge the Pull request, so the branch is as it was. Deal with what is "
+        "said, or Merge it yourself, then Retry: it takes the branch as it then stands. If GitHub "
+        "took the request but has not merged it yet, as with a merge queue, nothing was "
+        "recorded: once GitHub merges it, a Sync finishes the Task."
+    ),
 }
 
 
 # The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
-_CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine")
+_CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine", "merge")
+
+
+def merged_record(task: Task) -> dict[str, Any] | None:
+    """What a Task in Done records of its merge into the default branch, in the shape of a
+    Merge step's output; None if it records none, or is not in Done.
+    """
+    if (
+        task.column != "done"
+        or task.merged_pull_request_at is None
+        or task.merged_pull_request_url is None
+        or task.merge_commit is None
+    ):
+        return None
+    return {"pull_request": task.merged_pull_request_url, "merge_commit": task.merge_commit}
 
 
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
@@ -462,6 +542,8 @@ class Runs:
         self._git = git
         self._changed = changed
         self._steer_lock = threading.Lock()
+        self._looking_lock = threading.Lock()
+        self._being_looked_at: set[int] = set()  # the Runs a look is at, in memory only
         self._github = github
         self._sync = sync
         self._notifier = notifier
@@ -768,8 +850,8 @@ class Runs:
             raise RuleViolation("workflow_unusable", reason)
         return workflow
 
-    def _check_task(self, db: Session, task: Task) -> None:
-        if task.column == "done":
+    def _check_task(self, db: Session, task: Task, *, may_be_done: bool = False) -> None:
+        if task.column == "done" and not may_be_done:
             raise RuleViolation("task_done", "No Run begins on a Task in Done.")
         if task.id in occupancy.unfinished_task_ids(db):
             raise _already_has_a_run()
@@ -855,11 +937,14 @@ class Runs:
             raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
-        self._check_task(db, task)
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         step = next(s for s in steps if s.state == "failed")
+        # A Merge step that Failed, its Task since merged from cdeck or finished by a Sync: the
+        # Retry is the user's word that it is dealt with, and it succeeds from that record.
+        recorded = step.type == "merge" and merged_record(task) is not None
+        self._check_task(db, task, may_be_done=recorded)
         last = last_attempt(db, step.id)
         if step.type in ATTEMPT_STEP_TYPES:
             agent = _agent_of_step(run, _definition(run, step.key))
@@ -872,6 +957,21 @@ class Runs:
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.output = step.ref_changes = None
         step.fallback_note = None  # a Retry starts on the Step's own Backend
+        step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
+        step.checks_seen = False
+        if recorded:
+            step.state, step.finished_at = "succeeded", utcnow()
+            step.output = merged_record(task)
+            run.state, run.finished_at = "running", None
+            self._forget_what_is_due()
+            self._begin_next(db, run, task)
+            db.commit()
+            self._do_what_is_due()
+            self._changed()
+            return
+        # A Merge step takes the branch as it stands at the Retry as the one accepted: the Retry
+        # is your word, after you dealt with what stopped it. Another Step is not yet at an end.
+        step.end_commit = self._branch_head(db, run) if step.type == "merge" else None
         run.state, run.finished_at = "running", None
         try:
             db.flush()
@@ -1039,6 +1139,11 @@ class Runs:
             except Exception:
                 logger.exception("Looking at Run %s", run_id)
         try:
+            # After the Runs: one that ended in this round, or before cdeck went down, is owed it.
+            changed |= self._finish_merged_tasks()
+        except Exception:
+            logger.exception("Finishing the Tasks of merged Runs")
+        try:
             self.activity.look()
         except Exception:
             logger.exception("Looking for Activity lines to make")
@@ -1087,7 +1192,21 @@ class Runs:
         return bool(task_ids)
 
     def _look_at(self, run_id: int) -> bool:
-        """Carry the Run on if it can be. Whether anything changed."""
+        """Carry the Run on if it can be. Whether anything changed. A Run that another look is
+        at (the observer's and a request's may overlap) is left to that one, not waited for: a
+        step that GitHub or git is asked about must not be carried out twice.
+        """
+        with self._looking_lock:
+            if run_id in self._being_looked_at:
+                return False
+            self._being_looked_at.add(run_id)
+        try:
+            return self._look_at_once(run_id)
+        finally:
+            with self._looking_lock:
+                self._being_looked_at.discard(run_id)
+
+    def _look_at_once(self, run_id: int) -> bool:
         with Session(self._engine) as db:
             run = db.get(Run, run_id)
             attempt = self._running_attempt(db, run_id)
@@ -1100,6 +1219,8 @@ class Runs:
                     return self._carry_out_delegate_step(db, run, pending)
                 if pending.type == "combine":
                     return self._carry_out_combine_step(db, run, pending)
+                if pending.type == "merge":
+                    return self._carry_out_merge_step(db, run, pending)
                 if pending.type == "task":
                     return self._carry_out_task_step(db, run, pending)
                 return self._carry_out_issue_step(db, run, pending)
@@ -1753,6 +1874,25 @@ class Runs:
         else:
             self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
+    def _note_head(self, db: Session, run: Run, step: Step) -> None:
+        """A Step that changes files notes where the Task's branch stands as its work is applied
+        (and, if it asks, before the user answers), which a later Merge step compares the branch
+        with: commits made since, in a Session, count as the branch having moved.
+        """
+        if _changes_files(_definition(run, step.key)):
+            step.end_commit = self._branch_head(db, run)
+
+    def _branch_head(self, db: Session, run: Run) -> str | None:
+        """Where the Run's Task's branch is now, or None if it has none or git can't say."""
+        task = get_task(db, run.task_id)
+        if task.worktree_branch is None:
+            return None
+        try:
+            directory = get_project(db, task.project_id).working_dir
+            return self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
+        except GitError:
+            return None
+
     def _change_track(
         self, db: Session, run: Run, change: tuple[Track, str], *, local: bool = False
     ) -> None:
@@ -2180,6 +2320,7 @@ class Runs:
                 self._fail_step(run, step, code, note)
                 return
             attempt.state = "succeeded"
+            self._note_head(db, run, step)
             # Only a Step that passed everything above can ask: a failure wins (ADR-0021).
             if (questions := questions_of(definition.get("ask"), output)) is not None:
                 self._wait_while_asking(run, step, attempt, questions)
@@ -2404,6 +2545,7 @@ class Runs:
             last.state, last.reason = "succeeded", None
         step.state, step.accepted, step.finished_at = "succeeded", True, utcnow()
         step.failure_reason = step.failure_message = None
+        self._note_head(db, run, step)  # the branch as it stands at Accept
         run.state, run.finished_at = "running", None
         try:
             db.flush()
@@ -2555,6 +2697,174 @@ class Runs:
         db.commit()
         self._do_what_is_due()
         return True
+
+    # --- Merge steps (ADR-0042) --------------------------------------------------------------
+
+    def _carry_out_merge_step(self, db: Session, run: Run, step: Step) -> bool:
+        """Merge the Task's branch through its Pull request, if the Project lets Runs merge
+        without you and nothing doubtful was found, and carry the Run on; or Skip the step, or
+        fail it, leaving the branch as it is. Whether anything changed.
+
+        GitHub and git's network are asked with no transaction open and the write lock free. The
+        Run is read again just before anything is written to GitHub, and so is the Project's
+        switch: a Cancel or a switch turned off since then is obeyed. A Cancel that comes between
+        that and GitHub's merge can't be: the merge is then recorded on the Step, the Run stays
+        Cancelled, and the Task is finished all the same, as its code is on the default branch.
+        The step only records the merge: the Task is finished once the Run has ended
+        (`_finish_merged_tasks`), as moving a Task to Done would Cancel the Run.
+        """
+        assert run.id is not None
+        run_id = run.id
+        waiting = step.checks_wait_started_at is not None
+        if waiting and self._looked_lately(step) and self._merge_stands(run_id) is None:
+            return False  # GitHub is asked about the checks no oftener than that
+        facts = merge_steps.facts_of(db, run, step)
+        kept = self._kept_wait(step)
+        db.commit()  # no transaction stays open while GitHub or git is asked
+        outcome: merge_steps.Outcome
+        if (skipped := merge_steps.skip_of(facts)) is not None:
+            outcome = skipped
+        elif self._github is None:
+            outcome = merge_steps.Failed("merge_github_unavailable", "cdeck has no GitHub to ask.")
+        else:
+            outcome = merge_steps.carry_out(
+                db,
+                self._git,
+                self._github,
+                facts,
+                run_id,
+                lambda: self._merge_stands(run_id),
+                lambda: utcnow(),
+                kept,
+            )
+        lock_out_other_changes(db)
+        self._forget_what_is_due()
+        db.refresh(run)
+        db.refresh(step)
+        ended = run.state not in ("queued", "running") or step.state != "running"
+        if isinstance(outcome, merge_steps.Merged):
+            step.output = outcome.output
+            step.finish_owed = True  # in the commit that records the merge
+            if not ended:
+                step.state, step.finished_at = "succeeded", utcnow()
+                self._begin_next(db, run, get_task(db, run.task_id))
+        elif ended or isinstance(outcome, merge_steps.Stopped):
+            db.rollback()
+            return False
+        elif isinstance(outcome, merge_steps.Waiting):
+            changed = step.checks_wait_started_at is None or step.checks_seen != outcome.wait.seen
+            step.output = outcome.output
+            step.checks_wait_started_at = outcome.wait.started_at
+            step.checks_seen = outcome.wait.seen
+            step.checks_looked_at = utcnow()
+            db.commit()
+            return changed
+        elif isinstance(outcome, merge_steps.Skipped):
+            step.state, step.finished_at = "skipped", utcnow()
+            step.skip_reason = merge_steps.SKIP_TEXT[outcome.reason]
+            self._begin_next(db, run, get_task(db, run.task_id))
+        else:
+            self._fail_step(run, step, outcome.code, outcome.message)
+        db.commit()
+        self._do_what_is_due()
+        self._finish_merged_tasks()
+        return True
+
+    @staticmethod
+    def _looked_lately(step: Step) -> bool:
+        looked = step.checks_looked_at
+        return looked is not None and utcnow() - as_utc(looked) < merge_steps.LOOK_EVERY
+
+    @staticmethod
+    def _kept_wait(step: Step) -> merge_steps.Wait | None:
+        """What a Merge step that waits for checks kept, None for one that does not wait yet."""
+        stored = merge_steps.stored_output(step.output)
+        if step.checks_wait_started_at is None or stored is None:
+            return None
+        return merge_steps.Wait(
+            stored.url, stored.head, stored.method, step.checks_wait_started_at, step.checks_seen
+        )
+
+    def _merge_stands(self, run_id: int) -> merge_steps.Skipped | merge_steps.Stopped | None:
+        """Read afresh, just before a Merge step writes to GitHub: whether it may still go on, or
+        what it comes to now. The Project is read in a session of its own, with no lock held.
+        """
+        with Session(self._engine) as fresh:
+            run = fresh.get(Run, run_id)
+            if run is None or run.state not in ("queued", "running"):
+                return merge_steps.Stopped()
+            task = fresh.get(Task, run.task_id)
+            project = fresh.get(Project, task.project_id) if task else None
+            if project is None:
+                return merge_steps.Stopped()
+            if project.github_repo is None:
+                return merge_steps.Skipped("no_repo")
+            if not project.merge_without_you:
+                return merge_steps.Skipped("switch_off")
+        return None
+
+    def _finish_merged_tasks(self) -> bool:
+        """Finish each Task whose Run recorded a merge once that Run has ended, however it ended
+        (Completed, Failed or Cancelled), as a Sync would on finding the merge: the combined Child
+        Tasks, the Worktrees and the Queue are looked at too. Idempotent, and left to the next
+        Sync where GitHub can't be read back. Whether any Task was finished.
+        """
+        if self._session_host is None or self._github is None:
+            return False
+        with Session(self._engine) as db:
+            query = (
+                select(Step.id)
+                .join(Run, col(Run.id) == Step.run_id)
+                .where(
+                    Step.finish_owed,
+                    col(Run.state).not_in(UNFINISHED_RUN_STATES),
+                )
+            )
+            owed = [step_id for step_id in db.exec(query) if step_id is not None]
+        finished = False
+        for step_id in owed:
+            try:
+                with Session(self._engine) as db:
+                    finished |= self._finish_merged_task(db, step_id)
+            except Exception:
+                logger.exception("Finishing the Task of the Merge step %s", step_id)
+        if finished:
+            self._changed()
+        return finished
+
+    def _finish_merged_task(self, db: Session, step_id: int) -> bool:
+        """Finish the Task of one Merge step that recorded a merge, then clear what says it is
+        owed. Whether the Task was finished.
+        """
+        assert self._github is not None and self._session_host is not None
+        step = db.get(Step, step_id)
+        run = db.get(Run, step.run_id) if step else None
+        task = db.get(Task, run.task_id) if run else None
+        if step is None or run is None or task is None:
+            return self._settled(db, step_id, False)
+        stored = merge_steps.stored_output(step.output)
+        project = get_project(db, task.project_id)
+        repo, branch, task_id = project.github_repo, task.worktree_branch, task.id
+        db.commit()  # no transaction stays open while GitHub is asked
+        if not (stored and repo and branch and task_id):
+            return self._settled(db, step_id, False)
+        pull = merging.read_back(self._github, repo, branch, stored.url)
+        merged = merging.Merged(stored.url, stored.head, stored.method, stored.merge_commit, pull)
+        done = merging.finish_after_merge(
+            db, self._git, self._session_host, self._changed, task_id, merged
+        )
+        self._settled(db, step_id, done.finished)
+        return done.finished
+
+    def _settled(self, db: Session, step_id: int, finished: bool) -> bool:
+        """The Task is owed nothing more by the Step: what a later Sync finds, it finishes."""
+        lock_out_other_changes(db)
+        step = db.get(Step, step_id)
+        if step is not None and step.finish_owed:
+            step.finish_owed = False
+            db.add(step)
+        db.commit()
+        return finished
 
     # --- Delegate steps (ADR-0024) -----------------------------------------------------------
 

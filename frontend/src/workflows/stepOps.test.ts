@@ -44,6 +44,7 @@ test('a Step of each kind is added before another, in a nested branch', () => {
     issue: '          comment: ""\n',
     notify: '          message: ""\n',
     gate: '          message: ""\n          answers: []\n',
+    merge: '',
   } as const
   for (const [kind, fields] of Object.entries(written)) {
     const added = done(addStep(triage, NEEDS_INFO, 2, kind as keyof typeof written))
@@ -260,5 +261,26 @@ steps:
       '  # About b.\n',
       '  - id: notify-1\n    type: notify\n    message: ""\n  # About b.\n',
     ),
+  )
+})
+
+test('moving and deleting around a Merge step leaves its text as it was', () => {
+  const text = `name: m\nsteps:\n  - { id: a, type: agent }\n  - { id: land, type: merge }\n  - { id: tell, type: notify, message: Hi }\n`
+  const moved = done(moveStep(text, ['steps', 2], -1))
+  assert.match(moved.text, /\{ id: land, type: merge \}/)
+  assert.ok(moved.text.indexOf('id: tell') < moved.text.indexOf('id: land'))
+  const deleted = done(deleteStep(text, ['steps', 0]))
+  assert.match(deleted.text, /\{ id: land, type: merge \}/)
+})
+
+test('a Merge step is added with an id and no fields, after the Step that changes files', () => {
+  const text = `name: m\nsteps:\n  - { id: build, type: agent }\n  - { id: tell, type: notify, message: Hi }\n`
+  const added = done(addStep(text, ['steps'], 1, 'merge'))
+  assert.match(added.text!, /- id: merge-1\n {4}type: merge\n/)
+  assert.deepEqual(added.open, ['steps', 1])
+  const tree = readStepTree(added.text!).tree!
+  assert.deepEqual(
+    tree.steps.map((step) => [step.id, step.kind]),
+    [['build', 'agent'], ['merge-1', 'merge'], ['tell', 'notify']],
   )
 })

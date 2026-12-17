@@ -23,6 +23,10 @@ import {
   cancelQuestion,
   cardRunLinks,
   combineView,
+  mergeView,
+  checksWaitLine,
+  mergeApprovalLine,
+  pullRequestName,
   runLinks,
   cancelledNote,
   isUnfinished,
@@ -1137,4 +1141,83 @@ test('a waiting Run is read again when what it waits for, its state or its Steps
 
 test('a waiting Run whose Issue cannot be read says the Task text could not be checked', () => {
   assert.match(TEXT_UNREADABLE_WARNING, /can.t be told/)
+})
+
+test('a Merge step that merged names the Pull request, the short commit and the method', () => {
+  const step = {
+    type: 'merge',
+    output: {
+      pull_request: 'https://github.com/o/r/pull/12',
+      head: 'aaaaaaaaaaaa',
+      merge_commit: '0123456789abcdef',
+      method: 'squash',
+    },
+  }
+  assert.deepEqual(mergeView(step), {
+    pullRequest: 'https://github.com/o/r/pull/12',
+    commit: '0123456',
+    method: 'Squash and merge',
+  })
+  assert.equal(pullRequestName('https://github.com/o/r/pull/12'), 'Pull request #12')
+})
+
+test('a Merge step that merged nothing, and any other step, has no merge view', () => {
+  assert.equal(mergeView({ type: 'merge', output: null }), null)
+  assert.equal(mergeView({ type: 'merge', output: {} }), null)
+  assert.equal(mergeView({ type: 'agent', output: { pull_request: 'x' } }), null)
+})
+
+test('a Skipped Merge step with a reason is shown; other Skipped steps stay hidden', () => {
+  const steps = [
+    { key: 'a', type: 'agent', state: 'skipped', skip_reason: null },
+    { key: 'm', type: 'merge', state: 'skipped', skip_reason: 'Let Runs merge without you is off.' },
+    { key: 'n', type: 'merge', state: 'skipped', skip_reason: null },
+    { key: 'x', type: 'merge', state: 'succeeded', skip_reason: null },
+  ]
+  assert.deepEqual(
+    reachedSteps(steps).map((s) => s.key),
+    ['m', 'x'],
+  )
+})
+
+test('the Dispatch sheet says a Run may merge only when it really may', () => {
+  assert.match(mergeApprovalLine({ merges_without_you: true }) ?? '', /without you.*Dispatching it approves/)
+  assert.equal(mergeApprovalLine({ merges_without_you: false }), null)
+  assert.equal(mergeApprovalLine({}), null)
+})
+
+test('a Merge step that waits for checks says so and since when', () => {
+  const waiting = {
+    type: 'merge',
+    state: 'running',
+    checks_wait_started_at: '2026-12-17T09:00:00Z',
+    output: { pull_request: 'https://github.com/o/r/pull/12', head: 'a', method: 'merge' },
+  }
+  assert.equal(checksWaitLine(waiting, (utc) => `at ${utc}`), 'waiting for checks since at 2026-12-17T09:00:00Z')
+  // It has merged nothing yet, though it holds the Pull request.
+  assert.equal(mergeView(waiting), null)
+})
+
+test('only a running Merge step with a stored wait waits for checks', () => {
+  const started = '2026-12-17T09:00:00Z'
+  assert.equal(checksWaitLine({ type: 'merge', state: 'running', checks_wait_started_at: null }), null)
+  assert.equal(checksWaitLine({ type: 'merge', state: 'failed', checks_wait_started_at: started }), null)
+  assert.equal(checksWaitLine({ type: 'agent', state: 'running', checks_wait_started_at: started }), null)
+})
+
+test('a Merge step that waited and merged nothing is not called merged, however it ended', () => {
+  const output = { pull_request: 'https://github.com/o/r/pull/24', head: 'abc', method: 'merge' }
+  for (const state of ['running', 'failed', 'skipped', 'cancelled']) {
+    assert.equal(mergeView({ type: 'merge', state, output }), null)
+  }
+})
+
+test('a merge GitHub made as its Run was cancelled is still called merged', () => {
+  const output = {
+    pull_request: 'https://github.com/o/r/pull/24',
+    head: 'abc',
+    method: 'merge',
+    merge_commit: null,
+  }
+  assert.equal(mergeView({ type: 'merge', state: 'cancelled', output })?.commit, '')
 })

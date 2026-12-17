@@ -12,12 +12,14 @@ import pytest
 import stand_in_claude
 import yaml
 from fake_git import FakeGit
+from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run
 from test_join_steps import settle
 from test_projects import make_project
 from test_run_cancelling import wait_for_supervisor_to_end
+from test_sync import REPO
 from test_tasks import make_task
 from test_web_push import register
 from workflow_helpers import listed
@@ -116,7 +118,15 @@ def test_the_file_has_the_shape_it_promises() -> None:
     # Only a Cancelled child is left out, and only then does the message name them.
     assert steps["told"]["value"] == "wait.outcome"
     assert "{{ combine.left_out }}" in steps["tell-left-out"]["message"]
-    assert "left_out" not in steps["tell-done"]["message"]
+    for name in ("tell-merged", "tell-tests", "tell-done"):
+        assert "left_out" not in steps[name]["message"]
+    # One Merge step, where nothing was left out, the review found no gaps and the suite passed.
+    assert [s["type"] for s in steps.values()].count("merge") == 1
+    assert steps["reviewed"]["value"] == "review.verdict"
+    assert list(steps["reviewed"]["cases"]) == ["matches"]
+    assert steps["tested"]["value"] == "suite.outcome"
+    assert [s["id"] for s in steps["tested"]["cases"]["passed"]] == ["merge", "tell-merged"]
+    assert "merge." not in steps["tell-merged"]["message"]
     assert steps["build"]["workflow"] == "implement"
     assert steps["build"]["approved_by"] == "plan-gate"
     assert steps["review"]["changes_files"] is False
@@ -126,14 +136,26 @@ def test_the_file_has_the_shape_it_promises() -> None:
             assert "|" not in step["message"]
 
 
-def installed(client: TestClient, tmp_path: Path, workflows: Path) -> dict:
-    """The shipped files and a Local Task `Big thing` in Project `cdeck`."""
+def installed(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    github: FakeGitHub | None = None,
+    *,
+    allowed: bool = False,
+) -> dict:
+    """The shipped files and a Local Task `Big thing` in Project `cdeck`. With `github`, the
+    Project has a repo there, and `allowed` turns on its switch to let Runs merge."""
     shutil.copy(SHIPPED, workflows / "breakdown.yaml")
     shutil.copy(IMPLEMENT, workflows / "implement.yaml")
     repository = tmp_path / "repository"
     client.app.state.git.make_repository(repository)
-    project = make_project(client, repository, "cdeck")
-    updated(client, project["id"], parallel_sessions=True)
+    if github is None:
+        project = make_project(client, repository, "cdeck")
+    else:
+        github.add_repo(REPO)
+        project = make_project(client, repository, "cdeck", github_repo=REPO)
+    updated(client, project["id"], parallel_sessions=True, merge_without_you=allowed)
     return make_task(client, project["id"], "Big thing", body="Many parts.")
 
 
@@ -180,6 +202,7 @@ def took(run: dict) -> dict[str, str]:
 def test_the_implement_workflow_commits_and_delegates_nothing() -> None:
     steps = steps_of(IMPLEMENT.read_text())
 
+    # No Merge step: it runs no checks, and as a Child Run's Workflow it would always be Skipped.
     assert [s["type"] for s in steps.values()] == ["agent", "notify"]
     assert steps["build"].get("changes_files", True) is True
     assert "Commit" in steps["build"]["prompt"]
@@ -252,7 +275,8 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert "built A" in prompt
     assert "built B" in prompt
     assert took(done)["wait"] == "succeeded"
-    assert took(done)["tell-done"] == "succeeded"
+    assert took(done)["merge"] == "skipped"  # a Local Task has no repo to merge into
+    assert took(done)["tell-merged"] == "succeeded"
     # The children's branches were combined onto the Parent Task's branch, in its Worktree.
     parent = client.get(f"/api/tasks/{task['id']}").json()
     combine = next(s for s in done["steps"] if s["key"] == "combine")
@@ -270,6 +294,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert "review says matches" in message
     assert "Full test suite: passed" in message
     assert "cancelled" not in message
+    assert "waits for you to review it" in message
     wait_for_supervisor_to_end(client)
 
 
@@ -417,3 +442,152 @@ def test_no_at_either_gate_completes_without_going_further(
     assert took(done).get("create-subtasks", "skipped") == "skipped"
     assert len(notes_of(client, task)) == (0 if gate == "spec-gate" else 1)
     assert tasks_under(client, task) == []
+
+
+# --- the Merge step ---------------------------------------------------------------------------
+
+REVIEWED = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
+
+
+def broken_down(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    *,
+    allowed: bool,
+    review: dict = REVIEWED,
+    suite: dict = SUITE,
+) -> dict:
+    """The Breakdown Workflow run to its end on a Task of a Project with a repo."""
+    git.commits_on_add = True
+    task = installed(client, tmp_path, workflows, github, allowed=allowed)
+    built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
+    script(claude, GRILLED, SPECCED, PLANNED, *built, review, suite)
+    run = dispatched(client, task["id"], "breakdown")
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+    done = settle(client, run["id"], "completed")
+    wait_for_supervisor_to_end(client)
+    return done
+
+
+def merges(github: FakeGitHub) -> list[str]:
+    return [w[0] for w in github.writes]
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_passing_breakdown_merges_the_combined_branch_with_the_switch_on(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    done = broken_down(client, git, github, tmp_path, workflows, claude, allowed=True)
+
+    combine = next(s for s in done["steps"] if s["key"] == "combine")
+    merge = next(s for s in done["steps"] if s["key"] == "merge")
+    assert merge["state"] == "succeeded"
+    assert merge["output"]["head"] == combine["output"]["tip"]
+    assert took(done)["tell-merged"] == "succeeded"
+    assert merges(github) == ["create_ready_pull_request", "merge"]
+
+
+def test_a_passing_breakdown_skips_the_merge_step_with_the_switch_off(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    done = broken_down(client, git, github, tmp_path, workflows, claude, allowed=False)
+
+    assert (took(done)["merge"], took(done)["tell-merged"]) == ("skipped", "succeeded")
+    assert github.writes == []
+
+
+@pytest.mark.parametrize(
+    ("review", "suite", "told"),
+    [
+        ({**REVIEWED, "verdict": "gaps", "findings": "B is missing."}, SUITE, "tell-done"),
+        (REVIEWED, {"outcome": "failed", "summary": "It broke."}, "tell-tests"),
+        (REVIEWED, {"outcome": "not_run", "summary": "No suite."}, "tell-tests"),
+    ],
+)
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_review_with_gaps_or_a_suite_that_did_not_pass_merges_nothing(
+    review: dict,
+    suite: dict,
+    told: str,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+
+    done = broken_down(
+        client, git, github, tmp_path, workflows, claude, allowed=True, review=review, suite=suite
+    )
+
+    assert took(done).get("merge", "skipped") == "skipped"
+    assert took(done)[told] == "succeeded"
+    assert "Nothing was merged" in [json.loads(p)["text"] for _, p in push_sender.sent][-1]
+    assert github.writes == []
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_cancelled_child_task_keeps_the_branch_from_being_merged(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    git.commits_on_add = True
+    task = installed(client, tmp_path, workflows, github, allowed=True)
+    hang = {"lines": [stand_in_claude.init(skills=SKILLS)], "hang": True}
+    built = {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUMMARY)]}
+    after = [{"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)]}
+             for r in (REVIEWED, SUITE)]  # fmt: skip
+    unstacked = [{"title": "First", "body": "Do A."}, {"title": "Second", "body": "B."}]
+    first = [GRILLED, SPECCED, {**PLANNED, "subtasks": unstacked}]
+    stand_in_claude.script(
+        claude,
+        sequence=[
+            {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)]}
+            for r in first
+        ]
+        + [hang, built, *after],
+    )
+    run = dispatched(client, task["id"], "breakdown")
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+    joined = settle(client, run["id"], "at_join")
+    deadline = time.monotonic() + 30
+    while len(stand_in_claude.calls(claude)) < 4:
+        client.app.state.runs.look()
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert client.post(f"/api/runs/{joined['children'][0]['run_id']}/cancel").status_code == 200
+    wait_for_supervisor_to_end(client)
+
+    done = settle(client, run["id"], "completed")
+
+    assert took(done)["tell-left-out"] == "succeeded"
+    assert took(done).get("merge", "skipped") == "skipped"
+    assert github.writes == []
+    wait_for_supervisor_to_end(client)

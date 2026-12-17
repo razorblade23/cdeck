@@ -10,6 +10,8 @@ import {
   canBegin,
   chosenWorkflow,
   leftOutLine,
+  mergeChoice,
+  mergeRefused,
   planChanged,
   planSummary,
   type PlannedChild,
@@ -34,14 +36,17 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
   const plan = useRunChildrenPlan(target.taskId)
   const begin = useBeginRunChildren(target.taskId)
   const [picked, setPicked] = useState<string | null>(null)
+  // Never remembered: the host remounts the dialog for each opening, so it starts unticked.
+  const [mergeTicked, setMergeTicked] = useState(false)
   const found = plan.data
   const workflow = found ? chosenWorkflow(found, picked) : null
   const changed = planChanged(begin.error)
+  const merge = mergeChoice(found, mergeTicked)
 
   function submit() {
     if (!found || workflow === null) return
     begin.mutate(
-      { workflowId: workflow, digest: found.digest },
+      { workflowId: workflow, digest: found.digest, merge: merge.checked },
       {
         onSuccess: (run) => {
           closeRunChildren()
@@ -49,7 +54,7 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
         },
         // What was shown is no longer so: read it again, and show it before anything begins.
         onError: (error) => {
-          if (planChanged(error)) void plan.refetch()
+          if (planChanged(error) || mergeRefused(error)) void plan.refetch()
         },
       },
     )
@@ -96,8 +101,9 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
                   added or changed afterwards is not in the Run.
                 </p>
                 <p className="muted">
-                  The work is combined on the Parent Task’s branch, for you to review as one Pull
-                  request.
+                  {merge.checked
+                    ? 'The work is combined on the Parent Task’s branch and merged into the default branch when all children are done.'
+                    : 'The work is combined on the Parent Task’s branch, for you to review as one Pull request.'}
                 </p>
                 <ol className="run-outline">
                   {found.children.map((child) => (
@@ -132,6 +138,25 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
                   ))}
                 </select>
               </label>
+            )}
+            {found.children.length > 0 && (
+              <div className="run-stack">
+                <label className="side-panel-check">
+                  <input
+                    type="checkbox"
+                    checked={merge.checked}
+                    disabled={!merge.available || begin.isPending}
+                    aria-describedby={merge.reason ? 'merge-reason' : undefined}
+                    onChange={(e) => setMergeTicked(e.target.checked)}
+                  />
+                  Merge when all children are done
+                </label>
+                {merge.reason && (
+                  <p id="merge-reason" className="muted">
+                    {merge.reason}
+                  </p>
+                )}
+              </div>
             )}
           </>
         )}

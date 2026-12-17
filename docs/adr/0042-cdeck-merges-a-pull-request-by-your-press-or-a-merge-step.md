@@ -1,6 +1,6 @@
 # cdeck merges a Pull request, by your press or by a Merge step you allowed
 
-Status: accepted, not built yet. Amends ADR-0010, ADR-0013, ADR-0020, ADR-0029 and ADR-0037.
+Status: accepted. Amends ADR-0010, ADR-0013, ADR-0020, ADR-0029, ADR-0036 and ADR-0037.
 
 Only a merge into the default branch frees a Run that waits for a blocker (ADR-0040), and cdeck could only open a draft. Each Task therefore needed you three times on GitHub, and then a Sync, before the next one could begin. The last 40 Pull requests here were merged a median of 43 seconds after they were opened, none with a review on GitHub: what held up the work was that you had to be there, not the reviewing.
 
@@ -24,7 +24,7 @@ Where both do, the Approval that let the Run begin covers the merge. A Gate befo
 
 It merges only the exact commit it looked at. No setting turns these off. You can still press Merge yourself, except on a conflict.
 
-**It waits for checks** unless the Project's **Wait for checks** is off. If none has appeared after about a minute, it takes it that there are none and merges.
+**It waits for checks** unless the Project's **Wait for checks** is off. If none has appeared after about a minute, it takes it that there are none and merges. Checks that have passed count only after the same minute, so that a slower check has time to appear.
 
 **Always through a Pull request, into the default branch**, by the method the Project sets: merge commit by default, squash or rebase, among those the repository allows. cdeck deletes no branch.
 

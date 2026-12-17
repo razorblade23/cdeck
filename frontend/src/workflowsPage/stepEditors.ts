@@ -7,7 +7,7 @@ import { AgentFields } from './AgentFields'
 import { CombineFields } from './CombineFields'
 import { ConditionFields } from './ConditionFields'
 import { ModelFields } from './ModelFields'
-import { DelegateFields, GateFields, JoinFields, IssueFields, NotifyFields, TaskFields, type Props } from './StepFields'
+import { DelegateFields, MergeFields, GateFields, JoinFields, IssueFields, NotifyFields, TaskFields, type Props } from './StepFields'
 
 export const STEP_EDITORS: { [K in StepKind]: ComponentType<Props<K>> } = {
   agent: AgentFields,
@@ -20,4 +20,5 @@ export const STEP_EDITORS: { [K in StepKind]: ComponentType<Props<K>> } = {
   delegate: DelegateFields,
   join: JoinFields,
   combine: CombineFields,
+  merge: MergeFields,
 }

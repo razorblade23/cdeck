@@ -15,7 +15,7 @@ It is for staying focused across several projects: the board makes the next task
 - **The real terminal in your browser**, with [image and file uploads](docs/terminal.md#images-and-files) and a read-only mode.
 - **Know when you are needed.** Each session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md).
 - **Pick up where you left off** with automatic [handoff notes](docs/handoff-notes.md) and a [Focus view](docs/focus-view.md) of the current task.
-- **Several tasks at once** in one project, each in its own [git worktree](docs/worktrees.md), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request).
+- **Several tasks at once** in one project, each in its own [git worktree](docs/worktrees.md), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request) and [merge it](docs/worktrees.md#merging-a-task), by your press or, if you allow it, by a Run.
 - **Workflows.** Run a pipeline of [agent steps on a task](docs/workflows/README.md), such as triage and then implement, and [create and edit it in the browser](docs/workflows/using.md#editing-a-workflow-file).
 - **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a session create, read and finish Tasks, and `cdeck task guide` is the tracker document for a repository that tracks its work in cdeck, with GitHub Issues as one way work comes in.
 - **Phone friendly.** A [phone layout](docs/phone.md), installable to your home screen.

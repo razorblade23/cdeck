@@ -70,7 +70,7 @@ Every list and panel has all three:
 - **While it works**, the button is disabled and says so: **Publish** becomes **Publishing…**.
 - **A control that can't be used now** is disabled and says why, in its tooltip or beside it. One that could never apply here isn't shown.
 - **A control opens in place** (pickers under the row, a fold, the panel) before it opens a dialog.
-- **Only you decide.** Approving a Run, answering a Gate and opening a Pull request are always a press of yours, with the text you approve in view. Where it can't be taken back, say so before: "Your Answer is final."
+- **Only you decide.** Approving a Run, answering a Gate, opening a Pull request and merging one are always a press of yours, with the text you approve in view, or a Merge step you allowed on a Project (ADR-0042). Where it can't be taken back, say so before: "Your Answer is final."
 
 ### Asking first
 
@@ -144,7 +144,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **Behaviour:**
 
-- Dialogs don't close on Escape, apart from quick capture, the focus can leave them for the page behind, and it isn't given back to what opened them when they close.
+- Dialogs don't close on Escape, apart from quick capture and the Merge dialog, the focus can leave them for the page behind, and it isn't given back to what opened them when they close, again apart from the Merge dialog, which keeps Tab inside it and returns the focus to its button.
 - Some places say "Reading…" for loading.
 
 **Consistency:**

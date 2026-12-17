@@ -5,7 +5,9 @@
 # to be bigger, the Agent returns escalate with a Track and a reason; the Run ends there, and
 # moving up asks you at a Gate cdeck adds. The Agent commits what it changed to the Task's branch,
 # never pushing, so you can open a Pull request. It is unusable where Parallel Sessions are off,
-# because /implement changes files.
+# because /implement changes files. A Merge step follows a passed full test suite and merges the
+# Task's Pull request, but only where the Project's "Let Runs merge without you" is on: otherwise it
+# is Skipped and the Task waits to be reviewed.
 version: 1
 name: trivial
 description: >-
@@ -90,9 +92,23 @@ steps:
             properties:
               outcome: { type: string, enum: [passed, failed, not_run] }
               summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
-        - id: report-tested
-          type: notify
-          message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Full test suite: {{ suite.outcome }}. {{ suite.summary }}"
+        # Merges the Task's Pull request only where the suite passed, and only if the Project lets
+        # Runs merge without you: otherwise the step is Skipped. Only a Condition or a Notify step
+        # may follow it, which is why the Notify steps are in the branches.
+        - id: tested
+          type: condition
+          value: suite.outcome
+          cases:
+            passed:
+              - id: merge
+                type: merge
+              - id: report-merged
+                type: notify
+                message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Full test suite: passed. {{ suite.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."
+          otherwise:
+            - id: report-tested
+              type: notify
+              message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} Nothing was merged."
     otherwise:
       - id: report
         type: notify

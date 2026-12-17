@@ -1,6 +1,7 @@
 /** What the Dispatch sheet, the Run page and the Card say of Runs, as pure functions. */
 import { taskNumber } from '../tasks/taskNumber.ts'
 import { blockerNames } from '../tasks/blockers.ts'
+import { methodWords } from '../projects/merging.ts'
 
 const STATE_LABEL: Record<string, string> = {
   queued: 'Queued',
@@ -610,11 +611,21 @@ export function cancelledNote(run: {
   return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
 }
 
-type StepSource = { key: string; state: string }
+type StepSource = { key: string; state: string; type?: string; skip_reason?: string | null }
 
-/** The Steps the Run reached, in order: one a Condition passed by (Skipped) was not reached. */
+/**
+ * Whether the Run page shows a Skipped step: only a Merge step that says why it was Skipped, as
+ * the user needs to know that nothing was merged. Any other Skipped step was passed by a Condition.
+ */
+const skippedWithReason = (step: StepSource) =>
+  step.state === 'skipped' && step.type === 'merge' && !!step.skip_reason
+
+/**
+ * The Steps the Run reached, in order: one a Condition passed by (Skipped) was not reached. A
+ * Merge step that skipped itself with a reason was reached, and is kept.
+ */
 export function reachedSteps<T extends StepSource>(steps: T[]): T[] {
-  return steps.filter((step) => step.state !== 'skipped')
+  return steps.filter((step) => step.state !== 'skipped' || skippedWithReason(step))
 }
 
 /**
@@ -833,7 +844,12 @@ type LinkSource = {
 /** What the Run page says of a Combine step that Completed: the branch and what it holds. */
 export type CombineView = { branch: string; combined: string[]; leftOut: string[] }
 
-type CombineSource = { type: string; output?: { [key: string]: unknown } | null }
+type OutputSource = {
+  type: string
+  state?: string
+  output?: { [key: string]: unknown } | null
+  checks_wait_started_at?: string | null
+}
 
 type CombineEntry = { issue_number?: number | null; task_id?: number | null; title?: string }
 
@@ -848,7 +864,7 @@ const combineLine = (c: CombineEntry) => {
  * The branch a Combine step merged onto, the Child Tasks it combined and the ones it left out, each
  * as `#number title`, or `T-id title` for a Local Task; null for any other step, and for a Combine step with no result yet.
  */
-export function combineView(step: CombineSource): CombineView | null {
+export function combineView(step: OutputSource): CombineView | null {
   const output = step.output
   if (step.type !== 'combine' || !output || typeof output.branch !== 'string') return null
   const lines = (list: unknown) => (Array.isArray(list) ? list.map(combineLine) : [])
@@ -858,6 +874,48 @@ export function combineView(step: CombineSource): CombineView | null {
     leftOut: lines(output.left_out),
   }
 }
+
+/** What the Run page says of a Merge step that merged: the Pull request, the commit and the method. */
+export type MergeView = { pullRequest: string; commit: string; method: string }
+
+/**
+ * The Pull request a Merge step merged, the merge commit (short) and the method, in words; null
+ * for any other step and for a Merge step that has merged nothing (Skipped, Failed, waiting).
+ */
+export function mergeView(step: OutputSource): MergeView | null {
+  const output = step.output
+  if (step.type !== 'merge' || !output || typeof output.pull_request !== 'string') return null
+  // A step that waited for checks keeps the Pull request it was to merge, however it ended. Only a
+  // merge has an entry for its commit, which is null where GitHub could not be read back.
+  if (!('merge_commit' in output)) return null
+  const commit = typeof output.merge_commit === 'string' ? output.merge_commit.slice(0, 7) : ''
+  const method = typeof output.method === 'string' ? output.method : ''
+  return { pullRequest: output.pull_request, commit, method: methodWords(method) }
+}
+
+/**
+ * What the Run page says of a Merge step that waits for the checks of the commit it will merge:
+ * that it waits and since when, or null for any other step and for one that does not wait.
+ */
+export function checksWaitLine(
+  step: OutputSource,
+  formatTime: (utc: string) => string = localTime,
+): string | null {
+  if (step.type !== 'merge' || step.state !== 'running' || !step.checks_wait_started_at) return null
+  return `waiting for checks since ${formatTime(step.checks_wait_started_at)}`
+}
+
+/** The number of a Pull request from its URL (`.../pull/12`), or the URL itself if it has none. */
+export const pullRequestName = (url: string) => {
+  const found = /\/pull\/(\d+)/.exec(url)
+  return found ? `Pull request #${found[1]}` : 'Pull request'
+}
+
+/** What the Dispatch sheet says when the Run may merge without the user, or null. */
+export const mergeApprovalLine = (sheet: { merges_without_you?: boolean }): string | null =>
+  sheet.merges_without_you
+    ? 'This Run may merge its Pull request without you. Dispatching it approves that.'
+    : null
 
 /** What a Run says of the Runs it is linked to: its Parent Run, its Approval and its Child Runs. */
 export type RunLinks = {

@@ -1,12 +1,10 @@
-import { useState } from 'react'
-import { useDialogProps } from '../dialogProps'
-import { useBackToClose } from '../navigation'
-import { useOpenPullRequest, usePullRequest } from './api'
+import { useRef, useState } from 'react'
+import { usePullRequest } from './api'
+import { MergeDialog } from './MergeDialog'
 import {
-  canOpenPullRequest,
+  mergeOutcome,
   pullRequestOffer,
-  pullRequestRequest,
-  type PullRequestState,
+  type MergeResult,
 } from './pullRequest'
 
 type Props = {
@@ -18,109 +16,78 @@ type Props = {
 }
 
 /**
- * **Open Pull request** for a Task: the link where GitHub shows one for its branch, the button, or
- * the button disabled with its reason. Nothing for a Project without a GitHub repo. The button
- * opens a dialog to edit the title and body, then pushes the branch and opens a draft.
+ * The Pull request of a Task: the link where GitHub shows one for its branch, and the button
+ * **Merge**, whose dialog also opens a draft where there is none. The button is disabled
+ * with its reason where a Pull request may not be opened or merged now. Nothing for a Project
+ * without a GitHub repo. What a Merge that did not finish the Task said stays under the button
+ * after the dialog is closed.
  */
 export function PullRequestSection({ taskId, hasBranch, unfinishedRun }: Props) {
   const found = usePullRequest(taskId, unfinishedRun, hasBranch)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const opener = useRef<HTMLButtonElement>(null)
+  const [merged, setMerged] = useState<MergeResult | null>(null)
   const offer = pullRequestOffer(found.data)
+  const left = merged && !merged.finished ? mergeOutcome(merged).lines.slice(1) : []
+  // The dialog, and what a merge said, outlive the Pull request being read again: once merged, the
+  // Worktree may be gone, and with it what the button needs.
+  const dialog = dialogOpen && (
+    <MergeDialog
+      taskId={taskId}
+      onClose={() => {
+        setDialogOpen(false)
+        // Back to the button that opened it, as the dialog itself does not give the focus back.
+        queueMicrotask(() => opener.current?.focus())
+      }}
+      onMerged={setMerged}
+    />
+  )
   if (found.error) {
     return (
-      <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-        Could not look for a Pull request: {found.error.message}
-      </p>
+      <>
+        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+          Could not look for a Pull request: {found.error.message}
+        </p>
+        {dialog}
+      </>
     )
   }
-  if (offer.kind === 'hidden') return null
+  if (offer.kind === 'hidden') return <>{dialog}</>
   return (
     <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
-      {offer.kind === 'link' ? (
-        <a href={offer.url} target="_blank" rel="noreferrer">
-          Pull request
-        </a>
-      ) : (
+      <div
+        style={{
+          display: 'flex',
+          gap: 8,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+        }}
+      >
         <button
+          ref={opener}
           type="button"
           disabled={offer.kind === 'disabled'}
           onClick={() => setDialogOpen(true)}
         >
-          Open Pull request
+          {left.length > 0 ? 'Finish Task' : 'Merge'}
         </button>
-      )}
+        {offer.url && (
+          <a href={offer.url} target="_blank" rel="noreferrer">
+            Pull request
+          </a>
+        )}
+      </div>
       {offer.kind === 'disabled' && (
         <small className="muted" role="note">
           {offer.reason}
         </small>
       )}
-      {dialogOpen && found.data && (
-        <PullRequestDialog
-          taskId={taskId}
-          state={found.data}
-          onClose={() => setDialogOpen(false)}
-        />
-      )}
+      {left.map((line) => (
+        <small key={line} className="warning" role="status">
+          {line}
+        </small>
+      ))}
+      {dialog}
     </div>
-  )
-}
-
-function PullRequestDialog({
-  taskId,
-  state,
-  onClose,
-}: {
-  taskId: number
-  state: PullRequestState
-  onClose: () => void
-}) {
-  const dialogProps = useDialogProps()
-  useBackToClose(onClose)
-  const open = useOpenPullRequest(taskId)
-  const [title, setTitle] = useState(state.title)
-  const [body, setBody] = useState(state.body)
-
-  return (
-    <dialog open aria-label="Open Pull request" {...dialogProps}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!canOpenPullRequest(title)) return
-          open.mutate(pullRequestRequest(title, body), { onSuccess: onClose })
-        }}
-        style={{ display: 'grid', gap: 8, minWidth: 'min(32rem, 100%)' }}
-      >
-        <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Open Pull request</h2>
-        <p className="muted" style={{ margin: 0 }}>
-          Pushes the Task's branch as it is and opens a draft against the default branch.
-        </p>
-        {state.warning && (
-          <p role="status" className="warning" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-            {state.warning}
-          </p>
-        )}
-        <label style={{ display: 'grid', gap: 2 }}>
-          Title
-          <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-        </label>
-        <label style={{ display: 'grid', gap: 2 }}>
-          Description
-          <textarea value={body} rows={6} onChange={(e) => setBody(e.target.value)} />
-        </label>
-        {open.error && (
-          <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-            {open.error.message}
-          </p>
-        )}
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button type="submit" disabled={open.isPending || !canOpenPullRequest(title)}>
-            {open.isPending ? 'Opening…' : 'Open draft'}
-          </button>
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </dialog>
   )
 }

@@ -1,6 +1,6 @@
 # Only you open a Pull request, and only as a draft
 
-Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md), not built yet: you can also Merge it from cdeck, and a Merge step may open and merge one without you where the Project allows that. Opening one automatically without merging it stays turned down.
+Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) (built): you can also Merge it from cdeck, and a Merge step may open and merge one without you where the Project allows that. Opening one automatically without merging it stays turned down.
 
 Amended by ADR-0036 and ADR-0037: a merged Pull request of a Task's branch moves the Task to Done, and merging the combined Pull request of a Parent Task moves its combined Child Tasks to Done, and then the Parent Task.
 

@@ -6,6 +6,8 @@ import {
   canRunChildren,
   chosenWorkflow,
   leftOutLine,
+  mergeChoice,
+  mergeRefused,
   planChanged,
   planSummary,
 } from './runChildren.ts'
@@ -71,4 +73,30 @@ test('it begins only from a plan with no refusal and a Workflow chosen', () => {
   assert.equal(canBegin(plan, null), false)
   assert.equal(canBegin({ refusal: { reason: 'x', message: 'y' } } as never, 'a'), false)
   assert.equal(canBegin(undefined, 'a'), false)
+})
+
+test('Merge is unticked at first and carried only when ticked and possible', () => {
+  const possible = { merge_unavailable: null }
+  assert.deepEqual(mergeChoice(possible, false), {
+    available: true,
+    reason: null,
+    checked: false,
+  })
+  assert.equal(mergeChoice(possible, true).checked, true)
+})
+
+test('Merge says why it cannot be chosen and is never sent then, ticked or not', () => {
+  const plan = { merge_unavailable: { reason: 'switch_off', message: 'Turn the switch on.' } }
+  assert.deepEqual(mergeChoice(plan, true), {
+    available: false,
+    reason: 'Turn the switch on.',
+    checked: false,
+  })
+  assert.equal(mergeChoice(undefined, true).available, false)
+})
+
+test('only merge_unavailable is told as a refused Merge', () => {
+  assert.equal(mergeRefused({ reason: 'merge_unavailable' }), true)
+  assert.equal(mergeRefused({ reason: 'plan_changed' }), false)
+  assert.equal(mergeRefused(null), false)
 })

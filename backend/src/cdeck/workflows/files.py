@@ -425,6 +425,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
             problem := _combine_problem(document["steps"], step, path)
         ):
             return problem
+        if step["type"] == "merge" and (problem := _merge_problem(document["steps"], step, path)):
+            return problem
     return None
 
 
@@ -656,6 +658,84 @@ def _combine_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | N
             (*path, "join"),
         )
     return None
+
+
+def _merge_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with where a Merge step is: nothing but a Condition or a Notify step may
+    follow it on any path, which also makes it the only Merge step on its path; and an Agent step
+    that changes files or a Combine step must be certain to have run before it, so that there is
+    something to merge on every path.
+    """
+    after = _after(steps, step["id"]) or []
+    for later in after:
+        if later["type"] not in ("condition", "notify"):
+            what = (
+                "A path may have only one Merge step"
+                if later["type"] == "merge"
+                else "Only a Condition or a Notify step may come after a Merge step"
+            )
+            return _Problem(
+                f"Step {later['id']!r} comes after the Merge step {step['id']!r} on a path: "
+                f"{what}.",
+                (*_path_of(steps, later["id"]), "type"),
+            )
+    if not _something_before(steps, step["id"], False):
+        return _Problem(
+            f"Step {step['id']!r}: a Merge step needs an Agent step that changes files, or a "
+            "Combine step, before it on every path, so that there is something to merge.",
+            (*path, "type"),
+        )
+    return None
+
+
+def _changes_or_combines(step: dict) -> bool:
+    """Whether this Step is certain to give a branch something to merge: an Agent step that
+    changes files, a Combine step, or a Condition whose every branch has one (`otherwise`
+    included: a Condition always takes one branch).
+    """
+    if step["type"] == "condition":
+        return all(_gives_something(branch) for _, branch in _branches(step, ()))
+    return step["type"] == "combine" or (
+        step["type"] == "agent" and step.get("changes_files", True)
+    )
+
+
+def _gives_something(steps: list[dict]) -> bool:
+    return any(_changes_or_combines(step) for step in steps)
+
+
+def _something_before(steps: list[dict], target: str, given: bool) -> bool | None:
+    """Whether something to merge is certain before the `target` Step, `given` saying that it
+    was before `steps`; None if the target is not among them.
+    """
+    for step in steps:
+        if step["id"] == target:
+            return given
+        if step["type"] == "condition":
+            for _, branch in _branches(step, ()):
+                if (found := _something_before(branch, target, given)) is not None:
+                    return found
+        given = given or _changes_or_combines(step)
+    return None
+
+
+def _after(steps: list[dict], target: str) -> list[dict] | None:
+    """Every Step that may come after the `target` Step on some path, the Steps of the branches
+    of a Condition among them, or None if the target is not among `steps`.
+    """
+    for index, step in enumerate(steps):
+        if step["id"] == target:
+            return list(walk(steps[index + 1 :]))
+        if step["type"] == "condition":
+            for _, branch in _branches(step, ()):
+                if (found := _after(branch, target)) is not None:
+                    return [*found, *walk(steps[index + 1 :])]
+    return None
+
+
+def _path_of(steps: list[dict], step_id: str) -> _Path:
+    """Where the Step with this id is in the tree."""
+    return next(path for path, step in _placed(steps, ("steps",)) if step["id"] == step_id)
 
 
 def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str] | None:

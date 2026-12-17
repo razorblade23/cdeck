@@ -30,7 +30,7 @@ from cdeck.board.tasks import place_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError, MergedPullRequest
-from cdeck.workflows import queue_wait
+from cdeck.workflows import occupancy, queue_wait
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,8 @@ def finish_merged(
         branch = read.asked[task.id]
         if task.worktree_branch != branch:  # changed since it was asked
             continue
+        if occupancy.merge_step_holds(session, task.id):
+            continue  # its Run finishes it once it has ended; nothing is recorded, so a Sync can
         own = _its_own(task, repo, read.found.get(branch, ()))
         newest = max(own, key=lambda pull: pull.merged_at, default=None)
         into_default = max(
@@ -108,13 +110,18 @@ def finish_merged(
         if not finishing and not recording:
             continue
         was_done = task.column == "done"
+        children: list[Task] = []
+        if finishing and not was_done and newest is not None:
+            children = merge_finishes_children.children_in_pull_request(
+                session, git, directory, task, newest
+            )
+            if any(occupancy.merge_step_holds(session, child.id) for child in children):
+                continue  # a Run finishes that child; the whole merge is left to a later Sync
         if finishing and newest is not None and was_done:
             # Only recorded: what is open below a Task in Done was left so, or reopened, by you.
             finish_for_merge(session, task, newest)
         elif finishing and newest is not None:
-            for child in merge_finishes_children.children_in_pull_request(
-                session, git, directory, task, newest
-            ):
+            for child in children:
                 finish_for_merge(session, child, newest)
                 if child.column == "done":
                     finished.append(child.id)
@@ -223,8 +230,20 @@ def finish_for_merge(session: Session, task: Task, merged: MergedPullRequest) ->
 def _its_own(
     task: Task, repo: str, candidates: tuple[MergedPullRequest, ...]
 ) -> list[MergedPullRequest]:
-    made = as_utc(task.created_at)
-    left = None if task.left_done_at is None else as_utc(task.left_done_at)
+    return own_merges(task.created_at, task.left_done_at, repo, candidates)
+
+
+def own_merges(
+    created_at: datetime,
+    left_done_at: datetime | None,
+    repo: str,
+    candidates: tuple[MergedPullRequest, ...],
+) -> list[MergedPullRequest]:
+    """Of the merged Pull requests found for a Task's branch, those that are the Task's own, given
+    when the Task was made and when it last left Done, as Sync reads them.
+    """
+    made = as_utc(created_at)
+    left = None if left_done_at is None else as_utc(left_done_at)
     return [
         pull
         for pull in candidates

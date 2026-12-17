@@ -12,9 +12,11 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved
 from run_helpers import dispatched, get_run
+from sqlmodel import Session
 from test_blockers import block
 from test_combine_steps import combining, ended, go, step_of
 from test_delegate_steps import CHILD, children_commit, children_of  # noqa: F401
+from test_merge_by_hand import press
 from test_projects import make_project
 from test_run_children import BUILT, begin, family, label, plan_of
 from test_sync import REPO, sync
@@ -24,6 +26,7 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.board.models import utcnow
+from cdeck.workflows.models import Run, Step
 
 
 @pytest.fixture
@@ -272,3 +275,67 @@ def test_a_merge_seen_for_a_parent_task_in_done_finishes_nothing_below_it(
     assert columns(client, *kids, parent) == ["done", "later", "done"]
     assert task_of(client, parent)["finished_at"] == finished_at
     assert looked(client, run["id"])["state"] == "at_gate"
+
+
+def test_merging_a_combined_parents_pull_request_finishes_its_combined_children(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None, 0)
+    run_children(client, parent, claude, 2)
+
+    response = press(client, parent["id"])
+
+    assert response.status_code == 200, response.text
+    assert [task_of(client, t)["column"] for t in (*kids, parent)] == ["done"] * 3
+    url = response.json()["url"]
+    assert task_of(client, kids[0])["merged_pull_request_url"] == url
+    before = [task_of(client, t) for t in (*kids, parent)]
+    sync(client, project["id"])
+    assert [task_of(client, t) for t in (*kids, parent)] == before
+
+
+def test_a_child_whose_run_has_a_merge_step_holding_leaves_the_whole_merge_to_a_later_sync(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    parent, kids = family(client, project, None, None)
+    run_children(client, parent, claude, 2)
+    with Session(client.app.state.engine) as db:  # a Run of its own on a Child Task, mid-merge
+        run = Run(
+            task_id=kids[0]["id"],
+            workflow_id="w",
+            workflow_name="w",
+            workflow={"steps": [{"id": "merge", "type": "merge"}]},
+            task_title="child",
+            state="running",
+        )
+        db.add(run)
+        db.commit()
+        db.add(Step(run_id=run.id, key="merge", position=0, type="merge", state="running"))
+        db.commit()
+        run_id = run.id
+    url = merge(client, github, git, tmp_path, parent)
+
+    sync(client, project["id"])
+
+    assert task_of(client, kids[1])["column"] != "done"
+    assert task_of(client, parent)["column"] != "done"
+    assert task_of(client, parent)["merged_pull_request_url"] is None
+    assert task_of(client, kids[1])["merged_pull_request_url"] is None
+
+    with Session(client.app.state.engine) as db:  # its Run ended
+        db.get(Run, run_id).state = "cancelled"
+        db.commit()
+    sync(client, project["id"])
+
+    assert columns(client, *kids, parent) == ["done", "done", "done"]
+    assert task_of(client, parent)["merged_pull_request_url"] == url

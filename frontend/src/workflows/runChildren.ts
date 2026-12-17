@@ -53,3 +53,22 @@ export function planChanged(error: unknown): boolean {
 export function canBegin(plan: RunChildrenPlan | undefined, workflow: string | null) {
   return plan !== undefined && plan.refusal === null && workflow !== null
 }
+
+/**
+ * The choice **Merge when all children are done**: whether it can be ticked, why not, and what is
+ * sent. It is unticked each time the dialog opens, and only what is both ticked and still possible
+ * in the plan on screen is sent.
+ */
+export function mergeChoice(
+  plan: Pick<RunChildrenPlan, 'merge_unavailable'> | undefined,
+  ticked: boolean,
+) {
+  const reason = plan?.merge_unavailable?.message ?? null
+  const available = plan !== undefined && reason === null
+  return { available, reason, checked: available && ticked }
+}
+
+/** Whether the request was refused because Merge can no longer be chosen. */
+export function mergeRefused(error: unknown): boolean {
+  return (error as { reason?: string } | null)?.reason === 'merge_unavailable'
+}

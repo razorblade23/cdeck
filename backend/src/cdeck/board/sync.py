@@ -40,6 +40,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, IssueLinks, Snapshot
 from cdeck.session_host import SessionHost
+from cdeck.workflows import occupancy
 
 logger = logging.getLogger(__name__)
 
@@ -109,15 +110,34 @@ def sync_project(
                     session.rollback()
                     return _record_failure(session, project_id, repo, _unexpected_message(error))
         finally:  # what was applied stands, even if a failure could not be saved
-            for task_id in finished:  # after the turn, as git can be slow
-                remove_done_worktree(session, host, git, changed, task_id)
-            _record_merges_below(session, git, project_id, repo, merges)
-            _check_merges(session, git, project_id)
+            settle_after_turn(session, host, git, changed, project_id, repo, finished, merges)
             _begin_triggered(begin_triggered, project_id)
     except Exception:
         changed()  # a request that fails publishes nothing
         raise
     return status
+
+
+def settle_after_turn(
+    session: Session,
+    host: SessionHost,
+    git: Git,
+    changed: Callable[[], object],
+    project_id: int,
+    repo: str,
+    finished: Sequence[int],
+    merges: merged_pull_requests.MergeRead,
+) -> None:
+    """What follows a turn in which Tasks were moved to Done by merges (`finished` are their ids,
+    `merges` what was read), once the turn is over, as git can be slow: remove the Worktrees of
+    the Tasks moved to Done, record the merges on the Child Tasks in Done below them, and ask git
+    which Unmerged blockers that hold a waiting Run are merged now. The Sync and a Merge from cdeck
+    both end so, which is why a Sync after a Merge finds nothing left to do.
+    """
+    for task_id in finished:
+        remove_done_worktree(session, host, git, changed, task_id)
+    _record_merges_below(session, git, project_id, repo, merges)
+    _check_merges(session, git, project_id)
 
 
 def _record_merges_below(
@@ -442,6 +462,8 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
     `wontfix`, as cdeck's, and it is never removed. One closed anew as completed loses a `wontfix`
     that cdeck set at an earlier close.
     """
+    if occupancy.merge_step_holds(session, task.id):
+        return  # its Run finishes it once it has ended; nothing is recorded, so a Sync can
     recorded_closed = task.issue_state == "closed"
     if recorded_closed:
         if task.issue_closed_at is None:  # recorded before close times were kept: only note it

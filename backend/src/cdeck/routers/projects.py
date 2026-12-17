@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
 from sqlmodel import col, select
 
-from cdeck.board import projects, sync, track_workflow, workflow_listing
+from cdeck.board import merging, projects, sync, track_workflow, workflow_listing
 from cdeck.board.models import Task
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
@@ -40,6 +40,9 @@ class ProjectRead(BaseModel):
     github_repo: str | None
     archived: bool
     parallel_sessions: bool
+    merge_method: str
+    merge_without_you: bool
+    wait_for_checks: bool
     colour: str | None
     track_workflows: TrackWorkflows
     # Why a pick was emptied (a Workflow file renamed or deleted); until the picks are next saved.
@@ -59,9 +62,23 @@ class ProjectUpdate(BaseModel):
     working_dir: str | None = None
     github_repo: str | None = None
     parallel_sessions: bool | None = None
+    merge_method: str | None = None  # merge, squash or rebase; needs a GitHub repo
+    # Whether a Merge step of a Run may merge; turning it on needs a GitHub repo.
+    merge_without_you: bool | None = None
+    # Whether a Merge step waits for checks; needs a GitHub repo to be changed.
+    wait_for_checks: bool | None = None
     colour: str | None = None
     # Only the picks present are changed; null clears one.
     track_workflows: TrackWorkflows | None = None
+
+
+class MergeMethodsRead(BaseModel):
+    """The ways the Project's repository lets a Pull request be merged, as far as GitHub says."""
+
+    available: bool  # False for a Project with no GitHub repo
+    unavailable_reason: str | None
+    methods: list[str]  # all three where GitHub could not be asked
+    asked: bool  # False: GitHub could not be asked, and decides at the merge
 
 
 class TrackPickRead(BaseModel):
@@ -173,6 +190,18 @@ def read_track_picks(project_id: int, session: SessionDep, read_paths: ReadPaths
 def read_parallel_sessions(project_id: int, session: SessionDep, git: GitDep):
     reason = projects.parallel_sessions_unavailable(session, git, project_id)
     return ParallelSessionsRead(available=reason is None, unavailable_reason=reason)
+
+
+@router.get("/{project_id}/merge-methods", response_model=MergeMethodsRead)
+def read_merge_methods(project_id: int, session: SessionDep, github: GitHubDep):
+    """Asked only while Edit project is open; reading or saving a Project never asks GitHub."""
+    found = merging.read_methods(session, github, project_id)
+    return MergeMethodsRead(
+        available=found.available,
+        unavailable_reason=None if found.available else projects.NO_REPO_FOR_MERGING,
+        methods=list(found.methods),
+        asked=found.asked,
+    )
 
 
 @router.post(

@@ -132,7 +132,8 @@ export function useRunChildrenPlan(taskId: number) {
 export function useBeginRunChildren(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { workflowId: string; digest: string }) => beginRunChildren(taskId, vars),
+    mutationFn: (vars: { workflowId: string; digest: string; merge: boolean }) =>
+      beginRunChildren(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

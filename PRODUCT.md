@@ -57,7 +57,7 @@ cdeck runs on the user's own machine, next to their repos, tmux and the real Cla
 1. What needs you comes first. Gates, questions and waiting Sessions are never hidden behind a badge or a second tap.
 2. Phone first. Every action that needs the user must work well one-handed on a phone.
 3. Focus over capacity. Fewer things in progress, and the next one obvious.
-4. The user stays in charge. Agents propose; only the user approves a Run, answers a Gate or opens a Pull request.
+4. The user stays in charge. Agents propose; only the user approves a Run, answers a Gate, opens a Pull request or merges one, or allows a Run to merge by itself.
 5. One tool, one user, one machine. No team features, no public hosting.
 
 ## Accessibility & Inclusion

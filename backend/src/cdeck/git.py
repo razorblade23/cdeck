@@ -285,6 +285,19 @@ class Git(Protocol):
         """
         ...
 
+    def branch_head(self, worktree: str, branch: str) -> str:
+        """The commit the branch is at. Raises GitError if there is no such branch."""
+        ...
+
+    def default_branch_conflicts(self, worktree: str, branch: str) -> list[str]:
+        """The files in which the branch's committed work would conflict with the default branch
+        of `origin`, by a trial merge that touches no branch, index or checkout: sorted, and none
+        if it merges cleanly. The remote is fetched first, so that the default branch is as it is
+        now; where it can't be reached, the one the repository knows is used. Raises GitTooOld if
+        git is older than 2.38, and GitError if the branch or the default branch can't be read.
+        """
+        ...
+
     def push_branch(self, worktree: str, branch: str) -> None:
         """Push the branch to the remote `origin` as it is, under its own name, never forcing:
         a remote branch that has diverged refuses it. Raises GitError, saying why, if it fails.
@@ -614,6 +627,21 @@ class GitCli:
             if clashing:
                 found[other] = sorted(clashing)
         return BranchConflicts(found, unreadable)
+
+    def branch_head(self, worktree: str, branch: str) -> str:
+        return _commit(worktree, f"refs/heads/{branch}")
+
+    def default_branch_conflicts(self, worktree: str, branch: str) -> list[str]:
+        version = _git_version(worktree)
+        if version < MERGE_TREE_VERSION:
+            raise GitTooOld(
+                f"git {'.'.join(map(str, version))} is older than "
+                f"{'.'.join(map(str, MERGE_TREE_VERSION))}."
+            )
+        with contextlib.suppress(GitError):  # the default branch the repository knows will do
+            self._ask_remote(worktree, "fetch", "--quiet", "--no-recurse-submodules", REMOTE)
+        base = self._default_branch_ref(worktree)
+        return sorted(_clashing_files(worktree, f"refs/heads/{branch}", base))
 
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
         start = _query(worktree, "rev-parse", "HEAD").strip()

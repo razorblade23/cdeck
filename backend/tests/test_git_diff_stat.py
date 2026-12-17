@@ -86,3 +86,14 @@ def test_a_repository_with_no_known_default_branch_raises(tmp_path: Path) -> Non
 
     with pytest.raises(GitError):
         adapter.diff_stat(str(worktree), branch)
+
+
+def test_changes_under_the_github_folder_are_listed_by_their_paths(tmp_path: Path) -> None:
+    adapter, worktree, branch = make(tmp_path)
+    (worktree / ".github" / "workflows").mkdir(parents=True)
+    commit_file(worktree, ".github/workflows/ci.yml", "on: push\n")
+    commit_file(worktree, "src.txt", "x\n")
+
+    paths = [d.path for d in adapter.diff_stat(str(worktree), branch)]
+
+    assert sorted(paths) == [".github/workflows/ci.yml", "src.txt"]

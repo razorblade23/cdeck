@@ -93,6 +93,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/merge-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Merge Methods
+         * @description Asked only while Edit project is open; reading or saving a Project never asks GitHub.
+         */
+        get: operations["read_merge_methods_api_projects__project_id__merge_methods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/archive": {
         parameters: {
             query?: never;
@@ -1277,6 +1297,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assess Merge
+         * @description Look at the Task's branch for the Merge dialog. Writes nothing.
+         */
+        get: operations["assess_merge_api_tasks__task_id__merge_get"];
+        put?: never;
+        /**
+         * Merge Task
+         * @description Merge the Task's Pull request, opening or readying it first, then finish the Task and have
+         *     the Queue looked at again, so that a Run that waited for it begins at once.
+         */
+        post: operations["merge_task_api_tasks__task_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/runs": {
         parameters: {
             query?: never;
@@ -2212,6 +2257,15 @@ export interface components {
             /** Removed */
             removed: number;
         };
+        /** FindingRead */
+        FindingRead: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Refuses */
+            refuses: boolean;
+        };
         /**
          * GateRead
          * @description The Gate a Run At a Gate waits at: what the pinned dock asks.
@@ -2474,6 +2528,94 @@ export interface components {
              * @description 1 or more
              */
             cap: number;
+        };
+        /**
+         * MergeAssessmentRead
+         * @description What the Merge dialog shows: findings, the checks, the methods, and what to fill in.
+         */
+        MergeAssessmentRead: {
+            /** Available */
+            available: boolean;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Head */
+            head: string | null;
+            /** Pull Request Url */
+            pull_request_url: string | null;
+            /** Pull Request Draft */
+            pull_request_draft: boolean | null;
+            /** Merged Url */
+            merged_url: string | null;
+            /** Checks */
+            checks: string | null;
+            /** Checks Unread */
+            checks_unread: boolean;
+            /** Methods */
+            methods: string[];
+            /** Default Method */
+            default_method: string;
+            /** Findings */
+            findings: components["schemas"]["FindingRead"][];
+            /** Refusal */
+            refusal: string | null;
+        };
+        /**
+         * MergeMethodsRead
+         * @description The ways the Project's repository lets a Pull request be merged, as far as GitHub says.
+         */
+        MergeMethodsRead: {
+            /** Available */
+            available: boolean;
+            /** Unavailable Reason */
+            unavailable_reason: string | null;
+            /** Methods */
+            methods: string[];
+            /** Asked */
+            asked: boolean;
+        };
+        /** MergeRead */
+        MergeRead: {
+            /** Url */
+            url: string;
+            /** Head */
+            head: string;
+            /** Method */
+            method: string;
+            /** Merge Commit */
+            merge_commit: string | null;
+            /** Finished */
+            finished: boolean;
+            /** Note */
+            note: string | null;
+        };
+        /** MergeRequest */
+        MergeRequest: {
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /** Method */
+            method: string;
+            /** Expected Head */
+            expected_head: string;
+        };
+        /**
+         * MergeUnavailableRead
+         * @description Why the Run can't Merge when all children are done: a code and the words for it.
+         */
+        MergeUnavailableRead: {
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
         };
         /** ModelRead */
         ModelRead: {
@@ -2839,6 +2981,12 @@ export interface components {
             archived: boolean;
             /** Parallel Sessions */
             parallel_sessions: boolean;
+            /** Merge Method */
+            merge_method: string;
+            /** Merge Without You */
+            merge_without_you: boolean;
+            /** Wait For Checks */
+            wait_for_checks: boolean;
             /** Colour */
             colour: string | null;
             track_workflows: components["schemas"]["TrackWorkflows"];
@@ -2897,6 +3045,12 @@ export interface components {
             github_repo?: string | null;
             /** Parallel Sessions */
             parallel_sessions?: boolean | null;
+            /** Merge Method */
+            merge_method?: string | null;
+            /** Merge Without You */
+            merge_without_you?: boolean | null;
+            /** Wait For Checks */
+            wait_for_checks?: boolean | null;
             /** Colour */
             colour?: string | null;
             track_workflows?: components["schemas"]["TrackWorkflows"] | null;
@@ -3051,6 +3205,11 @@ export interface components {
             workflow_id: string;
             /** Digest */
             digest: string;
+            /**
+             * Merge
+             * @default false
+             */
+            merge: boolean;
         };
         /**
          * RunChildrenPlanRead
@@ -3068,6 +3227,7 @@ export interface components {
             /** Workflows */
             workflows: components["schemas"]["OfferedWorkflowRead"][];
             refusal: components["schemas"]["RefusalRead"] | null;
+            merge_unavailable: components["schemas"]["MergeUnavailableRead"] | null;
             /** Digest */
             digest: string;
         };
@@ -3239,6 +3399,8 @@ export interface components {
             approved: components["schemas"]["ApprovedText"] | null;
             /** Held By */
             held_by: components["schemas"]["HeldBy"][];
+            /** Merges Without You */
+            merges_without_you: boolean;
         };
         /** SkillRead */
         SkillRead: {
@@ -3303,6 +3465,12 @@ export interface components {
             ref_changes: components["schemas"]["RefChangeRead"][] | null;
             /** Accepted */
             accepted: boolean;
+            /** Skip Reason */
+            skip_reason: string | null;
+            /** Checks Wait Started At */
+            checks_wait_started_at: string | null;
+            /** Checks Seen */
+            checks_seen: boolean;
             /**
              * Started At
              * Format: date-time
@@ -4010,6 +4178,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParallelSessionsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_merge_methods_api_projects__project_id__merge_methods_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeMethodsRead"];
                 };
             };
             /** @description Validation Error */
@@ -6437,6 +6636,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PullRequestRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assess_merge_api_tasks__task_id__merge_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeAssessmentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_task_api_tasks__task_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeRead"];
                 };
             };
             /** @description Validation Error */

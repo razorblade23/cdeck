@@ -1,6 +1,6 @@
 # Only Issue steps write to GitHub
 
-Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md), not built yet: Merge, by your press or by a Merge step, is another write.
+Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) (built): Merge, by your press or by a Merge step, is another write.
 
 Since [ADR-0036](0036-cdeck-owns-the-work-and-github-is-an-intake.md), an Issue step only posts a comment: labels and creating moved to the Task step, which writes in cdeck, and Publish and the draft Pull request are the other writes. Where this says an Issue step adds or removes labels, that no longer holds.
 

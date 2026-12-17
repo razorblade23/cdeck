@@ -101,8 +101,15 @@ What differs from `triage.yaml` in use:
 
 [`trivial.yaml`](trivial.yaml): the `/implement` Agent step runs at once in the Task's Worktree, with
 no Gate. When it is `done`, a `suite` Agent step runs the repository's full test suite once, as the
-step that implements runs only the tests its change affects. It repairs nothing. A Notify step reports
-how both ended. The Agent commits what it changed to the Task's
+step that implements runs only the tests its change affects. It repairs nothing. Where the suite
+`passed`, a [Merge step](spec.md#merging-adr-0042) follows, and then a Notify step: the step merges
+the Task's Pull request if the Project's **Let Runs merge without you** is on, and is Skipped
+(the Task waits To review as before) if it is off, so a copy of the file merges nothing until you
+turn it on. Where the suite `failed` or was `not_run`, or the work was `blocked`, escalated or has
+questions, there is no Merge step on the path, and a Notify step reports how it ended. The Notify
+step after the Merge step is the same whether it merged or was Skipped, so it says the Pull request
+was merged if the Project lets Runs merge, and otherwise that it waits for you; it reads no output of
+the Merge step. The Agent commits what it changed to the Task's
 branch whatever the outcome, and never pushes, so you can open a Pull request. It may return
 `needs_info`, and the Run is then Asking, or `escalate` with a `track` (`small`, `large` or
 `human`) and a `reason`. To trust `trivial` less, pick a Workflow with a Gate.
@@ -115,7 +122,8 @@ implement it. Answer `no` and nothing is written: the Run is Completed. Answer `
 Condition on `category` adds the Label `bug` or `enhancement`, a Task step removes
 `needs-triage` and adds `ready-for-agent`, another adds the brief to the Task as a Note, and then the `/implement` Agent step runs with the brief
 in its prompt through `{{ brief.brief }}`; it commits what it changed to the Task's branch whatever
-the outcome, and never pushes. The `suite` step and the Notify step are as in `trivial.yaml`.
+the outcome, and never pushes. The `suite` step, the Merge step after a passed suite and the Notify
+steps are as in `trivial.yaml`.
 `/implement` may return
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
 it), or `escalate` to `large` or `human`.
@@ -157,9 +165,15 @@ repository; it need not be Linked to GitHub. It goes the long path:
      and `findings`.
    - A `suite` Agent step runs the repository's full test suite once on that branch, as the Child
      Runs run only the tests their change affects. It reports failures and repairs nothing.
+   - A Merge step merges the Pull request of the combined branch, only where no Child Task was left
+     out (the Join's `outcome` is not `some_cancelled`), the review's `verdict` is `matches` and the
+     suite `passed`, and only if the Project's **Let Runs merge without you** is on: otherwise it is
+     Skipped and you merge or open the Pull request yourself.
    - A Notify step tells you what the review said and which branch holds the work. If a child was
      Cancelled, a Condition on the Join's `outcome` picks a message that lists the Child Tasks left
-     out. Nothing opens Pull requests: you open one for the combined branch yourself.
+     out and says nothing was merged; where the review found gaps or the suite did not pass it says
+     so too. Where the Merge step is, the message says the Pull request was merged if the Project
+     lets Runs merge, and otherwise that it waits for you.
 
 The Gate messages use no template filters, so they can't count the list.
 
@@ -167,4 +181,6 @@ The Gate messages use no template filters, so they can't count the list.
 
 [`implement.yaml`](implement.yaml) is what each Child Run of `breakdown.yaml` carries out on its
 Child Task. It declares no `track:`, which is what lets it be a Delegate step's target: a Child Run
-never changes Track.
+never changes Track. It has no Merge step: it runs no checks, so there is no place where its checks
+passed, and as a Child Run's Workflow the step would always be Skipped, as a Child Run's work reaches
+the default branch through its Parent Run (see [Merging](spec.md#merging-adr-0042)).
