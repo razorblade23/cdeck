@@ -98,6 +98,7 @@ class Standing:
     body: str
     has_unfinished_run: bool
     has_stopping_step: bool
+    merge_method: str = "merge"  # the Project's
 
 
 def read_standing(db: Session, task_id: int) -> Standing:
@@ -114,12 +115,27 @@ def read_standing(db: Session, task_id: int) -> Standing:
         _default_body(db, task),
         task_id in unfinished_task_ids(db),
         occupancy.has_stopping_step(db, task_id),
+        project.merge_method,
     )
     db.commit()
     return standing
 
 
+WORKTREE_GONE = "The Worktree of this Task is gone."
 NO_BRANCH = "This Task has no Worktree branch to open a Pull request from."
+
+
+def board_reason(standing: Standing) -> str | None:
+    """Why a Pull request may not be opened or merged for the Task now, as far as cdeck knows
+    without asking git, in words; None if nothing here forbids it.
+    """
+    if standing.branch is None or standing.worktree is None:
+        return NO_BRANCH
+    if standing.has_unfinished_run:
+        return "This Task has an unfinished Run: wait for it to end."
+    if standing.has_stopping_step:  # its Agent may still be committing to the branch
+        return "A cancelled Agent step on this Task is still stopping: wait for it to stop."
+    return None
 
 
 def reason_and_warning(git: Git, standing: Standing) -> tuple[str | None, str | None]:
@@ -131,14 +147,9 @@ def reason_and_warning(git: Git, standing: Standing) -> tuple[str | None, str | 
     if branch is None or worktree is None:
         return NO_BRANCH, None
     if deleted_by_hand(worktree):
-        return "The Worktree of this Task is gone.", None
-    if standing.has_unfinished_run:
-        return "This Task has an unfinished Run: wait for it to end.", None
-    if standing.has_stopping_step:  # its Agent may still be committing to the branch
-        return (
-            "A cancelled Agent step on this Task is still stopping: wait for it to stop.",
-            None,
-        )
+        return WORKTREE_GONE, None
+    if (reason := board_reason(standing)) is not None:
+        return reason, None
     try:
         ahead = git.commits_ahead_of_default(worktree, branch)
     except GitError as error:

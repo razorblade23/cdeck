@@ -66,7 +66,7 @@ Looking at the dialog reads and writes nothing: it says so while it reads, and i
 
 - the state of the **checks** of the open Pull request's head: none, running, passed or failed (or that GitHub could not be asked);
 - the **warnings**: changes under `.github/`, uncommitted or untracked work in the Worktree, checks still running and a failed check. Each is shown and you can still Merge;
-- the **merge method**: the ones the repository allows, with merge commit as the default, which you may change for this Task. If GitHub can't be asked which are allowed, all three are offered and GitHub decides at the merge.
+- the **merge method**: the ones the repository allows, starting at the Project's [Merge method](#the-merge-method) (the first the repository allows, if it no longer allows that one), which you may change for this Task alone: the Project keeps its own. If GitHub can't be asked which are allowed, all three are offered and GitHub decides at the merge.
 
 Merge is **refused**, with the reason, when the branch conflicts with the default branch (resolve it in a Session, then merge), when the open Pull request does not merge into the default branch (merge that one on GitHub), and for each reason the action is disabled for above (an unfinished Run, a step still stopping, no new commits, the Worktree gone). A Pull request that is already open, draft or not, is merged as it is: its title and description are not asked for, GitHub keeps its own, and **Open draft** is not offered.
 
@@ -77,6 +77,15 @@ If the branch moves while the dialog is open (as on the [Run page](workflows/usi
 After a merge cdeck reads the merged Pull request back and finishes the Task as a [Sync does](board.md#done-when-the-pull-request-was-merged), its combined Child Tasks included, in the Project's Sync turn. It removes the Worktrees of Tasks that went to Done, as a Sync does, and has the Queue looked at, so that a Run that waited for the Task begins with no Sync. A Sync afterwards finds nothing left to do. Moving the Task to Done cancels its unfinished Run, which is why a Merge is refused while one is unfinished.
 
 Where reading the merged Pull request back fails, the merge stands, the dialog says the next Sync will finish the Task, and it does. A Parent Task with Child Tasks still open is merged but not finished, as in a Sync, and the dialog says so. If GitHub merged but its answer was lost, a second press finds the Pull request already merged at that head and finishes the Task without merging again.
+
+### The Merge method
+
+**Edit project** has a **Merging** heading with one choice, **Merge method**: merge commit (the default for every Project, existing ones included), squash or rebase. The repository decides how it wants to be merged, so you set it once for a Project instead of at every press. The Merge dialog starts at it.
+
+- The choice offers only the methods the repository allows. They are read from GitHub when Edit project is opened, and only then: the form opens at once and the choice fills in when GitHub answers, and saving never asks GitHub at all. If GitHub can't be asked, all three are offered and the form says so; GitHub decides at the merge.
+- If the saved method is no longer allowed, it is still shown, marked **no longer allowed**, with a note of the method the dialog starts at instead (the first the repository allows). Choose another to stop seeing the note.
+- For a Project with no GitHub repo the choice is unavailable, with the reason, and the API refuses to set a method (`project_without_repo`). Clearing the repo later leaves the saved method.
+- Any other value than `merge`, `squash` or `rebase` is refused (`merge_method_unknown`). An Agent may not set it (`agent_forbidden`).
 
 ### Working through a `dev` branch
 

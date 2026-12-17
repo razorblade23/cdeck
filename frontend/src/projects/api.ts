@@ -46,6 +46,20 @@ export function useParallelSessionsAvailability(id: number) {
   })
 }
 
+/**
+ * The merge methods the Project's repository allows, asked of GitHub by the server. Asked only
+ * while Edit project is open, so that opening or saving the form never waits for GitHub.
+ */
+export function useMergeMethods(id: number) {
+  return useQuery({
+    queryKey: [...PROJECTS_KEY, id, 'merge-methods'],
+    queryFn: () =>
+      apiGet<components['schemas']['MergeMethodsRead']>(`/projects/${id}/merge-methods`),
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
 /** Archive or unarchive; both lists change either way (the key prefix covers both). */
 export function useSetArchived(id: number) {
   const queryClient = useQueryClient()

@@ -93,6 +93,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/merge-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Merge Methods
+         * @description Asked only while Edit project is open; reading or saving a Project never asks GitHub.
+         */
+        get: operations["read_merge_methods_api_projects__project_id__merge_methods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/archive": {
         parameters: {
             query?: never;
@@ -2541,6 +2561,20 @@ export interface components {
             /** Refusal */
             refusal: string | null;
         };
+        /**
+         * MergeMethodsRead
+         * @description The ways the Project's repository lets a Pull request be merged, as far as GitHub says.
+         */
+        MergeMethodsRead: {
+            /** Available */
+            available: boolean;
+            /** Unavailable Reason */
+            unavailable_reason: string | null;
+            /** Methods */
+            methods: string[];
+            /** Asked */
+            asked: boolean;
+        };
         /** MergeRead */
         MergeRead: {
             /** Url */
@@ -2937,6 +2971,8 @@ export interface components {
             archived: boolean;
             /** Parallel Sessions */
             parallel_sessions: boolean;
+            /** Merge Method */
+            merge_method: string;
             /** Colour */
             colour: string | null;
             track_workflows: components["schemas"]["TrackWorkflows"];
@@ -2995,6 +3031,8 @@ export interface components {
             github_repo?: string | null;
             /** Parallel Sessions */
             parallel_sessions?: boolean | null;
+            /** Merge Method */
+            merge_method?: string | null;
             /** Colour */
             colour?: string | null;
             track_workflows?: components["schemas"]["TrackWorkflows"] | null;
@@ -4108,6 +4146,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParallelSessionsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_merge_methods_api_projects__project_id__merge_methods_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeMethodsRead"];
                 };
             };
             /** @description Validation Error */
