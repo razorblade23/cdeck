@@ -56,6 +56,10 @@ The action is hidden for a Project with no GitHub repo. It is disabled, with the
 
 If GitHub can't be asked about the branch, that is said in its place. A push that fails, as when the remote branch has diverged or you lack the rights, opens nothing. If the push succeeds and GitHub then refuses the Pull request, the branch stays pushed. Opening one moves no Card, labels no Issue and changes nothing about when the Worktree is removed.
 
+### Working through a `dev` branch
+
+cdeck has no setting for the branch that work goes into: it follows the one `origin` names as its default. To collect work on a branch such as `dev` before it reaches `main`, make `dev` the default branch on GitHub. New Worktrees then start from it, Pull requests go into it, a merge into it frees the Runs that [wait for it](board.md#unmerged-blockers), and `Closes #N` closes the Issue when it is merged there. Bring `dev` into `main` yourself, with a Pull request on GitHub.
+
 ## Reuse and Resume
 
 A Task has one Worktree, and every later Session of it runs there, with the uncommitted changes the last one left. Its branch is fixed when it is made: renaming the Task changes nothing, and if you switch branches inside the Worktree, cdeck leaves it so.

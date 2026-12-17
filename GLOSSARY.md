@@ -55,8 +55,12 @@ _Avoid_: Assign, lock
 A GitHub issue in a Project's repo. Every open Issue is backed onto the board as one Task, and a Task is linked to at most one Issue. An Issue is not itself a Task.
 
 **Pull request**:
-A draft on GitHub of a Task's Worktree branch, which only you open, by hand. A Task's Pull request is whichever one GitHub shows for its branch.
+The proposal on GitHub to bring a Task's Worktree branch into the default branch, opened by you, as a draft or as part of a Merge, or by a Merge step. A Task's Pull request is whichever one GitHub shows for its branch.
 _Avoid_: PR (in prose about the model), merge request
+
+**Merge**:
+To bring a Task's branch into the default branch through its Pull request, from cdeck, by your press or by a Merge step, which moves the Task to Done. A Merge step does so only where the Project lets Runs merge without you.
+_Avoid_: Land, ship, auto-merge, combine (which gathers Child Runs' work onto one branch)
 
 **Comment**:
 A message on an Issue, which its Linked Task shows read-only, apart from its body.
@@ -228,8 +232,8 @@ The long path for a Task too big for one step: questions that settle the design,
 _Avoid_: Pipeline, decomposition
 
 **Step**:
-One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, a Task step sets Labels, adds a Note or creates Child Tasks on the Run's own Task, an Issue step comments on its Issue, a Delegate step begins Child Runs, a Join step waits for them, a Combine step gathers their work onto its own Task's branch, a Notify step sends a Notification, and a Gate waits for you.
-_Avoid_: Block, node, action, merge step (merging is what happens to a Pull request)
+One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, a Task step sets Labels, adds a Note or creates Child Tasks on the Run's own Task, an Issue step comments on its Issue, a Delegate step begins Child Runs, a Join step waits for them, a Combine step gathers their work onto its own Task's branch, a Merge step Merges its Task's branch, a Notify step sends a Notification, and a Gate waits for you.
+_Avoid_: Block, node, action, merge step for a Combine step (a Merge is of a Pull request)
 
 **Grant**:
 A named block in a Workflow file that widens what the Agent steps naming it may reach. A Step's Grants add up, and none may read a place known to hold credentials, cdeck's own files or a runtime directory.
@@ -256,7 +260,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. What cdeck, an Agent or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. An Approval covers the Run's Merge step too. What cdeck, an Agent or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
@@ -296,7 +300,7 @@ A Run that another Run, its Parent Run, began on a Child Task. It works from the
 _Avoid_: Sub-run, nested run
 
 **Run children**:
-To begin, by hand, a Parent Run on a Parent Task that carries out its `ready-for-agent` Child Tasks in the order their blockers set, and combines their work onto the Parent Task's branch. Your confirmation is the Approval of exactly the children, text and blockers it showed.
+To begin, by hand, a Parent Run on a Parent Task that carries out its `ready-for-agent` Child Tasks in the order their blockers set, and combines their work onto the Parent Task's branch. Your confirmation is the Approval of exactly the children, text and blockers it showed, and of Merging the result if you chose that there.
 _Avoid_: Dispatch (which begins a Run of a Workflow on one Task), run all
 
 **Parent Run**:
@@ -316,7 +320,7 @@ How a Step ends when it doesn't do its job, which ends its Run as Failed too.
 How an Agent step ends when the Agent could not go on because a plan limit was reached. It is a kind of Failed, which ends its Run, and carries the time the limit resets.
 
 **Skipped**:
-Said of a Step on a branch the Run did not take.
+Said of a Step on a branch the Run did not take, or of a Merge step that was not allowed to Merge.
 
 **Cancel**:
 To end an unfinished Run before it gets through, by hand, or by cdeck when its Task reaches Done or is removed.
